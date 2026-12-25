@@ -1,4 +1,4 @@
-import type { Launch } from '@mcp-platform/shared';
+import type { HostLaunch, Launch } from '@mcp-platform/shared';
 import { SdkError, SdkErrorCode, SdkHttpError, SseError } from '@modelcontextprotocol/client';
 
 /** Preserves the underlying transport failure in a connection error. */
@@ -9,11 +9,11 @@ export function connectionClosed(message: string, cause?: unknown): SdkError {
 /** Shorter values are settings such as "true" or "1". Masking them would make the log unreadable. */
 const MIN_SECRET_LENGTH = 8;
 
-/** Masks configured launch values before any Launcher diagnostic is logged. */
-export function launcherLogFilter(launch: Launch): (text: string) => string {
-  const values = [...new Set([...Object.values(launch.env), ...launch.source.args])].filter(
-    (value) => value.length >= MIN_SECRET_LENGTH,
-  );
+/** Masks configured launch values before a stdio diagnostic is logged. */
+export function launchLogFilter(launch: Launch | HostLaunch): (text: string) => string {
+  const args = 'source' in launch ? launch.source.args : launch.args;
+  const minimumLength = 'source' in launch ? MIN_SECRET_LENGTH : 1;
+  const values = [...new Set([...Object.values(launch.env), ...args])].filter((value) => value.length >= minimumLength);
   if (values.length === 0) {
     return (text) => text;
   }
@@ -21,8 +21,8 @@ export function launcherLogFilter(launch: Launch): (text: string) => string {
   return (text) => values.reduce((line, value) => line.replaceAll(value, () => '[redacted]'), text);
 }
 
-/** Keeps SDK/validation payloads out of container logs while retaining useful failure fields. */
-export function launcherErrorForLog(error: unknown, filter: (text: string) => string): object {
+/** Keeps SDK and validation payloads out of stdio logs while retaining useful failure fields. */
+export function stdioErrorForLog(error: unknown, filter: (text: string) => string): object {
   if (!(error instanceof Error)) {
     return { message: 'The MCP failed with an unknown error.' };
   }

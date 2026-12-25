@@ -1,25 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import {
-  authenticateSchema,
+  authenticateClient,
   CallError,
   CLOSE_CODES,
-  createNonce,
-  HANDSHAKE_TIMEOUT_MS,
-  HUB_IDENTITY,
+  HUB_LINK,
   MAX_OPEN_CALLS,
   type McpSummary,
   type Progress,
   type PublicKey,
   parseMessage,
-  RELAY_PROTOCOL_VERSION,
   type RelayMessage,
-  receiveMessage,
   relayMessageSchema,
   sendMessage,
-  signProof,
   startHeartbeat,
   type ToolResult,
-  verifyProof,
 } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
@@ -149,42 +143,17 @@ export class RelayConnections {
 
   async #authenticate(socket: WebSocket, onClaimedId: (relayId: string) => void): Promise<string> {
     const { identity, findPublicKey } = this.#options;
-    const hubNonce = createNonce();
-    const answer = receiveMessage(socket, authenticateSchema, HANDSHAKE_TIMEOUT_MS);
-    sendMessage(socket, { type: 'challenge', protocolVersion: RELAY_PROTOCOL_VERSION, nonce: hubNonce });
-    const { relayId, protocolVersion, nonce: relayNonce, proof } = await answer;
-    onClaimedId(relayId);
-    this.#sockets.set(socket, relayId);
-    if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
-      throw new Error(
-        `The Relay uses protocol version ${protocolVersion}. This Hub needs version ${RELAY_PROTOCOL_VERSION}.`,
-      );
-    }
-    const publicKey = await findPublicKey(relayId);
-    if (!publicKey) {
-      throw new Error('The Relay is not paired');
-    }
-    await verifyProof(proof, publicKey, {
-      issuer: relayId,
-      audience: HUB_IDENTITY,
-      purpose: 'relay_connect',
-      hubNonce,
-      relayNonce,
+    const { id, confirm } = await authenticateClient(socket, HUB_LINK, {
+      onClaimedId: (relayId) => {
+        onClaimedId(relayId);
+        this.#sockets.set(socket, relayId);
+      },
+      findPublicKey,
+      identity,
     });
-    const { keyPair, keyChanges } = identity();
-    const hubProof = await signProof(keyPair, {
-      issuer: HUB_IDENTITY,
-      audience: relayId,
-      purpose: 'hub_connect',
-      hubNonce,
-      relayNonce,
-    });
-    if (socket.readyState !== socket.OPEN) {
-      throw new Error('The connection closed during the identity check');
-    }
-    this.#listen(socket, relayId);
-    sendMessage(socket, { type: 'authenticated', proof: hubProof, keyChanges });
-    return relayId;
+    this.#listen(socket, id);
+    confirm();
+    return id;
   }
 
   #listen(socket: WebSocket, relayId: string): void {

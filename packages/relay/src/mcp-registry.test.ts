@@ -201,12 +201,15 @@ test('warns for host MCPs, unsupported commands, and container entries without L
   ]);
   const urlOnly = new McpRegistry(logger, () => {});
   urlOnly.apply([{ name: 'image', image: 'example' }]);
-  assert.deepEqual(registry.mcps(), []);
-  assert.deepEqual(urlOnly.mcps(), []);
+  assert.deepEqual(registry.mcps(), [
+    { name: 'host', status: 'offline', protocolVersion: null, tools: [] },
+    { name: 'odd', status: 'offline', protocolVersion: null, tools: [] },
+  ]);
+  assert.deepEqual(urlOnly.mcps(), [{ name: 'image', status: 'offline', protocolVersion: null, tools: [] }]);
   assert.deepEqual(
     lines.map(({ event, msg, level }) => [event, level, msg]),
     [
-      ['mcp_not_supported', 40, 'Host MCPs are not supported yet.'],
+      ['mcp_not_supported', 40, 'The host runner is not paired. Run: docker compose exec relay relay runner pair'],
       [
         'mcp_not_supported',
         40,
@@ -215,6 +218,102 @@ test('warns for host MCPs, unsupported commands, and container entries without L
       ['mcp_not_supported', 40, 'This version of the Relay can only use MCPs with a "url"'],
     ],
   );
+});
+
+test('classifies normalized URL destinations before starting a connection', async (t) => {
+  const { logger, lines } = capture();
+  const registry = new McpRegistry(logger, () => {});
+  t.after(() => registry.close());
+  const examples = [
+    ['http://HOST.DOCKER.INTERNAL:80/mcp', 'host.docker.internal:80'],
+    ['https://10.0.0.1/mcp', '10.0.0.1:443'],
+    ['http://172.16.0.1:9000/mcp', '172.16.0.1:9000'],
+    ['http://192.168.1.1/mcp', '192.168.1.1:80'],
+    ['http://100.64.0.1/mcp', '100.64.0.1:80'],
+  ];
+  const refused = [
+    ['http://localhost/mcp', /Relay container itself/],
+    ['http://LOCALHOST./mcp', /Relay container itself/],
+    ['http://127.1/mcp', /Relay container itself/],
+    ['http://0.0.0.0/mcp', /reserved/],
+    ['http://169.254.0.1/mcp', /link-local/i],
+    ['http://224.0.0.1/mcp', /multicast/i],
+    ['http://[::1]/mcp', /IPv6/],
+    ['http://[2001:db8::1]/mcp', /IPv6/],
+    ['http://10.0.0.1:0/mcp', /port.*65535/i],
+  ] as const;
+  const entries = [...examples, ...refused].map(([url], index) => ({
+    name: `url-${index}`,
+    url: String(url),
+    type: 'http' as const,
+  }));
+  registry.apply(entries);
+  registry.apply(structuredClone(entries));
+  const warnings = lines.filter(({ level }) => level === 40);
+  assert.equal(warnings.length, entries.length);
+  for (const [index, [, address]] of examples.entries()) {
+    const name = `url-${index}`;
+    assert.equal(warnings[index]?.event, 'mcp_approval_needed');
+    assert.equal(
+      warnings[index]?.msg,
+      `"${name}" needs an approval. Run: docker compose exec relay relay approve ${name} ${address}`,
+    );
+  }
+  for (const [index, [, reason]] of refused.entries()) {
+    assert.match(warnings[examples.length + index]?.msg ?? '', reason);
+  }
+  assert.deepEqual(
+    registry.mcps(),
+    entries.map(({ name }) => ({ name, status: 'offline', protocolVersion: null, tools: [] })),
+  );
+  await assert.rejects(
+    registry.callTool({
+      requestId: 'test',
+      mcp: 'url-0',
+      tool: 'echo',
+      arguments: {},
+      signal: new AbortController().signal,
+      onProgress: () => {},
+    }),
+    (error) => error instanceof CallError && error.code === 'mcp_unavailable',
+  );
+});
+
+test('starts a private IPv4 entry only when its effective port is approved', async (t) => {
+  const connect = t.mock.method(Client.prototype, 'connect', async () => {});
+  t.mock.method(Client.prototype, 'listTools', async () => ({ tools: [] }));
+  const host = '10.0.0.1';
+  let port = 80;
+  const registry = new McpRegistry(quiet, () => {}, {
+    socketPath: 'unused',
+    allowedAddresses: () => [{ host, port }],
+  });
+  t.after(() => registry.close());
+  registry.apply([{ name: 'echo', url: `https://${host}/mcp`, type: 'http' }]);
+  assert.equal(registry.mcps()[0]?.status, 'offline');
+  await assert.rejects(call(registry), (error) => error instanceof CallError && error.code === 'mcp_unavailable');
+  assert.equal(connect.mock.callCount(), 0);
+
+  port = 443;
+  registry.restart('echo');
+  await waitFor(() => registry.mcps()[0]?.status === 'online');
+  assert.equal(connect.mock.callCount(), 1);
+});
+
+test('starts public IPv4 URL entries without consulting the approval store', async (t) => {
+  const connect = t.mock.method(Client.prototype, 'connect', async () => {});
+  t.mock.method(Client.prototype, 'listTools', async () => ({ tools: [] }));
+  const registry = new McpRegistry(quiet, () => {}, {
+    socketPath: 'unused',
+    allowedAddresses: () => assert.fail('Public IPv4 must not consult the approval store'),
+  });
+  t.after(() => registry.close());
+  registry.apply([
+    { name: 'public', url: 'https://8.8.8.8/mcp', type: 'http' },
+    { name: 'outside-private', url: 'http://100.128.0.1/mcp', type: 'http' },
+  ]);
+  await waitFor(() => registry.mcps().every(({ status }) => status === 'online'));
+  assert.equal(connect.mock.callCount(), 2);
 });
 
 test('passes the matching time budget to the SDK for both connect and initial tools/list', async (t) => {

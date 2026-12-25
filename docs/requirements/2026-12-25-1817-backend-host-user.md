@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:17 WIB
 - **Scope:** Which OS user the host runner uses to start host processes, MVP
 - **Supersedes:** none. Extends BE-06 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md) and BE-17 in [2026-12-25-1809-backend-cli.md](2026-12-25-1809-backend-cli.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-25-2323-backend-host-folder-sharing.md](2026-12-25-2323-backend-host-folder-sharing.md) (part of BE-20)
 
 ## Context
 
@@ -13,7 +13,7 @@ A terminal MCP that runs as the owner's OS user can do everything the owner can.
 
 ### BE-20. The OS user is chosen at approval, and the default is a separate user
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-49
 
 **Decision:** The host runner starts host processes as a separate OS user without Docker access, unless the owner chooses otherwise during approval.
 
@@ -22,6 +22,8 @@ A terminal MCP that runs as the owner's OS user can do everything the owner can.
 | `sudo relay-host approve terminal` | Separate user, no Docker access |
 | `sudo relay-host approve terminal --allow ~/projects` | Separate user, with access to one shared folder |
 | `sudo relay-host approve terminal --as-user <name>` | Runs as that user, after a warning |
+
+> **Superseded by BE-49 (2026-12-25):** With `--allow` for a folder inside a home folder, the MCP can also open other files there that are readable for everyone. The runner shows a warning.
 
 **Rules:**
 - The choice is part of the approval fingerprint (BE-05). Changing it needs a new approval.
@@ -41,4 +43,4 @@ A terminal MCP that runs as the owner's OS user can do everything the owner can.
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test folder sharing on macOS, including protected folders such as Documents and Desktop | BE-20 |
+| 1 | **Closed by BE-49** ([2026-12-25-2323-backend-host-folder-sharing.md](2026-12-25-2323-backend-host-folder-sharing.md)). Original item: Test folder sharing on macOS, including protected folders such as Documents and Desktop | BE-20 |

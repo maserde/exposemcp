@@ -114,3 +114,25 @@ test('logs local CLI outcomes with request IDs without recording invalid argumen
   assert.equal(new Set(entries.map(({ requestId }) => requestId)).size, 2);
   assert.doesNotMatch(JSON.stringify(entries), /private-fixture/);
 });
+
+test('runner CLI leaves the token only in pair output and refuses to replace damaged state', async (t) => {
+  const dir = await dataDir(t);
+  const path = join(dir, 'runner.json');
+  const notPaired = { status: 'not_paired' };
+  assert.deepEqual(JSON.parse(relay(dir, ['runner', 'status', '--json']).stdout), notPaired);
+  const text = relay(dir, ['runner', 'pair']).stdout;
+  assert.ok(text.includes('Run on the host: sudo relay-host pair'));
+  const { token, expiresAt, nextStep } = JSON.parse(relay(dir, ['runner', 'pair', '--json']).stdout);
+  assert.ok(/^host_[\w-]{43}\.[\w-]{43}$/.test(token));
+  assert.ok(Date.parse(expiresAt) > Date.now());
+  assert.equal(nextStep, 'Run on the host: sudo relay-host pair');
+  assert.ok(!(await readFile(path, 'utf8')).includes(token));
+  assert.deepEqual(JSON.parse(relay(dir, ['runner', 'status', '--json']).stdout), notPaired);
+  assert.deepEqual(JSON.parse(relay(dir, ['runner', 'unpair', '--json']).stdout), notPaired);
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).pairing, null);
+  await writeFile(path, '{broken');
+  for (const command of ['pair', 'status', 'unpair']) {
+    assert.match(relay(dir, ['runner', command], 1).stderr, /runner\.json is damaged/);
+  }
+  assert.equal(await readFile(path, 'utf8'), '{broken');
+});

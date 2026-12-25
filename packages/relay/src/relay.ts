@@ -5,6 +5,7 @@ import { mcpNameSchema, type PrivateAddress } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import { readApprovals } from './approvals/address-approvals.ts';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
+import { RunnerServer } from './host-runner/runner-server.ts';
 import { HubConnection } from './hub-connection/hub-connection.ts';
 import { keepCaches } from './mcp/keep-caches.ts';
 import { McpRegistry } from './mcp-registry.ts';
@@ -14,6 +15,8 @@ const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
 
 export interface RelayOptions {
   pairingFile: string;
+  runnerFile: string;
+  runnerPort: number;
   configFile: string;
   approvalsFile: string;
   launcherSocket: string;
@@ -28,21 +31,37 @@ export class Relay {
   readonly #options: RelayOptions;
   readonly #logger: Logger;
   readonly #registry: McpRegistry;
+  readonly #runner: RunnerServer;
   #approvals: Record<string, PrivateAddress[]> = {};
+  #approvalRead = 0;
   #pairing: Pairing | null = null;
   #hub: HubConnection | undefined;
 
   constructor(options: RelayOptions) {
     this.#options = options;
     this.#logger = options.logger;
-    this.#registry = new McpRegistry(options.logger, () => this.#hub?.sendMcps(), {
-      socketPath: options.launcherSocket,
-      allowedAddresses: (mcp) => this.#approvals[mcp] ?? [],
+    this.#runner = new RunnerServer({
+      file: options.runnerFile,
+      port: options.runnerPort,
+      logger: options.logger,
+      onChange: () => this.#registry.runnerChanged(),
+      onApproval: (mcp) => this.#registry.restartHost(mcp),
     });
+    this.#registry = new McpRegistry(
+      options.logger,
+      () => this.#hub?.sendMcps(),
+      {
+        socketPath: options.launcherSocket,
+        allowedAddresses: (mcp) => (Object.hasOwn(this.#approvals, mcp) ? (this.#approvals[mcp] ?? []) : []),
+      },
+      this.#runner,
+    );
   }
 
   async start(): Promise<void> {
-    const { configFile, approvalsFile, pairingFile, pollIntervalMs = 2000 } = this.#options;
+    const { configFile, approvalsFile, pairingFile, runnerFile, pollIntervalMs = 2000 } = this.#options;
+    watchFile(runnerFile, { interval: pollIntervalMs }, () => void this.#runner.reload());
+    await this.#runner.start();
     await this.#loadApprovals();
     await this.#loadConfig();
     await this.#loadPairing();
@@ -61,8 +80,13 @@ export class Relay {
     unwatchFile(this.#options.configFile);
     unwatchFile(this.#options.approvalsFile);
     unwatchFile(this.#options.pairingFile);
+    unwatchFile(this.#options.runnerFile);
     this.#hub?.close();
-    await this.#registry.close();
+    try {
+      await this.#registry.close();
+    } finally {
+      await this.#runner.close();
+    }
   }
 
   /** A broken file never stops MCPs that already run. */
@@ -110,10 +134,15 @@ export class Relay {
   /** A broken file changes nothing, so no MCP gets an address that is not approved. */
   async #loadApprovals(): Promise<void> {
     const { approvalsFile } = this.#options;
+    const read = ++this.#approvalRead;
     try {
+      const { addresses } = await readApprovals(approvalsFile);
+      if (read !== this.#approvalRead) {
+        return;
+      }
       const before = this.#approvals;
-      this.#approvals = (await readApprovals(approvalsFile)).addresses;
-      for (const mcp of new Set([...Object.keys(before), ...Object.keys(this.#approvals)])) {
+      this.#approvals = addresses;
+      for (const mcp of new Set([...Object.keys(before), ...Object.keys(addresses)])) {
         if (!isDeepStrictEqual(before[mcp], this.#approvals[mcp])) {
           this.#logger.info(
             { event: 'approvals_changed', mcp, addresses: this.#approvals[mcp] ?? [] },

@@ -9,7 +9,7 @@ A platform to expose MCP servers safely over the internet. It has two parts:
 - **Hub:** the public service. It owns the dashboard, authentication, exposure and access control.
 - **Relay:** the private service that runs next to the MCPs. It owns MCP configuration and MCP secrets.
 
-The code is in `packages/`: `hub`, `relay`, `launcher` (starts the MCP containers for the Relay), `shared` (used by all) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
+The code is in `packages/`: `hub`, `relay`, `launcher` (starts the MCP containers for the Relay), `host-runner` (runs approved MCPs directly on the host), `shared` (used by all) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Only the host runner is built into one file, with `npm run build -w @mcp-platform/host-runner` (BE-50). Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
 
 ## Engineering principles
 

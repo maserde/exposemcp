@@ -12,8 +12,11 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:${RUNNER_PORT:-7843}:7843"
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      RUNNER_PORT: "7843"
       # Optional: pair at the first start instead of with "relay pair".
       HUB_URL: ${HUB_URL:-}
       PAIRING_TOKEN: ${PAIRING_TOKEN:-}
@@ -28,6 +31,8 @@ services:
       # The Relay talks to the Launcher through the socket in this volume.
       - launcher-socket:/launcher:ro
     networks: [relay]
+    # Linux does not know this name by itself.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       launcher:
         condition: service_healthy
