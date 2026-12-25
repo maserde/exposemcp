@@ -17,6 +17,7 @@
 - All packages and `compose.yml` have the same version as the tag. Otherwise nothing is published.
 - There is no `latest` tag for the image.
 - No npm token is stored. GitHub proves its identity to npm (trusted publishing). npm needs an existing package for this, so the owner publishes the first version by hand.
+- The macOS tests on GitHub run for every change of `main`, but a release does not wait for them, because GitHub sometimes has no free macOS machine. Run `npm test` on a Mac before you create a tag.
 - Actions are pinned to a commit. Only the jobs that publish have write rights.
 - The npm package contains the built file, the README, the license, and the license texts of all libraries in the built file.
 

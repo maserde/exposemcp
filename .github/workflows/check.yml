@@ -11,11 +11,7 @@ permissions:
 
 jobs:
   check:
-    name: Check (${{ matrix.os }})
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,10 +22,8 @@ jobs:
           package-manager-cache: false
       - run: npm ci --ignore-scripts
       - run: npm run check
-        if: runner.os == 'Linux'
       - run: npm test
       - run: npm run build -w @exposemcp/relay
-        if: runner.os == 'Linux'
 
   image:
     runs-on: ubuntu-latest
