@@ -107,6 +107,8 @@ This plan says in which order we build. The decisions say what we build. If they
 
 ## Phase 5: host MCPs
 
+**Status:** Finished (2026-12-26). See [the result](2026-12-26-0043-phase-5-result.md).
+
 **Result:** JetBrains IDEs and `desktop-commander` work through the platform.
 
 | # | Task | Decisions |
