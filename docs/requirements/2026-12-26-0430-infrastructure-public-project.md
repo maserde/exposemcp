@@ -18,6 +18,8 @@
 **Rules:**
 - Nothing is published before the owner approves the exact step.
 - Before the first publication, the repository is checked for secrets and personal data.
+- Documents, code and commit messages never describe the owner's own machine, accounts or current setup: no real hostnames, open ports, installed security programs, or weaknesses. Write the general finding instead.
+- On 2026-12-26, such details were removed from ten older documents, and from the history before the first publication. No decision changed.
 
 ## Open items
 
