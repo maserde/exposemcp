@@ -29,6 +29,7 @@ export class Relay {
   readonly #logger: Logger;
   readonly #registry: McpRegistry;
   #approvals: Record<string, PrivateAddress[]> = {};
+  #approvalRead = 0;
   #pairing: Pairing | null = null;
   #hub: HubConnection | undefined;
 
@@ -37,7 +38,7 @@ export class Relay {
     this.#logger = options.logger;
     this.#registry = new McpRegistry(options.logger, () => this.#hub?.sendMcps(), {
       socketPath: options.launcherSocket,
-      allowedAddresses: (mcp) => this.#approvals[mcp] ?? [],
+      allowedAddresses: (mcp) => (Object.hasOwn(this.#approvals, mcp) ? (this.#approvals[mcp] ?? []) : []),
     });
   }
 
@@ -110,10 +111,15 @@ export class Relay {
   /** A broken file changes nothing, so no MCP gets an address that is not approved. */
   async #loadApprovals(): Promise<void> {
     const { approvalsFile } = this.#options;
+    const read = ++this.#approvalRead;
     try {
+      const { addresses } = await readApprovals(approvalsFile);
+      if (read !== this.#approvalRead) {
+        return;
+      }
       const before = this.#approvals;
-      this.#approvals = (await readApprovals(approvalsFile)).addresses;
-      for (const mcp of new Set([...Object.keys(before), ...Object.keys(this.#approvals)])) {
+      this.#approvals = addresses;
+      for (const mcp of new Set([...Object.keys(before), ...Object.keys(addresses)])) {
         if (!isDeepStrictEqual(before[mcp], this.#approvals[mcp])) {
           this.#logger.info(
             { event: 'approvals_changed', mcp, addresses: this.#approvals[mcp] ?? [] },

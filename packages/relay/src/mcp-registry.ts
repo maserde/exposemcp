@@ -1,14 +1,16 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CallError, type Launch, type McpSummary, type PrivateAddress, type ToolResult } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
-import type { McpEntry } from './config/parse-mcp-config.ts';
+import { urlAddressPolicy } from './approvals/address-approvals.ts';
+import type { McpEntry, McpUrlEntry } from './config/parse-mcp-config.ts';
 import type { ToolCall } from './hub-connection/hub-connection.ts';
 import type { McpSessionEntry } from './mcp/create-transport.ts';
 import { McpConnection } from './mcp/mcp-connection.ts';
 
-interface RunningMcp {
+interface RegisteredMcp {
   entry: McpEntry;
-  connection: McpConnection;
+  connection?: McpConnection;
+  approvalNeeded?: true;
 }
 
 interface Containers {
@@ -21,8 +23,9 @@ export class McpRegistry {
   readonly #logger: Logger;
   readonly #onChange: () => void;
   readonly #containers?: Containers;
-  readonly #running = new Map<string, RunningMcp>();
+  readonly #entries = new Map<string, RegisteredMcp>();
   readonly #stopping = new Map<string, Promise<void>>();
+  #closed = false;
 
   constructor(logger: Logger, onChange: () => void, containers?: Containers) {
     this.#logger = logger;
@@ -32,38 +35,83 @@ export class McpRegistry {
 
   /** Applies changed entries without replacing connections for unchanged entries. */
   apply(entries: McpEntry[]): void {
+    if (this.#closed) {
+      return;
+    }
     const wanted = new Map(entries.map((entry) => [entry.name, entry]));
-    for (const [name, { entry, connection }] of this.#running) {
+    for (const [name, { entry, connection }] of this.#entries) {
       if (isDeepStrictEqual(wanted.get(name), entry)) {
         continue;
       }
-      this.#running.delete(name);
-      this.#stop(connection);
+      this.#entries.delete(name);
+      if (connection) {
+        this.#stop(connection);
+      }
     }
-    for (const entry of entries) {
-      if (!this.#running.has(entry.name)) {
-        this.#start(entry);
+    for (const [name, entry] of wanted) {
+      if (!this.#entries.has(name)) {
+        const registered = { entry };
+        this.#entries.set(name, registered);
+        this.#start(registered, this.#sessionEntry(registered));
       }
     }
     this.#onChange();
   }
 
-  /** Rebuilds the launch from the current approvals without changing the entry. */
+  /** Rechecks URL approvals or rebuilds the container launch without changing the entry. */
   restart(mcp: string): void {
-    const running = this.#running.get(mcp);
-    if (!running) {
+    const registered = this.#entries.get(mcp);
+    if (!registered || this.#closed) {
       return;
     }
-    this.#running.delete(mcp);
-    this.#stop(running.connection);
-    this.#start(running.entry);
+    const sessionEntry = this.#sessionEntry(registered);
+    const { connection, entry } = registered;
+    if ('url' in entry && Boolean(connection) === Boolean(sessionEntry)) {
+      return;
+    }
+    if (connection) {
+      delete registered.connection;
+      this.#stop(connection);
+    }
+    this.#start(registered, sessionEntry);
     this.#onChange();
   }
 
-  /** Maps an entry to a connection or reports why the Relay cannot run it. */
-  #sessionEntry(entry: McpEntry): McpSessionEntry | undefined {
-    if ('url' in entry) {
+  /** Checks the exact destination before creating a URL session. */
+  #urlSession(entry: McpUrlEntry, registered: RegisteredMcp): McpUrlEntry | undefined {
+    const { name } = entry;
+    const url = new URL(entry.url);
+    const policy = urlAddressPolicy(url);
+    if (!policy) {
       return entry;
+    }
+    if ('reason' in policy) {
+      this.#logger.warn({ event: 'mcp_url_refused', mcp: name }, policy.reason);
+      return;
+    }
+    const { host, port } = policy.address;
+    const approvals = this.#containers?.allowedAddresses(name) ?? [];
+    if (!approvals.some((item) => item.host === host && item.port === port)) {
+      if (!registered.approvalNeeded) {
+        registered.approvalNeeded = true;
+        const address = `${host}:${port}`;
+        this.#logger.warn(
+          { event: 'mcp_approval_needed', mcp: name, address },
+          `"${name}" needs an approval. Run: docker compose exec relay relay approve ${name} ${address}`,
+        );
+      }
+      return;
+    }
+    delete registered.approvalNeeded;
+    url.hostname = host;
+    return { ...entry, url: url.href };
+  }
+
+  /** Maps an entry to a connection or reports why the Relay cannot run it. */
+  #sessionEntry(registered: RegisteredMcp): McpSessionEntry | undefined {
+    const { entry } = registered;
+    if ('url' in entry) {
+      return this.#urlSession(entry, registered);
     }
     const { name, args = [], env = {} } = entry;
     const context = { event: 'mcp_not_supported', mcp: name };
@@ -96,40 +144,47 @@ export class McpRegistry {
   }
 
   /** Starts after any prior connection for the same MCP finishes closing. */
-  #start(entry: McpEntry): void {
-    const sessionEntry = this.#sessionEntry(entry);
+  #start(registered: RegisteredMcp, sessionEntry: McpSessionEntry | undefined): void {
     if (!sessionEntry) {
       return;
     }
+    const { name } = sessionEntry;
     const connection = new McpConnection(sessionEntry, {
       logger: this.#logger,
-      startAfter: this.#stopping.get(entry.name),
+      startAfter: this.#stopping.get(name),
     });
+    registered.connection = connection;
     connection.onChange(() => {
-      if (this.#running.get(entry.name)?.connection === connection) {
+      if (!this.#closed && this.#entries.get(name)?.connection === connection) {
         this.#onChange();
       }
     });
-    this.#running.set(entry.name, { entry, connection });
   }
 
   mcps(): McpSummary[] {
-    return [...this.#running.values()].map(({ connection }) => connection.summary());
+    return [...this.#entries].map(
+      ([name, { connection }]) =>
+        connection?.summary() ?? { name, status: 'offline', protocolVersion: null, tools: [] },
+    );
   }
 
   async callTool({ mcp, tool, arguments: args, signal, onProgress }: ToolCall): Promise<ToolResult> {
-    const running = this.#running.get(mcp);
-    if (!running) {
+    const registered = this.#entries.get(mcp);
+    if (!registered) {
       throw new CallError('mcp_not_found', `This Relay has no MCP named "${mcp}".`);
     }
-    return running.connection.callTool(tool, args, { signal, onProgress });
+    if (!registered.connection) {
+      throw new CallError('mcp_unavailable', 'MCP connection is unavailable.');
+    }
+    return registered.connection.callTool(tool, args, { signal, onProgress });
   }
 
   /** Closes running and retired connections. */
   async close(): Promise<void> {
+    this.#closed = true;
     await Promise.all([
       ...this.#stopping.values(),
-      ...[...this.#running.values()].map(({ connection }) => connection.close()),
+      ...[...this.#entries.values()].map(({ connection }) => connection?.close()),
     ]);
   }
 

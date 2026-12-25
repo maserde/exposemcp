@@ -12,9 +12,10 @@ import { z } from 'zod';
 const dockerHost = 'host.docker.internal';
 const addressFormat = 'Use host:port with an IPv4 address or host.docker.internal. DNS names and IPv6 are not allowed.';
 const portFormat = 'The port must be one integer from 1 to 65535.';
+const loopbackReason = 'Loopback addresses cannot be approved.';
 const blockedRanges = [
   ['0.0.0.0', 8, 'The 0.0.0.0/8 range is reserved and cannot be approved.'],
-  ['127.0.0.0', 8, 'Loopback addresses cannot be approved.'],
+  ['127.0.0.0', 8, loopbackReason],
   ['224.0.0.0', 4, 'Multicast addresses cannot be approved.'],
   ['169.254.0.0', 16, 'Link-local addresses, including cloud metadata, cannot be approved.'],
 ] as const;
@@ -29,17 +30,42 @@ privateRanges.addSubnet('172.16.0.0', 12);
 privateRanges.addSubnet('192.168.0.0', 16);
 privateRanges.addSubnet('100.64.0.0', 10);
 
+/** Return the reason a host cannot be reached, independent of approvals. */
+function refusedReason(host: string): string | undefined {
+  return blocked.find(({ range }) => range.check(host))?.reason;
+}
+
+/** Check whether this host can be approved. */
+function needsApproval(host: string): boolean {
+  return host === dockerHost || privateRanges.check(host);
+}
+
 /** Explain why a syntactically valid host cannot be an exception. */
 function blockedReason(host: string): string | undefined {
-  if (host === dockerHost) {
-    return undefined;
+  return (
+    refusedReason(host) ??
+    (needsApproval(host)
+      ? undefined
+      : 'A public address does not need approval. Only private addresses can be approved.')
+  );
+}
+
+/** Classify a normalized HTTP(S) URL without resolving DNS names. */
+export function urlAddressPolicy(url: URL): { address: PrivateAddress } | { reason: string } | undefined {
+  const host = url.hostname.replace(/\.$/, '');
+  if (host.startsWith('[')) {
+    return { reason: 'IPv6 addresses are not supported for MCP URLs.' };
   }
-  const rule = blocked.find(({ range }) => range.check(host));
-  if (rule) {
-    return rule.reason;
+  const reason = refusedReason(host);
+  if (host === 'localhost' || reason === loopbackReason) {
+    return { reason: '"localhost" is the Relay container itself. Use host.docker.internal for this machine.' };
   }
-  if (!privateRanges.check(host)) {
-    return 'A public address does not need approval. Only private addresses can be approved.';
+  if (reason) {
+    return { reason };
+  }
+  if (needsApproval(host)) {
+    const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
+    return port === 0 ? { reason: portFormat } : { address: { host, port } };
   }
   return undefined;
 }

@@ -35,3 +35,11 @@ test('host.docker.internal is resolved separately while Host remains localhost a
   assert.deepEqual(lookedUp, ['host.docker.internal']);
   assert.equal(host, `localhost:${address.port}`);
 });
+
+test('refuses a redirect to another port, also from http to https on the same host', async (t) => {
+  const http = mcpHttp(new URL('http://host.docker.internal/mcp'), new AbortController().signal);
+  t.after(() => http.close());
+  for (const url of ['https://localhost/mcp', 'http://localhost:81/mcp', 'http://example.com/mcp']) {
+    await assert.rejects(async () => http.fetch(url), /The MCP redirects to/);
+  }
+});

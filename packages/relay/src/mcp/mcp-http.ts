@@ -63,6 +63,11 @@ export function mcpHttp(url: URL, connectionSignal: AbortSignal, lookupAddress: 
   return {
     url: endpoint,
     async fetch(input, init) {
+      // The owner approves one exact address (BE-17). The SDK would follow a redirect from port 80 to port 443.
+      const { origin } = new URL(input);
+      if (origin !== endpoint.origin) {
+        throw new Error(`The MCP redirects to ${origin}. Use this address in mcp.json if it is correct.`);
+      }
       const signal = init?.signal ? AbortSignal.any([init.signal, connectionSignal]) : connectionSignal;
       const raw = await fetch(input, { ...init, signal, dispatcher: agent } as RequestInit);
       // The SDK uses Fetch methods common to both Response types, not the Node iterator disposal type.
