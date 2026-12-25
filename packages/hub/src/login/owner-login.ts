@@ -38,12 +38,12 @@ export class OwnerLogin {
 
   /** Returns the address of the login page, and a cookie that connects the answer to this browser. */
   async start(): Promise<{ url: string; attemptCookie: string }> {
-    const { publicUrl, ownerEmail } = await this.#settings();
+    const { publicUrl } = await this.#settings();
     const sdk = await this.#options.workos.sdk();
+    // No login hint: everybody can open this address, so it must not show the email of the owner.
     const { url, state, codeVerifier } = await sdk.userManagement.getAuthorizationUrlWithPKCE({
       provider: 'GoogleOAuth',
       redirectUri: publicUrl + CALLBACK_PATH,
-      loginHint: ownerEmail,
     });
     return {
       url,

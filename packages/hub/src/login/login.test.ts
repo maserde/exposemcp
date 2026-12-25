@@ -29,6 +29,7 @@ test('the owner logs in with Google, uses the API and logs out', async (t) => {
   assert.equal(target.searchParams.get('provider'), 'GoogleOAuth');
   assert.equal(target.searchParams.get('redirect_uri'), `${url}/auth/callback`);
   assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
+  assert.doesNotMatch(decodeURIComponent(target.href), /owner@example\.com/i);
   assert.equal(finished.status, 302);
   const session = finished.cookies.find(({ name }) => name === '__Host-hub_session') as Record<string, unknown>;
   assert.deepEqual([session.httpOnly, session.secure, session.sameSite, session.path], [true, true, 'Lax', '/']);
