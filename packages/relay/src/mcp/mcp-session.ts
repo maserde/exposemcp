@@ -60,7 +60,7 @@ export class McpSession {
     const { http, transport } = createTransport(entry, this.#end.signal, (line) => options.onLog?.(line));
     this.#http = http;
     this.#client = new Client(
-      { name: 'relay', version: '0.1.0' },
+      { name: 'relay', version: '0.1.1' },
       {
         versionNegotiation: { mode: 'auto', ...(!http && { probe: { timeoutMs: STDIO_PROBE_TIMEOUT_MS } }) },
         inputRequired: { autoFulfill: false },

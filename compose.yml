@@ -3,7 +3,7 @@ name: exposemcp
 
 services:
   hub:
-    image: &hub-image ghcr.io/maserde/exposemcp-hub:0.1.0
+    image: &hub-image ghcr.io/maserde/exposemcp-hub:0.1.1
     build: .
     init: true
     restart: unless-stopped
