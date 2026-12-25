@@ -202,6 +202,17 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       assert.deepEqual(await credentials.findGrant('user_1', 'client_1'), grant);
       await credentials.update(grant.id, { status: 'active' });
       assert.equal(await credentials.countPending(), 0);
+
+      const admit = () => credentials.admit(grant.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true });
+      await Promise.all([admit(), admit()]);
+      const [remembered] = await credentials.listRemembered('user_1');
+      assert.deepEqual([remembered!.id, remembered!.access.length], [grant.id, 1]);
+      await credentials.addRegistration(grant.id, 'user_1', 'client_2');
+      await credentials.addRegistration(grant.id, 'user_1', 'client_2');
+      assert.equal((await credentials.findGrant('user_1', 'client_2'))!.id, grant.id);
+      assert.equal(await credentials.findGrant('user_2', 'client_2'), null);
+      await credentials.update(grant.id, { status: 'revoked' });
+      assert.equal(await admit(), null);
       await relays.delete('relay-6');
       assert.equal((await credentials.findById(grant.id))!.requestedMcpId, null);
     });

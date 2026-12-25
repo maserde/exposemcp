@@ -199,6 +199,39 @@ export class CredentialRepository {
     });
   }
 
+  /** Adds one MCP and keeps all other access. Returns null when the grant was blocked or removed in the meantime. */
+  async admit(
+    id: string,
+    { mcpId, toolIds, rememberApp }: { mcpId: string; toolIds: string[]; rememberApp: boolean },
+  ): Promise<Credential | null> {
+    return this.#db.transaction().execute(async (db) => {
+      const row = await db
+        .updateTable('credentials')
+        .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
+        .where('id', '=', id)
+        .where('status', '!=', 'revoked')
+        .returningAll()
+        .executeTakeFirst();
+      if (!row) {
+        return null;
+      }
+      // Several requests of the same app can arrive at the same time.
+      await db
+        .insertInto('credential_mcps')
+        .values({ credential_id: id, mcp_id: mcpId, include_future_tools: 0 })
+        .onConflict((conflict) => conflict.columns(['credential_id', 'mcp_id']).doNothing())
+        .execute();
+      for (const toolId of toolIds) {
+        await db
+          .insertInto('credential_tools')
+          .values({ credential_id: id, tool_id: toolId })
+          .onConflict((conflict) => conflict.columns(['credential_id', 'tool_id']).doNothing())
+          .execute();
+      }
+      return this.#toCredential(db, row);
+    });
+  }
+
   async delete(id: string): Promise<boolean> {
     return (
       (await this.#db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined

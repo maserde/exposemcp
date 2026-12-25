@@ -11,8 +11,16 @@ interface Credential {
   expiresAt: string | null;
   requestedMcpId: string | null;
   access: { mcpId: string }[];
+  createdAt: string;
 }
 
+interface ApprovalWindow {
+  expiresAt: string;
+  grantIds: string[];
+}
+
+const GRANTS = '/api/v1/oauth-grants';
+const WINDOW = '/api/v1/approval-window';
 const DAY_MS = 24 * 60 * 60_000;
 const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
 
@@ -36,6 +44,17 @@ async function readAccess(input: CommandInput, defaultMcpId: string | null = nul
       return { mcpId, includeFutureTools, toolIds: tool.map((name) => findOne(tools, 'tool', name).id) };
     }),
   );
+}
+
+/** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
+async function clientTable(input: CommandInput, clients: Credential[], empty: string): Promise<string> {
+  const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
+  const rows = clients.map(({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt }) => {
+    const mcpIds = status === 'pending' ? [requestedMcpId ?? ''] : access.map(({ mcpId }) => mcpId);
+    const mcps = mcpIds.map((mcpId) => names.get(mcpId) ?? 'removed MCP').join(',') || 'no MCP';
+    return [name, status, mcps, userEmail, createdAt, redirectUris.join(' ') || 'unknown address', id];
+  });
+  return table(rows, empty);
 }
 
 /** Both kinds of credentials have the same commands to change and remove them. */
@@ -103,27 +122,43 @@ export const credentialCommands: Record<string, Command> = {
   ...commonCommands('keys', '/api/v1/api-keys', 'API key'),
   'clients list': {
     usage: '',
-    help: 'Show the client apps that asked for access, with their user and redirect addresses',
-    run: async ({ api }) => {
-      const data = await api.list<Credential>('/api/v1/oauth-grants');
-      const rows = data.map(({ id, name, status, userEmail, redirectUris }) => [
-        name,
-        status,
-        userEmail,
-        redirectUris.join(' ') || 'unknown address',
-        id,
-      ]);
-      return { data, text: table(rows, 'No client app has asked for access yet.') };
+    help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
+    run: async (input) => {
+      const data = await input.api.list<Credential>(GRANTS);
+      return { data, text: await clientTable(input, data, 'No client app has asked for access yet.') };
+    },
+  },
+  'clients allow-new': {
+    usage: '[--mcp <mcp>]...',
+    help: 'For 10 minutes, apps that you log in to get access at once. Without --mcp, this works for every exposed MCP',
+    run: async (input) => {
+      const known = await listMcps(input);
+      const mcpIds = input.options.mcp?.map((ref) => findOne(known, 'MCP', ref).id) ?? null;
+      const data = await input.api.call<ApprovalWindow>('PUT', WINDOW, { mcpIds });
+      const text = `Open until ${data.expiresAt}, only for the account of the owner.
+Add your MCPs in the client apps now. Then run "hub clients stop-new" to close it and check the new apps.`;
+      return { data, text };
+    },
+  },
+  'clients stop-new': {
+    usage: '',
+    help: 'Stop allowing new apps, and show the ones that got access',
+    run: async (input) => {
+      const data = await input.api.call<ApprovalWindow>('GET', WINDOW);
+      await input.api.call('DELETE', WINDOW);
+      const admitted = (await input.api.list<Credential>(GRANTS)).filter(({ id }) => data.grantIds.includes(id));
+      const rows = await clientTable(input, admitted, 'No new app got access.');
+      return { data, text: `Closed. Block an app that you do not know with "hub clients revoke <id>".\n${rows}` };
     },
   },
   'clients approve': {
     usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')} [--remember-app]`,
     help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
     run: async (input) => {
-      const grants = await input.api.list<Credential>('/api/v1/oauth-grants');
+      const grants = await input.api.list<Credential>(GRANTS);
       const grant = findOne(grants, 'client', input.args[0]);
       const access = await readAccess(input, grant.requestedMcpId);
-      const data = await input.api.call<Credential>('PATCH', `/api/v1/oauth-grants/${grant.id}`, {
+      const data = await input.api.call<Credential>('PATCH', `${GRANTS}/${grant.id}`, {
         status: 'active',
         rememberApp: input.options['remember-app'] ?? false,
         access,
@@ -131,5 +166,5 @@ export const credentialCommands: Record<string, Command> = {
       return { data, text: `Approved "${grant.name}" for ${grant.userEmail}.` };
     },
   },
-  ...commonCommands('clients', '/api/v1/oauth-grants', 'client'),
+  ...commonCommands('clients', GRANTS, 'client'),
 };

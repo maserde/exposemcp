@@ -17,6 +17,7 @@ export async function startFakeWorkOs(t: TestContext) {
     online: true,
     /** The user that the next login returns. */
     user: owner,
+    users: [owner],
     accessTokenSeconds: 300,
     authTime: Math.floor(Date.now() / 1000),
     apps: [{ client_id: 'client_claude', name: 'Claude', redirect_uris: [{ uri: 'https://claude.ai/callback' }] }],
@@ -57,8 +58,9 @@ export async function startFakeWorkOs(t: TestContext) {
     if (pathname === '/user_management/users') {
       return send(response, { object: 'list', data: [], list_metadata: {} });
     }
-    if (pathname === '/user_management/users/user_owner') {
-      return send(response, toUser(owner));
+    const user = state.users.find(({ id }) => pathname === `/user_management/users/${id}`);
+    if (user) {
+      return send(response, toUser(user));
     }
     if (pathname === '/connect/applications') {
       return send(response, { data: state.apps, list_metadata: { after: null } });

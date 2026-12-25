@@ -31,7 +31,7 @@ export interface AuditOwnerChange {
   /** Missing for commands that work without a running Hub. */
   requestId?: string;
   event: string;
-  actor: 'local_cli' | 'owner';
+  actor: 'local_cli' | 'owner' | 'approval_window';
   resourceId: string;
   /** Caller-selected metadata only, never tool results or raw request data. */
   details?: Record<string, unknown>;

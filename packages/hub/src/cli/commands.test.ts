@@ -43,10 +43,10 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
 
   const token = await workos.mcpToken(hostname);
   await mcp(hostname, token, 'tools/list');
-  const [name, status, user, address, id] = (await cli('clients list')).stdout.trim().split('\t');
+  const [name, status, wanted, user, , address, id] = (await cli('clients list')).stdout.trim().split('\t');
   assert.deepEqual(
-    [name, status, user, address],
-    ['Claude', 'pending', 'Owner@example.com', 'https://claude.ai/callback'],
+    [name, status, wanted, user, address],
+    ['Claude', 'pending', 'files', 'Owner@example.com', 'https://claude.ai/callback'],
   );
   assert.match((await cli(`clients approve ${id} --remember-app`)).stdout, /Approved "Claude"/);
   assert.equal(JSON.parse((await cli('clients list --json')).stdout)[0].rememberApp, true);
@@ -56,6 +56,18 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   await waitFor(async () => (await cli('tools pending')).stdout.startsWith('files\terase\tnew'));
   assert.match((await cli('tools review files')).stdout, /Marked 1 tools/);
   assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
+});
+
+test('opens a window for new clients, and shows who used it', async (t) => {
+  const { cli, connectRelay, expose, logIn, mcp, workos } = await setup(t);
+  await connectRelay('home', [online('files', ['read'])]);
+  const { hostname } = await expose('files');
+  assert.match((await cli('clients allow-new')).stderr, /must log in to the Hub once/);
+  await logIn();
+  assert.match((await cli('clients allow-new --mcp files')).stdout, /^Open until 20/);
+  assert.equal((await mcp(hostname, await workos.mcpToken(hostname), 'tools/list')).status, 200);
+  assert.match((await cli('clients stop-new')).stdout, /revoke <id>"\.\nClaude\tactive\tfiles\tOwner@example\.com/);
+  assert.match((await cli('clients stop-new')).stderr, /There is no approval window/);
 });
 
 test('explains wrong input, and never takes a secret as an argument', async (t) => {

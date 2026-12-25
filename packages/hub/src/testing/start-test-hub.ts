@@ -90,6 +90,13 @@ export async function startTestHub(t: TestContext) {
     owner,
     /** Requests from the internet. */
     visitor,
+    /** The first login connects the account of the fake WorkOS to the Hub. */
+    logIn: async () => {
+      const started = await visitor('GET', '/auth/login');
+      const state = new URL(String(started.headers.location)).searchParams.get('state');
+      const cookie = started.cookies.map(({ name, value }) => `${name}=${encodeURIComponent(value)}`).join('; ');
+      return visitor('GET', `/auth/callback?code=good&state=${state}`, { headers: { cookie } });
+    },
     /** Pairs and connects a Relay that offers these MCPs. */
     connectRelay: async (name: string, mcps: McpSummary[], callTool?: (call: ToolCall) => Promise<ToolResult>) => {
       const { id } = (await owner('POST', '/api/v1/relays', { body: { name } })).body;
