@@ -58,6 +58,19 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
 });
 
+test('shows when a client waits for an MCP without known tools', async (t) => {
+  const { cli, connectRelay, expose, mcp, workos } = await setup(t);
+  await connectRelay('home', [{ ...online('ide', []), status: 'offline' }]);
+  const { hostname } = await expose('ide');
+  await mcp(hostname, await workos.mcpToken(hostname), 'tools/list');
+  const list = async () => (await cli('clients list')).stdout.trim().split('\t');
+  const id = (await list()).at(-1);
+  assert.deepEqual((await list()).slice(1, 3), ['pending', 'ide (no tools)']);
+  assert.match((await cli(`clients approve ${id}`)).stderr, /"ide" has no known tools yet/);
+  assert.equal((await cli(`clients approve ${id} --future-tools`)).code, 0);
+  assert.deepEqual((await list()).slice(1, 3), ['active', 'ide']);
+});
+
 test('turns auto-approval on and off, and shows its state', async (t) => {
   const { cli, connectRelay, expose, logIn, mcp, workos } = await setup(t);
   await connectRelay('home', [online('files', ['read'])]);

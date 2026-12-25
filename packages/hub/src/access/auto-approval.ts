@@ -86,6 +86,14 @@ export class AutoApproval {
       return grant;
     }
     const { id, name, clientId, redirectUris } = grant;
+    // Only tools that are known now would be allowed, so the app would get access to nothing (BE-59).
+    if (toolIds.length === 0) {
+      logger.warn(
+        { event: 'client_not_admitted', requestId, credentialId: id, clientId, clientName: name, mcp: mcp.name },
+        'A client app must wait, because the MCP has no known tools yet',
+      );
+      return grant;
+    }
     const admitted = await credentials.admit(id, { mcpId: mcp.id, toolIds, rememberApp: canRemember(redirectUris) });
     if (!admitted) {
       return grant;

@@ -11,7 +11,7 @@ import type {
 } from './credential-repository.ts';
 import type { McpRepository } from './mcp-repository.ts';
 
-/** Without `toolIds`, all current tools of the MCP are allowed (BE-21). */
+/** Without `toolIds`, all current tools of the MCP are allowed (BE-21). There must be at least one (BE-59). */
 export interface AccessInput {
   mcpId: string;
   includeFutureTools: boolean;
@@ -113,13 +113,20 @@ export class CredentialService {
     }
     return Promise.all(
       access.map(async ({ mcpId, includeFutureTools, toolIds }) => {
-        if (!(await this.#options.mcps.findById(mcpId))) {
+        const mcp = await this.#options.mcps.findById(mcpId);
+        if (!mcp) {
           throw invalid('access', `There is no MCP with the ID "${mcpId}".`);
         }
         const known = (await this.#options.mcps.listTools(mcpId)).map(({ id }) => id);
         const unknown = toolIds?.find((id) => !known.includes(id));
         if (unknown) {
           throw invalid('access', `The MCP has no tool with the ID "${unknown}".`);
+        }
+        if (!toolIds && known.length === 0 && !includeFutureTools) {
+          throw invalid(
+            'access',
+            `The MCP "${mcp.name}" has no known tools yet. Wait until it is online, or also allow future tools.`,
+          );
         }
         return { mcpId, includeFutureTools, toolIds: [...new Set(toolIds ?? known)] };
       }),

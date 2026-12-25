@@ -10,7 +10,7 @@ interface Credential {
   keyHint: string | null;
   expiresAt: string | null;
   requestedMcpId: string | null;
-  access: { mcpId: string }[];
+  access: { mcpId: string; includeFutureTools: boolean; toolIds: string[] }[];
   createdAt: string;
 }
 
@@ -49,9 +49,20 @@ async function readAccess(input: CommandInput, defaultMcpId: string | null = nul
 /** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
 async function clientTable(input: CommandInput, clients: Credential[], empty: string): Promise<string> {
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
+  const withTools = new Set((await input.api.list<Tool>('/api/v1/tools')).map(({ mcpId }) => mcpId));
   const rows = clients.map(({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt }) => {
-    const mcpIds = status === 'pending' ? [requestedMcpId ?? ''] : access.map(({ mcpId }) => mcpId);
-    const mcps = mcpIds.map((mcpId) => names.get(mcpId) ?? 'removed MCP').join(',') || 'no MCP';
+    const wanted =
+      status === 'pending'
+        ? [{ mcpId: requestedMcpId ?? '', hasTools: withTools.has(requestedMcpId ?? '') }]
+        : access.map(({ mcpId, includeFutureTools, toolIds }) => ({
+            mcpId,
+            hasTools: includeFutureTools || toolIds.length > 0,
+          }));
+    const label = (mcpId: string, hasTools: boolean) => {
+      const mcp = names.get(mcpId);
+      return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
+    };
+    const mcps = wanted.map(({ mcpId, hasTools }) => label(mcpId, hasTools)).join(',') || 'no MCP';
     return [name, status, mcps, userEmail, createdAt, redirectUris.join(' ') || 'unknown address', id];
   });
   return table(rows, empty);
