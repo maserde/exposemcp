@@ -65,4 +65,4 @@ The owner must be able to see which client called which tool. Tool inputs can co
 | # | Item | Affects |
 |---|---|---|
 | 1 | **Closed by BE-24** ([2026-12-25-1821-backend-logged-inputs.md](2026-12-25-1821-backend-logged-inputs.md)). Original item: Decide how tool inputs are protected in log files and in Loki. Encrypted inputs cannot be searched in Grafana | BE-22, BE-23 |
-| 2 | Check how old a log line can be before Loki rejects it, because this limits sending logs later | BE-23 |
+| 2 | **Closed (2026-12-25)**, tested with Loki 3.6.0 and its default settings: 7 days, and about 1 hour behind the newest line of the same stream. Original item: Check how old a log line can be before Loki rejects it, because this limits sending logs later | BE-23 |

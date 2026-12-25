@@ -13,6 +13,7 @@ This plan says in which order we build. The decisions say what we build. If they
 - Every flow logs its start, result and failures with the `requestId` (BE-34, ENG-05).
 - Every flow has an automatic test for success and for at least one failure.
 - At the end, compare the result with the decisions and mark changes as superseded (see `AGENTS.md`).
+- Run `npm run format` and `npm run check` before every commit ([ENG-10](../requirements/2026-12-25-1956-engineering-formatter-and-linter.md)).
 - Before the next phase starts, inspect the code with WebStorm and clean it up ([ENG-09](../requirements/2026-12-25-1953-engineering-code-inspection.md)).
 - No real MCP is exposed before phase 2 is finished.
 
@@ -43,6 +44,8 @@ This plan says in which order we build. The decisions say what we build. If they
 - One `requestId` shows the whole path in the logs.
 
 ## Phase 2: login and access
+
+**Status:** Code finished (2026-12-25), tests with real accounts open. See [the result](2026-12-25-2020-phase-2-result.md).
 
 **Result:** only approved clients can use an MCP, and only the tools they are allowed to use.
 
@@ -138,7 +141,7 @@ This plan says in which order we build. The decisions say what we build. If they
 | Test | Phase |
 |---|---|
 | The Mac sleeps and wakes up, and a connection stays open for days | 2, with the first stable hostname |
-| How old a log line can be before Loki rejects it | 2 |
+| **Closed in phase 2.** How old a log line can be before Loki rejects it: 7 days, and about 1 hour behind the newest line of its stream | 2 |
 | Linux: guard, host runner, and containers that need the host's `127.0.0.1` | 5 |
 
 ## Confirmed with this plan
