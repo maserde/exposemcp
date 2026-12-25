@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { findLogsByRequestId, readSecret } from '@mcp-platform/shared';
+import { findLogsByRequestId, readSecret } from '@exposemcp/shared';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
 import { runRelay } from '../run-relay.ts';

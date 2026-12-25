@@ -71,7 +71,7 @@ test('a failure in the middle can be retried without duplicates', async (t) => {
   };
   const failed = await connect();
   assert.deepEqual([failed.status, failed.body.code], [502, 'public_address_incomplete']);
-  assert.match(failed.body.detail, /tunnel mcp-platform-.*Injected Cloudflare failure/);
+  assert.match(failed.body.detail, /tunnel exposemcp-.*Injected Cloudflare failure/);
   assert.deepEqual(records(), [], 'no DNS record without a tunnel');
   assert.equal((await connect()).status, 200);
   assert.equal(cloudflare.tunnels.length, 1);

@@ -1,4 +1,4 @@
-import { LogFollower } from '@mcp-platform/shared';
+import { LogFollower } from '@exposemcp/shared';
 import type { Encryption } from '../settings/encryption.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
 import type { LokiConfig } from './loki-push.ts';

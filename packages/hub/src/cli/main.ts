@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { findLogsByRequestId, type LogEntry } from '@mcp-platform/shared';
+import { findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
 import { DATA_DIR, hubPaths } from '../paths.ts';
 import { type Command, OPTIONS, required } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';

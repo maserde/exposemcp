@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@mcp-platform/shared';
+import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import pino from 'pino';
 import { createHub } from '../hub.ts';
 import { hubPaths } from '../paths.ts';

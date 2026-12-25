@@ -1,5 +1,5 @@
 import { mkdir, rm } from 'node:fs/promises';
-import { closeOnStop, createLogger } from '@mcp-platform/shared';
+import { closeOnStop, createLogger } from '@exposemcp/shared';
 import { createHub, DEFAULT_RETENTION } from './hub.ts';
 import { DATA_DIR, hubPaths, TUNNEL_DIR } from './paths.ts';
 

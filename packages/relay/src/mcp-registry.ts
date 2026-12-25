@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
+import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { McpEntry } from './config/parse-mcp-config.ts';
 import type { ToolCall } from './hub-connection/hub-connection.ts';

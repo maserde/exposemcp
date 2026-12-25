@@ -1,5 +1,5 @@
 import { mkdir } from 'node:fs/promises';
-import { closeOnStop, createLogger, startLogCleanup } from '@mcp-platform/shared';
+import { closeOnStop, createLogger, startLogCleanup } from '@exposemcp/shared';
 import { DATA_DIR, relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
 

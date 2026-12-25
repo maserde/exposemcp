@@ -1,4 +1,4 @@
-import type { LogEntry } from '@mcp-platform/shared';
+import type { LogEntry } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { formatAuditInputs, redactAuditJson } from './audit-json.ts';
 

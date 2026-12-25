@@ -1,4 +1,4 @@
-import type { McpSummary } from '@mcp-platform/shared';
+import type { McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import { HttpProblem } from '../http/problem.ts';

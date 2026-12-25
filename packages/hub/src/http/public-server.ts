@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
-import { MAX_MESSAGE_BYTES } from '@mcp-platform/shared';
+import { MAX_MESSAGE_BYTES } from '@exposemcp/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';

@@ -6,7 +6,7 @@ import {
   readPrivateFile,
   replacePrivateFile,
   signHubKeyChange,
-} from '@mcp-platform/shared';
+} from '@exposemcp/shared';
 import { z } from 'zod';
 
 const hubIdentitySchema = z.object({ keyPair: keyPairSchema, keyChanges: z.array(hubKeyChangeSchema) });

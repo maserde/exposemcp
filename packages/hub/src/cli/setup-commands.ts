@@ -1,4 +1,4 @@
-import { readSecret } from '@mcp-platform/shared';
+import { readSecret } from '@exposemcp/shared';
 import { z } from 'zod';
 import { httpsUrl } from '../http/schemas.ts';
 import { integrationSchemas } from '../settings/integrations.ts';

@@ -3,7 +3,7 @@ WORKDIR /app
 COPY . .
 
 # better-sqlite3 ships ready binaries, so no package needs to run an install script.
-RUN npm ci --omit=dev --ignore-scripts --workspace @mcp-platform/hub && rm -rf packages/relay packages/dummy-mcp node_modules/cloudflare/src \
+RUN npm ci --omit=dev --ignore-scripts --workspace @exposemcp/hub && rm -rf packages/relay packages/dummy-mcp node_modules/cloudflare/src \
   && find node_modules \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 
 # The image also has cloudflared, because the official cloudflared image cannot wait for the setup (INF-01).

@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { CallError } from '@mcp-platform/shared';
+import { CallError } from '@exposemcp/shared';
 import { Client } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { McpSession } from './mcp/mcp-session.ts';

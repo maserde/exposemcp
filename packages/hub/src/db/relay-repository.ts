@@ -1,4 +1,4 @@
-import { type PublicKey, publicKeySchema } from '@mcp-platform/shared';
+import { type PublicKey, publicKeySchema } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Database, RelayTable } from './database.ts';
 

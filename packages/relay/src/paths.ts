@@ -13,4 +13,4 @@ export function relayPaths(dataDir: string) {
 }
 export type RelayPaths = ReturnType<typeof relayPaths>;
 
-export const DATA_DIR = process.env.DATA_DIR ?? join(homedir(), '.mcp-relay');
+export const DATA_DIR = process.env.DATA_DIR ?? join(homedir(), '.exposemcp');

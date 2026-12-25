@@ -22,7 +22,7 @@ import {
   startHeartbeat,
   type ToolResult,
   verifyProof,
-} from '@mcp-platform/shared';
+} from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
 

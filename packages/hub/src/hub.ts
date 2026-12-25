@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import { appendLogLine, startLogCleanup } from '@mcp-platform/shared';
+import { appendLogLine, startLogCleanup } from '@exposemcp/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { AutoApproval } from './access/auto-approval.ts';
