@@ -52,7 +52,8 @@ These come from the comments in the current code. They were not tested again for
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test with a real Gemini account: two MCPs at the same time, login, an old session ID and a long call | BE-38, BE-39 |
+| 1 | **Partly closed (2026-12-25).** Passed with a real Gemini account: login, two MCPs at the same time, and tool calls to both. Still open: an old session ID and a long call. Original item: Test with a real Gemini account: two MCPs at the same time, login, an old session ID and a long call | BE-38, BE-39 |
+| 2 | **Closed (2026-12-25).** One WorkOS entry `https://mcp-*.<domain>/mcp` works for all MCP hostnames, tested in a staging environment | BE-39 |
 
 ## References
 
