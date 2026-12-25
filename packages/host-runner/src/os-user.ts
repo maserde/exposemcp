@@ -70,9 +70,16 @@ export async function createSeparateUser(): Promise<void> {
 }
 
 export async function deleteSeparateUser(): Promise<void> {
-  if (!(await findUser(SEPARATE_USER))) {
+  const user = await findUser(SEPARATE_USER);
+  if (!user) {
     return;
   }
+  // A program that left its process group is still running, and Linux does not delete a user with running programs.
+  await exec('/usr/bin/pkill', ['-KILL', '-U', String(user.uid)]).catch((error: { code?: unknown }) => {
+    if (error.code !== 1) {
+      throw error;
+    }
+  });
   if (isMac) {
     await dscl('-delete', `/Users/${SEPARATE_USER}`);
     await dscl('-delete', `/Groups/${SEPARATE_USER}`);
