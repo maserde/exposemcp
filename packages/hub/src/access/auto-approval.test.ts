@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import pino from 'pino';
 import { createHub } from '../hub.ts';
 import { setUpHub } from '../setup/set-up-hub.ts';
-import { online, startTestHub } from '../testing/start-test-hub.ts';
+import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 
 const PATH = '/api/v1/auto-approval';
 
@@ -57,6 +57,20 @@ test('warns about an app that needs approval only when it really waits', async (
   await connect(files, { client_id: 'later' });
   assert.equal(waiting().length, 1, 'only once for each app');
   assert.ok(waiting()[0]!.requestId);
+});
+
+test('does not let an app in while the MCP has no known tools', async (t) => {
+  const { connectRelay, expose, connect, grants, owner, events } = await setup(t);
+  const relay = await connectRelay('office', [{ ...online('ide', []), status: 'offline' }]);
+  const ide = await expose('ide');
+  await owner('PUT', PATH, { body: {} });
+  assert.equal((await connect(ide)).code, 'client_not_approved');
+  assert.equal((await grants())[0].status, 'pending');
+  assert.ok(events.some(({ event, requestId }) => event === 'client_not_admitted' && requestId));
+
+  relay.report([online('ide', ['open'])]);
+  await waitFor(async () => (await owner('GET', `/api/v1/mcps/${ide.id}/tools`)).body.items.length === 1);
+  assert.equal((await connect(ide)).result.tools.length, 1, 'it works after connecting again');
 });
 
 test('keeps other users, other MCPs and blocked apps out', async (t) => {
