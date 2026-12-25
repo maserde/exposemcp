@@ -1,5 +1,6 @@
 import Sqlite from 'better-sqlite3';
 import { type Generated, Kysely, SqliteDialect } from 'kysely';
+import type { ExternalResourceType } from '../external-resources/external-resource.ts';
 
 export interface RelayTable {
   id: string;
@@ -87,6 +88,14 @@ export interface CredentialToolTable {
   tool_id: string;
 }
 
+/** What the Hub created at Cloudflare and WorkOS (BE-18). */
+export interface ExternalResourceTable {
+  type: ExternalResourceType;
+  name: string;
+  external_id: string | null;
+  created_at: string;
+}
+
 export interface Database {
   relays: RelayTable;
   pairing_tokens: PairingTokenTable;
@@ -97,6 +106,7 @@ export interface Database {
   credential_clients: CredentialClientTable;
   credential_mcps: CredentialMcpTable;
   credential_tools: CredentialToolTable;
+  external_resources: ExternalResourceTable;
 }
 
 /** Opens SQLite with foreign-key checks and WAL for persistent files. */

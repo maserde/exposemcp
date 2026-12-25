@@ -21,11 +21,15 @@ export async function startFakeWorkOs(t: TestContext) {
     accessTokenSeconds: 300,
     authTime: Math.floor(Date.now() / 1000),
     apps: [{ client_id: 'client_claude', name: 'Claude', redirect_uris: [{ uri: 'https://claude.ai/callback' }] }],
+    oauthResources: [] as FakeResource[],
+    redirectUris: [] as FakeResource[],
+    pageSize: 10,
+    failNext: null as { path: string; status: number } | null,
     requests: [] as { path: string; body: Record<string, unknown> }[],
   };
 
   const server = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url!, origin);
+    const { pathname, searchParams } = new URL(request.url!, origin);
     let text = '';
     for await (const part of request) {
       text += part;
@@ -65,6 +69,39 @@ export async function startFakeWorkOs(t: TestContext) {
     if (pathname === '/connect/applications') {
       return send(response, { data: state.apps, list_metadata: { after: null } });
     }
+    const [, scope, collection, id, extra] = pathname.split('/');
+    if (scope === 'user_management' && extra === undefined) {
+      const path = `${request.method} ${pathname}`;
+      if (state.failNext?.path === path) {
+        const { status } = state.failNext;
+        state.failNext = null;
+        return send(response, { message: 'Forced failure' }, status);
+      }
+      if (collection === 'authkit_oauth_resources') {
+        return serveResources(
+          response,
+          request.method,
+          id,
+          body,
+          searchParams,
+          state.pageSize,
+          state.oauthResources,
+          'authkit_oauth_resource',
+        );
+      }
+      if (collection === 'redirect_uris') {
+        return serveResources(
+          response,
+          request.method,
+          id,
+          body,
+          searchParams,
+          state.pageSize,
+          state.redirectUris,
+          'redirect_uri',
+        );
+      }
+    }
     send(response, { message: 'Not found' }, 404);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -91,6 +128,74 @@ export async function startFakeWorkOs(t: TestContext) {
     mcpToken: (hostname: string, claims: JWTPayload = {}, seconds = 300) =>
       sign({ aud: `https://${hostname}/mcp`, sub: 'user_owner', client_id: 'client_claude', ...claims }, seconds),
   };
+}
+
+interface FakeResource {
+  id: string;
+  uri: string;
+  object: string;
+  default: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Serves the resource API shape shared by both WorkOS collections. */
+function serveResources(
+  response: ServerResponse,
+  method: string | undefined,
+  id: string | undefined,
+  body: Record<string, unknown>,
+  query: URLSearchParams,
+  pageSize: number,
+  resources: FakeResource[],
+  object: 'authkit_oauth_resource' | 'redirect_uri',
+): void {
+  if (method === 'GET' && id === undefined) {
+    const after = query.get('after');
+    const start = after === null ? 0 : resources.findIndex((entry) => entry.id === after) + 1;
+    if (after !== null && start === 0) {
+      send(response, { message: 'Unknown cursor' }, 400);
+      return;
+    }
+    const data = resources.slice(start, start + pageSize);
+    send(response, {
+      object: 'list',
+      data,
+      list_metadata: {
+        before: data[0]?.id ?? null,
+        after: start + data.length < resources.length ? data.at(-1)?.id : null,
+      },
+    });
+    return;
+  }
+  if (method === 'POST' && id === undefined) {
+    const { uri } = body;
+    if (typeof uri !== 'string' || resources.some((entry) => entry.uri === uri)) {
+      send(response, { message: 'Invalid or duplicate URI' }, 422);
+      return;
+    }
+    const timestamp = new Date().toISOString();
+    const entry = {
+      object,
+      id: `${object}_${crypto.randomUUID()}`,
+      uri,
+      default: false,
+      created_at: timestamp,
+      updated_at: timestamp,
+    };
+    resources.push(entry);
+    send(response, entry, 201);
+    return;
+  }
+  if (method === 'DELETE' && id !== undefined) {
+    const index = resources.findIndex((entry) => entry.id === id);
+    if (index !== -1) {
+      resources.splice(index, 1);
+      response.writeHead(204).end();
+      return;
+    }
+  }
+  send(response, { message: 'Not found' }, 404);
 }
 
 function toUser(user: { id: string; email: string; email_verified: boolean }) {

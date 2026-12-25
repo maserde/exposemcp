@@ -10,6 +10,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { CredentialRepository } from '../access/credential-repository.ts';
 import { McpRepository } from '../access/mcp-repository.ts';
+import { ExternalResourceRepository } from '../external-resources/external-resource-repository.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
@@ -30,6 +31,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     let settings: SettingsRepository;
     let mcps: McpRepository;
     let credentials: CredentialRepository;
+    let external: ExternalResourceRepository;
     let created = false;
 
     after(async () => {
@@ -64,6 +66,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       settings = new SettingsRepository(scoped);
       mcps = new McpRepository(scoped);
       credentials = new CredentialRepository(scoped);
+      external = new ExternalResourceRepository(scoped);
       await migrateToLatest(db, schema);
     });
 
@@ -182,6 +185,15 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await relays.delete('relay-5');
       assert.deepEqual((await credentials.findById(normal.id))!.access, []);
       assert.deepEqual(await mcps.listTools(), []);
+    });
+
+    test('saves what the Hub created outside', async () => {
+      const record = { type: 'dns_record', name: 'mcp-files.example.com' } as const;
+      await external.save({ ...record, externalId: null });
+      await external.save({ ...record, externalId: 'dns_1' });
+      assert.deepEqual(await external.list(), [{ ...record, externalId: 'dns_1' }]);
+      await external.delete(record);
+      assert.deepEqual(await external.list(), []);
     });
 
     test('keeps one grant for each user and client app', async () => {

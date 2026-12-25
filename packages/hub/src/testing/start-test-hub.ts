@@ -36,7 +36,7 @@ interface Inject {
 }
 
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
-export async function startTestHub(t: TestContext) {
+export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudflareUrl?: string } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
   await mkdir(paths.logs);
@@ -46,7 +46,7 @@ export async function startTestHub(t: TestContext) {
     { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
     { write: (line: string) => void events.push(JSON.parse(line)) },
   );
-  const hub = await createHub({ paths, logger, workosApi: workos.api });
+  const hub = await createHub({ paths, logger, workosApi: workos.api, ...(cloudflareUrl && { cloudflareUrl }) });
   const relays: HubConnection[] = [];
   t.after(async () => {
     for (const relay of relays) {

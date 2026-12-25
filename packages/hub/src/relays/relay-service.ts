@@ -3,6 +3,7 @@ import { HUB_IDENTITY, type PublicKey, verifyProof } from '@mcp-platform/shared'
 import type { Logger } from 'pino';
 import type { PairingTokenRepository } from '../db/pairing-token-repository.ts';
 import type { Relay, RelayRepository } from '../db/relay-repository.ts';
+import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import { HttpProblem } from '../http/problem.ts';
 import type { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { RelayConnections } from './relay-connections.ts';
@@ -14,6 +15,7 @@ export interface RelayServiceOptions {
   pairingTokens: PairingTokenRepository;
   connections: RelayConnections;
   identity: HubIdentityStore;
+  addresses: PublicAddresses;
   logger: Logger;
 }
 
@@ -108,6 +110,7 @@ export class RelayService {
     }
     connections.disconnect(relayId);
     logger.info({ event: 'relay_unpaired', relayId }, 'Unpaired a Relay');
+    await this.#options.addresses.updateOrFail(null);
   }
 
   async rotateHubKey(): Promise<void> {

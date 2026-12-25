@@ -13,6 +13,8 @@ import { openDatabase } from './db/database.ts';
 import { migrateToLatest } from './db/migrate.ts';
 import { PairingTokenRepository } from './db/pairing-token-repository.ts';
 import { RelayRepository } from './db/relay-repository.ts';
+import { ExternalResourceRepository } from './external-resources/external-resource-repository.ts';
+import { PublicAddresses } from './external-resources/public-addresses.ts';
 import { registerLocalOwnerServer } from './http/owner-routes.ts';
 import { createPublicServer } from './http/public-server.ts';
 import { createRestApp } from './http/rest-app.ts';
@@ -44,6 +46,8 @@ export interface HubOptions {
   retention?: AuditRetention;
   /** Another address of the WorkOS API. Only used in tests. */
   workosApi?: WorkOsApi;
+  /** Another address of the Cloudflare API. Only used in tests. */
+  cloudflareUrl?: string;
 }
 
 export interface Hub {
@@ -54,7 +58,7 @@ export interface Hub {
 }
 
 export async function createHub(options: HubOptions): Promise<Hub> {
-  const { paths, logger, retention = DEFAULT_RETENTION, workosApi } = options;
+  const { paths, logger, retention = DEFAULT_RETENTION, workosApi, cloudflareUrl } = options;
   const db = openDatabase(paths.database);
   await migrateToLatest(db);
   const relays = new RelayRepository(db);
@@ -79,7 +83,18 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     onMcps: (relayId, summaries) => mcpService.saveReported(relayId, summaries),
     logger,
   });
-  const mcpService = new McpService({ mcps, connections, hubSettings, logger });
+  const addresses = new PublicAddresses({
+    saved: new ExternalResourceRepository(db),
+    settings,
+    hubSettings,
+    integrations,
+    mcps,
+    workos,
+    tunnelTokenFile: paths.tunnelToken,
+    logger,
+    cloudflareUrl,
+  });
+  const mcpService = new McpService({ mcps, connections, hubSettings, addresses, logger });
   const logDelivery = new LogDelivery({
     dir: paths.logs,
     checkpointFile: paths.lokiCheckpoint,
@@ -93,12 +108,14 @@ export async function createHub(options: HubOptions): Promise<Hub> {
       pairingTokens: new PairingTokenRepository(db),
       connections,
       identity,
+      addresses,
       logger,
     }),
     mcpService,
     credentialService: new CredentialService({ credentials, mcps, logger }),
     approvalWindow,
-    integrationService: new IntegrationService({ integrations, workos, logDelivery, logger }),
+    integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
+    addresses,
     audit,
   };
 

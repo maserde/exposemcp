@@ -1,15 +1,21 @@
 import { readSecret } from '@mcp-platform/shared';
 import { z } from 'zod';
 import { httpsUrl } from '../http/schemas.ts';
-import { CALLBACK_PATH } from '../login/owner-login.ts';
 import { integrationSchemas } from '../settings/integrations.ts';
 import { replaceEncryptionKey, setUpHub } from '../setup/set-up-hub.ts';
-import { type Command, required, table } from './command.ts';
+import { type Command, type CommandInput, required, table } from './command.ts';
 
 interface Integration {
   name: string;
   configured: boolean;
   settings: Record<string, string | null> | null;
+}
+
+interface PublicAddress {
+  type: string;
+  name: string;
+  status: string;
+  error: string | null;
 }
 
 const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email(), workos: integrationSchemas.workos });
@@ -26,13 +32,46 @@ function checklist(publicUrl: string, ownerEmail: string): string {
   const domain = new URL(publicUrl).hostname.split('.').slice(1).join('.');
   return `Saved. The Hub uses the new settings at once. Now do this in the WorkOS dashboard:
 
-  1. Redirects: add ${publicUrl}${CALLBACK_PATH}
-  2. Authentication: turn on Google
-  3. Connect, Configuration: turn on "Client ID Metadata Document" and "Dynamic Client Registration"
-  4. Connect, Configuration, Resource Indicators: add https://mcp-*.${domain}/mcp
+  1. Authentication: turn on Google
+  2. Connect, Configuration: turn on "Client ID Metadata Document" and "Dynamic Client Registration"
+
+Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addresses itself:
+
+  3. Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for ${domain}:
+     Account, Cloudflare Tunnel, Edit
+     Zone, DNS, Edit
+     Zone, Zone, Read
+  4. Run "hub integrations set cloudflare" and enter the token
 
 Then log in at ${publicUrl}/auth/login as ${ownerEmail}. The first login connects this account to the Hub.`;
 }
+
+async function readIntegration(name: 'workos' | 'cloudflare' | 'loki', options: CommandInput['options']) {
+  switch (name) {
+    case 'workos':
+      return {
+        clientId: options['client-id'],
+        authkitUrl: options['authkit-url'],
+        apiKey: await readSecret('WorkOS API key (hidden): '),
+      };
+    case 'cloudflare':
+      return { apiToken: await readSecret('Cloudflare API token (hidden): ') };
+    case 'loki':
+      return {
+        url: options.url,
+        username: options.username ?? null,
+        tenantId: options.tenant ?? null,
+        password: options.username ? await readSecret('Loki password (hidden): ') : null,
+      };
+  }
+}
+
+const ADDRESSES = '/api/v1/public-addresses';
+const addressTable = (addresses: PublicAddress[]) =>
+  table(
+    addresses.map(({ type, name, status, error }) => [type, name, status, error ?? '']),
+    'The Hub manages no public address yet.',
+  );
 
 export const setupCommands: Record<string, Command> = {
   setup: {
@@ -77,32 +116,36 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'integrations set': {
-    usage: 'workos --client-id <id> --authkit-url <address> | loki --url <address> [--username <name>] [--tenant <id>]',
+    usage:
+      'workos --client-id <id> --authkit-url <address> | cloudflare | loki --url <address> [--username <name>] [--tenant <id>]',
     help: 'Test and save an integration. It asks for its secret',
     run: async ({ args: [name], options, api }) => {
-      if (name !== 'workos' && name !== 'loki') {
-        throw new Error('Add "workos" or "loki".');
+      if (name !== 'workos' && name !== 'cloudflare' && name !== 'loki') {
+        throw new Error('Add "workos", "cloudflare" or "loki".');
       }
-      const body =
-        name === 'workos'
-          ? {
-              clientId: options['client-id'],
-              authkitUrl: options['authkit-url'],
-              apiKey: await readSecret('WorkOS API key (hidden): '),
-            }
-          : {
-              url: options.url,
-              username: options.username ?? null,
-              tenantId: options.tenant ?? null,
-              password: options.username ? await readSecret('Loki password (hidden): ') : null,
-            };
-      const data = await api.call('PUT', `/api/v1/integrations/${name}`, body);
+      const data = await api.call('PUT', `/api/v1/integrations/${name}`, await readIntegration(name, options));
       return { data, text: `Tested and saved "${name}".` };
     },
   },
+  'addresses list': {
+    usage: '',
+    help: 'Compare the tunnel, DNS records and WorkOS addresses with what the Hub needs',
+    run: async ({ api }) => {
+      const data = await api.list<PublicAddress>(ADDRESSES);
+      return { data, text: addressTable(data) };
+    },
+  },
+  'addresses repair': {
+    usage: '',
+    help: 'Finish failed steps, and restore what was changed or deleted outside of the Hub',
+    run: async ({ api }) => {
+      const { items } = await api.call<{ items: PublicAddress[] }>('POST', `${ADDRESSES}/repairs`);
+      return { data: items, text: addressTable(items) };
+    },
+  },
   'integrations remove': {
-    usage: 'workos|loki',
-    help: 'Delete the settings of an integration',
+    usage: 'workos|cloudflare|loki',
+    help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS addresses stay',
     run: async ({ args: [name], api }) => {
       await api.call('DELETE', `/api/v1/integrations/${required(name, 'the name of the integration')}`);
       return { data: { name }, text: `Removed "${name}".` };

@@ -1,0 +1,130 @@
+import type { Logger } from 'pino';
+import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
+import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
+
+/**
+ * - `ok`: the Hub created it, and it is as it should be.
+ * - `external`: the owner or somebody else created it, and it already does what the Hub needs.
+ * - `conflict`: something else uses this name.
+ * - `changed`, `missing`: the Hub created it, but somebody changed or deleted it outside of the Hub.
+ * - `not_created`: a step is still open or failed.
+ */
+export type ResourceStatus = 'ok' | 'external' | 'conflict' | 'changed' | 'missing' | 'not_created';
+
+export interface WantedResource {
+  type: ExternalResourceType;
+  name: string;
+  api: ExternalResources;
+}
+
+/**
+ * Creates and deletes resources at Cloudflare and WorkOS, and only its own ones (BE-18).
+ *
+ * The name is saved before the request, and the ID after it. So a retry recognizes a resource whose answer got lost,
+ * and does not create it twice.
+ */
+export class ResourceKeeper {
+  readonly #saved: ExternalResourceRepository;
+  readonly #logger: Logger;
+
+  constructor(saved: ExternalResourceRepository, logger: Logger) {
+    this.#saved = saved;
+    this.#logger = logger;
+  }
+
+  /** Only reads. */
+  async check(wanted: WantedResource): Promise<{ status: ResourceStatus; id: string | null }> {
+    const { type, name, api } = wanted;
+    const [saved, found] = [await this.#find(type, name), await api.find(name)];
+    if (!saved?.externalId) {
+      if (!found) {
+        return { status: 'not_created', id: null };
+      }
+      // Without a match, the tunnel is ours but not finished: its name is random and was saved before.
+      const unfinished = saved && (type === 'tunnel' || (found.matches && found.name === name));
+      return { status: unfinished ? 'not_created' : found.matches ? 'external' : 'conflict', id: found.id };
+    }
+    if (!found) {
+      return { status: 'missing', id: null };
+    }
+    const isOurs = found.id === saved.externalId && found.matches;
+    return { status: isOurs ? 'ok' : 'changed', id: found.id };
+  }
+
+  /** Creates what is missing. With `repair`, it also restores what somebody changed or deleted outside of the Hub. */
+  async ensure(
+    wanted: WantedResource,
+    { repair }: { repair: boolean },
+  ): Promise<{ status: ResourceStatus; id: string | null }> {
+    const { type, name, api } = wanted;
+    const current = await this.check(wanted);
+    const saved = await this.#find(type, name);
+    if (current.status === 'not_created') {
+      if (!current.id) {
+        return this.#create(wanted);
+      }
+      await api.restore?.(current.id);
+      return this.#finish(wanted, current.id);
+    }
+    if (!repair || (current.status !== 'missing' && current.status !== 'changed')) {
+      return current;
+    }
+    // Our own one still exists, but with other values. Everything else with this name belongs to somebody else.
+    if (current.id && current.id === saved!.externalId) {
+      if (api.restore) {
+        await api.restore(current.id);
+        return { status: 'ok', id: current.id };
+      }
+      await api.delete(current.id);
+    }
+    await this.#saved.delete(wanted);
+    return this.ensure(wanted, { repair: false });
+  }
+
+  async remove({ type, name, api }: WantedResource): Promise<void> {
+    const saved = await this.#find(type, name);
+    if (!saved) {
+      return;
+    }
+    let id = saved.externalId;
+    if (!id) {
+      // The answer to the last request got lost, so it is not known if the resource exists.
+      const found = await api.find(name);
+      id = found?.matches && found.name === name ? found.id : null;
+    }
+    if (id) {
+      await api.delete(id);
+    }
+    await this.#saved.delete(saved);
+    this.#logger.info({ event: 'external_resource_deleted', type, name, externalId: id }, 'Deleted a resource');
+  }
+
+  async #create(wanted: WantedResource) {
+    const { type, name, api } = wanted;
+    await this.#saved.save({ type, name, externalId: null });
+    try {
+      return await this.#finish(wanted, await api.create(name));
+    } catch (error) {
+      // The service refused the request, so nothing was created. After other errors, this is not known.
+      if (type !== 'tunnel' && isRefused(error)) {
+        await this.#saved.delete(wanted);
+      }
+      throw error;
+    }
+  }
+
+  async #finish({ type, name }: WantedResource, id: string) {
+    await this.#saved.save({ type, name, externalId: id });
+    this.#logger.info({ event: 'external_resource_created', type, name, externalId: id }, 'Created a resource');
+    return { status: 'ok' as const, id };
+  }
+
+  async #find(type: ExternalResourceType, name: string): Promise<SavedResource | undefined> {
+    return (await this.#saved.list()).find((saved) => saved.type === type && saved.name === name);
+  }
+}
+
+function isRefused(error: unknown): boolean {
+  const { status } = error as { status?: unknown };
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
+}

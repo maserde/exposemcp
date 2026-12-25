@@ -4,7 +4,8 @@ COPY . .
 
 # better-sqlite3 ships ready binaries, so no package needs to run an install script.
 FROM source AS hub-build
-RUN npm ci --omit=dev --ignore-scripts --workspace @mcp-platform/hub && rm -rf packages/relay packages/dummy-mcp
+RUN npm ci --omit=dev --ignore-scripts --workspace @mcp-platform/hub && rm -rf packages/relay packages/dummy-mcp node_modules/cloudflare/src \
+  && find node_modules \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 
 FROM source AS relay-build
 RUN npm ci --omit=dev --ignore-scripts --workspace @mcp-platform/relay && rm -rf packages/hub packages/dummy-mcp

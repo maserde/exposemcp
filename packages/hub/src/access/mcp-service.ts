@@ -1,5 +1,6 @@
 import type { McpSummary } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
+import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import { HttpProblem } from '../http/problem.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
@@ -9,6 +10,7 @@ export interface McpServiceOptions {
   mcps: McpRepository;
   connections: RelayConnections;
   hubSettings: HubSettingsStore;
+  addresses: PublicAddresses;
   logger: Logger;
 }
 
@@ -50,6 +52,9 @@ export class McpService {
       { event: 'mcp_changed', relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
       'Changed an MCP',
     );
+    if (change.exposed !== undefined || change.hostname !== undefined) {
+      await this.#options.addresses.updateOrFail(updated.hostname);
+    }
     return this.#toResponse(updated);
   }
 
@@ -64,6 +69,7 @@ export class McpService {
     }
     await this.#options.mcps.delete(id);
     this.#options.logger.info({ event: 'mcp_deleted', relayId: mcp.relayId, mcp: mcp.name }, 'Deleted an MCP');
+    await this.#options.addresses.updateOrFail(null);
   }
 
   async listTools(mcpId: string) {

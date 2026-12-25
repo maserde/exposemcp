@@ -124,6 +124,23 @@ const rememberedApps: Migration = {
   },
 };
 
+const externalResources: Migration = {
+  async up(db) {
+    await db.schema
+      .createTable('external_resources')
+      .addColumn('type', 'text', (column) => column.notNull())
+      .addColumn('name', 'text', (column) => column.notNull())
+      .addColumn('external_id', 'text')
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addPrimaryKeyConstraint('external_resources_primary', ['type', 'name'])
+      .execute();
+  },
+
+  async down(db) {
+    await db.schema.dropTable('external_resources').execute();
+  },
+};
+
 /** Uses one migration set for SQLite and PostgreSQL, including schema-isolated tests. */
 export function createMigrator(db: Kysely<Database>, schema?: string): Migrator {
   return new Migrator({
@@ -134,6 +151,7 @@ export function createMigrator(db: Kysely<Database>, schema?: string): Migrator 
         '001_relays_and_pairing_tokens': initial,
         '002_settings_and_access': access,
         '003_remembered_apps': rememberedApps,
+        '004_external_resources': externalResources,
       }),
     },
   });

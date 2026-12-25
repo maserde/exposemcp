@@ -50,7 +50,7 @@ export const mcpCommands: Record<string, Command> = {
   },
   'mcps hide': {
     usage: '<mcp>',
-    help: 'Make an MCP unreachable. Its address and the access of clients stay saved',
+    help: 'Make an MCP unreachable. Its address and the access of clients stay saved, but clients may have to log in again',
     run: (input) => updateMcp(input, { exposed: false }, ({ name }) => `"${name}" is no longer reachable.`),
   },
   'mcps log-inputs': {

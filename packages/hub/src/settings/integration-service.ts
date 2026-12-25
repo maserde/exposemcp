@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import { HttpProblem } from '../http/problem.ts';
 import type { LogDelivery } from '../loki/log-delivery.ts';
 import { toLokiConfig } from '../loki/log-delivery.ts';
@@ -9,6 +10,7 @@ import { type IntegrationName, type IntegrationSettings, type Integrations, inte
 export interface IntegrationServiceOptions {
   integrations: Integrations;
   workos: WorkOsConnection;
+  addresses: PublicAddresses;
   logDelivery: LogDelivery;
   logger: Logger;
 }
@@ -30,15 +32,20 @@ export class IntegrationService {
   }
 
   async save<Name extends IntegrationName>(name: Name, settings: IntegrationSettings<Name>) {
-    const { integrations, workos, logger } = this.#options;
+    const { integrations, workos, addresses, logger } = this.#options;
     if (name === 'workos') {
       await workos.test(settings as IntegrationSettings<'workos'>);
+    } else if (name === 'cloudflare') {
+      await addresses.testCloudflare(settings as IntegrationSettings<'cloudflare'>);
     } else {
       await this.#testLoki(settings as IntegrationSettings<'loki'>);
     }
     await integrations.save(name, settings);
     await this.#apply(name);
     logger.info({ event: 'integration_saved', integration: name }, 'Saved the settings of an integration');
+    if (name === 'cloudflare') {
+      await addresses.updateOrFail();
+    }
     return this.get(name);
   }
 

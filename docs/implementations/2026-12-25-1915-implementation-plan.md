@@ -70,6 +70,8 @@ This plan says in which order we build. The decisions say what we build. If they
 
 ## Phase 3: Cloudflare and WorkOS management
 
+**Status:** Code finished (2026-12-25), test with a real Cloudflare account open. See [the result](2026-12-25-2159-phase-3-result.md).
+
 **Result:** exposing an MCP is one action in the Hub.
 
 | # | Task | Decisions |

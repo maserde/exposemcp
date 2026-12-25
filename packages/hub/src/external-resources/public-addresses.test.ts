@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { readFile, stat } from 'node:fs/promises';
+import { type TestContext, test } from 'node:test';
+import { HubSettingsStore } from '../settings/hub-settings.ts';
+import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '../testing/fake-cloudflare.ts';
+import { online, startTestHub } from '../testing/start-test-hub.ts';
+
+const PATH = '/api/v1/public-addresses';
+const ZONE = { id: 'zone_1', name: 'example.com', account: { id: 'account_1' } };
+const FOREIGN = { id: 'foreign', name: 'mcp-db.example.com', type: 'A', content: '192.0.2.1' };
+
+async function setup(t: TestContext) {
+  const cloudflare = await startFakeCloudflare(t);
+  cloudflare.state.zones.push(ZONE);
+  const hub = await startTestHub(t, { cloudflareUrl: cloudflare.baseUrl });
+  const relay = await hub.connectRelay('home', [online('files', ['read']), online('db', ['query'])]);
+  // The test Hub and its Relay use 127.0.0.1. From here on, the public address has a real domain, as in production.
+  const find = HubSettingsStore.prototype.find;
+  t.mock.method(HubSettingsStore.prototype, 'find', async function (this: HubSettingsStore) {
+    const settings = await find.call(this);
+    return settings && { ...settings, publicUrl: 'https://hub.example.com' };
+  });
+  const connect = (apiToken = API_TOKEN) => hub.owner('PUT', '/api/v1/integrations/cloudflare', { body: { apiToken } });
+  const statuses = async () => {
+    const { items } = (await hub.owner('GET', PATH)).body as { items: { name: string; status: string }[] };
+    return items.filter(({ status }) => status !== 'ok').map(({ name, status }) => [name, status]);
+  };
+  const setMcp = async (name: string, change: object) => {
+    const { items } = (await hub.owner('GET', '/api/v1/mcps')).body;
+    const { id } = items.find((mcp: { name: string }) => mcp.name === name);
+    return hub.owner('PATCH', `/api/v1/mcps/${id}`, { body: change });
+  };
+  const records = () => cloudflare.state.records.map(({ name }) => name).sort();
+  const uris = () => hub.workos.state.oauthResources.map(({ uri }) => uri);
+  return { ...hub, relay, cloudflare: cloudflare.state, connect, statuses, setMcp, records, uris };
+}
+
+test('one command makes an MCP public, and one removes it again', async (t) => {
+  const { cloudflare, connect, setMcp, records, uris, statuses, workos, paths } = await setup(t);
+  assert.equal((await connect()).status, 200);
+  assert.deepEqual(records(), ['hub.example.com']);
+  assert.deepEqual(
+    workos.state.redirectUris.map(({ uri }) => uri),
+    ['https://hub.example.com/auth/callback'],
+  );
+  assert.equal(await readFile(paths.tunnelToken, 'utf8'), TUNNEL_TOKEN);
+  assert.equal((await stat(paths.tunnelToken)).mode & 0o777, 0o600);
+
+  assert.equal((await setMcp('files', { exposed: true })).status, 200);
+  assert.deepEqual(records(), ['hub.example.com', 'mcp-files.example.com']);
+  assert.deepEqual(uris(), ['https://mcp-files.example.com/mcp']);
+  assert.deepEqual(await statuses(), []);
+
+  assert.equal((await setMcp('files', { hostname: 'mcp-docs.example.com' })).status, 200);
+  assert.deepEqual(
+    [records(), uris()],
+    [['hub.example.com', 'mcp-docs.example.com'], ['https://mcp-docs.example.com/mcp']],
+  );
+
+  assert.equal((await setMcp('files', { exposed: false })).status, 200);
+  assert.deepEqual([records(), uris()], [['hub.example.com'], []]);
+  assert.equal(cloudflare.tunnels.length, 1);
+});
+
+test('a failure in the middle can be retried without duplicates', async (t) => {
+  const { cloudflare, connect, setMcp, owner, records, uris, statuses, workos, events } = await setup(t);
+  cloudflare.failNext = {
+    method: 'PUT',
+    path: '/client/v4/accounts/account_1/cfd_tunnel/tunnel_1/configurations',
+    status: 403,
+  };
+  const failed = await connect();
+  assert.deepEqual([failed.status, failed.body.code], [502, 'public_address_incomplete']);
+  assert.match(failed.body.detail, /tunnel mcp-platform-.*Injected Cloudflare failure/);
+  assert.deepEqual(records(), [], 'no DNS record without a tunnel');
+  assert.equal((await connect()).status, 200);
+  assert.equal(cloudflare.tunnels.length, 1);
+
+  workos.state.failNext = { path: 'POST /user_management/authkit_oauth_resources', status: 403 };
+  assert.match((await setMcp('files', { exposed: true })).body.detail, /oauth_resource https:.*Forced failure/);
+  assert.deepEqual([records().length, uris()], [2, []]);
+  assert.equal((await owner('POST', `${PATH}/repairs`)).status, 200);
+  assert.deepEqual(
+    [records(), uris()],
+    [['hub.example.com', 'mcp-files.example.com'], ['https://mcp-files.example.com/mcp']],
+  );
+  assert.deepEqual(await statuses(), []);
+  assert.ok(events.some(({ event, error }) => event === 'external_resource_failed' && error.message));
+  assert.ok(!JSON.stringify(events).includes(API_TOKEN) && !JSON.stringify(events).includes(TUNNEL_TOKEN));
+});
+
+test('never touches a tunnel or DNS record of the owner', async (t) => {
+  const { cloudflare, connect, setMcp, owner, statuses } = await setup(t);
+  const tunnel = { id: 'own_tunnel', name: 'Macbook', deleted_at: null };
+  const ingress = [{ hostname: 'other.example.com', service: 'http://localhost:1' }];
+  cloudflare.tunnels.push(tunnel);
+  cloudflare.configurations.set(tunnel.id, { ingress });
+  cloudflare.records.push(FOREIGN, { ...FOREIGN, id: 'other', name: 'other.example.com' });
+  await connect();
+
+  const refused = await setMcp('db', { exposed: true });
+  assert.match(refused.body.detail, /dns_record mcp-db\.example\.com: conflict/);
+  assert.deepEqual(await statuses(), [['mcp-db.example.com', 'conflict']]);
+  // A problem with one MCP does not disturb another one.
+  assert.equal((await setMcp('files', { exposed: true })).status, 200);
+  await owner('POST', `${PATH}/repairs`);
+  await setMcp('db', { exposed: false });
+  await setMcp('files', { exposed: false });
+
+  const changes = cloudflare.requests.filter(({ method }) => method !== 'GET').map(({ path }) => path);
+  assert.ok(!changes.some((path) => /own_tunnel|foreign|other/.test(path)));
+  assert.deepEqual([cloudflare.tunnels[0], cloudflare.configurations.get(tunnel.id)], [tunnel, { ingress }]);
+  assert.deepEqual(
+    cloudflare.records.map(({ id }) => id).filter((id) => !id.startsWith('dns_')),
+    ['foreign', 'other'],
+  );
+});
+
+test('shows changes from outside, and repairs them on request', async (t) => {
+  const { cloudflare, connect, setMcp, owner, records, statuses } = await setup(t);
+  await connect();
+  await setMcp('files', { exposed: true });
+  cloudflare.records.splice(1, 1);
+  cloudflare.configurations.set('tunnel_1', { ingress: [{ service: 'http://elsewhere' }] });
+  const before = cloudflare.requests.length;
+  const shown = await statuses();
+  assert.deepEqual(
+    shown.map(([, status]) => status),
+    ['changed', 'missing'],
+  );
+  assert.ok(
+    cloudflare.requests.slice(before).every(({ method }) => method === 'GET'),
+    'showing changes nothing',
+  );
+  await owner('POST', `${PATH}/repairs`);
+  assert.deepEqual(await statuses(), []);
+  assert.deepEqual(records(), ['hub.example.com', 'mcp-files.example.com']);
+  assert.equal(cloudflare.tunnels.length, 1);
+
+  // Without the Cloudflare settings, the Hub says what it cannot delete, and finishes it later.
+  await owner('DELETE', '/api/v1/integrations/cloudflare');
+  assert.match((await setMcp('files', { exposed: false })).body.detail, /Cloudflare integration is not set up/);
+  await connect();
+  assert.deepEqual(records(), ['hub.example.com']);
+});
+
+test('uses a wildcard of the owner, refuses a wrong token, and cleans up after a Relay', async (t) => {
+  const { connect, setMcp, owner, records, uris, relay, workos } = await setup(t);
+  const wrong = await connect('wrong');
+  assert.deepEqual([wrong.status, wrong.body.code], [422, 'integration_test_failed']);
+  await connect();
+  const wildcard = { object: 'authkit_oauth_resource', default: false, created_at: '', updated_at: '' };
+  workos.state.oauthResources.push({ ...wildcard, id: 'wildcard', uri: 'https://mcp-*.example.com/mcp' });
+  await Promise.all([setMcp('files', { exposed: true }), setMcp('db', { exposed: true })]);
+  assert.deepEqual(records(), ['hub.example.com', 'mcp-db.example.com', 'mcp-files.example.com']);
+  assert.equal((await owner('DELETE', `/api/v1/relays/${relay.id}`)).status, 204);
+  assert.deepEqual([records(), uris()], [['hub.example.com'], ['https://mcp-*.example.com/mcp']]);
+});

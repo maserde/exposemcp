@@ -10,6 +10,7 @@ export const integrationSchemas = {
     authkitUrl: httpsUrl,
     apiKey: z.string().min(1),
   }),
+  cloudflare: z.strictObject({ apiToken: z.string().min(1) }),
   loki: z.strictObject({
     url: httpsUrl,
     username: z.string().nullable().default(null),
@@ -17,9 +18,9 @@ export const integrationSchemas = {
     password: z.string().min(1).nullable().default(null),
   }),
 };
-const secretFields = { workos: 'apiKey', loki: 'password' } as const;
+const secretFields = { workos: 'apiKey', cloudflare: 'apiToken', loki: 'password' } as const;
 
-export const integrationNames = ['workos', 'loki'] as const satisfies (keyof typeof integrationSchemas)[];
+export const integrationNames = ['workos', 'cloudflare', 'loki'] as const satisfies (keyof typeof integrationSchemas)[];
 export type IntegrationName = (typeof integrationNames)[number];
 export type IntegrationSettings<Name extends IntegrationName> = z.output<(typeof integrationSchemas)[Name]>;
 
