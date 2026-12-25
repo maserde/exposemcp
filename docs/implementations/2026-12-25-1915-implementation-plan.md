@@ -87,6 +87,8 @@ This plan says in which order we build. The decisions say what we build. If they
 
 ## Phase 4: container MCPs
 
+**Status:** Finished (2026-12-25). See [the result](2026-12-25-2243-phase-4-result.md).
+
 **Result:** Grafana and Hoppscotch run in isolated containers.
 
 | # | Task | Decisions |

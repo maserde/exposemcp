@@ -50,23 +50,26 @@ function accept(socket: WebSocket, runner: LauncherServerOptions['runner'], logg
       sendMessage(socket, message);
     }
   };
+  /** The message can contain secrets, so only its problem is logged. */
+  const refuse = (error: unknown) => {
+    logger.warn({ event: 'launch_refused', error }, 'Refused a message of the Relay');
+    send({ type: 'failed', message: 'The Launcher refused this message, because it is not allowed.' });
+    socket.close();
+  };
   socket.on('error', (error) => logger.warn({ event: 'relay_connection_error', error }, 'A Relay connection failed'));
   socket.once('close', () => closed.abort(new Error('The Relay closed the connection.')));
   socket.on('message', (data) => {
     let request: LauncherRequest;
     try {
       request = parseMessage(launcherRequestSchema, data);
-      if (request.type === 'input' ? !write : used) {
-        throw new Error(`The message "${request.type}" is not allowed now.`);
-      }
     } catch (error) {
-      // The message can contain secrets, so only its problem is logged.
-      logger.warn({ event: 'launch_refused', error }, 'Refused a message of the Relay');
-      send({ type: 'failed', message: 'The Launcher refused this message, because it is not allowed.' });
-      return socket.close();
+      return refuse(error);
     }
-    if (request.type === 'input') {
-      return write!(request.line);
+    if (request.type === 'input' && write) {
+      return write(request.line);
+    }
+    if (request.type === 'input' || used) {
+      return refuse(new Error(`The message "${request.type}" is not allowed now.`));
     }
     used = true;
     void handle(request)

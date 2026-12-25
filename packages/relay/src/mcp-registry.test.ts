@@ -259,7 +259,7 @@ test('redacts Launcher startup failures and preserves the last startup output', 
   await waitFor(() => lines.some((line) => line.event === 'mcp_connect_failed'));
   const warning = lines.find((line) => line.event === 'mcp_connect_failed');
   assert.equal(warning?.level, 40);
-  assert.match(warning?.error?.message ?? '', /Download failed \(\[redacted\]\)/);
+  assert.match(warning?.error?.message ?? '', /Download failed \(\[redacted]\)/);
   assert.deepEqual(warning?.lastOutput, ['Downloading the package']);
   assert.equal(JSON.stringify(lines).includes(secret), false);
   assert.equal(registry.mcps()[0]?.status, 'offline');

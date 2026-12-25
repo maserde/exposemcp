@@ -28,7 +28,9 @@ services:
       # The Relay talks to the Launcher through the socket in this volume.
       - launcher-socket:/launcher:ro
     networks: [relay]
-    depends_on: [launcher]
+    depends_on:
+      launcher:
+        condition: service_healthy
 
   # Starts one container for each MCP. Only this service can use Docker, and it has no network (BE-32).
   launcher:
@@ -51,6 +53,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - launcher-data:/data
       - launcher-socket:/launcher
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect('/launcher/launcher.sock').on('connect', () => process.exit(0)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
 
   # These two are only images for the Launcher. "docker compose --profile images build" builds them during development.
   mcp-guard:

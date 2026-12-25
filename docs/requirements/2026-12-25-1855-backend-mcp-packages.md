@@ -34,4 +34,4 @@
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test that `npx` and `uvx` start a pinned version from the cache without internet | BE-36 |
+| 1 | **Tested, passed (2026-12-25)** ([phase 4 result](../implementations/2026-12-25-2243-phase-4-result.md)). Original item: Test that `npx` and `uvx` start a pinned version from the cache without internet | BE-36 |

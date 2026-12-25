@@ -44,6 +44,8 @@ CMD ["node", "packages/relay/src/main.ts"]
 # Root, because only root can use the Docker socket. It has no other rights (see compose.relay.yml).
 FROM base AS launcher
 COPY --from=launcher-build /app .
+# Without extra rights, root can only write to folders that it owns.
+RUN chown root:root /data && install -d /launcher
 CMD ["node", "packages/launcher/src/main.ts"]
 
 # The Hub image also has cloudflared, because the official cloudflared image cannot wait for the setup (INF-01).

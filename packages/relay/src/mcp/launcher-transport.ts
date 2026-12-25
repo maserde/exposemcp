@@ -112,7 +112,11 @@ export class LauncherTransport implements Transport {
         this.#start?.resolve();
         break;
       case 'failed':
-        this.#fail(connectionClosed(`The Launcher could not start the MCP: ${message.message}`));
+        this.#fail(
+          connectionClosed(
+            `The Launcher ${this.#state === 'started' ? 'stopped' : 'could not start'} the MCP: ${message.message}`,
+          ),
+        );
         break;
       case 'exited':
         this.#fail(connectionClosed(`The MCP stopped with exit code ${message.exitCode}.`));
