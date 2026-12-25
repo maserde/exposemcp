@@ -58,16 +58,21 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
 });
 
-test('opens a window for new clients, and shows who used it', async (t) => {
+test('turns auto-approval on and off, and shows its state', async (t) => {
   const { cli, connectRelay, expose, logIn, mcp, workos } = await setup(t);
   await connectRelay('home', [online('files', ['read'])]);
   const { hostname } = await expose('files');
-  assert.match((await cli('clients allow-new')).stderr, /must log in to the Hub once/);
+  assert.match((await cli('clients auto-approve')).stdout, /is off/);
+  assert.match((await cli('clients auto-approve on')).stderr, /must log in to the Hub once/);
   await logIn();
-  assert.match((await cli('clients allow-new --mcp files')).stdout, /^Open until 20/);
+  assert.match((await cli('clients auto-approve on')).stdout, /on for every exposed MCP/);
+  assert.match((await cli('clients auto-approve on --mcp files')).stdout, /is on for files\./);
   assert.equal((await mcp(hostname, await workos.mcpToken(hostname), 'tools/list')).status, 200);
-  assert.match((await cli('clients stop-new')).stdout, /revoke <id>"\.\nClaude\tactive\tfiles\tOwner@example\.com/);
-  assert.match((await cli('clients stop-new')).stderr, /There is no approval window/);
+  assert.match((await cli('clients list')).stdout, /^Claude\tactive\tfiles\tOwner@example\.com/);
+  assert.match((await cli('clients auto-approve')).stdout, /is on for files\./);
+  assert.match((await cli('clients auto-approve off --mcp files')).stderr, /only with "on"/);
+  assert.match((await cli('clients auto-approve maybe')).stderr, /"on" or "off"/);
+  assert.match((await cli('clients auto-approve off')).stdout, /is off/);
 });
 
 test('explains wrong input, and never takes a secret as an argument', async (t) => {

@@ -1,5 +1,5 @@
-import type { ApprovalWindow } from '../access/approval-window.ts';
-import { registerApprovalWindowRoutes } from '../access/approval-window-routes.ts';
+import type { AutoApproval } from '../access/auto-approval.ts';
+import { registerAutoApprovalRoutes } from '../access/auto-approval-routes.ts';
 import { registerCredentialRoutes } from '../access/credential-routes.ts';
 import type { CredentialService } from '../access/credential-service.ts';
 import { registerMcpRoutes } from '../access/mcp-routes.ts';
@@ -17,7 +17,7 @@ export interface OwnerServices {
   relayService: RelayService;
   mcpService: McpService;
   credentialService: CredentialService;
-  approvalWindow: ApprovalWindow;
+  autoApproval: AutoApproval;
   integrationService: IntegrationService;
   addresses: PublicAddresses;
   audit: AuditLog;
@@ -28,7 +28,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerRelayOwnerRoutes(app, services.relayService);
   registerMcpRoutes(app, services.mcpService);
   registerCredentialRoutes(app, services.credentialService);
-  registerApprovalWindowRoutes(app, services.approvalWindow);
+  registerAutoApprovalRoutes(app, services.autoApproval);
   registerIntegrationRoutes(app, services.integrationService);
   registerPublicAddressRoutes(app, services.addresses);
   app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());

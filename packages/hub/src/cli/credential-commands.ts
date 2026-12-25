@@ -14,13 +14,13 @@ interface Credential {
   createdAt: string;
 }
 
-interface ApprovalWindow {
-  expiresAt: string;
-  grantIds: string[];
+interface AutoApproval {
+  enabled: boolean;
+  mcpIds: string[] | null;
 }
 
 const GRANTS = '/api/v1/oauth-grants';
-const WINDOW = '/api/v1/approval-window';
+const AUTO_APPROVAL = '/api/v1/auto-approval';
 const DAY_MS = 24 * 60 * 60_000;
 const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
 
@@ -128,27 +128,34 @@ export const credentialCommands: Record<string, Command> = {
       return { data, text: await clientTable(input, data, 'No client app has asked for access yet.') };
     },
   },
-  'clients allow-new': {
-    usage: '[--mcp <mcp>]...',
-    help: 'For 10 minutes, apps that you log in to get access at once. Without --mcp, this works for every exposed MCP',
+  'clients auto-approve': {
+    usage: '[on [--mcp <mcp>]... | off]',
+    help: 'Give apps that you log in to access at once, until you turn it off. Without --mcp, this works for every exposed MCP. Without on or off, it shows the current state',
     run: async (input) => {
+      const [state] = input.args;
+      if (state !== undefined && state !== 'on' && state !== 'off') {
+        throw new Error('Use "on" or "off", or nothing to show the current state.');
+      }
+      if (input.options.mcp && state !== 'on') {
+        throw new Error('--mcp works only with "on".');
+      }
+      if (state === 'off') {
+        await input.api.call('DELETE', AUTO_APPROVAL);
+      }
       const known = await listMcps(input);
       const mcpIds = input.options.mcp?.map((ref) => findOne(known, 'MCP', ref).id) ?? null;
-      const data = await input.api.call<ApprovalWindow>('PUT', WINDOW, { mcpIds });
-      const text = `Open until ${data.expiresAt}, only for the account of the owner.
-Add your MCPs in the client apps now. Then run "hub clients stop-new" to close it and check the new apps.`;
+      const data =
+        state === 'on'
+          ? await input.api.call<AutoApproval>('PUT', AUTO_APPROVAL, { mcpIds })
+          : await input.api.call<AutoApproval>('GET', AUTO_APPROVAL);
+      if (!data.enabled) {
+        return { data, text: 'Auto-approval is off. New apps wait for your approval. Apps with access keep it.' };
+      }
+      const names = data.mcpIds?.map((id) => known.find((mcp) => mcp.id === id)?.name ?? 'removed MCP').join(', ');
+      const text = `Auto-approval is on for ${names ?? 'every exposed MCP, also those that you expose later'}.
+Every new app that you log in to with the account of the owner gets access at once. Apps that already wait must connect again.
+Check the apps with "hub clients list", and block one with "hub clients revoke <id>".`;
       return { data, text };
-    },
-  },
-  'clients stop-new': {
-    usage: '',
-    help: 'Stop allowing new apps, and show the ones that got access',
-    run: async (input) => {
-      const data = await input.api.call<ApprovalWindow>('GET', WINDOW);
-      await input.api.call('DELETE', WINDOW);
-      const admitted = (await input.api.list<Credential>(GRANTS)).filter(({ id }) => data.grantIds.includes(id));
-      const rows = await clientTable(input, admitted, 'No new app got access.');
-      return { data, text: `Closed. Block an app that you do not know with "hub clients revoke <id>".\n${rows}` };
     },
   },
   'clients approve': {

@@ -2,7 +2,7 @@ import { rm } from 'node:fs/promises';
 import { appendLogLine, startLogCleanup } from '@mcp-platform/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { ApprovalWindow } from './access/approval-window.ts';
+import { AutoApproval } from './access/auto-approval.ts';
 import { CredentialRepository } from './access/credential-repository.ts';
 import { CredentialService } from './access/credential-service.ts';
 import { McpAuthorizer } from './access/mcp-authorizer.ts';
@@ -101,7 +101,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     integrations,
     encryption,
   });
-  const approvalWindow = new ApprovalWindow({ mcps, credentials, hubSettings, audit, logger });
+  const autoApproval = new AutoApproval({ settings, mcps, credentials, hubSettings, audit, logger });
   const services = {
     relayService: new RelayService({
       relays,
@@ -113,7 +113,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     }),
     mcpService,
     credentialService: new CredentialService({ credentials, mcps, logger }),
-    approvalWindow,
+    autoApproval,
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,
     audit,
@@ -122,7 +122,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   const publicServer = createPublicServer({
     ...services,
     relays: connections,
-    authorizer: new McpAuthorizer({ mcps, credentials, workos, approvalWindow, logger }),
+    authorizer: new McpAuthorizer({ mcps, credentials, workos, autoApproval, logger }),
     workos,
     login: new OwnerLogin({ hubSettings, encryption, workos, logger }),
     hubSettings,
