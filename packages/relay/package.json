@@ -6,10 +6,13 @@
   "bin": {
     "relay": "dist/relay.mjs"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "esbuild src/cli/main.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/relay.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
-  "dependencies": {
+  "devDependencies": {
     "@exposemcp/shared": "0.1.0",
     "@modelcontextprotocol/client": "2.6.0",
     "pino": "10.4.0",
