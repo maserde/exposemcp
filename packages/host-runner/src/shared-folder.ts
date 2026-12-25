@@ -13,6 +13,8 @@ const MAC_PROTECTED = ['Desktop', 'Documents', 'Downloads', 'Library', 'Movies',
 const MAC_RIGHTS =
   'read,write,append,execute,delete,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,file_inherit,directory_inherit';
 
+type SharingUser = Pick<OsUser, 'name' | 'uid' | 'gid'>;
+
 /** Returns the real path of a folder that can be shared, or throws with the reason. */
 export async function checkFolder(folder: string, homes = HOMES): Promise<string> {
   const path = await realpath(folder).catch((cause: unknown) => {
@@ -43,7 +45,7 @@ function parents(folder: string, homes: string): string[] {
   return result;
 }
 
-export async function shareFolder(folder: string, user: Pick<OsUser, 'name'>, homes = HOMES): Promise<void> {
+export async function shareFolder(folder: string, user: SharingUser, homes = HOMES): Promise<void> {
   for (const parent of parents(folder, homes)) {
     await changeRights(parent, isMac ? ['+a', `user:${user.name} allow search`] : ['-m', `u:${user.name}:x`]);
   }
@@ -60,7 +62,7 @@ export async function shareFolder(folder: string, user: Pick<OsUser, 'name'>, ho
 /** The right of the folder's owner stays. `stillShared` are the folders of other approvals. Their rights stay. */
 export async function unshareFolder(
   folder: string,
-  user: Pick<OsUser, 'name'>,
+  user: SharingUser,
   stillShared: string[],
   homes = HOMES,
 ): Promise<void> {
@@ -68,31 +70,34 @@ export async function unshareFolder(
     return;
   }
   const needed = new Set(stillShared.flatMap((other) => [other, ...parents(other, homes)]));
+  if (!needed.has(folder)) {
+    const removals = isMac
+      ? ['', 'inherited '].map((kind) => ['-R', '-a', `user:${user.name} ${kind}allow ${MAC_RIGHTS}`])
+      : [['-R', '-x', `u:${user.name},d:u:${user.name}`]];
+    for (const args of removals) {
+      // Only its owner can change a file, so the user does it for the files that its MCPs created. It must go first,
+      // because it needs its rights to reach them.
+      await changeRights(folder, args, user);
+      await changeRights(folder, args);
+    }
+  }
   for (const parent of parents(folder, homes)) {
     if (!needed.has(parent)) {
       await changeRights(parent, isMac ? ['-a', `user:${user.name} allow search`] : ['-x', `u:${user.name}`]);
     }
   }
-  if (needed.has(folder)) {
-    return;
-  }
-  if (isMac) {
-    await changeRights(folder, ['-R', '-a', `user:${user.name} allow ${MAC_RIGHTS}`]);
-    await changeRights(folder, ['-R', '-a', `user:${user.name} inherited allow ${MAC_RIGHTS}`]);
-  } else {
-    await changeRights(folder, ['-R', '-x', `u:${user.name},d:u:${user.name}`]);
-  }
 }
 
 /**
- * Runs as the owner of the folder, not as root. A link to a system file inside the folder can then never give access
+ * Runs as the owner of the folder or as the given user, not as root. A link to a system file inside the folder can then never give access
  * to that file.
  */
-async function changeRights(path: string, args: string[]): Promise<void> {
-  const { uid, gid } = await stat(path);
-  if (uid === 0) {
+async function changeRights(path: string, args: string[], as?: SharingUser): Promise<void> {
+  const owner = await stat(path);
+  if (owner.uid === 0) {
     throw new Error(`${path} belongs to the system and cannot be shared.`);
   }
+  const { uid, gid } = as ?? owner;
   const identity = process.getuid?.() === 0 ? { uid, gid } : {};
   await exec(isMac ? '/bin/chmod' : '/usr/bin/setfacl', [...args, path], {
     ...identity,

@@ -8,7 +8,7 @@ import { checkFolder, shareFolder, unshareFolder } from './shared-folder.ts';
 
 const isMac = process.platform === 'darwin';
 /** A system user that exists on every Mac. */
-const user = { name: '_www' };
+const user = { name: '_www', uid: 70, gid: 70 };
 
 async function setup(t: TestContext) {
   const homes = await realpath(await mkdtemp(join(tmpdir(), 'homes-')));
