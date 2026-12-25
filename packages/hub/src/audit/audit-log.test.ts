@@ -3,8 +3,8 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { appendLogLine } from '@mcp-platform/shared';
 import pino from 'pino';
-import { appendLogLine } from '../../../shared/src/logging/daily-file.ts';
 import { AuditLog, type AuditToolCall } from './audit-log.ts';
 
 const time = '2026-12-25T23:59:59.001Z';
