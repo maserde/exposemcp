@@ -1,7 +1,7 @@
-# Preparation of the first public release (phase 6.2)
+# Result: the first public release, 0.1.0 (phase 6.2)
 
 - **Date:** 2026-12-26 06:10 WIB
-- **Status:** Prepared. Nothing is published
+- **Status:** Finished. Version `0.1.0` was published on 2026-12-26
 - **Based on:** INF-06, INF-08 in [2026-12-26-0600-infrastructure-release.md](../requirements/2026-12-26-0600-infrastructure-release.md)
 
 ## Steps of the first release
@@ -28,4 +28,17 @@
 | `actionlint` with ShellCheck | No findings |
 | Tag that does not match the versions | Stops before publishing |
 
-**Not tested:** the workflows on GitHub, because the repository does not exist there yet.
+## Checks with the published version
+
+| Check | Result |
+|---|---|
+| Image, downloaded without a login | Public, for Intel and ARM. The Hub starts as in the README |
+| `npx @exposemcp/relay` with an empty cache | Runs `0.1.0`. npm shows that GitHub Actions built it (provenance) |
+| `compose.yml` from the GitHub release | Same file as in the repository |
+| Update of an existing Hub and Relay, then a tool call over the public address | Works |
+
+**Good to know for the next release:**
+- npm needs 1 to 5 minutes until a new version is visible.
+- Trusted publishing and the rights of the image are set up. The next version needs only the version numbers, a commit and a tag.
+
+**Not tested:** the complete setup from the README with new Cloudflare and WorkOS accounts.
