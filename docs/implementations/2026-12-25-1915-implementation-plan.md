@@ -17,6 +17,8 @@ This plan says in which order we build. The decisions say what we build. If they
 
 ## Phase 1: first working call
 
+**Status:** Finished (2026-12-25). See [the result](2026-12-25-1942-phase-1-result.md).
+
 **Result:** an MCP client calls a dummy MCP through a temporary Cloudflare address, the Hub and the Relay.
 
 | # | Task | Decisions |

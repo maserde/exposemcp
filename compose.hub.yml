@@ -1,0 +1,53 @@
+# The Hub: the public part. It has no open port, clients reach it only through the Cloudflare Tunnel.
+name: mcp-platform
+
+services:
+  hub:
+    image: mcp-platform/hub:0.1.0
+    build:
+      context: .
+      target: hub
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Temporary access for phase 1. Without a key, the Hub refuses every MCP request.
+      HUB_TEST_KEY: ${HUB_TEST_KEY:-}
+      HUB_TEST_RELAY: ${HUB_TEST_RELAY:-}
+      HUB_TEST_MCP: ${HUB_TEST_MCP:-}
+    volumes:
+      - hub-data:/data
+      - tunnel:/tunnel
+    networks: [hub]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+
+  cloudflared:
+    image: mcp-platform/hub:0.1.0
+    command: ["run-tunnel"]
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      # Only the tunnel token. The keys and the database of the Hub are not reachable from here.
+      - tunnel:/tunnel:ro
+    networks: [hub]
+    depends_on:
+      hub:
+        condition: service_healthy
+
+volumes:
+  hub-data:
+  tunnel:
+
+networks:
+  hub:

@@ -1,0 +1,6 @@
+# Starts the Hub and a Relay on one machine.
+name: mcp-platform
+
+include:
+  - compose.hub.yml
+  - compose.relay.yml

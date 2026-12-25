@@ -1,0 +1,135 @@
+import { randomUUID } from 'node:crypto';
+import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, isLegacyRequest, ProtocolError, ProtocolErrorCode, Server } from '@modelcontextprotocol/server';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { Logger } from 'pino';
+import { z } from 'zod';
+import type { RelayConnections } from '../relays/relay-connections.ts';
+import { OpenCalls } from './open-calls.ts';
+
+const SESSION_HEADER = 'mcp-session-id';
+
+const cancelSchema = z.object({
+  method: z.literal('notifications/cancelled'),
+  params: z.object({ requestId: z.union([z.string(), z.number()]) }),
+});
+
+/** The MCP that a request is for. */
+export interface McpTarget {
+  relayId: string;
+  mcp: string;
+}
+
+export interface McpEndpointOptions {
+  relays: RelayConnections;
+  /** Returns the ID of the credential, or throws an `HttpProblem`. */
+  authenticate: (request: FastifyRequest) => Promise<string>;
+  /** Returns the MCP for this request, or throws an `HttpProblem`. */
+  findTarget: (request: FastifyRequest) => Promise<McpTarget>;
+  logger: Logger;
+}
+
+/** What the SDK passes from the HTTP request to the MCP handlers. It never contains the credential itself. */
+interface CallContext extends McpTarget {
+  requestId: string;
+  credentialId: string;
+  sessionId: string | undefined;
+}
+
+/** Serves `/mcp` as Streamable HTTP, for clients on old and new protocol revisions (BE-07, BE-28). */
+export function registerMcpEndpoint(app: FastifyInstance, { relays, authenticate, findTarget, logger }: McpEndpointOptions): void {
+  const openCalls = new OpenCalls();
+
+  const handler = createMcpHandler(({ authInfo }) => createServer(authInfo?.extra as unknown as CallContext), {
+    // Always stream, so the SDK sends keep-alive data during silent calls. Cloudflare ends a silent request after 125 seconds.
+    responseMode: 'sse',
+    onerror: (error) => logger.warn({ event: 'mcp_request_error', error }, 'The MCP endpoint reported an error'),
+  });
+
+  const nodeHandler = toNodeHandler({
+    async fetch(request, options) {
+      const response = await handler.fetch(request, options);
+      if (request.method !== 'POST' || request.headers.has(SESSION_HEADER) || !(await isLegacyRequest(request, options?.parsedBody))) return response;
+      // Some older clients expect a session ID (BE-38). It only helps to find open calls and never decides access.
+      const headers = new Headers(response.headers);
+      headers.set(SESSION_HEADER, randomUUID());
+      return new Response(response.body, { status: response.status, headers });
+    },
+  });
+
+  app.route({
+    method: ['GET', 'POST', 'DELETE'],
+    url: '/mcp',
+    handler: async (request, reply) => {
+      const credentialId = await authenticate(request);
+      const target = await findTarget(request);
+      const sessionId = request.headers[SESSION_HEADER]?.toString();
+      const context: CallContext = { ...target, credentialId, sessionId, requestId: request.id };
+      const cancel = cancelSchema.safeParse(request.body);
+      if (cancel.success && sessionId) openCalls.cancel({ credentialId, mcp: targetKey(target), sessionId, callId: cancel.data.params.requestId });
+      reply.hijack();
+      const raw = Object.assign(request.raw, { auth: { token: '', clientId: credentialId, scopes: [], extra: { ...context } } });
+      reply.raw.setHeader('x-request-id', request.id);
+      await nodeHandler(raw, reply.raw, request.body);
+    },
+  });
+
+  function createServer(context: CallContext): Server {
+    const server = new Server({ name: context.mcp, version: '1.0.0' }, { capabilities: { tools: {} } });
+    server.setRequestHandler('tools/list', () => withProblem(context, async () => ({ tools: findMcp(context).tools as never })));
+    server.setRequestHandler('tools/call', ({ params }, { mcpReq }) => {
+      const { progressToken } = mcpReq._meta ?? {};
+      const open = context.sessionId === undefined ? undefined : openCalls.add({ credentialId: context.credentialId, mcp: targetKey(context), sessionId: context.sessionId, callId: mcpReq.id });
+      return withProblem(context, () =>
+        callTool(context, params.name, params.arguments ?? {}, open ? AbortSignal.any([mcpReq.signal, open.signal]) : mcpReq.signal, (progress) => {
+          if (progressToken === undefined) return;
+          mcpReq.notify({ method: 'notifications/progress', params: { ...progress, progressToken } }).catch((error: unknown) => {
+            logger.debug({ event: 'progress_not_sent', requestId: context.requestId, error }, 'Could not send progress to the client');
+          });
+        }),
+      ).finally(() => open?.remove()) as never;
+    });
+    return server;
+  }
+
+  function findMcp({ relayId, mcp }: McpTarget): McpSummary {
+    if (!relays.isOnline(relayId)) throw new CallError('relay_offline', `The Relay ${relayId} is not connected.`);
+    const summary = relays.mcps(relayId).find(({ name }) => name === mcp);
+    if (!summary) throw new CallError('mcp_not_found', `The Relay ${relayId} has no MCP named "${mcp}".`);
+    if (summary.status === 'offline') throw new CallError('mcp_unavailable', `The MCP "${mcp}" is offline.`);
+    return summary;
+  }
+
+  async function callTool(context: CallContext, tool: string, args: Record<string, unknown>, signal: AbortSignal, onProgress: Parameters<RelayConnections['callTool']>[0]['onProgress']): Promise<ToolResult> {
+    const { requestId, relayId, mcp, credentialId } = context;
+    const log = { requestId, relayId, mcp, tool, credentialId };
+    const started = performance.now();
+    const durationMs = () => Math.round(performance.now() - started);
+    logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
+    try {
+      findMcp(context);
+      const result = await relays.callTool({ requestId, relayId, mcp, tool, arguments: args, signal, onProgress });
+      logger.info({ event: 'tool_call_finished', ...log, failed: result.isError ?? false, durationMs: durationMs() }, 'Finished a tool call');
+      return result;
+    } catch (error) {
+      const code = error instanceof CallError ? error.code : 'internal_error';
+      logger[code === 'cancelled' ? 'info' : 'error']({ event: 'tool_call_failed', ...log, code, error, durationMs: durationMs() }, 'A tool call failed');
+      throw error;
+    }
+  }
+}
+
+/** Gives the client a stable code and the `requestId`, because many clients show only the message. */
+async function withProblem<T>({ requestId }: CallContext, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const { code, message } = error instanceof CallError ? error : new CallError('internal_error', 'Something went wrong.');
+    throw new ProtocolError(ProtocolErrorCode.InternalError, `${message} (${code}, requestId ${requestId})`, { code, requestId });
+  }
+}
+
+function targetKey({ relayId, mcp }: McpTarget): string {
+  return `${relayId}/${mcp}`;
+}
