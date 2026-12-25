@@ -11,10 +11,12 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import { OpenCalls } from './open-calls.ts';
 
 const SESSION_HEADER = 'mcp-session-id';
+const MAX_TOOL_NAME = 200;
 
 const cancelSchema = z.object({
   method: z.literal('notifications/cancelled'),
@@ -27,26 +29,35 @@ export interface McpTarget {
   mcp: string;
 }
 
+/** What a credential may do with one MCP. */
+export interface CallAccess extends McpTarget {
+  credentialId: string;
+  credentialName: string;
+  /** Null for an API key. */
+  clientId: string | null;
+  /** Whether the inputs of calls are written to the audit log (BE-22). */
+  logInputs: boolean;
+  allows: (tool: string) => boolean;
+}
+
 export interface McpEndpointOptions {
   relays: RelayConnections;
-  /** Returns the ID of the credential, or throws an `HttpProblem`. */
-  authenticate: (request: FastifyRequest) => Promise<string>;
-  /** Returns the MCP for this request, or throws an `HttpProblem`. */
-  findTarget: (request: FastifyRequest) => Promise<McpTarget>;
+  /** Finds the MCP and checks the credential of a request, or throws an `HttpProblem`. */
+  authorize: (request: FastifyRequest) => Promise<CallAccess>;
+  audit: Pick<AuditLog, 'record'>;
   logger: Logger;
 }
 
 /** What the SDK passes from the HTTP request to the MCP handlers. It never contains the credential itself. */
-interface CallContext extends McpTarget {
+interface CallContext extends CallAccess {
   requestId: string;
-  credentialId: string;
   sessionId: string | undefined;
 }
 
 /** Serves `/mcp` as Streamable HTTP, for clients on old and new protocol revisions (BE-07, BE-28). */
 export function registerMcpEndpoint(
   app: FastifyInstance,
-  { relays, authenticate, findTarget, logger }: McpEndpointOptions,
+  { relays, authorize, audit, logger }: McpEndpointOptions,
 ): void {
   const openCalls = new OpenCalls();
 
@@ -77,13 +88,13 @@ export function registerMcpEndpoint(
     method: ['GET', 'POST', 'DELETE'],
     url: '/mcp',
     handler: async (request, reply) => {
-      const credentialId = await authenticate(request);
-      const target = await findTarget(request);
+      const access = await authorize(request);
+      const { credentialId } = access;
       const sessionId = request.headers[SESSION_HEADER]?.toString();
-      const context: CallContext = { ...target, credentialId, sessionId, requestId: request.id };
+      const context: CallContext = { ...access, sessionId, requestId: request.id };
       const cancel = cancelSchema.safeParse(request.body);
       if (cancel.success && sessionId) {
-        openCalls.cancel({ credentialId, mcp: targetKey(target), sessionId, callId: cancel.data.params.requestId });
+        openCalls.cancel({ credentialId, mcp: targetKey(access), sessionId, callId: cancel.data.params.requestId });
       }
       reply.hijack();
       const raw = Object.assign(request.raw, {
@@ -97,7 +108,9 @@ export function registerMcpEndpoint(
   function createServer(context: CallContext): Server {
     const server = new Server({ name: context.mcp, version: '1.0.0' }, { capabilities: { tools: {} } });
     server.setRequestHandler('tools/list', () =>
-      withProblem(context, async () => ({ tools: findMcp(context).tools as never })),
+      withProblem(context, async () => ({
+        tools: findMcp(context).tools.filter(({ name }) => context.allows(name)) as never,
+      })),
     );
     server.setRequestHandler('tools/call', ({ params }, { mcpReq }) => {
       const { progressToken } = mcpReq._meta ?? {};
@@ -113,7 +126,8 @@ export function registerMcpEndpoint(
       return withProblem(context, () =>
         callTool(
           context,
-          params.name,
+          // A longer name cannot be a real tool, and would only fill the logs.
+          params.name.slice(0, MAX_TOOL_NAME),
           params.arguments ?? {},
           open ? AbortSignal.any([mcpReq.signal, open.signal]) : mcpReq.signal,
           (progress) => {
@@ -156,18 +170,36 @@ export function registerMcpEndpoint(
     signal: AbortSignal,
     onProgress: Parameters<RelayConnections['callTool']>[0]['onProgress'],
   ): Promise<ToolResult> {
-    const { requestId, relayId, mcp, credentialId } = context;
+    const { requestId, relayId, mcp, credentialId, credentialName, clientId, logInputs } = context;
     const log = { requestId, relayId, mcp, tool, credentialId };
     const started = performance.now();
     const durationMs = () => Math.round(performance.now() - started);
+    const time = new Date().toISOString();
+    const record = (result: AuditToolCall['result'], code: string | null) =>
+      audit.record({
+        time,
+        message: 'A client called a tool',
+        ...log,
+        credentialName,
+        clientId,
+        result,
+        code,
+        durationMs: durationMs(),
+        ...(logInputs && { inputs: args }),
+      });
     logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
     try {
-      findMcp(context);
+      const { tools } = findMcp(context);
+      // The answer is the same for a blocked and an unknown tool, so a client cannot find out which tools exist (BE-19).
+      if (!context.allows(tool) || !tools.some(({ name }) => name === tool)) {
+        throw new CallError('tool_not_found', `The MCP "${mcp}" has no tool named "${tool}".`);
+      }
       const result = await relays.callTool({ requestId, relayId, mcp, tool, arguments: args, signal, onProgress });
       logger.info(
         { event: 'tool_call_finished', ...log, failed: result.isError ?? false, durationMs: durationMs() },
         'Finished a tool call',
       );
+      await record(result.isError ? 'failed' : 'success', null);
       return result;
     } catch (error) {
       const code = error instanceof CallError ? error.code : 'internal_error';
@@ -175,6 +207,8 @@ export function registerMcpEndpoint(
         { event: 'tool_call_failed', ...log, code, error, durationMs: durationMs() },
         'A tool call failed',
       );
+      const denied = code === 'tool_not_found' && !context.allows(tool);
+      await record(denied ? 'denied' : code === 'cancelled' ? 'cancelled' : 'failed', code);
       throw error;
     }
   }
@@ -187,10 +221,11 @@ async function withProblem<T>({ requestId }: CallContext, run: () => Promise<T>)
   } catch (error) {
     const { code, message } =
       error instanceof CallError ? error : new CallError('internal_error', 'Something went wrong.');
-    throw new ProtocolError(ProtocolErrorCode.InternalError, `${message} (${code}, requestId ${requestId})`, {
-      code,
-      requestId,
-    });
+    throw new ProtocolError(
+      code === 'tool_not_found' ? ProtocolErrorCode.InvalidParams : ProtocolErrorCode.InternalError,
+      `${message} (${code}, requestId ${requestId})`,
+      { code, requestId },
+    );
   }
 }
 

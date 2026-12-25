@@ -28,6 +28,8 @@ export interface AuditToolCall extends Pick<LogEntry, 'time' | 'message'> {
 
 export interface AuditOwnerChange {
   time?: string;
+  /** Missing for commands that work without a running Hub. */
+  requestId?: string;
   event: string;
   actor: 'local_cli' | 'owner';
   resourceId: string;
@@ -117,7 +119,14 @@ export class AuditLog {
   }
 
   /** Records an owner or local CLI change with caller-selected, redacted details. */
-  recordOwnerChange({ time = new Date().toISOString(), event, actor, resourceId, details }: AuditOwnerChange): void {
+  recordOwnerChange({
+    time = new Date().toISOString(),
+    requestId,
+    event,
+    actor,
+    resourceId,
+    details,
+  }: AuditOwnerChange): void {
     let safeDetails: unknown = null;
     if (details !== undefined) {
       try {
@@ -138,6 +147,7 @@ export class AuditLog {
         level: 'info',
         event,
         message: 'Recorded an owner change',
+        requestId,
         actor,
         resourceId,
         details: safeDetails,

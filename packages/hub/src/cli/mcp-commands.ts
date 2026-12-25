@@ -1,0 +1,117 @@
+import { type Command, type CommandInput, findOne, table } from './command.ts';
+
+export interface Mcp {
+  id: string;
+  name: string;
+  relayId: string;
+  exposed: boolean;
+  url: string | null;
+  logInputs: boolean;
+  status: string;
+}
+
+export interface Tool {
+  id: string;
+  mcpId: string;
+  name: string;
+  review: string;
+}
+
+export const listMcps = ({ api }: CommandInput) => api.list<Mcp>('/api/v1/mcps');
+const findMcp = async (input: CommandInput) => findOne(await listMcps(input), 'MCP', input.args[0]);
+
+async function updateMcp(input: CommandInput, change: object, describe: (mcp: Mcp) => string) {
+  const { id } = await findMcp(input);
+  const data = await input.api.call<Mcp>('PATCH', `/api/v1/mcps/${id}`, change);
+  return { data, text: describe(data) };
+}
+
+export const mcpCommands: Record<string, Command> = {
+  'mcps list': {
+    usage: '',
+    help: 'Show the MCPs of all Relays',
+    run: async (input) => {
+      const data = await listMcps(input);
+      const rows = data.map(({ id, name, status, exposed, url }) => [name, status, exposed ? url : 'hidden', id]);
+      return { data, text: table(rows, 'No Relay has reported an MCP yet.') };
+    },
+  },
+  'mcps expose': {
+    usage: '<mcp> [--hostname <name>]',
+    help: 'Make an MCP reachable for approved clients',
+    run: (input) => {
+      const { hostname } = input.options;
+      return updateMcp(
+        input,
+        { exposed: true, ...(hostname && { hostname }) },
+        ({ name, url }) => `Exposed "${name}" at ${url}`,
+      );
+    },
+  },
+  'mcps hide': {
+    usage: '<mcp>',
+    help: 'Make an MCP unreachable. Its address and the access of clients stay saved',
+    run: (input) => updateMcp(input, { exposed: false }, ({ name }) => `"${name}" is no longer reachable.`),
+  },
+  'mcps log-inputs': {
+    usage: '<mcp> on|off',
+    help: 'Write the inputs of tool calls to the audit log, or stop it',
+    run: (input) => {
+      const state = input.args[1];
+      if (state !== 'on' && state !== 'off') {
+        throw new Error('Add "on" or "off" after the name of the MCP.');
+      }
+      return updateMcp(input, { logInputs: state === 'on' }, ({ name }) =>
+        state === 'off'
+          ? `The inputs of "${name}" are no longer logged.`
+          : `The inputs of "${name}" are logged now.\nWarning: with Loki, everyone who can read its logs can read the inputs, for example SQL queries and commands. Hiding of secrets is not perfect.`,
+      );
+    },
+  },
+  'mcps remove': {
+    usage: '<mcp>',
+    help: 'Forget an MCP that its Relay no longer offers, with all access to it',
+    run: async (input) => {
+      const data = await findMcp(input);
+      await input.api.call('DELETE', `/api/v1/mcps/${data.id}`);
+      return { data, text: `Removed the MCP "${data.name}".` };
+    },
+  },
+  'tools list': {
+    usage: '<mcp>',
+    help: 'Show the tools of an MCP',
+    run: async (input) => {
+      const data = await input.api.list<Tool>(`/api/v1/mcps/${(await findMcp(input)).id}/tools`);
+      return {
+        data,
+        text: table(
+          data.map(({ name, review }) => [name, review]),
+          'This MCP has no tools yet.',
+        ),
+      };
+    },
+  },
+  'tools pending': {
+    usage: '',
+    help: 'Show new and changed tools that nobody has looked at yet',
+    run: async (input) => {
+      const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
+      const data = (await input.api.list<Tool>('/api/v1/tools')).filter(({ review }) => review !== 'reviewed');
+      const rows = data.map(({ mcpId, name, review }) => [names.get(mcpId) ?? mcpId, name, review]);
+      return { data, text: table(rows, 'There is nothing to review.') };
+    },
+  },
+  'tools review': {
+    usage: '<mcp> [--tool <name>]...',
+    help: 'Mark new and changed tools as reviewed. It does not give access to them',
+    run: async (input) => {
+      const tools = await input.api.list<Tool>(`/api/v1/mcps/${(await findMcp(input)).id}/tools`);
+      const wanted = input.options.tool?.map((name) => findOne(tools, 'tool', name)) ?? tools;
+      const data = wanted.filter(({ review }) => review !== 'reviewed');
+      for (const { id } of data) {
+        await input.api.call('PATCH', `/api/v1/tools/${id}`, { review: 'reviewed' });
+      }
+      return { data, text: `Marked ${data.length} tools as reviewed.` };
+    },
+  },
+};

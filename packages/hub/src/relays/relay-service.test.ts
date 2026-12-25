@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -13,7 +13,8 @@ const logger = pino({ level: 'silent' });
 async function setup(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
-  let hub = await createHub({ paths, logger, test: { key: undefined, relay: undefined, mcp: undefined } });
+  await mkdir(paths.logs);
+  let hub = await createHub({ paths, logger });
   t.after(async () => {
     await hub.close();
     await rm(dir, { recursive: true });
@@ -24,7 +25,7 @@ async function setup(t: TestContext) {
     url: string,
     payload?: object,
   ) => {
-    const response = await hub[server].inject({ method, url, payload });
+    const response = await hub[server].inject({ method, url, ...(payload && { payload }) });
     return { status: response.statusCode, body: response.body ? response.json() : undefined };
   };
   const owner = send.bind(null, 'ownerServer');
@@ -35,7 +36,7 @@ async function setup(t: TestContext) {
     paths,
     restart: async () => {
       await hub.close();
-      hub = await createHub({ paths, logger, test: { key: undefined, relay: undefined, mcp: undefined } });
+      hub = await createHub({ paths, logger });
     },
     createToken: async (name = 'home') => {
       const {
@@ -97,7 +98,7 @@ test('the routes of the owner are not reachable from the internet', async (t) =>
     ['POST', '/api/v1/hub-key-changes'],
     ['GET', '/api/v1/mcps'],
   ] as const) {
-    assert.equal((await relay(method, url, method === 'POST' ? {} : undefined)).status, 404, `${method} ${url}`);
+    assert.equal((await relay(method, url, method === 'POST' ? {} : undefined)).status, 401, `${method} ${url}`);
   }
 });
 
@@ -133,8 +134,5 @@ test('keeps its key after a restart, and does not start when the key is lost', a
     hubPublicKey,
   );
   await rm(paths.identity);
-  await assert.rejects(
-    createHub({ paths, logger, test: { key: undefined, relay: undefined, mcp: undefined } }),
-    /hub identity create/,
-  );
+  await assert.rejects(createHub({ paths, logger }), /hub identity create/);
 });

@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+
+async function setup(t: TestContext) {
+  const hub = await startTestHub(t);
+  await hub.hub.ownerServer.listen({ path: hub.paths.ownerSocket });
+  const cli = (command: string, input = '') =>
+    new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+      const child = execFile(
+        process.execPath,
+        [new URL('./main.ts', import.meta.url).pathname, ...command.split(' ')],
+        { env: { ...process.env, DATA_DIR: dirname(hub.paths.database) } },
+        (error, stdout, stderr) => resolve({ code: error ? 1 : 0, stdout, stderr }),
+      );
+      child.stdin!.end(input);
+    });
+  return { ...hub, cli };
+}
+
+test('exposes an MCP, and gives a script and a client access to it', async (t) => {
+  const { cli, connectRelay, mcp, workos } = await setup(t);
+  const relay = await connectRelay('home', [online('files', ['read', 'write'])]);
+  const hostname = 'mcp-files.example.com';
+  assert.match((await cli('mcps list')).stdout, /^files\tonline\thidden/);
+  assert.match(
+    (await cli(`mcps expose files --hostname ${hostname}`)).stdout,
+    /https:\/\/mcp-files\.example\.com\/mcp/,
+  );
+
+  const created = await cli('keys create ci --days 30 --mcp files --tool read --json');
+  const { key } = JSON.parse(created.stdout);
+  assert.deepEqual(
+    (await mcp(hostname, key, 'tools/list')).body.result.tools.map(({ name }: { name: string }) => name),
+    ['read'],
+  );
+  await cli('keys access ci --mcp files');
+  assert.equal((await mcp(hostname, key, 'tools/list')).body.result.tools.length, 2);
+  await cli('keys revoke ci');
+  assert.equal((await mcp(hostname, key, 'tools/list')).status, 401);
+
+  const token = await workos.mcpToken(hostname);
+  await mcp(hostname, token, 'tools/list');
+  const [name, status, user, address, id] = (await cli('clients list')).stdout.trim().split('\t');
+  assert.deepEqual(
+    [name, status, user, address],
+    ['Claude', 'pending', 'Owner@example.com', 'https://claude.ai/callback'],
+  );
+  assert.match((await cli(`clients approve ${id}`)).stdout, /Approved "Claude"/);
+  assert.equal((await mcp(hostname, token, 'tools/list')).status, 200);
+
+  relay.report([online('files', ['read', 'write', 'erase'])]);
+  await waitFor(async () => (await cli('tools pending')).stdout.startsWith('files\terase\tnew'));
+  assert.match((await cli('tools review files')).stdout, /Marked 1 tools/);
+  assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
+});
+
+test('explains wrong input, and never takes a secret as an argument', async (t) => {
+  const { cli } = await setup(t);
+  for (const [command, message] of [
+    ['mcps expose nothing', /There is no MCP named "nothing"/],
+    ['keys create ci --mcp x', /--days 90/],
+    ['keys create ci --days 5', /at least one MCP/],
+    [
+      'setup --url http://hub.example.com --email a@b.co --client-id client_1 --authkit-url https://a.authkit.app',
+      /https/,
+    ],
+    ['integrations set workos --api-key sk_1', /Unknown option '--api-key'/],
+    ['integrations set loki --url https://loki.example.com --tenant', /tenant/],
+  ] as const) {
+    const { code, stderr } = await cli(command, 'sk_test\n');
+    assert.equal(code, 1, command);
+    assert.match(stderr, message, command);
+  }
+  const { stdout, code } = await cli('nonsense');
+  assert.equal(code, 1);
+  assert.match(stdout, /hub clients approve/);
+});

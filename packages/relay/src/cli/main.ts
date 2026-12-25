@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { findLogsByRequestId } from '@mcp-platform/shared';
+import { findLogsByRequestId, readSecret } from '@mcp-platform/shared';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
-import { readSecret } from './read-secret.ts';
 
 const HELP = `Usage: relay <command>
 

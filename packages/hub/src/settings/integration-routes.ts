@@ -1,0 +1,45 @@
+import { z } from 'zod';
+import type { RestApp } from '../http/rest-app.ts';
+import { listOf, noContent, pageQuery } from '../http/schemas.ts';
+import { requireFreshLogin } from '../login/login-routes.ts';
+import type { IntegrationService } from './integration-service.ts';
+import { type IntegrationName, integrationNames, integrationSchemas } from './integrations.ts';
+
+const integrationSchema = z.object({
+  name: z.enum(integrationNames),
+  configured: z.boolean(),
+  settings: z.record(z.string(), z.string().nullable()).nullable(),
+});
+
+export function registerIntegrationRoutes(app: RestApp, service: IntegrationService): void {
+  app.get(
+    '/api/v1/integrations',
+    { schema: { tags: ['integrations'], querystring: pageQuery, response: { 200: listOf(integrationSchema) } } },
+    async () => ({ items: await service.list(), nextCursor: null }),
+  );
+  for (const name of integrationNames) {
+    registerIntegration(app, service, name);
+  }
+}
+
+function registerIntegration(app: RestApp, service: IntegrationService, name: IntegrationName): void {
+  const path = `/api/v1/integrations/${name}`;
+  const tags = ['integrations'];
+  app.get(path, { schema: { tags, response: { 200: integrationSchema } } }, async () => service.get(name));
+  app.put(
+    path,
+    {
+      preHandler: requireFreshLogin,
+      schema: { tags, body: integrationSchemas[name], response: { 200: integrationSchema } },
+    },
+    async ({ body }) => service.save(name, body),
+  );
+  app.delete(
+    path,
+    { preHandler: requireFreshLogin, schema: { tags, response: { 204: noContent } } },
+    async (_request, reply) => {
+      await service.delete(name);
+      return reply.code(204).send(null);
+    },
+  );
+}

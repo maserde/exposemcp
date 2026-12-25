@@ -1,0 +1,145 @@
+import type { FastifyRequest } from 'fastify';
+import type { Logger } from 'pino';
+import { HttpProblem } from '../http/problem.ts';
+import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
+import type { McpUser, WorkOsConnection } from '../workos/workos-connection.ts';
+import { hashApiKey, isApiKey } from './api-key.ts';
+import type { Credential, CredentialRepository } from './credential-repository.ts';
+import type { Mcp, McpRepository } from './mcp-repository.ts';
+
+/** Limits how many unknown clients can wait for approval, so nobody can fill the database. */
+const MAX_PENDING_GRANTS = 100;
+/** `offline_access` gives the client a refresh token, so its login does not end with the first token. */
+export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
+export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
+
+export interface McpAuthorizerOptions {
+  mcps: McpRepository;
+  credentials: CredentialRepository;
+  workos: WorkOsConnection;
+  logger: Logger;
+}
+
+/** Decides for every request which credential it uses, and what this credential may do with the MCP (BE-09, BE-19). */
+export class McpAuthorizer {
+  readonly #options: McpAuthorizerOptions;
+
+  constructor(options: McpAuthorizerOptions) {
+    this.#options = options;
+  }
+
+  /** Every exposed MCP has its own hostname (BE-39). A hidden MCP looks the same as one that does not exist. */
+  async findMcp({ hostname }: FastifyRequest): Promise<Mcp> {
+    const mcp = await this.#options.mcps.findByHostname(hostname.toLowerCase());
+    if (!mcp?.exposed) {
+      throw new HttpProblem(404, 'not_found', 'This address does not exist.');
+    }
+    return mcp;
+  }
+
+  async authorize(request: FastifyRequest): Promise<CallAccess> {
+    const mcp = await this.findMcp(request);
+    const credential = await this.#findCredential(request, mcp);
+    if (credential.status === 'pending') {
+      throw new HttpProblem(
+        403,
+        'client_not_approved',
+        `The owner of the Hub must approve this client first (${credential.id}).`,
+      );
+    }
+    const access = credential.access.find(({ mcpId }) => mcpId === mcp.id);
+    if (credential.status === 'revoked' || !access) {
+      throw new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.');
+    }
+    const allowed = new Set(
+      (await this.#options.mcps.listTools(mcp.id))
+        .filter(({ id }) => access.toolIds.includes(id))
+        .map(({ name }) => name),
+    );
+    return {
+      relayId: mcp.relayId,
+      mcp: mcp.name,
+      credentialId: credential.id,
+      credentialName: credential.name,
+      clientId: credential.clientId,
+      logInputs: mcp.logInputs,
+      allows: (tool) => allowed.has(tool),
+    };
+  }
+
+  async #findCredential({ headers }: FastifyRequest, mcp: Mcp): Promise<Credential> {
+    const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
+    if (!token) {
+      throw unauthenticated(mcp);
+    }
+    if (isApiKey(token)) {
+      return this.#findApiKey(token, mcp);
+    }
+    const user = await this.#options.workos.verifyMcpToken(token, resourceUrl(mcp));
+    if (!user) {
+      throw unauthenticated(mcp);
+    }
+    return (await this.#options.credentials.findGrant(user.userId, user.clientId)) ?? this.#requestApproval(user, mcp);
+  }
+
+  async #findApiKey(key: string, mcp: Mcp): Promise<Credential> {
+    const credential = await this.#options.credentials.findByKeyHash(hashApiKey(key));
+    if (!credential || credential.status === 'revoked' || Date.parse(credential.expiresAt!) <= Date.now()) {
+      throw unauthenticated(mcp);
+    }
+    return credential;
+  }
+
+  async #requestApproval({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential> {
+    const { credentials, workos, logger } = this.#options;
+    if ((await credentials.countPending()) >= MAX_PENDING_GRANTS) {
+      throw new HttpProblem(
+        403,
+        'too_many_pending_clients',
+        'Too many clients wait for approval. The owner of the Hub must approve or remove some first.',
+      );
+    }
+    const [app, userEmail] = await Promise.all([workos.findClientApp(clientId), workos.findUserEmail(userId)]);
+    const grant = {
+      name: app?.name ?? clientId,
+      userId,
+      userEmail,
+      clientId,
+      redirectUris: app?.redirectUris ?? [],
+      requestedMcpId: mcp.id,
+    };
+    // Several first requests can arrive at the same time. Only one of them creates the grant.
+    const created = await credentials.createPendingGrant(grant).catch(async (error: unknown) => {
+      const existing = await credentials.findGrant(userId, clientId);
+      if (!existing) {
+        throw error;
+      }
+      return existing;
+    });
+    logger.warn(
+      {
+        event: 'client_needs_approval',
+        credentialId: created.id,
+        clientId,
+        clientName: created.name,
+        userEmail,
+        mcp: mcp.name,
+      },
+      'A new client asks for access',
+    );
+    return created;
+  }
+}
+
+/** The address of an MCP. It is also the audience of its tokens, so a token for one MCP does not work for another. */
+export function resourceUrl({ hostname }: Mcp): string {
+  return `https://${hostname}/mcp`;
+}
+
+/** Tells the client where to log in (RFC 9728). */
+function unauthenticated({ hostname }: Mcp): HttpProblem {
+  const challenge = `Bearer error="invalid_token", error_description="Login needed", resource_metadata="https://${hostname}${RESOURCE_METADATA_PATH}/mcp", scope="${OAUTH_SCOPES.join(' ')}"`;
+  return new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.', {
+    headers: { 'www-authenticate': challenge },
+  });
+}

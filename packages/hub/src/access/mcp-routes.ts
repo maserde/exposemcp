@@ -1,0 +1,95 @@
+import { z } from 'zod';
+import type { RestApp } from '../http/rest-app.ts';
+import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
+import type { McpService } from './mcp-service.ts';
+
+const mcpSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  relayId: z.string(),
+  exposed: z.boolean(),
+  hostname: z.string().nullable(),
+  url: z.string().nullable(),
+  logInputs: z.boolean(),
+  status: z.enum(['online', 'offline']),
+  protocolVersion: z.string().nullable(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+const toolSchema = z.object({
+  id: z.string(),
+  mcpId: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  review: z.enum(['new', 'changed', 'reviewed']),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+const mcpParams = z.object({ mcpId: z.string() });
+const hostname = z
+  .string()
+  .max(253)
+  .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/, 'Use a full hostname in lowercase letters.');
+
+export function registerMcpRoutes(app: RestApp, service: McpService): void {
+  app.get(
+    '/api/v1/mcps',
+    { schema: { tags: ['mcps'], querystring: pageQuery, response: { 200: listOf(mcpSchema) } } },
+    async ({ query }) => toPage(await service.list(), query),
+  );
+  app.get(
+    '/api/v1/mcps/:mcpId',
+    { schema: { tags: ['mcps'], params: mcpParams, response: { 200: mcpSchema } } },
+    async ({ params }) => service.get(params.mcpId),
+  );
+  app.patch(
+    '/api/v1/mcps/:mcpId',
+    {
+      schema: {
+        tags: ['mcps'],
+        params: mcpParams,
+        body: z.strictObject({ exposed: z.boolean(), hostname, logInputs: z.boolean() }).partial(),
+        response: { 200: mcpSchema },
+      },
+    },
+    async ({ params, body }) => service.update(params.mcpId, body),
+  );
+  app.delete(
+    '/api/v1/mcps/:mcpId',
+    { schema: { tags: ['mcps'], params: mcpParams, response: { 204: noContent } } },
+    async ({ params }, reply) => {
+      await service.delete(params.mcpId);
+      return reply.code(204).send(null);
+    },
+  );
+  app.get(
+    '/api/v1/mcps/:mcpId/tools',
+    {
+      schema: { tags: ['tools'], params: mcpParams, querystring: pageQuery, response: { 200: listOf(toolSchema) } },
+    },
+    async ({ params, query }) => toPage(await service.listTools(params.mcpId), query),
+  );
+  app.get(
+    '/api/v1/tools',
+    {
+      schema: {
+        tags: ['tools'],
+        querystring: pageQuery.extend({ review: z.enum(['new', 'changed', 'reviewed']).optional() }),
+        response: { 200: listOf(toolSchema) },
+      },
+    },
+    async ({ query }) => toPage(await service.listAllTools(query.review), query),
+  );
+  app.patch(
+    '/api/v1/tools/:toolId',
+    {
+      schema: {
+        tags: ['tools'],
+        params: z.object({ toolId: z.string() }),
+        body: z.strictObject({ review: z.literal('reviewed') }),
+        response: { 200: toolSchema },
+      },
+    },
+    async ({ params }) => service.markToolReviewed(params.toolId),
+  );
+}

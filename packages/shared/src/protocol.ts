@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { logEntrySchema } from './logging/reader.ts';
 
 /** Raise this when a change breaks an older Hub or Relay (INF-03). */
 export const RELAY_PROTOCOL_VERSION = 1;
@@ -15,6 +16,7 @@ export const callErrorCodeSchema = z.enum([
   'relay_offline',
   'connection_lost',
   'mcp_not_found',
+  'tool_not_found',
   'mcp_unavailable',
   'too_many_calls',
   'message_too_large',
@@ -62,12 +64,20 @@ export const hubMessageSchema = z.discriminatedUnion('type', [
     arguments: z.record(z.string(), z.unknown()),
   }),
   z.object({ type: z.literal('cancel'), id }),
+  /** The Hub saved a batch of log lines, so the Relay can continue with the next one (BE-42). */
+  z.object({ type: z.literal('logs_saved'), id }),
 ]);
 export type HubMessage = z.infer<typeof hubMessageSchema>;
 
 /** Messages from a Relay to the Hub, after both sides proved their identity. */
 export const relayMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('mcps'), mcps: z.array(mcpSummarySchema) }),
+  z.object({
+    type: z.literal('logs'),
+    id,
+    // The level becomes a label in Loki, so only a few values are allowed.
+    entries: z.array(logEntrySchema.extend({ level: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']) })),
+  }),
   z.object({ type: z.literal('progress'), id, progress: progressSchema }),
   z.object({ type: z.literal('result'), id, result: toolResultSchema }),
   z.object({

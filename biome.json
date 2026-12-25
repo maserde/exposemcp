@@ -12,7 +12,7 @@
   },
   "overrides": [
     {
-      "includes": ["**/*.test.ts"],
+      "includes": ["**/*.test.ts", "**/testing/**"],
       "linter": { "rules": { "suspicious": { "noExplicitAny": "off", "noTemplateCurlyInString": "off" } } }
     }
   ]

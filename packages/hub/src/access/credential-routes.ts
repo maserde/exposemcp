@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import type { RestApp } from '../http/rest-app.ts';
+import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
+import type { CredentialType } from './credential-repository.ts';
+import type { CredentialService } from './credential-service.ts';
+
+const status = z.enum(['pending', 'active', 'revoked']);
+const name = z.string().trim().min(1).max(100);
+
+const credentialSchema = z.object({
+  id: z.string(),
+  type: z.enum(['api_key', 'oauth_grant']),
+  name: z.string(),
+  status,
+  keyHint: z.string().nullable(),
+  expiresAt: timestamp.nullable(),
+  userId: z.string().nullable(),
+  userEmail: z.string().nullable(),
+  clientId: z.string().nullable(),
+  redirectUris: z.array(z.string()),
+  requestedMcpId: z.string().nullable(),
+  access: z.array(z.object({ mcpId: z.string(), includeFutureTools: z.boolean(), toolIds: z.array(z.string()) })),
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+const accessInput = z
+  .array(
+    z.strictObject({
+      mcpId: z.string(),
+      includeFutureTools: z.boolean().default(false),
+      toolIds: z.array(z.string()).max(1000).optional().describe('Without it, all current tools are allowed.'),
+    }),
+  )
+  .max(100);
+
+const params = z.object({ credentialId: z.string() });
+
+export function registerCredentialRoutes(app: RestApp, service: CredentialService): void {
+  app.post(
+    '/api/v1/api-keys',
+    {
+      schema: {
+        tags: ['api-keys'],
+        body: z.strictObject({ name, expiresAt: timestamp, access: accessInput }),
+        response: { 201: credentialSchema.extend({ key: z.string().describe('Shown only once.') }) },
+      },
+    },
+    async ({ body }, reply) => {
+      const apiKey = await service.createApiKey(body);
+      return reply.code(201).header('location', `/api/v1/api-keys/${apiKey.id}`).send(apiKey);
+    },
+  );
+  registerCommonRoutes(app, service, '/api/v1/api-keys', 'api_key');
+  registerCommonRoutes(app, service, '/api/v1/oauth-grants', 'oauth_grant');
+}
+
+/** Both kinds of credentials are read, changed and removed in the same way. */
+function registerCommonRoutes(app: RestApp, service: CredentialService, path: string, type: CredentialType): void {
+  const tags = [path.split('/').at(-1)!];
+  app.get(
+    path,
+    {
+      schema: {
+        tags,
+        querystring: pageQuery.extend({ status: status.optional() }),
+        response: { 200: listOf(credentialSchema) },
+      },
+    },
+    async ({ query }) => {
+      const credentials = await service.list(type);
+      return toPage(query.status ? credentials.filter((item) => item.status === query.status) : credentials, query);
+    },
+  );
+  app.get(`${path}/:credentialId`, { schema: { tags, params, response: { 200: credentialSchema } } }, async (request) =>
+    service.get(type, request.params.credentialId),
+  );
+  app.patch(
+    `${path}/:credentialId`,
+    {
+      schema: {
+        tags,
+        params,
+        body: z.strictObject({ name, status: z.enum(['active', 'revoked']), access: accessInput }).partial(),
+        response: { 200: credentialSchema },
+      },
+    },
+    async (request) => service.update(type, request.params.credentialId, request.body),
+  );
+  app.delete(
+    `${path}/:credentialId`,
+    { schema: { tags, params, response: { 204: noContent } } },
+    async (request, reply) => {
+      await service.delete(type, request.params.credentialId);
+      return reply.code(204).send(null);
+    },
+  );
+}

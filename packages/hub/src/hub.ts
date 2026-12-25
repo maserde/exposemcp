@@ -1,24 +1,49 @@
-import { createHash, timingSafeEqual } from 'node:crypto';
 import { rm } from 'node:fs/promises';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { appendLogLine, startLogCleanup } from '@mcp-platform/shared';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
+import { CredentialRepository } from './access/credential-repository.ts';
+import { CredentialService } from './access/credential-service.ts';
+import { McpAuthorizer } from './access/mcp-authorizer.ts';
+import { McpRepository } from './access/mcp-repository.ts';
+import { McpService } from './access/mcp-service.ts';
+import { AuditLog } from './audit/audit-log.ts';
 import { openDatabase } from './db/database.ts';
 import { migrateToLatest } from './db/migrate.ts';
 import { PairingTokenRepository } from './db/pairing-token-repository.ts';
 import { RelayRepository } from './db/relay-repository.ts';
-import { HttpProblem } from './http/problem.ts';
-import { createHttpServer, createPublicServer } from './http/public-server.ts';
+import { registerLocalOwnerServer } from './http/owner-routes.ts';
+import { createPublicServer } from './http/public-server.ts';
+import { createRestApp } from './http/rest-app.ts';
 import { HubIdentityStore } from './identity/hub-identity-store.ts';
+import { OwnerLogin } from './login/owner-login.ts';
+import { LogDelivery } from './loki/log-delivery.ts';
 import type { HubPaths } from './paths.ts';
 import { RelayConnections } from './relays/relay-connections.ts';
-import { registerRelayOwnerRoutes } from './relays/relay-routes.ts';
+import { saveRelayLogs } from './relays/relay-logs.ts';
 import { RelayService } from './relays/relay-service.ts';
+import { HubSettingsStore } from './settings/hub-settings.ts';
+import { IntegrationService } from './settings/integration-service.ts';
+import { Integrations } from './settings/integrations.ts';
+import { loadEncryption } from './settings/load-encryption.ts';
+import { SettingsRepository } from './settings/settings-repository.ts';
+import { type WorkOsApi, WorkOsConnection } from './workos/workos-connection.ts';
+
+/** How long daily files stay without Loki. With Loki, all of them stay for `WITH_LOKI_DAYS` (BE-22, BE-23). */
+export interface AuditRetention {
+  auditDays: number;
+  auditInputsDays: number;
+}
+export const DEFAULT_RETENTION: AuditRetention = { auditDays: 90, auditInputsDays: 30 };
+const WITH_LOKI_DAYS = 7;
+const APP_LOG_DAYS = 7;
 
 export interface HubOptions {
   paths: HubPaths;
   logger: Logger;
-  /** Temporary access for phase 1. Phase 2 replaces it with credentials (BE-09) and one hostname for each MCP (BE-39). */
-  test: { key: string | undefined; relay: string | undefined; mcp: string | undefined };
+  retention?: AuditRetention;
+  /** Another address of the WorkOS API. Only used in tests. */
+  workosApi?: WorkOsApi;
 }
 
 export interface Hub {
@@ -28,45 +53,88 @@ export interface Hub {
   close: () => Promise<void>;
 }
 
-export async function createHub({ paths, logger, test }: HubOptions): Promise<Hub> {
+export async function createHub(options: HubOptions): Promise<Hub> {
+  const { paths, logger, retention = DEFAULT_RETENTION, workosApi } = options;
   const db = openDatabase(paths.database);
   await migrateToLatest(db);
   const relays = new RelayRepository(db);
+  const mcps = new McpRepository(db);
+  const credentials = new CredentialRepository(db);
+  const settings = new SettingsRepository(db);
   const identity = await loadIdentity(paths, relays);
+  const encryption = await loadEncryption(paths.encryptionKey, settings);
+  const integrations = new Integrations(settings, encryption);
+  const hubSettings = new HubSettingsStore(settings, encryption);
+  const workos = new WorkOsConnection(integrations, logger, workosApi);
+  const audit = new AuditLog({
+    dir: paths.logs,
+    logger,
+    append: appendLogLine,
+    encrypt: (text) => encryption.encrypt(text),
+  });
+
   const connections = new RelayConnections({
     identity: () => identity.current,
     findPublicKey: async (relayId) => (await relays.findById(relayId))?.publicKey ?? null,
+    onMcps: (relayId, summaries) => mcpService.saveReported(relayId, summaries),
+    onLogs: (relayId, entries) => saveRelayLogs(paths.logs, relayId, entries),
     logger,
   });
-  const relayService = new RelayService({
-    relays,
-    pairingTokens: new PairingTokenRepository(db),
-    connections,
-    identity,
-    logger,
+  const mcpService = new McpService({ mcps, connections, hubSettings, logger });
+  const logDelivery = new LogDelivery({
+    dir: paths.logs,
+    checkpointFile: paths.lokiCheckpoint,
+    integrations,
+    encryption,
   });
+  const services = {
+    relayService: new RelayService({
+      relays,
+      pairingTokens: new PairingTokenRepository(db),
+      connections,
+      identity,
+      logger,
+    }),
+    mcpService,
+    credentialService: new CredentialService({ credentials, mcps, logger }),
+    integrationService: new IntegrationService({ integrations, workos, logDelivery, logger }),
+    audit,
+  };
 
   const publicServer = createPublicServer({
+    ...services,
     relays: connections,
-    relayService,
+    authorizer: new McpAuthorizer({ mcps, credentials, workos, logger }),
+    workos,
+    login: new OwnerLogin({ hubSettings, encryption, workos, logger }),
+    hubSettings,
     logger,
-    authenticate: async (request) => checkTestKey(request, test.key),
-    findTarget: async () => {
-      const relay = (await relays.list()).find(({ name }) => name === test.relay);
-      if (!relay || !test.mcp) {
-        throw new HttpProblem(404, 'mcp_not_found', 'No MCP is exposed at this address.');
-      }
-      return { relayId: relay.id, mcp: test.mcp };
-    },
   });
-  const ownerServer = createHttpServer(logger);
-  registerRelayOwnerRoutes(ownerServer, relayService, connections);
+  const ownerServer = createRestApp(logger);
+  registerLocalOwnerServer(ownerServer, services);
+
+  await logDelivery.start();
+  const stopCleanup = startLogCleanup({
+    dir: paths.logs,
+    logger,
+    retention: async () =>
+      (await integrations.find('loki'))
+        ? { app: WITH_LOKI_DAYS, relay: WITH_LOKI_DAYS, audit: WITH_LOKI_DAYS, 'audit-inputs': WITH_LOKI_DAYS }
+        : {
+            app: APP_LOG_DAYS,
+            relay: APP_LOG_DAYS,
+            audit: retention.auditDays,
+            'audit-inputs': retention.auditInputsDays,
+          },
+  });
 
   return {
     publicServer,
-    ownerServer,
+    ownerServer: ownerServer as unknown as FastifyInstance,
     close: async () => {
+      stopCleanup();
       await Promise.all([publicServer.close(), ownerServer.close()]);
+      await Promise.all([logDelivery.close(), mcpService.close()]);
       await db.destroy();
       await rm(paths.ownerSocket, { force: true });
     },
@@ -81,16 +149,8 @@ async function loadIdentity({ identity: file }: HubPaths, relays: RelayRepositor
   }
   if ((await relays.list()).some(({ publicKey }) => publicKey)) {
     throw new Error(
-      `The key of the Hub is missing (${file}). Restore it from a backup. Or run "hub identity create", and then pair every Relay again.`,
+      `The key of the Hub is missing (${file}). Restore it from a backup. Or run "docker compose run --rm hub hub identity create", and then pair every Relay again.`,
     );
   }
   return HubIdentityStore.create(file);
-}
-
-function checkTestKey({ headers }: FastifyRequest, key: string | undefined): string {
-  const digest = (text: string) => createHash('sha256').update(text).digest();
-  if (key && timingSafeEqual(digest(headers.authorization ?? ''), digest(`Bearer ${key}`))) {
-    return 'test_key';
-  }
-  throw new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.');
 }

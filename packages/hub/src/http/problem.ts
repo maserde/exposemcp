@@ -1,5 +1,4 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
-import type { z } from 'zod';
 
 interface FieldError {
   field: string;
@@ -11,23 +10,21 @@ export class HttpProblem extends Error {
   readonly status: number;
   readonly code: string;
   readonly errors: FieldError[] | undefined;
+  readonly headers: Record<string, string>;
 
-  constructor(status: number, code: string, detail: string, errors?: FieldError[]) {
+  constructor(
+    status: number,
+    code: string,
+    detail: string,
+    { errors, headers = {} }: { errors?: FieldError[]; headers?: Record<string, string> } = {},
+  ) {
     super(detail);
     this.name = 'HttpProblem';
     this.status = status;
     this.code = code;
     this.errors = errors;
+    this.headers = headers;
   }
-}
-
-export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
-  const parsed = schema.safeParse(body);
-  if (parsed.success) {
-    return parsed.data;
-  }
-  const errors = parsed.error.issues.map(({ path, message }) => ({ field: path.join('.'), message }));
-  throw new HttpProblem(422, 'validation_failed', 'One or more fields are not valid.', errors);
 }
 
 export function sendProblem(
@@ -42,6 +39,7 @@ export function sendProblem(
   );
   return reply
     .code(problem.status)
+    .headers(error instanceof HttpProblem ? error.headers : {})
     .type('application/problem+json')
     .send({ type: 'about:blank', ...problem, requestId: request.id });
 }
@@ -60,6 +58,19 @@ function toProblem(error: FastifyError | HttpProblem): {
       code: error.code,
       detail: error.message,
       ...(error.errors && { errors: error.errors }),
+    };
+  }
+  if (error.validation) {
+    const errors = error.validation.map(({ instancePath, message = 'Not valid.' }) => ({
+      field: instancePath.split('/').filter(Boolean).join('.'),
+      message,
+    }));
+    return {
+      title: 'Request failed',
+      status: 422,
+      code: 'validation_failed',
+      detail: 'One or more fields are not valid.',
+      errors,
     };
   }
   const status = error.statusCode ?? 500;

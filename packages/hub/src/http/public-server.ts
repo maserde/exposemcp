@@ -1,49 +1,83 @@
-import { randomUUID } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { MAX_MESSAGE_BYTES } from '@mcp-platform/shared';
-import fastify, { type FastifyInstance, LogController } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
-import { type McpEndpointOptions, registerMcpEndpoint } from '../mcp-endpoint/mcp-endpoint.ts';
+import type { McpAuthorizer } from '../access/mcp-authorizer.ts';
+import { registerOAuthMetadataRoutes } from '../access/oauth-metadata-routes.ts';
+import { registerLoginRoutes, registerSessionRoutes, requireOwner } from '../login/login-routes.ts';
+import type { OwnerLogin } from '../login/owner-login.ts';
+import { registerMcpEndpoint } from '../mcp-endpoint/mcp-endpoint.ts';
+import type { RelayConnections } from '../relays/relay-connections.ts';
 import { registerRelayPublicRoutes } from '../relays/relay-routes.ts';
-import type { RelayService } from '../relays/relay-service.ts';
-import { HttpProblem, sendProblem } from './problem.ts';
+import type { HubSettingsStore } from '../settings/hub-settings.ts';
+import type { WorkOsConnection } from '../workos/workos-connection.ts';
+import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
+import { HttpProblem } from './problem.ts';
+import { createRestApp } from './rest-app.ts';
 
-const MAX_BODY_BYTES = 4 * 1024 * 1024;
 export const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
 
-export function createHttpServer(logger: Logger): FastifyInstance {
-  const app = fastify({
-    loggerInstance: logger,
-    genReqId: () => randomUUID(),
-    logController: new LogController({ disableRequestLogging: true, requestIdLogLabel: 'requestId' }),
-    bodyLimit: MAX_BODY_BYTES,
-  });
-  app.setErrorHandler(sendProblem);
-  app.setNotFoundHandler((request, reply) =>
-    sendProblem(new HttpProblem(404, 'not_found', 'This address does not exist.'), request, reply),
-  );
-  return app as unknown as FastifyInstance;
-}
-
-export interface PublicServerOptions extends McpEndpointOptions {
-  relayService: RelayService;
+export interface PublicServerOptions extends OwnerServices {
+  relays: RelayConnections;
+  authorizer: McpAuthorizer;
+  workos: WorkOsConnection;
+  login: OwnerLogin;
+  hubSettings: HubSettingsStore;
+  logger: Logger;
 }
 
 /** The part of the Hub that is reachable from the internet. */
-export function createPublicServer({ relays, relayService, logger, ...options }: PublicServerOptions): FastifyInstance {
-  const app = createHttpServer(logger);
-  app.get('/health', async () => ({ status: 'ok' }));
-  registerRelayPublicRoutes(app, relayService);
-  registerMcpEndpoint(app, { relays, logger, ...options });
+export function createPublicServer(options: PublicServerOptions): FastifyInstance {
+  const { relays, authorizer, workos, login, hubSettings, audit, logger } = options;
+  const app = createRestApp(logger);
+  app.get('/health', { schema: { hide: true } }, async () => ({ status: 'ok' }));
+
+  // These answer only on the hostnames of exposed MCPs.
+  registerMcpEndpoint(app as unknown as FastifyInstance, {
+    relays,
+    authorize: (request) => authorizer.authorize(request),
+    audit,
+    logger,
+  });
+  registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, workos);
+
+  /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
+  const isHubHost = async (hostname: string) => {
+    const settings = await hubSettings.find();
+    return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
+  };
+  app.register(async (hub) => {
+    hub.addHook('onRequest', async ({ hostname }) => {
+      if (!(await isHubHost(hostname))) {
+        throw new HttpProblem(404, 'not_found', 'This address does not exist.');
+      }
+    });
+    registerRelayPublicRoutes(hub, options.relayService);
+    registerLoginRoutes(hub, login);
+    hub.register(async (owner) => {
+      owner.addHook('onRequest', requireOwner(login, hubSettings));
+      registerSessionRoutes(owner, login);
+      registerOwnerRoutes(owner, options);
+    });
+  });
 
   const webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
-  app.server.on('upgrade', (request, socket, head) => {
-    if (request.url !== RELAY_CONNECTION_PATH) {
-      return void socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+  const connect = async (request: IncomingMessage, socket: Socket, head: Buffer) => {
+    const hostname = new URL(`http://${request.headers.host}`).hostname;
+    if (request.url !== RELAY_CONNECTION_PATH || !(await isHubHost(hostname))) {
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      return;
     }
-    webSockets.handleUpgrade(request, socket as Socket, head, (webSocket) => void relays.accept(webSocket));
+    webSockets.handleUpgrade(request, socket, head, (webSocket) => void relays.accept(webSocket));
+  };
+  app.server.on('upgrade', (request, socket, head) => {
+    connect(request, socket as Socket, head).catch((error: unknown) => {
+      logger.warn({ event: 'relay_connection_failed', error }, 'Could not accept a connection');
+      socket.destroy();
+    });
   });
   app.addHook('preClose', async () => relays.close());
-  return app;
+  return app as unknown as FastifyInstance;
 }

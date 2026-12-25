@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   authenticatedSchema,
   CallError,
@@ -9,6 +10,7 @@ import {
   type HubMessage,
   hubMessageSchema,
   type KeyPair,
+  type LogEntry,
   MAX_MESSAGE_BYTES,
   type McpSummary,
   type Progress,
@@ -28,6 +30,7 @@ import { WebSocket } from 'ws';
 
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
+const LOG_CONFIRMATION_MS = 30_000;
 
 export interface ToolCall {
   requestId: string;
@@ -48,6 +51,7 @@ export interface HubConnectionOptions {
   onHubKeyChange: (publicKey: PublicKey) => Promise<void>;
   mcps: () => McpSummary[];
   callTool: (call: ToolCall) => Promise<ToolResult>;
+  onConnected?: () => void;
   logger: Logger;
   heartbeatIntervalMs?: number;
 }
@@ -61,6 +65,8 @@ export class HubConnection {
   #ready = false;
   #hubPublicKey: PublicKey;
   #retryMs = FIRST_RETRY_MS;
+  /** The log lines that wait for the confirmation of the Hub. There is never more than one batch. */
+  #logBatch: { id: string; confirm: () => void } | undefined;
 
   constructor(options: HubConnectionOptions) {
     this.#options = options;
@@ -105,6 +111,28 @@ export class HubConnection {
   sendMcps(): void {
     if (this.#ready && this.#socket) {
       this.#send(this.#socket, { type: 'mcps', mcps: this.#options.mcps() });
+    }
+  }
+
+  /** Resolves when the Hub saved the lines. Nothing is logged here, because this would create new lines without end. */
+  async sendLogs(entries: LogEntry[]): Promise<void> {
+    const socket = this.#socket;
+    if (!this.#ready || !socket) {
+      throw new Error('The Hub is not connected.');
+    }
+    const id = randomUUID();
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    const onClose = () => reject(new Error('The connection to the Hub closed before it saved the logs.'));
+    const timer = setTimeout(() => reject(new Error('The Hub did not confirm the logs in time.')), LOG_CONFIRMATION_MS);
+    socket.once('close', onClose);
+    this.#logBatch = { id, confirm: resolve };
+    this.#send(socket, { type: 'logs', id, entries: entries as never });
+    try {
+      await promise;
+    } finally {
+      clearTimeout(timer);
+      socket.off('close', onClose);
+      this.#logBatch = undefined;
     }
   }
 
@@ -160,6 +188,7 @@ export class HubConnection {
     this.#retryMs = FIRST_RETRY_MS;
     this.sendMcps();
     this.#logger.info({ event: 'hub_connected' }, 'Connected to the Hub');
+    this.#options.onConnected?.();
   }
 
   #listen(socket: WebSocket): void {
@@ -179,6 +208,12 @@ export class HubConnection {
       }
       if (message.type === 'cancel') {
         return running.get(message.id)?.abort();
+      }
+      if (message.type === 'logs_saved') {
+        if (message.id === this.#logBatch?.id) {
+          this.#logBatch.confirm();
+        }
+        return;
       }
       const { id, type: _type, ...call } = message;
       const controller = new AbortController();

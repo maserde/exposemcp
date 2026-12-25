@@ -1,0 +1,69 @@
+import { mkdir, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { appendLogLine } from '@mcp-platform/shared';
+import pino from 'pino';
+import { AuditLog } from '../audit/audit-log.ts';
+import { openDatabase } from '../db/database.ts';
+import { migrateToLatest } from '../db/migrate.ts';
+import type { HubPaths } from '../paths.ts';
+import { Encryption } from '../settings/encryption.ts';
+import { HubSettingsStore } from '../settings/hub-settings.ts';
+import { type IntegrationSettings, Integrations } from '../settings/integrations.ts';
+import { loadEncryption } from '../settings/load-encryption.ts';
+import { SettingsRepository } from '../settings/settings-repository.ts';
+import { type WorkOsApi, WorkOsConnection } from '../workos/workos-connection.ts';
+
+export interface SetupInput {
+  publicUrl: string;
+  ownerEmail: string;
+  workos: IntegrationSettings<'workos'>;
+}
+
+// These functions run in the process of the CLI and work directly on the data, also when the Hub is not running (BE-43).
+// A failure is shown by the CLI, so nothing is logged here.
+const logger = pino({ level: 'silent' });
+
+/** First setup, and also the way back when the login does not work any more (BE-12). */
+export async function setUpHub(paths: HubPaths, input: SetupInput, workosApi?: WorkOsApi): Promise<void> {
+  await withSettings(paths, async (settings) => {
+    const encryption = await loadEncryption(paths.encryptionKey, settings);
+    const integrations = new Integrations(settings, encryption);
+    await new WorkOsConnection(integrations, logger, workosApi).test(input.workos);
+    await integrations.save('workos', input.workos);
+    await new HubSettingsStore(settings, encryption).setUp(input);
+    recordChange(paths, 'hub_set_up', { publicUrl: input.publicUrl, ownerEmail: input.ownerEmail });
+  });
+}
+
+/** Replaces a lost encryption key. Everything that was encrypted with the old one is removed, because nobody can read it. */
+export async function replaceEncryptionKey(paths: HubPaths): Promise<void> {
+  if (await Encryption.load(paths.encryptionKey)) {
+    throw new Error('The Hub still has its encryption key.');
+  }
+  await withSettings(paths, async (settings) => {
+    await settings.deleteAll();
+    for (const file of await readdir(paths.logs)) {
+      if (file.startsWith('audit-inputs-')) {
+        await rm(join(paths.logs, file));
+      }
+    }
+    await Encryption.create(paths.encryptionKey);
+    recordChange(paths, 'encryption_key_replaced', {});
+  });
+}
+
+async function withSettings(paths: HubPaths, run: (settings: SettingsRepository) => Promise<void>): Promise<void> {
+  await mkdir(paths.logs, { recursive: true });
+  const db = openDatabase(paths.database);
+  try {
+    await migrateToLatest(db);
+    await run(new SettingsRepository(db));
+  } finally {
+    await db.destroy();
+  }
+}
+
+function recordChange({ logs: dir }: HubPaths, event: string, details: Record<string, unknown>): void {
+  const audit = new AuditLog({ dir, logger, append: appendLogLine, encrypt: async (text) => text });
+  audit.recordOwnerChange({ event, actor: 'local_cli', resourceId: 'hub', details });
+}

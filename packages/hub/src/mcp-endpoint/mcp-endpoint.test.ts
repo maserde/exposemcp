@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -6,12 +7,14 @@ import { CallError, createKeyPair, type McpSummary } from '@mcp-platform/shared'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Client as OldClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport as OldTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import fastify from 'fastify';
 import pino from 'pino';
+import { WebSocketServer } from 'ws';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
+import type { AuditToolCall } from '../audit/audit-log.ts';
+import { HttpProblem, sendProblem } from '../http/problem.ts';
 import { RelayConnections } from '../relays/relay-connections.ts';
-import type { RelayService } from '../relays/relay-service.ts';
-import { HttpProblem } from './problem.ts';
-import { createPublicServer, RELAY_CONNECTION_PATH } from './public-server.ts';
+import { registerMcpEndpoint } from './mcp-endpoint.ts';
 
 const tool = (name: string) => ({
   name,
@@ -41,19 +44,23 @@ async function setup(t: TestContext) {
     logger,
   });
   const target = { relayId: 'rly_1', mcp: 'dummy' };
-  const app = createPublicServer({
+  const app = fastify({ genReqId: () => randomUUID() });
+  app.setErrorHandler(sendProblem);
+  const recorded: AuditToolCall[] = [];
+  registerMcpEndpoint(app, {
     relays,
-    relayService: {} as RelayService, // tested in relay-service.test.ts
     logger,
-    authenticate: async ({ headers }) => {
-      const id = /^Bearer key_(\w+)$/.exec(headers.authorization ?? '')?.[1];
-      if (!id) {
+    audit: { record: async (entry) => void recorded.push(entry) },
+    authorize: async ({ headers }) => {
+      const credentialId = /^Bearer key_(\w+)$/.exec(headers.authorization ?? '')?.[1];
+      if (!credentialId) {
         throw new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.');
       }
-      return id;
+      return { ...target, credentialId, credentialName: 'test', clientId: null, logInputs: false, allows: () => true };
     },
-    findTarget: async () => target,
   });
+  const webSockets = new WebSocketServer({ server: app.server });
+  webSockets.on('connection', (socket) => void relays.accept(socket));
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = (app.server.address() as AddressInfo).port;
   const state = { running: 0, stopped: [] as unknown[] };
@@ -78,7 +85,7 @@ async function setup(t: TestContext) {
     return { content: [{ type: 'text', text: String(args.text ?? 'done') }] };
   };
   const relay = new HubConnection({
-    url: `ws://127.0.0.1:${port}${RELAY_CONNECTION_PATH}`,
+    url: `ws://127.0.0.1:${port}`,
     relayId: 'rly_1',
     keyPair: relayKeys,
     hubPublicKey: hubKeys.publicKey,
@@ -90,6 +97,7 @@ async function setup(t: TestContext) {
   relay.start();
   t.after(async () => {
     relay.close();
+    relays.close();
     await app.close();
   });
   for (let i = 0; i < 200 && !relays.isOnline('rly_1'); i++) {
@@ -234,12 +242,4 @@ test('an old or unknown session ID is accepted, and a missing credential is refu
   const problem = (await refused.json()) as Record<string, unknown>;
   assert.deepEqual([refused.status, problem.code, problem.status], [401, 'unauthenticated', 401]);
   assert.equal(typeof problem.requestId, 'string');
-});
-
-test('unknown addresses and broken JSON give a problem response', async (t) => {
-  const { url } = await setup(t);
-  const missing = await fetch(new URL('/nothing', url));
-  assert.deepEqual([missing.status, ((await missing.json()) as { code: string }).code], [404, 'not_found']);
-  const broken = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
-  assert.deepEqual([broken.status, ((await broken.json()) as { code: string }).code], [400, 'invalid_request']);
 });

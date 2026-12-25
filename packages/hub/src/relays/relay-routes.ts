@@ -1,64 +1,94 @@
 import { publicKeySchema } from '@mcp-platform/shared';
-import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { parseBody } from '../http/problem.ts';
-import type { RelayConnections } from './relay-connections.ts';
+import type { RestApp } from '../http/rest-app.ts';
+import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../http/schemas.ts';
 import type { RelayService } from './relay-service.ts';
 
-const createRelaySchema = z.strictObject({
-  name: z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/, 'Use 1 to 40 lowercase letters, digits or hyphens.'),
+const relaySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.enum(['online', 'offline']),
+  pairedAt: timestamp.nullable(),
+  createdAt: timestamp,
+  updatedAt: timestamp,
 });
-const createPairingSchema = z.strictObject({ token: z.string().min(1).max(200), publicKey: publicKeySchema });
-const changeKeySchema = z.strictObject({ publicKey: publicKeySchema, proof: z.string().max(2000) });
-
-interface RelayParams {
-  Params: { relayId: string };
-}
+const relayParams = z.object({ relayId: z.string() });
 
 /** The routes that a Relay itself uses. They are reachable from the internet. */
-export function registerRelayPublicRoutes(app: FastifyInstance, service: RelayService): void {
-  app.post('/api/v1/pairings', async (request, reply) => {
-    const { token, publicKey } = parseBody(createPairingSchema, request.body);
-    return reply.code(201).send(await service.pair(token, publicKey));
-  });
-  app.put<RelayParams>('/api/v1/relays/:relayId/public-key', async (request, reply) => {
-    const { publicKey, proof } = parseBody(changeKeySchema, request.body);
-    await service.changePublicKey(request.params.relayId, publicKey, proof);
-    return reply.code(204).send();
-  });
+export function registerRelayPublicRoutes(app: RestApp, service: RelayService): void {
+  app.post(
+    '/api/v1/pairings',
+    {
+      schema: {
+        tags: ['relays'],
+        body: z.strictObject({ token: z.string().min(1).max(200), publicKey: publicKeySchema }),
+        response: { 201: z.object({ relayId: z.string(), hubPublicKey: publicKeySchema }) },
+      },
+    },
+    async ({ body }, reply) => reply.code(201).send(await service.pair(body.token, body.publicKey)),
+  );
+  app.put(
+    '/api/v1/relays/:relayId/public-key',
+    {
+      schema: {
+        tags: ['relays'],
+        params: relayParams,
+        body: z.strictObject({ publicKey: publicKeySchema, proof: z.string().max(2000) }),
+        response: { 204: noContent },
+      },
+    },
+    async ({ params, body }, reply) => {
+      await service.changePublicKey(params.relayId, body.publicKey, body.proof);
+      return reply.code(204).send(null);
+    },
+  );
 }
 
 /** The routes to manage Relays. Only the owner may reach them. */
-export function registerRelayOwnerRoutes(
-  app: FastifyInstance,
-  service: RelayService,
-  connections: RelayConnections,
-): void {
-  app.get('/api/v1/relays', async () => ({ items: await service.list(), nextCursor: null }));
-  app.post('/api/v1/relays', async (request, reply) =>
-    reply.code(201).send(await service.create(parseBody(createRelaySchema, request.body).name)),
+export function registerRelayOwnerRoutes(app: RestApp, service: RelayService): void {
+  app.get(
+    '/api/v1/relays',
+    { schema: { tags: ['relays'], querystring: pageQuery, response: { 200: listOf(relaySchema) } } },
+    async ({ query }) => toPage(await service.list(), query),
   );
-  app.delete<RelayParams>('/api/v1/relays/:relayId', async (request, reply) => {
-    await service.unpair(request.params.relayId);
-    return reply.code(204).send();
-  });
-  app.post<RelayParams>('/api/v1/relays/:relayId/pairing-tokens', async (request, reply) =>
-    reply.code(201).send(await service.createPairingToken(request.params.relayId)),
+  app.post(
+    '/api/v1/relays',
+    { schema: { tags: ['relays'], body: z.strictObject({ name: resourceName }), response: { 201: relaySchema } } },
+    async ({ body }, reply) => {
+      const relay = await service.create(body.name);
+      return reply.code(201).header('location', `/api/v1/relays/${relay.id}`).send(relay);
+    },
   );
-  app.post('/api/v1/hub-key-changes', async (_request, reply) => {
-    await service.rotateHubKey();
-    return reply.code(204).send();
-  });
-  app.get('/api/v1/mcps', async () => ({
-    items: (await service.list()).flatMap(({ id }) =>
-      connections.mcps(id).map(({ name, status, protocolVersion, tools }) => ({
-        name,
-        relayId: id,
-        status,
-        protocolVersion,
-        tools: tools.map((tool) => tool.name),
-      })),
-    ),
-    nextCursor: null,
-  }));
+  app.get(
+    '/api/v1/relays/:relayId',
+    { schema: { tags: ['relays'], params: relayParams, response: { 200: relaySchema } } },
+    async ({ params }) => service.get(params.relayId),
+  );
+  app.delete(
+    '/api/v1/relays/:relayId',
+    { schema: { tags: ['relays'], params: relayParams, response: { 204: noContent } } },
+    async ({ params }, reply) => {
+      await service.unpair(params.relayId);
+      return reply.code(204).send(null);
+    },
+  );
+  app.post(
+    '/api/v1/relays/:relayId/pairing-tokens',
+    {
+      schema: {
+        tags: ['relays'],
+        params: relayParams,
+        response: { 201: z.object({ token: z.string(), relayId: z.string(), expiresAt: timestamp }) },
+      },
+    },
+    async ({ params }, reply) => reply.code(201).send(await service.createPairingToken(params.relayId)),
+  );
+  app.post(
+    '/api/v1/hub-key-changes',
+    { schema: { tags: ['relays'], response: { 204: noContent } } },
+    async (_request, reply) => {
+      await service.rotateHubKey();
+      return reply.code(204).send(null);
+    },
+  );
 }

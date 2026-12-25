@@ -1,4 +1,5 @@
 export * from './call-error.ts';
+export * from './cli/read-secret.ts';
 export * from './close-on-stop.ts';
 export * from './connection/handshake.ts';
 export * from './connection/socket.ts';
@@ -10,5 +11,6 @@ export { appendLogLine, type LogType } from './logging/daily-file.ts';
 export { LogFollower, type LogFollowerConfig, type LogFollowerEntry } from './logging/follower.ts';
 export { createLogger, type LoggerConfig } from './logging/logger.ts';
 export { findLogsByRequestId, type LogEntry } from './logging/reader.ts';
+export { type LogCleanupOptions, startLogCleanup } from './logging/scheduled-cleanup.ts';
 export * from './private-file.ts';
 export * from './protocol.ts';

@@ -29,6 +29,10 @@ export class RelayService {
     return (await this.#options.relays.list()).map((relay) => this.#toResponse(relay));
   }
 
+  async get(relayId: string) {
+    return this.#toResponse(await this.#find(relayId));
+  }
+
   async create(name: string) {
     const { relays, logger } = this.#options;
     if ((await relays.list()).some((relay) => relay.name === name)) {
@@ -133,7 +137,7 @@ export class RelayService {
     return {
       id,
       name,
-      status: this.#options.connections.isOnline(id) ? 'online' : 'offline',
+      status: this.#options.connections.isOnline(id) ? ('online' as const) : ('offline' as const),
       pairedAt,
       createdAt,
       updatedAt,

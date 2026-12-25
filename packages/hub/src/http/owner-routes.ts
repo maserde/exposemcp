@@ -1,0 +1,52 @@
+import { registerCredentialRoutes } from '../access/credential-routes.ts';
+import type { CredentialService } from '../access/credential-service.ts';
+import { registerMcpRoutes } from '../access/mcp-routes.ts';
+import type { McpService } from '../access/mcp-service.ts';
+import type { AuditLog } from '../audit/audit-log.ts';
+import { registerRelayOwnerRoutes } from '../relays/relay-routes.ts';
+import type { RelayService } from '../relays/relay-service.ts';
+import { registerIntegrationRoutes } from '../settings/integration-routes.ts';
+import type { IntegrationService } from '../settings/integration-service.ts';
+import type { RestApp } from './rest-app.ts';
+
+export interface OwnerServices {
+  relayService: RelayService;
+  mcpService: McpService;
+  credentialService: CredentialService;
+  integrationService: IntegrationService;
+  audit: AuditLog;
+}
+
+/** All routes to manage the Hub. The caller must make sure that only the owner reaches them. */
+export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void {
+  registerRelayOwnerRoutes(app, services.relayService);
+  registerMcpRoutes(app, services.mcpService);
+  registerCredentialRoutes(app, services.credentialService);
+  registerIntegrationRoutes(app, services.integrationService);
+  app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+
+  app.addHook('onResponse', async (request, reply) => {
+    if (request.method === 'GET' || reply.statusCode >= 400 || !request.actor) {
+      return;
+    }
+    const route = request.routeOptions.url ?? request.url;
+    const [pathId] = Object.values(request.params as Record<string, string>);
+    const createdId = reply.getHeader('location')?.toString().split('/').at(-1);
+    services.audit.recordOwnerChange({
+      event: 'owner_change',
+      requestId: request.id,
+      actor: request.actor,
+      resourceId: pathId ?? createdId ?? route.split('/').at(-1)!,
+      details: { method: request.method, route },
+    });
+  });
+}
+
+/** The server on the local socket. Whoever can open the socket already controls the Hub (BE-16, BE-43). */
+export function registerLocalOwnerServer(app: RestApp, services: OwnerServices): void {
+  app.addHook('onRequest', async (request) => {
+    request.actor = 'local_cli';
+  });
+  // As a plugin, the routes load after the OpenAPI plugin, which must see them.
+  app.register(async (owner) => registerOwnerRoutes(owner, services));
+}

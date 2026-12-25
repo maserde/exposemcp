@@ -1,19 +1,28 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createLogger } from '@mcp-platform/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { startDummyMcp } from '../../dummy-mcp/src/start-dummy-mcp.ts';
 import { createHub } from '../../hub/src/hub.ts';
 import { hubPaths } from '../../hub/src/paths.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from './pairing/pairing.ts';
 import { Relay } from './relay.ts';
+
+/** Connects every hostname to this computer, as the tunnel does it for the Hub. */
+const dispatcher = new Agent({
+  connect: { lookup: (_hostname, _options, done) => done(null, [{ address: '127.0.0.1', family: 4 }]) },
+});
+const localFetch = ((url: string, init: object) =>
+  undiciFetch(url, { ...init, dispatcher })) as unknown as typeof fetch;
 
 async function waitFor(condition: () => boolean | Promise<boolean>): Promise<void> {
   for (let i = 0; i < 400; i++) {
@@ -32,16 +41,28 @@ async function setup(t: TestContext) {
     { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
     { write: (line: string) => void events.push(JSON.parse(line)) },
   );
-  const hub = await createHub({ paths: hubPaths(dir), logger, test: { key: 'test', relay: 'home', mcp: 'dummy' } });
+  const paths = hubPaths(dir);
+  await mkdir(paths.logs);
+  const hub = await createHub({ paths, logger });
   await hub.publicServer.listen({ port: 0, host: '127.0.0.1' });
   const hubUrl = `http://127.0.0.1:${(hub.publicServer.server.address() as AddressInfo).port}`;
-  const owner = async (method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => {
-    const { body } = await hub.ownerServer.inject({ method, url, payload });
+  const owner = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => {
+    const { body } = await hub.ownerServer.inject({ method, url, ...(payload && { payload }) });
     return body ? JSON.parse(body) : undefined;
   };
   const { id } = await owner('POST', '/api/v1/relays', { name: 'home' });
   const [pairingFile, configFile] = [join(dir, 'relay.json'), join(dir, 'mcp.json')];
-  const relay = new Relay({ pairingFile, configFile, env: {}, logger, pollIntervalMs: 50 });
+  const logsDir = join(dir, 'relay-logs');
+  await mkdir(logsDir);
+  const relay = new Relay({
+    pairingFile,
+    configFile,
+    logsDir,
+    logCheckpointFile: join(dir, 'log-checkpoint.json'),
+    env: {},
+    logger,
+    pollIntervalMs: 50,
+  });
   t.after(async () => {
     await relay.close();
     await hub.close();
@@ -51,6 +72,8 @@ async function setup(t: TestContext) {
   const tools = async () => (await owner('GET', '/api/v1/mcps')).items as { name: string; status: string }[];
   return {
     hub,
+    paths,
+    logsDir,
     hubUrl,
     relay,
     owner,
@@ -64,10 +87,19 @@ async function setup(t: TestContext) {
     pair: async () =>
       pairWithHub(pairingFile, hubUrl, (await owner('POST', `/api/v1/relays/${id}/pairing-tokens`)).token),
     echo: async () => {
+      const [mcp] = (await owner('GET', '/api/v1/mcps')).items;
+      const hostname = 'mcp-dummy.example.com';
+      await owner('PATCH', `/api/v1/mcps/${mcp.id}`, { exposed: true, hostname });
+      const { key } = await owner('POST', '/api/v1/api-keys', {
+        name: 'test',
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        access: [{ mcpId: mcp.id }],
+      });
       const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: 'auto' } });
       await client.connect(
-        new StreamableHTTPClientTransport(new URL('/mcp', hubUrl), {
-          requestInit: { headers: { authorization: 'Bearer test' } },
+        new StreamableHTTPClientTransport(new URL(`http://${hostname}:${new URL(hubUrl).port}/mcp`), {
+          fetch: localFetch,
+          requestInit: { headers: { authorization: `Bearer ${key}` } },
         }),
       );
       try {
@@ -95,6 +127,33 @@ test('waits for pairing, and then a client can call an MCP through the Hub and t
     events.filter((entry) => entry.requestId === requestId).map(({ event }) => event),
     ['tool_call_started', 'tool_call_started', 'tool_call_finished', 'tool_call_finished'],
     'the Hub and the Relay log the same requestId',
+  );
+});
+
+test('sends its own log lines to the Hub', async (t) => {
+  const { relay, writeConfig, pair, paths, logsDir, id } = await setup(t);
+  const logger = createLogger({ service: 'relay', dir: logsDir });
+  logger.info({ requestId: 'before' }, 'written before the first connection');
+  await writeConfig({});
+  await pair();
+  await relay.start();
+  logger.info({ requestId: 'after' }, 'written later');
+  const received = async () => {
+    const files = (await readdir(paths.logs)).filter((file) => file.startsWith('relay-'));
+    const texts = await Promise.all(files.map((file) => readFile(join(paths.logs, file), 'utf8')));
+    return texts
+      .join('')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  };
+  await waitFor(async () => (await received()).length === 2);
+  assert.deepEqual(
+    (await received()).map(({ requestId, relayId }) => [requestId, relayId]),
+    [
+      ['before', id],
+      ['after', id],
+    ],
   );
 });
 

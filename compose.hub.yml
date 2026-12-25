@@ -14,10 +14,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-info}
-      # Temporary access for phase 1. Without a key, the Hub refuses every MCP request.
-      HUB_TEST_KEY: ${HUB_TEST_KEY:-}
-      HUB_TEST_RELAY: ${HUB_TEST_RELAY:-}
-      HUB_TEST_MCP: ${HUB_TEST_MCP:-}
+      # How long audit files stay while Loki is not set up.
+      AUDIT_DAYS: ${AUDIT_DAYS:-90}
+      AUDIT_INPUTS_DAYS: ${AUDIT_INPUTS_DAYS:-30}
     volumes:
       - hub-data:/data
       - tunnel:/tunnel

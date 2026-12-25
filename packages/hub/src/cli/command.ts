@@ -1,0 +1,73 @@
+import type { HubPaths } from '../paths.ts';
+import type { OwnerApi } from './owner-api.ts';
+
+/** The options that commands can have. They are the same in every command. */
+export const OPTIONS = {
+  json: { type: 'boolean' },
+  help: { type: 'boolean', short: 'h' },
+  request: { type: 'string' },
+  mcp: { type: 'string', multiple: true },
+  tool: { type: 'string', multiple: true },
+  'future-tools': { type: 'boolean' },
+  days: { type: 'string' },
+  hostname: { type: 'string' },
+  email: { type: 'string' },
+  url: { type: 'string' },
+  'client-id': { type: 'string' },
+  'authkit-url': { type: 'string' },
+  username: { type: 'string' },
+  tenant: { type: 'string' },
+} as const;
+
+type Values = {
+  [Name in keyof typeof OPTIONS]?:
+    | ((typeof OPTIONS)[Name] extends { multiple: true }
+        ? string[]
+        : (typeof OPTIONS)[Name]['type'] extends 'boolean'
+          ? boolean
+          : string)
+    | undefined;
+};
+
+export interface CommandInput {
+  /** The words after the command, such as the name of an MCP. */
+  args: string[];
+  options: Values;
+  api: OwnerApi;
+  paths: HubPaths;
+}
+
+export interface Command {
+  usage: string;
+  help: string;
+  /** Returns the result as data for `--json`, and as text for people. */
+  run: (input: CommandInput) => Promise<{ data: unknown; text: string }>;
+}
+
+export function table(rows: (string | number | null)[][], empty: string): string {
+  return rows.map((row) => row.map((cell) => cell ?? '-').join('\t')).join('\n') || empty;
+}
+
+export function required(value: string | undefined, name: string): string {
+  if (!value) {
+    throw new Error(`Add ${name}. Run "hub --help" for examples.`);
+  }
+  return value;
+}
+
+/** Finds an item by its name or ID. Two items can have the same name, and then only the ID is clear. */
+export function findOne<Item extends { id: string; name: string }>(
+  items: Item[],
+  kind: string,
+  ref: string | undefined,
+): Item {
+  const wanted = required(ref, `the name of the ${kind}`);
+  const matches = items.filter(({ id, name }) => id === wanted || name === wanted);
+  if (matches.length === 0) {
+    throw new Error(`There is no ${kind} named "${wanted}".`);
+  }
+  if (matches.length > 1) {
+    throw new Error(`Several have the name "${wanted}". Use one of the IDs: ${matches.map(({ id }) => id).join(', ')}`);
+  }
+  return matches[0]!;
+}
