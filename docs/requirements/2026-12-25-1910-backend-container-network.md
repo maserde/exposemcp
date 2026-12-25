@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 19:10 WIB
 - **Scope:** How an MCP container is kept away from the host and private network, MVP
 - **Supersedes:** part of BE-05 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md), part of BE-32 in [2026-12-25-1842-backend-launcher.md](2026-12-25-1842-backend-launcher.md), part of INF-02 in [2026-12-25-1900-infrastructure-images.md](2026-12-25-1900-infrastructure-images.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-25-2303-backend-guard-restart.md](2026-12-25-2303-backend-guard-restart.md) (part of BE-40)
 
 ## Context
 
@@ -13,7 +13,7 @@ BE-05 says that containers cannot reach the host or private network. Docker does
 
 ### BE-40. A small network guard for each MCP container
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-48
 
 **Decision:** The Launcher starts a small guard container for each MCP. The guard sets firewall rules (`iptables`) that block private address ranges, and the MCP container uses the guard's network. The internet stays available.
 
@@ -22,6 +22,9 @@ BE-05 says that containers cannot reach the host or private network. Docker does
 - The guard runs only our own image, with no MCP code or secrets.
 - The MCP starts only after the guard reports that the rules are active.
 - If the guard stops, the MCP has no network. The Launcher then restarts both.
+
+  > **Superseded by BE-48 (2026-12-25):** The Launcher removes both containers, and the Relay asks for a new start.
+
 - An MCP can reach a private address only as an exception for one exact address and port. The owner approves it with the Relay CLI, like a host endpoint (BE-17).
 
 **Why:** The rules use addresses, not names, so an MCP cannot avoid them with its own DNS name. Nothing changes in the owner's Docker or firewall settings.
