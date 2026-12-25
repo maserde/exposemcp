@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   authenticateSchema, CallError, CLOSE_CODES, createNonce, HANDSHAKE_TIMEOUT_MS, HUB_IDENTITY, MAX_OPEN_CALLS, parseMessage,
   receiveMessage, RELAY_PROTOCOL_VERSION, relayMessageSchema, sendMessage, signProof, startHeartbeat, verifyProof,
-  type KeyPair, type McpSummary, type Progress, type PublicKey, type RelayMessage, type ToolResult,
+  type HubKeyChange, type KeyPair, type McpSummary, type Progress, type PublicKey, type RelayMessage, type ToolResult,
 } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
@@ -29,8 +29,14 @@ interface RelayConnection {
   openCalls: Map<string, OpenCall>;
 }
 
-export interface RelayConnectionsOptions {
+export interface HubIdentity {
   keyPair: KeyPair;
+  keyChanges: HubKeyChange[];
+}
+
+export interface RelayConnectionsOptions {
+  /** Read for every connection, because the key can change while the Hub runs. */
+  identity: () => HubIdentity;
   findPublicKey: (relayId: string) => Promise<PublicKey | null>;
   logger: Logger;
   heartbeatIntervalMs?: number;
@@ -77,6 +83,11 @@ export class RelayConnections {
     for (const [socket, id] of this.#sockets) if (id === relayId) this.#end(socket, relayId, CLOSE_CODES.unpaired, 'unpaired');
   }
 
+  /** Closes all connections, so every Relay connects again. Used after a change of the Hub key. */
+  disconnectAll(): void {
+    for (const relayId of new Set(this.#sockets.values())) this.disconnect(relayId);
+  }
+
   close(): void {
     for (const socket of this.#sockets.keys()) socket.terminate();
   }
@@ -104,7 +115,7 @@ export class RelayConnections {
   }
 
   async #authenticate(socket: WebSocket, onClaimedId: (relayId: string) => void): Promise<string> {
-    const { keyPair, findPublicKey } = this.#options;
+    const { identity, findPublicKey } = this.#options;
     const hubNonce = createNonce();
     const answer = receiveMessage(socket, authenticateSchema, HANDSHAKE_TIMEOUT_MS);
     sendMessage(socket, { type: 'challenge', protocolVersion: RELAY_PROTOCOL_VERSION, nonce: hubNonce });
@@ -117,10 +128,11 @@ export class RelayConnections {
     const publicKey = await findPublicKey(relayId);
     if (!publicKey) throw new Error('The Relay is not paired');
     await verifyProof(proof, publicKey, { issuer: relayId, audience: HUB_IDENTITY, purpose: 'relay_connect', hubNonce, relayNonce });
+    const { keyPair, keyChanges } = identity();
     const hubProof = await signProof(keyPair, { issuer: HUB_IDENTITY, audience: relayId, purpose: 'hub_connect', hubNonce, relayNonce });
     if (socket.readyState !== socket.OPEN) throw new Error('The connection closed during the identity check');
     this.#listen(socket, relayId);
-    sendMessage(socket, { type: 'authenticated', proof: hubProof });
+    sendMessage(socket, { type: 'authenticated', proof: hubProof, keyChanges });
     return relayId;
   }
 

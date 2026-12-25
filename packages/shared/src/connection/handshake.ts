@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { hubKeyChangeSchema } from '../identity/hub-key-change.ts';
 
 const nonce = z.string().length(43);
 const proof = z.string().max(2000);
@@ -16,7 +17,12 @@ export const authenticateSchema = z.object({
 });
 
 /** 3. The Hub proves its identity. After this, both sides trust the connection. */
-export const authenticatedSchema = z.object({ type: z.literal('authenticated'), proof });
+export const authenticatedSchema = z.object({
+  type: z.literal('authenticated'),
+  proof,
+  /** Every planned change of the Hub key, oldest first, so a Relay that was offline can follow them (BE-27). */
+  keyChanges: z.array(hubKeyChangeSchema).max(100),
+});
 
 export const HANDSHAKE_TIMEOUT_MS = 10_000;
 

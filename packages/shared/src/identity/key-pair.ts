@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { exportJWK, generateKeyPair, type JWK } from 'jose';
 import { z } from 'zod';
 
@@ -25,6 +25,13 @@ export async function createKeyPair(): Promise<KeyPair> {
 /** Saves a new key pair. It fails if the file exists, so a key is never replaced by accident (BE-27). */
 export async function saveNewKeyPair(file: string, keyPair: KeyPair): Promise<void> {
   await writeFile(file, JSON.stringify(keyPair), { mode: 0o600, flag: 'wx' });
+}
+
+/** Replaces a key pair in one step, so a crash never leaves a damaged file. */
+export async function replaceKeyPair(file: string, keyPair: KeyPair): Promise<void> {
+  const next = `${file}.next`;
+  await writeFile(next, JSON.stringify(keyPair), { mode: 0o600 });
+  await rename(next, file);
 }
 
 export async function loadKeyPair(file: string): Promise<KeyPair> {

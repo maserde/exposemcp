@@ -3,10 +3,10 @@ import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { CallError, createKeyPair, MAX_MESSAGE_BYTES, MAX_OPEN_CALLS, type McpSummary, type PublicKey } from '@mcp-platform/shared';
+import { CallError, createKeyPair, MAX_MESSAGE_BYTES, MAX_OPEN_CALLS, signHubKeyChange, type McpSummary, type PublicKey } from '@mcp-platform/shared';
 import pino from 'pino';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { RelayConnections, type RelayCall } from '../../../hub/src/relays/relay-connections.ts';
+import { RelayConnections, type HubIdentity, type RelayCall } from '../../../hub/src/relays/relay-connections.ts';
 import { HubConnection, type ToolCall } from './hub-connection.ts';
 
 const mcps: McpSummary[] = [{ name: 'dummy', status: 'online', protocolVersion: '2026-07-28', tools: [] }];
@@ -27,19 +27,21 @@ async function setup(t: TestContext, { pairedKey, trustedHubKey, heartbeatInterv
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
   const events: Record<string, unknown>[] = [];
   const logger = pino({ level: 'debug', serializers: { error: pino.stdSerializers.err } }, { write: (line: string) => void events.push(JSON.parse(line)) });
+  const identity: HubIdentity = { keyPair: hubKeys, keyChanges: [] };
+  const savedHubKeys: PublicKey[] = [];
   let paired: PublicKey | null = pairedKey === undefined ? relayKeys.publicKey : pairedKey;
-  const relays = new RelayConnections({ keyPair: hubKeys, findPublicKey: async () => paired, logger, heartbeatIntervalMs });
+  const relays = new RelayConnections({ identity: () => identity, findPublicKey: async () => paired, logger, heartbeatIntervalMs });
   const server = new WebSocketServer({ port: 0, host: '127.0.0.1', maxPayload: MAX_MESSAGE_BYTES });
   const sockets: WebSocket[] = [];
   server.on('connection', (socket) => { sockets.push(socket); void relays.accept(socket); });
   await once(server, 'listening');
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const options = { url, relayId: 'rly_1', keyPair: relayKeys, hubPublicKey: trustedHubKey ?? hubKeys.publicKey, mcps: () => mcps, logger, heartbeatIntervalMs, callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))) };
+  const options = { url, relayId: 'rly_1', keyPair: relayKeys, hubPublicKey: trustedHubKey ?? hubKeys.publicKey, onHubKeyChange: async (key: PublicKey) => void savedHubKeys.push(key), mcps: () => mcps, logger, heartbeatIntervalMs, callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))) };
   const connect = () => { const connection = new HubConnection(options); connection.start(); t.after(() => connection.close()); return connection; };
   const relay = connect();
   t.after(() => { relays.close(); server.close(); });
   const call = (change: Partial<RelayCall> = {}) => relays.callTool({ requestId: 'req_1', relayId: 'rly_1', mcp: 'dummy', tool: 'echo', arguments: { text: 'hé' }, signal: new AbortController().signal, onProgress: () => {}, ...change });
-  return { relays, relay, sockets, events, call, connect, unpair: () => { paired = null; relays.disconnect('rly_1'); }, has: (event: string) => events.some((entry) => entry.event === event) };
+  return { identity, savedHubKeys, relays, relay, sockets, events, call, connect, unpair: () => { paired = null; relays.disconnect('rly_1'); }, has: (event: string) => events.some((entry) => entry.event === event) };
 }
 
 test('runs parallel calls, and gives each one its own result and progress', async (t) => {
@@ -139,4 +141,20 @@ test('the heartbeat ends a connection that no longer answers', async (t) => {
   assert.equal(sockets.length, 1, 'a healthy connection stays open');
   sockets[0]!.pause();
   await waitFor(() => sockets.length > 1 && relays.isOnline('rly_1'));
+});
+
+test('the Relay follows a planned change of the Hub key, and refuses one that is not signed', async (t) => {
+  const { identity, savedHubKeys, relays, has } = await setup(t);
+  await waitFor(() => relays.isOnline('rly_1'));
+  const next = await createKeyPair();
+  identity.keyChanges = [await signHubKeyChange(identity.keyPair, next.publicKey)];
+  identity.keyPair = next;
+  relays.disconnectAll();
+  await waitFor(() => relays.isOnline('rly_1'));
+  assert.deepEqual(savedHubKeys, [next.publicKey]);
+  identity.keyPair = await createKeyPair();
+  relays.disconnectAll();
+  await waitFor(() => has('hub_authentication_failed'));
+  assert.equal(relays.isOnline('rly_1'), false);
+  assert.equal(savedHubKeys.length, 1);
 });

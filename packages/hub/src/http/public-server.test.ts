@@ -22,7 +22,7 @@ async function setup(t: TestContext) {
   const events: Record<string, any>[] = [];
   const logger = pino({ level: 'debug', serializers: { error: pino.stdSerializers.err } }, { write: (line: string) => void events.push(JSON.parse(line)) });
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
-  const relays = new RelayConnections({ keyPair: hubKeys, findPublicKey: async () => relayKeys.publicKey, logger });
+  const relays = new RelayConnections({ identity: () => ({ keyPair: hubKeys, keyChanges: [] }), findPublicKey: async () => relayKeys.publicKey, logger });
   const target = { relayId: 'rly_1', mcp: 'dummy' };
   const app = createPublicServer({
     relays,
@@ -50,7 +50,7 @@ async function setup(t: TestContext) {
     }
     return { content: [{ type: 'text', text: String(args.text ?? 'done') }] };
   };
-  const relay = new HubConnection({ url: `ws://127.0.0.1:${port}${RELAY_CONNECTION_PATH}`, relayId: 'rly_1', keyPair: relayKeys, hubPublicKey: hubKeys.publicKey, mcps: () => mcps, callTool, logger });
+  const relay = new HubConnection({ url: `ws://127.0.0.1:${port}${RELAY_CONNECTION_PATH}`, relayId: 'rly_1', keyPair: relayKeys, hubPublicKey: hubKeys.publicKey, onHubKeyChange: async () => {}, mcps: () => mcps, callTool, logger });
   relay.start();
   t.after(async () => { relay.close(); await app.close(); });
   for (let i = 0; i < 200 && !relays.isOnline('rly_1'); i++) await sleep(10);

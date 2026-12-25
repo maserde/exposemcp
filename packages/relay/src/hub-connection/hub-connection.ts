@@ -1,5 +1,5 @@
 import {
-  authenticatedSchema, CallError, challengeSchema, createNonce, HANDSHAKE_TIMEOUT_MS, HUB_IDENTITY, hubMessageSchema, MAX_MESSAGE_BYTES,
+  authenticatedSchema, CallError, challengeSchema, createNonce, followHubKeyChanges, HANDSHAKE_TIMEOUT_MS, HUB_IDENTITY, hubMessageSchema, MAX_MESSAGE_BYTES,
   parseMessage, receiveMessage, RELAY_PROTOCOL_VERSION, sendMessage, signProof, startHeartbeat, verifyProof,
   type HubMessage, type KeyPair, type McpSummary, type Progress, type PublicKey, type RelayMessage, type ToolResult,
 } from '@mcp-platform/shared';
@@ -24,6 +24,8 @@ export interface HubConnectionOptions {
   relayId: string;
   keyPair: KeyPair;
   hubPublicKey: PublicKey;
+  /** Saves a new Hub key that was signed with the old one (BE-27). */
+  onHubKeyChange: (publicKey: PublicKey) => Promise<void>;
   mcps: () => McpSummary[];
   callTool: (call: ToolCall) => Promise<ToolResult>;
   logger: Logger;
@@ -37,10 +39,12 @@ export class HubConnection {
   readonly #stop = new AbortController();
   #socket: WebSocket | undefined;
   #ready = false;
+  #hubPublicKey: PublicKey;
   #retryMs = FIRST_RETRY_MS;
 
   constructor(options: HubConnectionOptions) {
     this.#options = options;
+    this.#hubPublicKey = options.hubPublicKey;
     this.#logger = options.logger.child({ relayId: options.relayId });
   }
 
@@ -76,7 +80,7 @@ export class HubConnection {
   }
 
   async #authenticate(socket: WebSocket): Promise<void> {
-    const { relayId, keyPair, hubPublicKey } = this.#options;
+    const { relayId, keyPair, onHubKeyChange } = this.#options;
     const { protocolVersion, nonce: hubNonce } = await receiveMessage(socket, challengeSchema, HANDSHAKE_TIMEOUT_MS * 2);
     if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
       throw new Error(`The Hub uses protocol version ${protocolVersion}. This Relay needs version ${RELAY_PROTOCOL_VERSION}.`);
@@ -85,8 +89,14 @@ export class HubConnection {
     const proof = await signProof(keyPair, { issuer: relayId, audience: HUB_IDENTITY, purpose: 'relay_connect', hubNonce, relayNonce });
     const answer = receiveMessage(socket, authenticatedSchema, HANDSHAKE_TIMEOUT_MS);
     sendMessage(socket, { type: 'authenticate', protocolVersion: RELAY_PROTOCOL_VERSION, relayId, nonce: relayNonce, proof });
-    const { proof: hubProof } = await answer;
+    const { proof: hubProof, keyChanges } = await answer;
+    const hubPublicKey = await followHubKeyChanges(this.#hubPublicKey, keyChanges);
     await verifyProof(hubProof, hubPublicKey, { issuer: HUB_IDENTITY, audience: relayId, purpose: 'hub_connect', hubNonce, relayNonce });
+    if (hubPublicKey.x !== this.#hubPublicKey.x) {
+      await onHubKeyChange(hubPublicKey);
+      this.#hubPublicKey = hubPublicKey;
+      this.#logger.info({ event: 'hub_key_changed' }, 'The Hub has a new key, signed with the old one');
+    }
     this.#listen(socket);
     this.#ready = true;
     this.#retryMs = FIRST_RETRY_MS;
