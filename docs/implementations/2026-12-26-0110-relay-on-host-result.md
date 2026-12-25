@@ -48,7 +48,7 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 
 ## Not tested
 
-- A real login after a restart of the Mac, and a reboot of a real Linux machine. **Closed (2026-12-26):** `npx @exposemcp/relay start` with a real `systemd` works, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
+- A reboot of a real Linux machine. **Closed (2026-12-26):** after a restart of the Mac and a login, the Relay started by itself. It waited for the Hub on the same Mac, and all test MCPs were online 39 seconds after the start of the Relay. `start` with a real `systemd` works too, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
 - PhpStorm, GoLand and DataGrip
 - `npx` with the package from npm, because it is not published yet. **Closed for a local package (2026-12-26):** see [BE-58](../requirements/2026-12-26-0400-backend-relay-npx.md)
 - A terminal MCP through the public address. It stayed hidden in the Hub
