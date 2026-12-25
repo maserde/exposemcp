@@ -1,0 +1,110 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+
+export const DUMMY_FAILURE_MESSAGE = 'Dummy MCP tool failed on purpose.';
+
+interface DummyMcp {
+  url: string;
+  close(): Promise<void>;
+  wasCancelled(): boolean;
+}
+
+/** Return a text result without writing it to the console. */
+function textResult(text: string): CallToolResult {
+  return { content: [{ type: 'text', text }] };
+}
+
+/** Register the same tools for each protocol revision. */
+function createDummyServer(onCancel: () => void): McpServer {
+  const server = new McpServer({ name: 'dummy-mcp', version: '0.1.0' }, { logger: {} });
+
+  server.registerTool('echo', { inputSchema: z.object({ text: z.string() }) }, ({ text }) => textResult(text));
+  server.registerTool('fail', {}, () => {
+    throw new Error(DUMMY_FAILURE_MESSAGE);
+  });
+  server.registerTool('slow', {
+    inputSchema: z.object({ steps: z.int().min(1), delayMs: z.int().min(0).max(2_147_483_647) }),
+  }, async ({ steps, delayMs }, { mcpReq }) => {
+    const { signal, notify, _meta } = mcpReq;
+    const progressToken = _meta?.progressToken;
+    try {
+      for (let step = 1; step <= steps; step += 1) {
+        await delay(delayMs, undefined, { signal });
+        if (progressToken !== undefined) {
+          await notify({ method: 'notifications/progress', params: { progressToken, progress: step, total: steps } });
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) {
+        onCancel();
+      }
+      throw error;
+    }
+    return textResult('Slow tool finished.');
+  });
+  server.registerTool('silent', {
+    inputSchema: z.object({ durationMs: z.int().min(0).max(2_147_483_647) }),
+  }, async ({ durationMs }, { mcpReq }) => {
+    await delay(durationMs, undefined, { signal: mcpReq.signal });
+    return textResult('Silent tool finished.');
+  });
+  server.registerTool('large', {
+    inputSchema: z.object({ bytes: z.int().min(0).max(32 * 1024 * 1024) }),
+  }, ({ bytes }) => textResult('x'.repeat(bytes)));
+
+  return server;
+}
+
+/** Listen on a local port and return an idempotent cleanup function. */
+export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number; host?: string }): Promise<DummyMcp> {
+  let cancelled = false;
+  const sdk = createMcpHandler(() => createDummyServer(() => {
+    cancelled = true;
+  }), { keepAliveMs: 0, logger: {} });
+  const handle = toNodeHandler(sdk);
+  const server = createServer((request, response) => {
+    if (request.url?.split('?')[0] !== '/mcp') {
+      response.writeHead(404).end();
+      return;
+    }
+    void handle(request, response).catch((error: unknown) => {
+      response.destroy(error instanceof Error ? error : new Error('MCP response failed.', { cause: error }));
+    });
+  });
+  try {
+    const listening = once(server, 'listening');
+    server.listen(port, host);
+    await listening;
+  } catch (cause) {
+    await sdk.close();
+    throw new Error('Dummy MCP failed to listen.', { cause });
+  }
+  const address = server.address();
+  if (!address || typeof address === 'string') {
+    throw new Error('Dummy MCP did not bind a TCP port.');
+  }
+  const urlHost = address.family === 'IPv6'
+    ? `[${address.address === '::' ? '::1' : address.address}]`
+    : (address.address === '0.0.0.0' ? '127.0.0.1' : address.address);
+  let closing: Promise<void> | undefined;
+  return {
+    url: `http://${urlHost}:${address.port}/mcp`,
+    close() {
+      if (!closing) {
+        const closed = new Promise<void>((resolve, reject) => {
+          server.close((error) => error ? reject(error) : resolve());
+        });
+        server.closeAllConnections();
+        closing = Promise.all([closed, sdk.close()]).then(() => undefined);
+      }
+      return closing;
+    },
+    wasCancelled() {
+      return cancelled;
+    },
+  };
+}
