@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:48 WIB
 - **Scope:** Errors, connection logs and end-to-end feature logs of the whole platform, MVP
 - **Supersedes:** part of BE-23 in [2026-12-25-1820-backend-logging.md](2026-12-25-1820-backend-logging.md). Extends the error shape of ENG-04 in [2026-12-25-1840-engineering-consistency.md](2026-12-25-1840-engineering-consistency.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-25-1947-backend-log-delivery-and-cli.md](2026-12-25-1947-backend-log-delivery-and-cli.md) (part of BE-34)
 
 ## Context
 
@@ -15,7 +15,7 @@ BE-22 covers the audit log: which client called which tool. The owner also needs
 
 ### BE-34. All platform logs go to the configured Loki
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-42
 
 **Decision:** Platform errors, connection logs and end-to-end feature logs exist for every part of the platform, and go to the same Loki as the audit log (BE-23). Without Loki, they go to daily files.
 
@@ -36,6 +36,8 @@ BE-22 covers the audit log: which client called which tool. The owner also needs
 - **MCP output (`stderr`)** stays in local files on the Relay, because it can contain secrets. The log sent to Loki only says that an MCP failed, and its exit code.
 - **Logging never breaks a feature:** if Loki is slow or down, calls continue.
 - **Library:** `pino`, which Fastify already uses, with an existing Loki transport (ENG-02).
+
+  > **Superseded by BE-42 (2026-12-25):** `pino` stays, but the Hub sends the lines from its daily files to Loki, without a transport library.
 
 - **From an error to its logs:** every error response contains the `requestId`, and the dashboard shows it. The developer searches for it in Grafana, or runs a CLI command such as `hub logs --request <id>` when Loki is not set up.
 - **Stable error codes:** each known error has a fixed `code`, such as `relay_offline`, so it is easy to search for in the logs and in the code.

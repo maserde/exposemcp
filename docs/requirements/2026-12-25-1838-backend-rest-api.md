@@ -3,13 +3,13 @@
 - **Date:** 2026-12-25 18:38 WIB
 - **Scope:** The Hub API used by the dashboard, MVP
 - **Supersedes:** none. Extends BE-29 in [2026-12-25-1837-backend-web-framework.md](2026-12-25-1837-backend-web-framework.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-25-1947-backend-log-delivery-and-cli.md](2026-12-25-1947-backend-log-delivery-and-cli.md) (part of BE-30)
 
 ## Decisions
 
 ### BE-30. The dashboard API is a REST API
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-43
 
 **Decision:** The Hub offers a REST API to the frontend, and it follows REST conventions and best practices.
 
@@ -48,6 +48,8 @@ This does not apply to the MCP endpoint, the Relay WebSocket connection or the O
 - The API uses the login session in a secure cookie, with protection against cross-site requests. It does not accept MCP API keys.
 - A breaking change needs a new version. Adding an optional field does not.
 - The CLI uses the same services as the API, not the API itself (BE-16).
+
+  > **Superseded by BE-43 (2026-12-25):** The CLI calls the API of the running Hub over a local socket.
 
 **Why:** Conventions make the API predictable, and a generated OpenAPI document gives the frontend exact types.
 
