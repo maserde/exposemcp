@@ -104,27 +104,16 @@ export class OwnerLogin {
     }
     const { ownerUserId, sessionPassword } = await this.#settings();
     const { userManagement } = await this.#options.workos.sdk();
-    const session = userManagement.loadSealedSession({ sessionData: cookie, cookiePassword: sessionPassword });
-    let current = await session.authenticate();
+    const open = (sessionData: string) =>
+      userManagement.loadSealedSession({ sessionData, cookiePassword: sessionPassword }).authenticate();
+    let current = await open(cookie);
     let renewedCookie: string | null = null;
     if (!current.authenticated && current.reason === 'invalid_jwt') {
-      const renewed = await session.refresh({ cookiePassword: sessionPassword });
-      if (!renewed.authenticated) {
-        if (renewed.retryable) {
-          throw new HttpProblem(
-            503,
-            'integration_unavailable',
-            'WorkOS cannot be reached at the moment. Try again later.',
-          );
-        }
+      renewedCookie = await this.#renew(cookie, sessionPassword);
+      if (!renewedCookie) {
         return null;
       }
-      renewedCookie = renewed.sealedSession ?? null;
-      if (renewedCookie) {
-        current = await userManagement
-          .loadSealedSession({ sessionData: renewedCookie, cookiePassword: sessionPassword })
-          .authenticate();
-      }
+      current = await open(renewedCookie);
     }
     if (!current.authenticated || current.user.id !== ownerUserId) {
       return null;
@@ -136,6 +125,16 @@ export class OwnerLogin {
       authenticatedAt: new Date(Number(authTime ?? 0) * 1000).toISOString(),
       renewedCookie,
     };
+  }
+
+  /** The access token inside the cookie works only for a few minutes. Returns null when the session has ended. */
+  async #renew(sessionData: string, cookiePassword: string): Promise<string | null> {
+    const { userManagement } = await this.#options.workos.sdk();
+    const renewed = await userManagement.loadSealedSession({ sessionData, cookiePassword }).refresh({ cookiePassword });
+    if (!renewed.authenticated && renewed.retryable) {
+      throw new HttpProblem(503, 'integration_unavailable', 'WorkOS cannot be reached at the moment. Try again later.');
+    }
+    return renewed.authenticated ? (renewed.sealedSession ?? null) : null;
   }
 
   /** Returns the address that also ends the session at WorkOS. */

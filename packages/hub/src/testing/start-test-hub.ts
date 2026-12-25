@@ -142,7 +142,7 @@ export async function startTestHub(t: TestContext) {
         },
         body: { jsonrpc: '2.0', id: 1, method, params },
       });
-      const data = typeof response.body === 'string' && /^data: (\{.*\})$/m.exec(response.body)?.[1];
+      const data = typeof response.body === 'string' && /^data: ({.*})$/m.exec(response.body)?.[1];
       return { ...response, body: data ? JSON.parse(data) : response.body };
     },
   };

@@ -120,10 +120,7 @@ export class WorkOsConnection {
   /** Tests new settings before they are saved (BE-11). */
   async test(settings: IntegrationSettings<'workos'>): Promise<void> {
     try {
-      const { issuer } = await readMetadata(settings.authkitUrl);
-      if (issuer !== settings.authkitUrl) {
-        throw new Error(`AuthKit says that its address is ${issuer}`);
-      }
+      await readMetadata(settings.authkitUrl);
       await this.#createSdk(settings).userManagement.listUsers({ limit: 1 });
     } catch (error) {
       this.#logger.warn(
@@ -178,7 +175,12 @@ async function readMetadata(authkitUrl: string) {
   if (!response.ok) {
     throw new Error(`AuthKit answered with status ${response.status}`);
   }
-  return metadataSchema.parse(await response.json());
+  const metadata = metadataSchema.parse(await response.json());
+  // Tokens name this address as their issuer, so a different one would refuse every token later.
+  if (metadata.issuer !== authkitUrl) {
+    throw new Error(`AuthKit says that its address is ${metadata.issuer}`);
+  }
+  return metadata;
 }
 
 /** All other errors mean that the keys of AuthKit could not be read. */

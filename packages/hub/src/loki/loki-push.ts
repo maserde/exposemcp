@@ -80,14 +80,10 @@ export function createLokiPush(config: LokiConfig): (streams: LokiStream[]) => P
     headers.set('Authorization', `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`);
   }
   if (tenantId !== undefined) {
-    try {
-      if (!tenantId.trim()) {
-        throw new Error('Empty tenant ID');
-      }
-      headers.set('X-Scope-OrgID', tenantId);
-    } catch {
-      throw new Error('Loki tenant ID must be a nonempty HTTP header value.');
+    if (!/^[\x21-\x7e]+$/.test(tenantId)) {
+      throw new Error('Loki tenant ID must have only visible ASCII characters and no spaces.');
     }
+    headers.set('X-Scope-OrgID', tenantId);
   }
 
   return async (streams) => {

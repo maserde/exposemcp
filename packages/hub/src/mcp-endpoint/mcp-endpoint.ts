@@ -163,6 +163,14 @@ export function registerMcpEndpoint(
     return summary;
   }
 
+  /** The answer is the same for a blocked and an unknown tool, so a client cannot find out which tools exist (BE-19). */
+  function checkTool(context: CallContext, tool: string): void {
+    const { tools } = findMcp(context);
+    if (!context.allows(tool) || !tools.some(({ name }) => name === tool)) {
+      throw new CallError('tool_not_found', `The MCP "${context.mcp}" has no tool named "${tool}".`);
+    }
+  }
+
   async function callTool(
     context: CallContext,
     tool: string,
@@ -189,11 +197,7 @@ export function registerMcpEndpoint(
       });
     logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
     try {
-      const { tools } = findMcp(context);
-      // The answer is the same for a blocked and an unknown tool, so a client cannot find out which tools exist (BE-19).
-      if (!context.allows(tool) || !tools.some(({ name }) => name === tool)) {
-        throw new CallError('tool_not_found', `The MCP "${mcp}" has no tool named "${tool}".`);
-      }
+      checkTool(context, tool);
       const result = await relays.callTool({ requestId, relayId, mcp, tool, arguments: args, signal, onProgress });
       logger.info(
         { event: 'tool_call_finished', ...log, failed: result.isError ?? false, durationMs: durationMs() },
