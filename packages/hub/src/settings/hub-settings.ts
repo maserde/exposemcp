@@ -1,0 +1,57 @@
+import { randomBytes } from 'node:crypto';
+import { z } from 'zod';
+import type { Encryption } from './encryption.ts';
+import type { SettingsRepository } from './settings-repository.ts';
+
+const savedSchema = z.object({
+  /** The address of the Hub, such as https://hub.example.com. */
+  publicUrl: z.string(),
+  ownerEmail: z.string(),
+  /** Known after the first login. From then on, the email is not used to recognize the owner. */
+  ownerUserId: z.string().nullable(),
+  /** Encrypts the login cookie. */
+  sessionPassword: z.string(),
+});
+export type HubSettings = z.infer<typeof savedSchema>;
+
+const NAME = 'hub';
+
+export class HubSettingsStore {
+  readonly #settings: SettingsRepository;
+  readonly #encryption: Encryption;
+
+  constructor(settings: SettingsRepository, encryption: Encryption) {
+    this.#settings = settings;
+    this.#encryption = encryption;
+  }
+
+  /** Returns null before the first setup. */
+  async find(): Promise<HubSettings | null> {
+    const saved = savedSchema.nullable().parse(await this.#settings.find(NAME));
+    return saved && { ...saved, sessionPassword: await this.#encryption.decrypt(saved.sessionPassword) };
+  }
+
+  /** Also ends every open login, because the login cookies cannot be read any more. */
+  async setUp({ publicUrl, ownerEmail }: Pick<HubSettings, 'publicUrl' | 'ownerEmail'>): Promise<void> {
+    await this.#save({
+      publicUrl,
+      ownerEmail: ownerEmail.toLowerCase(),
+      ownerUserId: null,
+      sessionPassword: randomBytes(32).toString('base64url'),
+    });
+  }
+
+  async saveOwnerUserId(ownerUserId: string): Promise<void> {
+    const current = await this.find();
+    if (current) {
+      await this.#save({ ...current, ownerUserId });
+    }
+  }
+
+  async #save(settings: HubSettings): Promise<void> {
+    await this.#settings.save(NAME, {
+      ...settings,
+      sessionPassword: await this.#encryption.encrypt(settings.sessionPassword),
+    });
+  }
+}

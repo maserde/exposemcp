@@ -19,9 +19,74 @@ export interface PairingTokenTable {
   created_at: string;
 }
 
+export interface SettingTable {
+  name: string;
+  value: string;
+  updated_at: string;
+}
+
+/** Yes/no values are 0 or 1, because SQLite has no boolean type (BE-14). */
+export interface McpTable {
+  id: string;
+  relay_id: string;
+  name: string;
+  hostname: string | null;
+  exposed: number;
+  log_inputs: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ToolTable {
+  id: string;
+  mcp_id: string;
+  name: string;
+  definition: string;
+  /** The definition that the owner last saw. Null for a new tool (BE-21). */
+  reviewed_definition: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CredentialTable {
+  id: string;
+  type: 'api_key' | 'oauth_grant';
+  name: string;
+  status: 'pending' | 'active' | 'revoked';
+  /** Only for API keys. */
+  key_hash: string | null;
+  key_hint: string | null;
+  expires_at: string | null;
+  /** Only for OAuth grants. */
+  user_id: string | null;
+  user_email: string | null;
+  client_id: string | null;
+  redirect_uris: string | null;
+  requested_mcp_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CredentialMcpTable {
+  credential_id: string;
+  mcp_id: string;
+  include_future_tools: number;
+}
+
+export interface CredentialToolTable {
+  credential_id: string;
+  tool_id: string;
+}
+
 export interface Database {
   relays: RelayTable;
   pairing_tokens: PairingTokenTable;
+  settings: SettingTable;
+  mcps: McpTable;
+  tools: ToolTable;
+  credentials: CredentialTable;
+  credential_mcps: CredentialMcpTable;
+  credential_tools: CredentialToolTable;
 }
 
 /** Opens SQLite with foreign-key checks and WAL for persistent files. */

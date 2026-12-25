@@ -32,12 +32,85 @@ const initial: Migration = {
   },
 };
 
+const access: Migration = {
+  async up(db) {
+    await db.schema
+      .createTable('settings')
+      .addColumn('name', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('value', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .execute();
+    await db.schema
+      .createTable('mcps')
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('relay_id', 'text', (column) => column.notNull().references('relays.id').onDelete('cascade'))
+      .addColumn('name', 'text', (column) => column.notNull())
+      .addColumn('hostname', 'text', (column) => column.unique())
+      .addColumn('exposed', 'integer', (column) => column.notNull())
+      .addColumn('log_inputs', 'integer', (column) => column.notNull())
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .addUniqueConstraint('mcps_relay_id_name', ['relay_id', 'name'])
+      .execute();
+    await db.schema
+      .createTable('tools')
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('mcp_id', 'text', (column) => column.notNull().references('mcps.id').onDelete('cascade'))
+      .addColumn('name', 'text', (column) => column.notNull())
+      .addColumn('definition', 'text', (column) => column.notNull())
+      .addColumn('reviewed_definition', 'text')
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .addUniqueConstraint('tools_mcp_id_name', ['mcp_id', 'name'])
+      .execute();
+    await db.schema
+      .createTable('credentials')
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('type', 'text', (column) => column.notNull())
+      .addColumn('name', 'text', (column) => column.notNull())
+      .addColumn('status', 'text', (column) => column.notNull())
+      .addColumn('key_hash', 'text', (column) => column.unique())
+      .addColumn('key_hint', 'text')
+      .addColumn('expires_at', 'text')
+      .addColumn('user_id', 'text')
+      .addColumn('user_email', 'text')
+      .addColumn('client_id', 'text')
+      .addColumn('redirect_uris', 'text')
+      .addColumn('requested_mcp_id', 'text', (column) => column.references('mcps.id').onDelete('set null'))
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .addUniqueConstraint('credentials_user_id_client_id', ['user_id', 'client_id'])
+      .execute();
+    await db.schema
+      .createTable('credential_mcps')
+      .addColumn('credential_id', 'text', (column) => column.notNull().references('credentials.id').onDelete('cascade'))
+      .addColumn('mcp_id', 'text', (column) => column.notNull().references('mcps.id').onDelete('cascade'))
+      .addColumn('include_future_tools', 'integer', (column) => column.notNull())
+      .addPrimaryKeyConstraint('credential_mcps_primary', ['credential_id', 'mcp_id'])
+      .execute();
+    await db.schema
+      .createTable('credential_tools')
+      .addColumn('credential_id', 'text', (column) => column.notNull().references('credentials.id').onDelete('cascade'))
+      .addColumn('tool_id', 'text', (column) => column.notNull().references('tools.id').onDelete('cascade'))
+      .addPrimaryKeyConstraint('credential_tools_primary', ['credential_id', 'tool_id'])
+      .execute();
+  },
+
+  async down(db) {
+    for (const table of ['credential_tools', 'credential_mcps', 'credentials', 'tools', 'mcps', 'settings']) {
+      await db.schema.dropTable(table).execute();
+    }
+  },
+};
+
 /** Uses one migration set for SQLite and PostgreSQL, including schema-isolated tests. */
 export function createMigrator(db: Kysely<Database>, schema?: string): Migrator {
   return new Migrator({
     db: schema ? db.withSchema(schema) : db,
     migrationTableSchema: schema,
-    provider: { getMigrations: async () => ({ '001_relays_and_pairing_tokens': initial }) },
+    provider: {
+      getMigrations: async () => ({ '001_relays_and_pairing_tokens': initial, '002_settings_and_access': access }),
+    },
   });
 }
 

@@ -1,0 +1,53 @@
+import { z } from 'zod';
+
+/** Schemas that several routes share (ENG-04). */
+
+/** An address without a path. Plain HTTP is only accepted for this computer, for example in tests. */
+export const httpsUrl = z.url().transform((text, context) => {
+  const url = new URL(text);
+  if (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))) {
+    return url.origin;
+  }
+  context.addIssue({ code: 'custom', message: 'Must start with https://' });
+  return z.NEVER;
+});
+
+export const timestamp = z.iso.datetime();
+
+/** A name that also works as a part of a hostname. */
+export const resourceName = z
+  .string()
+  .regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/, 'Use 1 to 40 lowercase letters, digits or hyphens.');
+
+export const problemSchema = z
+  .object({
+    type: z.string(),
+    title: z.string(),
+    status: z.number(),
+    code: z.string(),
+    detail: z.string(),
+    errors: z.array(z.object({ field: z.string(), message: z.string() })).optional(),
+    requestId: z.string(),
+  })
+  .meta({ id: 'Problem', description: 'An error. Search the logs for its requestId.' });
+
+export const noContent = z.null().describe('Done');
+
+export const pageQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  cursor: z.string().optional(),
+});
+
+export function listOf<Item extends z.ZodType>(item: Item) {
+  return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
+}
+
+/** The lists of one owner are short, so they are read completely and cut here. The cursor is the ID of the last item. */
+export function toPage<Item extends { id: string }>(
+  items: Item[],
+  { limit, cursor }: z.output<typeof pageQuery>,
+): { items: Item[]; nextCursor: string | null } {
+  const start = cursor === undefined ? 0 : items.findIndex(({ id }) => id === cursor) + 1;
+  const page = items.slice(start, start + limit);
+  return { items: page, nextCursor: start + limit < items.length ? page.at(-1)!.id : null };
+}

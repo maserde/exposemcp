@@ -8,6 +8,9 @@ import type { PublicKey } from '@mcp-platform/shared';
 import Sqlite from 'better-sqlite3';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
+import { CredentialRepository } from '../access/credential-repository.ts';
+import { McpRepository } from '../access/mcp-repository.ts';
+import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
 import { PairingTokenRepository } from './pairing-token-repository.ts';
@@ -24,6 +27,9 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     let db: Kysely<Database>;
     let relays: RelayRepository;
     let tokens: PairingTokenRepository;
+    let settings: SettingsRepository;
+    let mcps: McpRepository;
+    let credentials: CredentialRepository;
     let created = false;
 
     after(async () => {
@@ -55,6 +61,9 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const scoped = schema ? db.withSchema(schema) : db;
       relays = new RelayRepository(scoped);
       tokens = new PairingTokenRepository(scoped);
+      settings = new SettingsRepository(scoped);
+      mcps = new McpRepository(scoped);
+      credentials = new CredentialRepository(scoped);
       await migrateToLatest(db, schema);
     });
 
@@ -129,6 +138,72 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await tokens.create(input);
       await relays.delete(input.relayId);
       assert.equal(await tokens.use(input.tokenHash, now), null);
+    });
+
+    test('saves settings, and replaces them', async () => {
+      assert.equal(await settings.isEmpty(), true);
+      await settings.save('hub', { a: 1 });
+      await settings.save('hub', { a: 2, text: 'hé' });
+      assert.deepEqual(await settings.find('hub'), { a: 2, text: 'hé' });
+      assert.equal(await settings.delete('hub'), true);
+      assert.equal(await settings.delete('hub'), false);
+    });
+
+    test('saves reported tools, and gives new ones only to credentials with future tools', async () => {
+      await relays.create({ id: 'relay-5', name: 'tools' });
+      const tool = (name: string) => ({ name, inputSchema: { type: 'object' as const } });
+      assert.deepEqual(await mcps.saveReported('relay-5', 'files', [tool('read'), tool('write')]), []);
+      const [mcp] = await mcps.list();
+      const [read, write] = await mcps.listTools(mcp!.id);
+      const key = (name: string, includeFutureTools: boolean) =>
+        credentials.createApiKey({
+          name,
+          keyHash: name,
+          keyHint: 'abcd',
+          expiresAt: later.toISOString(),
+          access: [{ mcpId: mcp!.id, includeFutureTools, toolIds: [read!.id] }],
+        });
+      const [normal, future] = [await key('normal', false), await key('future', true)];
+      const [erase] = await mcps.saveReported('relay-5', 'files', [tool('read'), tool('erase')]);
+      assert.deepEqual([erase!.name, erase!.review], ['erase', 'new']);
+      const toolIds = async (id: string) => (await credentials.findById(id))!.access[0]!.toolIds.sort();
+      assert.deepEqual(await toolIds(normal.id), [read!.id]);
+      assert.deepEqual(await toolIds(future.id), [read!.id, erase!.id].sort());
+      assert.deepEqual(await mcps.saveReported('relay-5', 'files', []), []);
+      assert.equal((await mcps.listTools(mcp!.id)).length, 3, 'an offline MCP keeps its tools');
+      assert.equal((await mcps.markToolReviewed(erase!.id))!.review, 'reviewed');
+
+      await credentials.update(normal.id, {
+        access: [{ mcpId: mcp!.id, includeFutureTools: false, toolIds: [write!.id] }],
+      });
+      assert.deepEqual(await toolIds(normal.id), [write!.id]);
+      assert.equal((await mcps.update(mcp!.id, { hostname: 'a.example.com', exposed: true }))!.exposed, true);
+      assert.equal((await mcps.findByHostname('a.example.com'))!.id, mcp!.id);
+      await relays.delete('relay-5');
+      assert.deepEqual((await credentials.findById(normal.id))!.access, []);
+      assert.deepEqual(await mcps.listTools(), []);
+    });
+
+    test('keeps one grant for each user and client app', async () => {
+      await relays.create({ id: 'relay-6', name: 'grants' });
+      await mcps.saveReported('relay-6', 'db', []);
+      const [mcp] = await mcps.list();
+      const input = {
+        name: 'Claude',
+        userId: 'user_1',
+        userEmail: 'a@example.com',
+        clientId: 'client_1',
+        redirectUris: ['https://claude.ai/callback'],
+        requestedMcpId: mcp!.id,
+      };
+      const grant = await credentials.createPendingGrant(input);
+      await assert.rejects(credentials.createPendingGrant(input));
+      assert.equal(await credentials.countPending(), 1);
+      assert.deepEqual(await credentials.findGrant('user_1', 'client_1'), grant);
+      await credentials.update(grant.id, { status: 'active' });
+      assert.equal(await credentials.countPending(), 0);
+      await relays.delete('relay-6');
+      assert.equal((await credentials.findById(grant.id))!.requestedMcpId, null);
     });
   });
 }
