@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 
 const MAC_LABEL = 'dev.exposemcp.relay';
-const LINUX_UNIT = 'exposemcp-relay.service';
+export const LINUX_UNIT = 'exposemcp-relay.service';
 
 export interface LoginServiceSettings {
   command: string[];
@@ -74,22 +74,39 @@ export async function stopLoginService(): Promise<void> {
     (error: unknown) => error,
   );
   // launchctl returns before the service is gone, and a new start would then fail.
-  for (let i = 0; !failure && i < 60 && (await isLoginServiceRunning()); i++) {
+  for (let i = 0; !failure && i < 60 && (await loginServiceState()) !== 'stopped'; i++) {
     await sleep(500);
   }
-  if (await isLoginServiceRunning()) {
+  if ((await loginServiceState()) !== 'stopped') {
     throw new Error('The Relay did not stop. Try again in a minute.', { cause: failure });
   }
   await rm(service.file, { force: true });
 }
 
-export async function isLoginServiceRunning(): Promise<boolean> {
-  try {
-    await loginService().check();
-    return true;
-  } catch {
-    return false;
+/** A service that crashes is started again after a few seconds. In between, it is "restarting". */
+export type LoginServiceState = 'running' | 'restarting' | 'stopped';
+
+export async function loginServiceState(): Promise<LoginServiceState> {
+  const { state, readState } = loginService();
+  // The command fails when there is no such service.
+  return state().then(
+    ({ stdout }) => readState(stdout),
+    () => 'stopped',
+  );
+}
+
+/** Reads the output of `launchctl print`. It exists only for a service that is not stopped. */
+export function readLaunchdState(output: string): LoginServiceState {
+  return /^\tstate = running$/m.test(output) ? 'running' : 'restarting';
+}
+
+/** Reads the `ActiveState` of `systemd`. After "failed", it does not try again. */
+export function readSystemdState(output: string): LoginServiceState {
+  const state = output.trim();
+  if (state === 'active') {
+    return 'running';
   }
+  return state === 'inactive' || state === 'failed' ? 'stopped' : 'restarting';
 }
 
 function loginService() {
@@ -102,7 +119,8 @@ function loginService() {
       definition: launchAgent,
       start: () => launchctl('bootstrap', domain, file),
       stop: () => launchctl('bootout', `${domain}/${MAC_LABEL}`),
-      check: () => launchctl('print', `${domain}/${MAC_LABEL}`),
+      state: () => launchctl('print', `${domain}/${MAC_LABEL}`),
+      readState: readLaunchdState,
     };
   }
   if (process.platform === 'linux') {
@@ -123,7 +141,8 @@ function loginService() {
         });
       },
       stop: () => systemctl('disable', '--now', LINUX_UNIT),
-      check: () => systemctl('is-active', '--quiet', LINUX_UNIT),
+      state: () => systemctl('show', '--property=ActiveState', '--value', LINUX_UNIT),
+      readState: readSystemdState,
     };
   }
   throw new Error('"start" supports macOS and Linux. Use "run" on this system.');

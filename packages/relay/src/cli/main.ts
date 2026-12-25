@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { copyFile, mkdir } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
+import { delimiter } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -8,7 +8,13 @@ import { findLogsByRequestId, readSecret } from '@exposemcp/shared';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
 import { runRelay } from '../run-relay.ts';
-import { isLoginServiceRunning, startLoginService, stopLoginService } from '../service/login-service.ts';
+import {
+  LINUX_UNIT,
+  type LoginServiceState,
+  loginServiceState,
+  startLoginService,
+  stopLoginService,
+} from '../service/login-service.ts';
 
 const paths = relayPaths(DATA_DIR);
 
@@ -71,8 +77,19 @@ async function start(): Promise<void> {
   await startLoginService({
     command: [process.execPath, paths.program, 'run'],
     env: { PATH, DATA_DIR, ...(LOG_LEVEL && { LOG_LEVEL }) },
-    errorFile: join(DATA_DIR, 'service-errors.log'),
+    errorFile: paths.serviceErrors,
   });
+}
+
+/** The state of the service in words. For a Relay that crashes, it also shows where to find the reason. */
+function describeService(state: LoginServiceState): string {
+  if (state !== 'restarting') {
+    return `Service: ${state}.`;
+  }
+  const errors = process.platform === 'linux' ? `journalctl --user -u ${LINUX_UNIT}` : paths.serviceErrors;
+  return `Service: restarting, because the Relay stopped by itself. If this does not end, look for the reason here:
+  ${errors}
+  ${paths.logs}`;
 }
 
 /** Dispatch one Relay CLI command. */
@@ -113,16 +130,14 @@ async function run(): Promise<void> {
     );
   }
   if (command === 'status') {
-    const service = (await isLoginServiceRunning()) ? 'running' : 'stopped';
+    const service = await loginServiceState();
+    const text = describeService(service);
     const pairing = await readPairing(paths.pairing);
     if (!pairing) {
-      return show({ service, status: 'not_paired' }, `Service: ${service}. This Relay is not paired.`);
+      return show({ service, status: 'not_paired' }, `${text}\nThis Relay is not paired.`);
     }
     const { relayId, hubUrl } = pairing;
-    return show(
-      { service, status: 'paired', relayId, hubUrl },
-      `Service: ${service}. Paired with ${hubUrl} as ${relayId}.`,
-    );
+    return show({ service, status: 'paired', relayId, hubUrl }, `${text}\nPaired with ${hubUrl} as ${relayId}.`);
   }
   if (command === 'identity' && argument === 'rotate') {
     await rotateRelayKey(paths.pairing);

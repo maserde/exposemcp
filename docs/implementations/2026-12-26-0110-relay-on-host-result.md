@@ -35,7 +35,7 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 
 | Check | Result |
 |---|---|
-| Automatic tests | 162 passed |
+| Automatic tests | 163 passed |
 | WebStorm, `npx`, `uvx`, `docker run` and two URL MCPs | Online, and tool calls of `npx`, `uvx`, `docker` and a URL worked |
 | The terminal MCP has the normal rights of the user | Home folder, normal file rights and Docker work |
 | Call through the public address | Passed, about 0.3 seconds. The same `requestId` is in both logs |
@@ -43,12 +43,13 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 | `npx @exposemcp/relay stop` | No process and no login entry stays |
 | An older MCP that never answers the question for its version | Works after 10 seconds. Before the fix it never connected |
 | First download of a package takes longer than 10 seconds | Works |
+| `status` of a Relay that crashes again and again | Shows "restarting" and where the errors are, on macOS and Ubuntu 24.04. Before, it showed "running" on macOS and "stopped" on Linux |
 | `systemd` file | Accepted by `systemd-analyze verify` in Debian |
 | WebStorm inspection and a search for unused code | Clean, except hints that were accepted before |
 
 ## Not tested
 
-- A real login after a restart of the Mac, and a reboot of a real Linux machine. **Closed (2026-12-26):** `npx @exposemcp/relay start` with a real `systemd` works, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
+- A reboot of a real Linux machine. **Closed (2026-12-26):** after a restart of the Mac and a login, the Relay started by itself. It waited for the Hub on the same Mac, and all test MCPs were online 39 seconds after the start of the Relay. `start` with a real `systemd` works too, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
 - PhpStorm, GoLand and DataGrip
 - `npx` with the package from npm, because it is not published yet. **Closed for a local package (2026-12-26):** see [BE-58](../requirements/2026-12-26-0400-backend-relay-npx.md)
 - A terminal MCP through the public address. It stayed hidden in the Hub
