@@ -1,0 +1,9 @@
+# Only the source code goes into the images, never settings or secrets.
+*
+!package.json
+!package-lock.json
+!packages
+**/node_modules
+**/*.test.ts
+**/.env*
+**/mcp.json

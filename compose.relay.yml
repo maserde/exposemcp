@@ -1,0 +1,34 @@
+# The Relay: the private part next to the MCPs. It has no open port, it connects to the Hub by itself.
+name: mcp-platform
+
+services:
+  relay:
+    image: mcp-platform/relay:0.1.0
+    build:
+      context: .
+      target: relay
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Optional: pair at the first start instead of with "relay pair".
+      HUB_URL: ${HUB_URL:-}
+      PAIRING_TOKEN: ${PAIRING_TOKEN:-}
+    env_file:
+      # Secrets for references such as ${GRAFANA_TOKEN} in mcp.json.
+      - path: ./config/.env
+        required: false
+    volumes:
+      - relay-data:/data
+      # Put mcp.json in this folder. The Relay can read it, but not change it.
+      - ./config:/config:ro
+    networks: [relay]
+
+volumes:
+  relay-data:
+
+networks:
+  relay:
