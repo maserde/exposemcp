@@ -77,7 +77,7 @@ test('creates, finds and deletes a proxied CNAME with automatic TTL without dist
     content: 'tunnel_1.cfargotunnel.com',
     proxied: true,
     ttl: 1,
-    comment: 'Created by the MCP platform',
+    comment: 'Created by ExposeMCP',
   });
   assert.deepEqual(await records.find(hostname), { id, name: hostname, matches: true });
   await assert.rejects(records.create(hostname), BadRequestError);

@@ -12,13 +12,13 @@ The Relay is one program without Docker and without `sudo`. It starts the MCPs f
 | Task | Command |
 |---|---|
 | Start the Hub | `docker compose up -d` |
-| Build and install the Relay during development | `npm run build -w @mcp-platform/relay`, then `npm install -g ./packages/relay` |
+| Build and install the Relay during development | `npm run build -w @exposemcp/relay`, then `npm install -g ./packages/relay` |
 | Pair. It shows the risks and asks for the token | `relay pair https://<hub address>` |
 | Start it now and at every login | `relay start` |
 | Stop it, also at login | `relay stop` |
 | See the state, or the log lines of one request | `relay status`, `relay logs --request <id>` |
 
-Example of `~/.mcp-relay/mcp.json`. Secrets are in `~/.mcp-relay/.env`:
+Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 
 ```json
 {

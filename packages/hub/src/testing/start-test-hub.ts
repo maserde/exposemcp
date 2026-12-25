@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createKeyPair, type McpSummary, type ToolResult } from '@mcp-platform/shared';
+import { createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
 import { RELAY_CONNECTION_PATH } from '../http/public-server.ts';

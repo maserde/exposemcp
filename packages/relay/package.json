@@ -1,5 +1,5 @@
 {
-  "name": "@mcp-platform/relay",
+  "name": "@exposemcp/relay",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "build": "esbuild src/cli/main.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/relay.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
   },
   "dependencies": {
-    "@mcp-platform/shared": "0.1.0",
+    "@exposemcp/shared": "0.1.0",
     "@modelcontextprotocol/client": "2.6.0",
     "pino": "10.4.0",
     "undici": "8.14.1",

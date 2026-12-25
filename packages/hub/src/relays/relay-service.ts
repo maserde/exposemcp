@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { HUB_IDENTITY, type PublicKey, verifyProof } from '@mcp-platform/shared';
+import { HUB_IDENTITY, type PublicKey, verifyProof } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { PairingTokenRepository } from '../db/pairing-token-repository.ts';
 import type { Relay, RelayRepository } from '../db/relay-repository.ts';

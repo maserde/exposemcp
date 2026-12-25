@@ -11,7 +11,7 @@ import {
   type McpSummary,
   type PublicKey,
   signHubKeyChange,
-} from '@mcp-platform/shared';
+} from '@exposemcp/shared';
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { HubIdentity } from '../../../hub/src/identity/hub-identity-store.ts';

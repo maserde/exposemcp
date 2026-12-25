@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { appendLogLine } from '@mcp-platform/shared';
+import { appendLogLine } from '@exposemcp/shared';
 import pino from 'pino';
 import { AuditLog, type AuditToolCall } from './audit-log.ts';
 

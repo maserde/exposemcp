@@ -1,4 +1,4 @@
-import type { LogEntry } from '@mcp-platform/shared';
+import type { LogEntry } from '@exposemcp/shared';
 import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts';
 
 export type { LokiConfig } from './loki-push.ts';

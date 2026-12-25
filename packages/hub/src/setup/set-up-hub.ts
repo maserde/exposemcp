@@ -1,6 +1,6 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { appendLogLine } from '@mcp-platform/shared';
+import { appendLogLine } from '@exposemcp/shared';
 import pino from 'pino';
 import { AuditLog } from '../audit/audit-log.ts';
 import { openDatabase } from '../db/database.ts';

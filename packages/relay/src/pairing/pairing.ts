@@ -7,7 +7,7 @@ import {
   readPrivateFile,
   replacePrivateFile,
   signProof,
-} from '@mcp-platform/shared';
+} from '@exposemcp/shared';
 import { z } from 'zod';
 
 const pairingSchema = z.object({

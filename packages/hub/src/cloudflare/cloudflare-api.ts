@@ -126,7 +126,7 @@ export class CloudflareApi {
             content,
             proxied: true,
             ttl: 1,
-            comment: 'Created by the MCP platform',
+            comment: 'Created by ExposeMCP',
           },
           NO_RETRIES,
         );

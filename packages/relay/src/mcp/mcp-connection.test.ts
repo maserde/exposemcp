@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { CallError, type CallErrorCode } from '@mcp-platform/shared';
+import { CallError, type CallErrorCode } from '@exposemcp/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino, { type Logger } from 'pino';
 import { DUMMY_FAILURE_MESSAGE, startDummyMcp } from '../../../dummy-mcp/src/start-dummy-mcp.ts';

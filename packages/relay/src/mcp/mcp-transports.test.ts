@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer, type RequestListener, type ServerResponse } from 'node:http';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { CallError } from '@mcp-platform/shared';
+import { CallError } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   createMcpHandler,

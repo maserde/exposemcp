@@ -7,7 +7,7 @@ import {
   type ToolResult,
   toolResultSchema,
   toolSchema,
-} from '@mcp-platform/shared';
+} from '@exposemcp/shared';
 import {
   Client,
   SdkError,

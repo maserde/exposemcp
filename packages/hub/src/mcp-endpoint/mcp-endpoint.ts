@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
+import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   createMcpHandler,

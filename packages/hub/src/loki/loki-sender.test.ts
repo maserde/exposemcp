@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
-import { appendLogLine, LogFollower } from '@mcp-platform/shared';
+import { appendLogLine, LogFollower } from '@exposemcp/shared';
 import { CompactEncrypt, compactDecrypt } from 'jose';
 import pino from 'pino';
 import { AuditLog } from '../audit/audit-log.ts';

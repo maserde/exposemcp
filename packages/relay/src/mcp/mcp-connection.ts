@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
+import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import type { Logger } from 'pino';
 import type { McpEntry } from '../config/parse-mcp-config.ts';

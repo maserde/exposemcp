@@ -245,7 +245,7 @@ export class PublicAddresses {
     const { accountId } = await zoneOf(hostname);
     let saved = (await settings.find(TUNNEL_SETTING)) as { name: string } | null;
     if (!saved) {
-      saved = { name: `mcp-platform-${crypto.randomUUID()}` };
+      saved = { name: `exposemcp-${crypto.randomUUID()}` };
       await settings.save(TUNNEL_SETTING, saved);
     }
     return { name: saved.name, id: null, zoneOf, api, accountId };

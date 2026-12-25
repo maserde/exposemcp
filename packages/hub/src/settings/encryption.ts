@@ -1,4 +1,4 @@
-import { createPrivateFile, readPrivateFile } from '@mcp-platform/shared';
+import { createPrivateFile, readPrivateFile } from '@exposemcp/shared';
 import { base64url, CompactEncrypt, compactDecrypt, exportJWK, generateSecret, type JWK } from 'jose';
 import { z } from 'zod';
 

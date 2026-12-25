@@ -7,8 +7,8 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 
-const MAC_LABEL = 'dev.mcp-platform.relay';
-const LINUX_UNIT = 'mcp-platform-relay.service';
+const MAC_LABEL = 'dev.exposemcp.relay';
+const LINUX_UNIT = 'exposemcp-relay.service';
 
 export interface LoginServiceSettings {
   command: string[];
@@ -42,7 +42,7 @@ export function launchAgent({ command, env, errorFile }: LoginServiceSettings): 
 export function systemdUnit({ command, env }: LoginServiceSettings): string {
   const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
   return `[Unit]
-Description=MCP platform Relay
+Description=ExposeMCP Relay
 
 [Service]
 ExecStart=${command.map((part) => quote(part).replaceAll('$', '$$$$')).join(' ')}

@@ -1,9 +1,9 @@
 # The Hub: the public part. It has no open port, clients reach it only through the Cloudflare Tunnel.
-name: mcp-platform
+name: exposemcp
 
 services:
   hub:
-    image: mcp-platform/hub:0.1.0
+    image: exposemcp/hub:0.1.0
     build: .
     init: true
     restart: unless-stopped
@@ -27,7 +27,7 @@ services:
       start_interval: 1s
 
   cloudflared:
-    image: mcp-platform/hub:0.1.0
+    image: exposemcp/hub:0.1.0
     command: ["run-tunnel"]
     init: true
     restart: unless-stopped

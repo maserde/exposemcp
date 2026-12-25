@@ -4,12 +4,12 @@ Guide for AI agents working on this project. This file is the single source of r
 
 ## What this project is
 
-A platform to expose MCP servers safely over the internet. It has two parts:
+**ExposeMCP** is a self-hosted MCP gateway to reach private MCP servers safely over the internet. In code, packages and paths the name is `exposemcp` (ENG-11). It has two parts:
 
 - **Hub:** the public service. It owns the dashboard, authentication, exposure and access control.
 - **Relay:** the private service that runs next to the MCPs. It owns MCP configuration and MCP secrets.
 
-The code is in `packages/`: `hub` (runs in Docker), `relay` (a normal program on the host that starts the MCPs directly, BE-53), `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Only the Relay is also built into one file for npm, with `npm run build -w @mcp-platform/relay` (BE-54). Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
+The code is in `packages/`: `hub` (runs in Docker), `relay` (a normal program on the host that starts the MCPs directly, BE-53), `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Only the Relay is also built into one file for npm, with `npm run build -w @exposemcp/relay` (BE-54). Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
 
 ## Engineering principles
 

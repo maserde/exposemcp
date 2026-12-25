@@ -1,5 +1,5 @@
 {
-  "name": "mcp-platform",
+  "name": "exposemcp",
   "private": true,
   "type": "module",
   "engines": {

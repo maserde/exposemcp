@@ -1,5 +1,5 @@
 {
-  "name": "@mcp-platform/shared",
+  "name": "@exposemcp/shared",
   "version": "0.1.0",
   "private": true,
   "type": "module",

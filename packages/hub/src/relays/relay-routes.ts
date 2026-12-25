@@ -1,4 +1,4 @@
-import { publicKeySchema } from '@mcp-platform/shared';
+import { publicKeySchema } from '@exposemcp/shared';
 import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../http/schemas.ts';

@@ -20,7 +20,7 @@ import {
   startHeartbeat,
   type ToolResult,
   verifyProof,
-} from '@mcp-platform/shared';
+} from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
 import type { HubIdentity } from '../identity/hub-identity-store.ts';

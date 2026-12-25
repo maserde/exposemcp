@@ -1,5 +1,5 @@
 {
-  "name": "@mcp-platform/dummy-mcp",
+  "name": "@exposemcp/dummy-mcp",
   "version": "0.1.0",
   "private": true,
   "type": "module",

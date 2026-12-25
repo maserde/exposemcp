@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { Tool as ToolDefinition } from '@mcp-platform/shared';
+import type { Tool as ToolDefinition } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Database, McpTable, ToolTable } from '../db/database.ts';
 
