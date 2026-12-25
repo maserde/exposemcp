@@ -1,6 +1,5 @@
 import { constants } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
-import { basename } from 'node:path';
 import { z } from 'zod';
 import { isMissingFile, type LogType, logTimestampSchema } from './daily-file.ts';
 import { type LogEntry, logEntrySchema } from './reader.ts';
@@ -27,6 +26,7 @@ interface LogBatch {
   offset: number;
   partial: boolean;
   damaged: number;
+  oversized: { offset: number; sizeBytes: number }[];
 }
 
 const chunkSize = 16 * 1024;
@@ -73,10 +73,9 @@ export async function readLogBatch(
       throw new Error('The daily log path is not a regular file.');
     }
     const offset = savedOffset <= info.size ? savedOffset : 0;
-    const batch: LogBatch = { entries: [], offset, partial: false, damaged: 0 };
+    const batch: LogBatch = { entries: [], offset, partial: false, damaged: 0, oversized: [] };
     let position = offset;
     let parts: Buffer[] = [];
-    let firstToken: number | undefined;
     let lineBytes = 0;
     let batchBytes = 0;
     let lines = 0;
@@ -93,7 +92,6 @@ export async function readLogBatch(
         const end = newline === -1 ? chunk.length : newline + 1;
         const part = chunk.subarray(start, end);
         lineBytes += part.length;
-        firstToken ??= part.find((byte) => byte !== 9 && byte !== 10 && byte !== 13 && byte !== 32);
         if (lineBytes <= limits.maxBytes) {
           parts.push(part);
         } else {
@@ -103,25 +101,19 @@ export async function readLogBatch(
           break;
         }
 
-        // An oversized JSON object may be valid. Keep its cursor so it can be retried with a larger limit.
-        const isObject = firstToken === 123;
-        if (isObject && lineBytes > limits.maxBytes) {
-          if (batch.offset !== offset) {
-            return batch;
-          }
-          throw new Error(
-            `Log line at byte ${batch.offset} of ${basename(path)} exceeds maxBytes (${limits.maxBytes}). Increase the follower batch byte limit.`,
-          );
-        }
-        const entry = isObject ? parseFollowerLine(type, Buffer.concat(parts, lineBytes)) : undefined;
-        if (entry) {
-          if (batchBytes + lineBytes > limits.maxBytes) {
-            return batch;
-          }
-          batch.entries.push(entry);
-          batchBytes += lineBytes;
+        if (lineBytes > limits.maxBytes) {
+          batch.oversized.push({ offset: batch.offset, sizeBytes: lineBytes });
         } else {
-          batch.damaged += 1;
+          const entry = parseFollowerLine(type, Buffer.concat(parts, lineBytes));
+          if (entry) {
+            if (batchBytes + lineBytes > limits.maxBytes) {
+              return batch;
+            }
+            batch.entries.push(entry);
+            batchBytes += lineBytes;
+          } else {
+            batch.damaged += 1;
+          }
         }
         batch.offset = position + end;
         lines += 1;
@@ -129,7 +121,6 @@ export async function readLogBatch(
           return batch;
         }
         parts = [];
-        firstToken = undefined;
         lineBytes = 0;
         start = end;
       }

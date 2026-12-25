@@ -162,7 +162,7 @@ test('continues when retention removes the last checkpointed file', { timeout: 4
   assert.deepEqual(messages, ['before cleanup', 'after cleanup']);
 });
 
-test('bounds the read buffer even while skipping one 50 MiB damaged line', { timeout: 4500 }, async (t) => {
+test('bounds the read buffer even while skipping one 50 MiB oversized line', { timeout: 4500 }, async (t) => {
   const { start, dir, messages, stderr } = await fixture(t);
   const path = join(dir, firstFile);
   appendLogLine(dir, 'app', beforeMidnight, line('before'));
@@ -181,7 +181,9 @@ test('bounds the read buffer even while skipping one 50 MiB damaged line', { tim
   await waitFor(() => messages.length === 2);
   await follower.close();
   assert.deepEqual(messages, ['before', 'after']);
-  assert.equal(stderr.mock.calls.filter((call) => String(call.arguments[0]).includes('"damaged":1')).length, 1);
+  const diagnostics = stderr.mock.calls.map((call) => String(call.arguments[0]));
+  assert.equal(diagnostics.filter((text) => text.includes('log_line_oversized')).length, 1);
+  assert.ok(diagnostics.every((text) => !text.includes('log_lines_skipped')));
 });
 
 test('revisits a previous-day file after midnight and restart without replaying its earlier lines', {
@@ -201,24 +203,38 @@ test('revisits a previous-day file after midnight and restart without replaying 
   assert.deepEqual(messages, ['old', 'new', 'late old']);
 });
 
-test('keeps the cursor before an oversized object so a higher byte limit can deliver it', {
+test('skips an oversized valid line once and resumes without replaying either neighbor', {
   timeout: 4500,
 }, async (t) => {
   const { start, dir, messages, checkpointFile, stderr } = await fixture(t);
-  const short = line('short');
-  const long = 'x'.repeat(2000);
-  appendLogLine(dir, 'app', beforeMidnight, short);
-  appendLogLine(dir, 'app', beforeMidnight, line(long));
-  const follower = start({ maxBytes: 1024 });
-  await waitFor(() => stderr.mock.calls.some((call) => String(call.arguments[0]).includes('exceeds maxBytes')));
-  await follower.close();
-  assert.deepEqual(JSON.parse(await readFile(checkpointFile, 'utf8')), {
-    app: { [firstFile]: Buffer.byteLength(`${short}\n`) },
-  });
-  assert.deepEqual(messages, ['short']);
+  const first = line('before 🌙');
+  const hidden = 'oversized-fixture-text';
+  const oversized = line(hidden.repeat(1000));
+  const last = line('after');
+  await writeFile(join(dir, firstFile), `${first}\n${oversized}\n${last}\n`);
 
-  const resumed = start({ maxBytes: 4096 });
-  await waitFor(() => messages.length === 2);
+  const follower = start({ maxBytes: 1024 });
+  await waitFor(() => messages.includes('after'));
+  await follower.close();
+  assert.deepEqual(messages, ['before 🌙', 'after']);
+  assert.deepEqual(JSON.parse(await readFile(checkpointFile, 'utf8')), {
+    app: { [firstFile]: Buffer.byteLength(`${first}\n${oversized}\n${last}\n`) },
+  });
+
+  appendLogLine(dir, 'app', beforeMidnight, line('after restart'));
+  const resumed = start({ maxBytes: 1024 });
+  await waitFor(() => messages.includes('after restart'));
   await resumed.close();
-  assert.ok(messages[1] === long);
+  assert.deepEqual(messages, ['before 🌙', 'after', 'after restart']);
+
+  const diagnostics = stderr.mock.calls.map((call) => String(call.arguments[0]));
+  const warnings = diagnostics.filter((text) => text.includes('log_line_oversized'));
+  assert.equal(warnings.length, 1);
+  assert.partialDeepStrictEqual(JSON.parse(warnings[0]!), {
+    event: 'log_line_oversized',
+    file: firstFile,
+    offset: Buffer.byteLength(`${first}\n`),
+    sizeBytes: Buffer.byteLength(`${oversized}\n`),
+  });
+  assert.ok(diagnostics.every((text) => !text.includes(hidden) && !text.includes('log_lines_skipped')));
 });

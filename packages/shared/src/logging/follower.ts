@@ -124,6 +124,9 @@ export class LogFollower {
         return;
       }
       positions[type] = offsets;
+      for (const { offset, sizeBytes } of batch.oversized) {
+        diagnostics.warn({ event: 'log_line_oversized', file, offset, sizeBytes }, 'Skipped oversized daily log line');
+      }
       if (batch.damaged) {
         diagnostics.warn(
           { event: 'log_lines_skipped', file, damaged: batch.damaged },
