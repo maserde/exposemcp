@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
+import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { CallError, createKeyPair, MAX_MESSAGE_BYTES, MAX_OPEN_CALLS, type McpSummary, type PublicKey } from '@mcp-platform/shared';
+import pino from 'pino';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { RelayConnections, type RelayCall } from '../../../hub/src/relays/relay-connections.ts';
+import { HubConnection, type ToolCall } from './hub-connection.ts';
+
+const mcps: McpSummary[] = [{ name: 'dummy', status: 'online', protocolVersion: '2026-07-28', tools: [] }];
+const text = (value: string) => ({ content: [{ type: 'text', text: value }] });
+const code = (expected: string) => (error: unknown) => error instanceof CallError && error.code === expected;
+
+async function waitFor(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 300; i++) {
+    if (condition()) return;
+    await sleep(10);
+  }
+  throw new Error('The condition was not true within 3 seconds');
+}
+
+interface Setup { pairedKey?: PublicKey | null; trustedHubKey?: PublicKey; heartbeatIntervalMs?: number; callTool?: (call: ToolCall) => Promise<ReturnType<typeof text>> }
+
+async function setup(t: TestContext, { pairedKey, trustedHubKey, heartbeatIntervalMs, callTool }: Setup = {}) {
+  const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
+  const events: Record<string, unknown>[] = [];
+  const logger = pino({ level: 'debug', serializers: { error: pino.stdSerializers.err } }, { write: (line: string) => void events.push(JSON.parse(line)) });
+  let paired: PublicKey | null = pairedKey === undefined ? relayKeys.publicKey : pairedKey;
+  const relays = new RelayConnections({ keyPair: hubKeys, findPublicKey: async () => paired, logger, heartbeatIntervalMs });
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1', maxPayload: MAX_MESSAGE_BYTES });
+  const sockets: WebSocket[] = [];
+  server.on('connection', (socket) => { sockets.push(socket); void relays.accept(socket); });
+  await once(server, 'listening');
+  const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const options = { url, relayId: 'rly_1', keyPair: relayKeys, hubPublicKey: trustedHubKey ?? hubKeys.publicKey, mcps: () => mcps, logger, heartbeatIntervalMs, callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))) };
+  const connect = () => { const connection = new HubConnection(options); connection.start(); t.after(() => connection.close()); return connection; };
+  const relay = connect();
+  t.after(() => { relays.close(); server.close(); });
+  const call = (change: Partial<RelayCall> = {}) => relays.callTool({ requestId: 'req_1', relayId: 'rly_1', mcp: 'dummy', tool: 'echo', arguments: { text: 'hé' }, signal: new AbortController().signal, onProgress: () => {}, ...change });
+  return { relays, relay, sockets, events, call, connect, unpair: () => { paired = null; relays.disconnect('rly_1'); }, has: (event: string) => events.some((entry) => entry.event === event) };
+}
+
+test('runs parallel calls, and gives each one its own result and progress', async (t) => {
+  const { relays, call } = await setup(t, { callTool: async ({ arguments: { n }, onProgress }) => { for (let i = 0; i < 5; i++) { onProgress({ progress: i }); await sleep(Math.random() * 5); } return text(`r${n}`); } });
+  await waitFor(() => relays.isOnline('rly_1'));
+  assert.deepEqual(relays.mcps('rly_1'), mcps);
+  await Promise.all(Array.from({ length: 50 }, async (_, n) => {
+    const progress: number[] = [];
+    assert.deepEqual(await call({ arguments: { n }, onProgress: (p) => progress.push(p.progress) }), text(`r${n}`));
+    assert.deepEqual(progress, [0, 1, 2, 3, 4]);
+  }));
+});
+
+test('refuses a Relay with a wrong key, and a Relay that is not paired', async (t) => {
+  for (const pairedKey of [(await createKeyPair()).publicKey, null]) {
+    const { relays, has, call } = await setup(t, { pairedKey });
+    await waitFor(() => has('relay_refused'));
+    assert.equal(relays.isOnline('rly_1'), false);
+    await assert.rejects(call(), code('relay_offline'));
+  }
+});
+
+test('the Relay refuses a Hub with a wrong key, and never sends its MCP list', async (t) => {
+  const { relays, has } = await setup(t, { trustedHubKey: (await createKeyPair()).publicKey });
+  await waitFor(() => has('hub_authentication_failed'));
+  assert.equal(relays.isOnline('rly_1'), false);
+});
+
+test('a cancelled call stops on the Relay', async (t) => {
+  let stopped = false;
+  const { relays, call } = await setup(t, { callTool: ({ signal }) => new Promise((_, reject) => signal.addEventListener('abort', () => { stopped = true; reject(new CallError('cancelled', 'stopped')); })) });
+  await waitFor(() => relays.isOnline('rly_1'));
+  const controller = new AbortController();
+  const result = call({ signal: controller.signal });
+  setTimeout(() => controller.abort(), 30);
+  await assert.rejects(result, code('cancelled'));
+  await waitFor(() => stopped);
+});
+
+test('a lost connection ends open calls on both sides, and the Relay reconnects', async (t) => {
+  let runs = 0;
+  let stopped = 0;
+  const { relays, sockets, call } = await setup(t, { callTool: ({ signal, arguments: { wait } }) => { runs++; return wait ? new Promise((_, reject) => signal.addEventListener('abort', () => { stopped++; reject(new CallError('cancelled', 'stopped')); })) : Promise.resolve(text('ok')); } });
+  await waitFor(() => relays.isOnline('rly_1'));
+  const lost = call({ arguments: { wait: true } });
+  await waitFor(() => runs === 1);
+  sockets[0]!.terminate();
+  await assert.rejects(lost, code('connection_lost'));
+  await waitFor(() => stopped === 1 && relays.isOnline('rly_1'));
+  assert.deepEqual(await call(), text('ok'));
+  assert.equal(runs, 2, 'the lost call was not repeated');
+});
+
+test('unpairing closes the connection at once, and the Relay cannot return', async (t) => {
+  const { relays, unpair, events, call } = await setup(t);
+  await waitFor(() => relays.isOnline('rly_1'));
+  unpair();
+  assert.equal(relays.isOnline('rly_1'), false);
+  await assert.rejects(call(), code('relay_offline'));
+  await waitFor(() => events.some((entry) => entry.event === 'relay_refused'));
+});
+
+test('a new connection of the same Relay replaces the old one', async (t) => {
+  const { relays, relay, sockets, connect, call } = await setup(t);
+  await waitFor(() => relays.isOnline('rly_1'));
+  connect();
+  await waitFor(() => sockets[0]!.readyState === sockets[0]!.CLOSED);
+  relay.close();
+  await waitFor(() => relays.isOnline('rly_1'));
+  assert.deepEqual(await call(), text('hé'));
+});
+
+test('limits the size of messages and the number of open calls, and stays connected', async (t) => {
+  const { relays, call, sockets } = await setup(t, { callTool: async ({ arguments: { bytes, wait } }) => { if (wait) await sleep(200); return text('x'.repeat(Number(bytes ?? 1))); } });
+  await waitFor(() => relays.isOnline('rly_1'));
+  await assert.rejects(call({ arguments: { bytes: MAX_MESSAGE_BYTES } }), code('message_too_large'));
+  await assert.rejects(call({ arguments: { text: 'x'.repeat(MAX_MESSAGE_BYTES) } }), code('message_too_large'));
+  const open = Array.from({ length: MAX_OPEN_CALLS }, () => call({ arguments: { wait: true } }));
+  await assert.rejects(call(), code('too_many_calls'));
+  await Promise.all(open);
+  assert.equal(sockets.length, 1);
+});
+
+test('an unexpected error is hidden from the Hub, but its cause is in the Relay log', async (t) => {
+  const { relays, call, events } = await setup(t, { callTool: async () => { throw new TypeError('real cause 42'); } });
+  await waitFor(() => relays.isOnline('rly_1'));
+  await assert.rejects(call(), (error: CallError) => error.code === 'internal_error' && !error.message.includes('42'));
+  const entry = events.find(({ event }) => event === 'tool_call_failed');
+  assert.equal(entry?.requestId, 'req_1');
+  assert.match(JSON.stringify(entry), /real cause 42/);
+});
+
+test('the heartbeat ends a connection that no longer answers', async (t) => {
+  const { relays, sockets } = await setup(t, { heartbeatIntervalMs: 40 });
+  await waitFor(() => relays.isOnline('rly_1'));
+  await sleep(150);
+  assert.equal(sockets.length, 1, 'a healthy connection stays open');
+  sockets[0]!.pause();
+  await waitFor(() => sockets.length > 1 && relays.isOnline('rly_1'));
+});
