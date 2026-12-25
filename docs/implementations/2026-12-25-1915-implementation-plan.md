@@ -45,7 +45,7 @@ This plan says in which order we build. The decisions say what we build. If they
 
 ## Phase 2: login and access
 
-**Status:** Code finished (2026-12-25), tests with real accounts open. See [the result](2026-12-25-2020-phase-2-result.md).
+**Status:** Finished (2026-12-25). Claude and ClickUp Brain were not tested, which the owner accepted. See [the result](2026-12-25-2020-phase-2-result.md).
 
 **Result:** only approved clients can use an MCP, and only the tools they are allowed to use.
 
