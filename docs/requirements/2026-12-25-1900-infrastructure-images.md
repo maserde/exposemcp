@@ -35,4 +35,4 @@
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Decide if the source repository is public or private. Until then, it is treated as private | INF-02 |
+| 1 | **Closed by INF-06** ([2026-12-26-0430-infrastructure-public-project.md](2026-12-26-0430-infrastructure-public-project.md)): it is public. Original item: Decide if the source repository is public or private. Until then, it is treated as private | INF-02 |

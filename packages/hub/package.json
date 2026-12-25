@@ -2,6 +2,7 @@
   "name": "@exposemcp/hub",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@fastify/cookie": "11.1.6",
