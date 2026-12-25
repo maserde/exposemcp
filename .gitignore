@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data/
+logs/
+*.sqlite*
+mcp.json
+.DS_Store
+.idea/
