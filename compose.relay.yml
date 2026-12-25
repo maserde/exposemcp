@@ -28,6 +28,8 @@ services:
       # The Relay talks to the Launcher through the socket in this volume.
       - launcher-socket:/launcher:ro
     networks: [relay]
+    # Linux does not know this name by itself.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       launcher:
         condition: service_healthy
