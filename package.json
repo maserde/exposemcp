@@ -9,10 +9,12 @@
     "packages/*"
   ],
   "scripts": {
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && biome check --error-on-warnings",
+    "format": "biome check --write --unsafe",
     "test": "node --test \"packages/*/src/**/*.test.ts\""
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@types/better-sqlite3": "9.6.0",

@@ -24,14 +24,21 @@ export class McpRegistry {
   apply(entries: McpEntry[]): void {
     const wanted = new Map(entries.map((entry) => [entry.name, entry]));
     for (const [name, { entry, connection }] of this.#running) {
-      if (isDeepStrictEqual(wanted.get(name), entry)) continue;
+      if (isDeepStrictEqual(wanted.get(name), entry)) {
+        continue;
+      }
       this.#running.delete(name);
       this.#stop(connection);
     }
     for (const entry of entries) {
-      if (this.#running.has(entry.name)) continue;
+      if (this.#running.has(entry.name)) {
+        continue;
+      }
       if (!('url' in entry)) {
-        this.#logger.warn({ event: 'mcp_not_supported', mcp: entry.name }, 'This version of the Relay can only use MCPs with a "url"');
+        this.#logger.warn(
+          { event: 'mcp_not_supported', mcp: entry.name },
+          'This version of the Relay can only use MCPs with a "url"',
+        );
         continue;
       }
       const connection = new McpConnection(entry, { logger: this.#logger });
@@ -47,7 +54,9 @@ export class McpRegistry {
 
   async callTool({ mcp, tool, arguments: args, signal, onProgress }: ToolCall): Promise<ToolResult> {
     const running = this.#running.get(mcp);
-    if (!running) throw new CallError('mcp_not_found', `This Relay has no MCP named "${mcp}".`);
+    if (!running) {
+      throw new CallError('mcp_not_found', `This Relay has no MCP named "${mcp}".`);
+    }
     return running.connection.callTool(tool, args, { signal, onProgress });
   }
 
@@ -56,6 +65,10 @@ export class McpRegistry {
   }
 
   #stop(connection: McpConnection): void {
-    connection.close().catch((error: unknown) => this.#logger.warn({ event: 'mcp_stop_failed', mcp: connection.name, error }, 'Could not stop an MCP cleanly'));
+    connection
+      .close()
+      .catch((error: unknown) =>
+        this.#logger.warn({ event: 'mcp_stop_failed', mcp: connection.name, error }, 'Could not stop an MCP cleanly'),
+      );
   }
 }

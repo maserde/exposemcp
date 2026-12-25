@@ -16,7 +16,10 @@ export type KeyPair = z.infer<typeof keyPairSchema>;
 
 export async function createKeyPair(): Promise<KeyPair> {
   const { publicKey, privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
-  return keyPairSchema.parse({ publicKey: pickKey(await exportJWK(publicKey)), privateKey: pickKey(await exportJWK(privateKey)) });
+  return keyPairSchema.parse({
+    publicKey: pickKey(await exportJWK(publicKey)),
+    privateKey: pickKey(await exportJWK(privateKey)),
+  });
 }
 
 function pickKey({ kty, crv, x, d }: JWK) {

@@ -3,9 +3,15 @@ import { once } from 'node:events';
 import { createServer, type RequestListener, type ServerResponse } from 'node:http';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { toNodeHandler } from '@modelcontextprotocol/node';
-import { createMcpHandler, isJSONRPCRequest, legacyStatelessFallback, ProtocolError, Server } from '@modelcontextprotocol/server';
 import { CallError } from '@mcp-platform/shared';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import {
+  createMcpHandler,
+  isJSONRPCRequest,
+  legacyStatelessFallback,
+  ProtocolError,
+  Server,
+} from '@modelcontextprotocol/server';
 import pino from 'pino';
 import { McpConnection } from './mcp-connection.ts';
 
@@ -39,14 +45,19 @@ async function waitFor(check: () => boolean, timeoutMs = 3_000): Promise<void> {
   }
 }
 
-test('reads every page after connect and list changes, and never replays a rejected call', { timeout: 6_000 }, async (t) => {
+test('reads every page after connect and list changes, and never replays a rejected call', {
+  timeout: 6_000,
+}, async (t) => {
   let secondTool = 'second';
   let calls = 0;
   const cursors: (string | undefined)[] = [];
   const handler = createMcpHandler(() => {
-    const server = new Server({ name: 'pages', version: '1.0.0' }, {
-      capabilities: { tools: { listChanged: true } },
-    });
+    const server = new Server(
+      { name: 'pages', version: '1.0.0' },
+      {
+        capabilities: { tools: { listChanged: true } },
+      },
+    );
     server.setRequestHandler('tools/list', (request) => {
       const cursor = request.params?.cursor;
       cursors.push(cursor);
@@ -74,12 +85,22 @@ test('reads every page after connect and list changes, and never replays a rejec
   secondTool = 'replacement';
   handler.notify.toolsChanged();
   await waitFor(() => snapshots.length === 2);
-  assert.deepEqual(snapshots, [['first', 'second'], ['first', 'replacement']]);
+  assert.deepEqual(snapshots, [
+    ['first', 'second'],
+    ['first', 'replacement'],
+  ]);
   assert.deepEqual(cursors, [undefined, 'page-2', undefined, 'page-2']);
-  await assert.rejects(connection.callTool('first', {}, {
-    signal: new AbortController().signal,
-    onProgress: () => {},
-  }), (error) => error instanceof CallError && error.code === 'internal_error' && error.cause instanceof ProtocolError);
+  await assert.rejects(
+    connection.callTool(
+      'first',
+      {},
+      {
+        signal: new AbortController().signal,
+        onProgress: () => {},
+      },
+    ),
+    (error) => error instanceof CallError && error.code === 'internal_error' && error.cause instanceof ProtocolError,
+  );
   assert.equal(calls, 1);
   assert.equal(connection.summary().status, 'online');
 });
@@ -115,10 +136,17 @@ test('uses legacy SSE with headers and keeps connecting after an offline call', 
     if (!isJSONRPCRequest(message)) {
       return;
     }
-    const send = (payload: object) => stream?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, ...payload })}\n\n`);
+    const send = (payload: object) =>
+      stream?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, ...payload })}\n\n`);
     switch (message.method) {
       case 'initialize':
-        send({ result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1.0.0' } } });
+        send({
+          result: {
+            protocolVersion: '2025-11-25',
+            capabilities: { tools: {} },
+            serverInfo: { name: 'fixture', version: '1.0.0' },
+          },
+        });
         break;
       case 'tools/list':
         send({ result: { tools: [{ name: 'legacy-tool', inputSchema: { type: 'object' } }] } });
@@ -133,24 +161,41 @@ test('uses legacy SSE with headers and keeps connecting after an offline call', 
         send({ error: { code: -32601, message: 'Method not found' } });
     }
   });
-  const connection = new McpConnection({ name: 'legacy-sse', type: 'sse', url: fixture.url, headers: { 'X-Fixture': 'enabled' } }, { logger });
+  const connection = new McpConnection(
+    { name: 'legacy-sse', type: 'sse', url: fixture.url, headers: { 'X-Fixture': 'enabled' } },
+    { logger },
+  );
   t.after(async () => {
     await connection.close();
     await fixture.close();
   });
   const firstStream = await streamOpened.promise;
-  await assert.rejects(connection.callTool('legacy-tool', {}, {
-    signal: new AbortController().signal,
-    onProgress: () => {},
-  }), (error) => error instanceof CallError && error.code === 'mcp_unavailable');
+  await assert.rejects(
+    connection.callTool(
+      'legacy-tool',
+      {},
+      {
+        signal: new AbortController().signal,
+        onProgress: () => {},
+      },
+    ),
+    (error) => error instanceof CallError && error.code === 'mcp_unavailable',
+  );
   firstStream.write('event: endpoint\ndata: /messages\n\n');
   await waitFor(() => connection.summary().status === 'online');
   assert.equal(connection.summary().protocolVersion, '2025-11-25');
-  assert.deepEqual(connection.summary().tools.map(({ name }) => name), ['legacy-tool']);
-  const result = await connection.callTool('legacy-tool', {}, {
-    signal: new AbortController().signal,
-    onProgress: () => {},
-  });
+  assert.deepEqual(
+    connection.summary().tools.map(({ name }) => name),
+    ['legacy-tool'],
+  );
+  const result = await connection.callTool(
+    'legacy-tool',
+    {},
+    {
+      signal: new AbortController().signal,
+      onProgress: () => {},
+    },
+  );
   assert.ok(result.content.some(({ type, text }) => type === 'text' && text === 'legacy fixture'));
   assert.ok(requestsWithHeader >= 4);
 });
@@ -188,12 +233,18 @@ test('detects an idle HTTP outage without logging the upstream response body', {
     }
   });
   const lines: string[] = [];
-  const capture = pino({}, {
-    write(line: string) {
-      lines.push(line);
+  const capture = pino(
+    {},
+    {
+      write(line: string) {
+        lines.push(line);
+      },
     },
-  });
-  const connection = new McpConnection({ name: 'idle', type: 'http', url: fixture.url }, { logger: capture, healthCheckIntervalMs: 80 });
+  );
+  const connection = new McpConnection(
+    { name: 'idle', type: 'http', url: fixture.url },
+    { logger: capture, healthCheckIntervalMs: 80 },
+  );
   t.after(async () => {
     await connection.close();
     await handler.close();
@@ -261,14 +312,18 @@ test('defers periodic health checks while a call is open and checks when it drai
   await waitFor(() => probes > baseline, 500);
 });
 
-test('a failed tool POST leaves another call running and triggers an immediate probe', { timeout: 6_000 }, async (t) => {
+test('a failed tool POST leaves another call running and triggers an immediate probe', {
+  timeout: 6_000,
+}, async (t) => {
   let entered = Promise.withResolvers<void>();
   let release = Promise.withResolvers<void>();
   let probes = 0;
   let failProbe = false;
   const handler = createMcpHandler(() => {
     const server = new Server({ name: 'parallel', version: '1.0.0' }, { capabilities: { tools: {} } });
-    server.setRequestHandler('tools/list', () => ({ tools: ['hold', 'bad'].map((name) => ({ name, inputSchema: { type: 'object' } })) }));
+    server.setRequestHandler('tools/list', () => ({
+      tools: ['hold', 'bad'].map((name) => ({ name, inputSchema: { type: 'object' } })),
+    }));
     server.setRequestHandler('tools/call', async () => {
       entered.resolve();
       await release.promise;
@@ -307,7 +362,10 @@ test('a failed tool POST leaves another call running and triggers an immediate p
       release = Promise.withResolvers<void>();
       failProbe = false;
       const health = { healthCheckIntervalMs: 15_000, healthCheckTimeoutMs: 100 };
-      const connection = new McpConnection({ name: 'parallel', type: 'http', url: fixture.url, headers: { 'X-Fixture-Mode': mode } }, { logger, ...health });
+      const connection = new McpConnection(
+        { name: 'parallel', type: 'http', url: fixture.url, headers: { 'X-Fixture-Mode': mode } },
+        { logger, ...health },
+      );
       sub.after(async () => {
         release.resolve();
         await connection.close();
@@ -315,10 +373,16 @@ test('a failed tool POST leaves another call running and triggers an immediate p
       await waitFor(() => connection.summary().status === 'online');
       const baseline = probes;
       const running = connection.callTool('hold', {}, callOptions);
-      const observed = running.then(() => true, () => false);
+      const observed = running.then(
+        () => true,
+        () => false,
+      );
       await entered.promise;
       failProbe = true;
-      await assert.rejects(connection.callTool('bad', {}, callOptions), (error) => error instanceof CallError && error.code === 'mcp_unavailable');
+      await assert.rejects(
+        connection.callTool('bad', {}, callOptions),
+        (error) => error instanceof CallError && error.code === 'mcp_unavailable',
+      );
       assert.equal(connection.summary().status, 'online');
       await waitFor(() => probes > baseline, 500);
       await delay(120);
@@ -334,7 +398,11 @@ test('a failed tool POST leaves another call running and triggers an immediate p
 
 test('logs the original error with message, stack, and cause', { timeout: 4_000 }, async (t) => {
   const records: Record<string, unknown>[] = [];
-  const capture = pino(realErrorLogger, { write: (line: string) => { records.push(JSON.parse(line)); } });
+  const capture = pino(realErrorLogger, {
+    write: (line: string) => {
+      records.push(JSON.parse(line));
+    },
+  });
   const handler = createMcpHandler(() => new Server({ name: 'logs', version: '1.0.0' }));
   const fixture = await listen(toNodeHandler(handler));
   const connection = new McpConnection({ name: 'logs', type: 'http', url: fixture.url }, { logger: capture });
@@ -379,9 +447,16 @@ test('follows a same-origin 307 but refuses a 307 to another origin', { timeout:
   });
   const headers = { 'X-Fixture': 'present' };
   const records: Record<string, unknown>[] = [];
-  const capture = pino(realErrorLogger, { write: (line: string) => { records.push(JSON.parse(line)); } });
+  const capture = pino(realErrorLogger, {
+    write: (line: string) => {
+      records.push(JSON.parse(line));
+    },
+  });
   const local = new McpConnection({ name: 'slash', type: 'http', url: fixture.url, headers }, { logger });
-  const cross = new McpConnection({ name: 'cross', type: 'http', url: new URL('/cross', fixture.url).href, headers }, { logger: capture });
+  const cross = new McpConnection(
+    { name: 'cross', type: 'http', url: new URL('/cross', fixture.url).href, headers },
+    { logger: capture },
+  );
   t.after(async () => {
     await Promise.all([local.close(), cross.close()]);
     await handler.close();
@@ -395,7 +470,9 @@ test('follows a same-origin 307 but refuses a 307 to another origin', { timeout:
   assert.equal(local.summary().protocolVersion, '2026-07-28');
 });
 
-test('reconnects immediately after a legacy session returns 404, without replaying the call', { timeout: 5_000 }, async (t) => {
+test('reconnects immediately after a legacy session returns 404, without replaying the call', {
+  timeout: 5_000,
+}, async (t) => {
   let expired = true;
   let attempts = 0;
   const handle = toNodeHandler({
@@ -419,9 +496,13 @@ test('reconnects immediately after a legacy session returns 404, without replayi
     const message: unknown = JSON.parse(body);
     if (isJSONRPCRequest(message)) {
       if (message.method === 'server/discover') {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-          jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' },
-        }));
+        response.writeHead(200, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: message.id,
+            error: { code: -32601, message: 'Method not found' },
+          }),
+        );
         return;
       }
       if (message.method === 'tools/call') {
@@ -444,7 +525,10 @@ test('reconnects immediately after a legacy session returns 404, without replayi
   connection.onChange(() => changes.push(connection.summary().status));
   await waitFor(() => connection.summary().status === 'online');
   assert.equal(connection.summary().protocolVersion, '2025-11-25');
-  await assert.rejects(connection.callTool('check', {}, callOptions), (error) => error instanceof CallError && error.code === 'mcp_unavailable');
+  await assert.rejects(
+    connection.callTool('check', {}, callOptions),
+    (error) => error instanceof CallError && error.code === 'mcp_unavailable',
+  );
   await waitFor(() => changes.includes('offline'), 500);
   await waitFor(() => connection.summary().status === 'online');
   assert.deepEqual(changes, ['online', 'offline', 'online']);
@@ -463,7 +547,9 @@ test('allows more than five seconds to connect and initially list tools', { time
   const handle = toNodeHandler(handler);
   const fixture = await listen((request, response) => {
     if (request.headers['mcp-method'] === 'server/discover') {
-      const timer = setTimeout(() => { void handle(request, response); }, 2_600);
+      const timer = setTimeout(() => {
+        void handle(request, response);
+      }, 2_600);
       response.once('close', () => clearTimeout(timer));
     } else {
       void handle(request, response);
@@ -478,12 +564,20 @@ test('allows more than five seconds to connect and initially list tools', { time
   await waitFor(() => connection.summary().status === 'online', 7_000);
 });
 
-test('preserves the upstream ProtocolError message and code when tool discovery fails', { timeout: 4_000 }, async (t) => {
+test('preserves the upstream ProtocolError message and code when tool discovery fails', {
+  timeout: 4_000,
+}, async (t) => {
   const records: Record<string, unknown>[] = [];
-  const capture = pino(realErrorLogger, { write: (line: string) => { records.push(JSON.parse(line)); } });
+  const capture = pino(realErrorLogger, {
+    write: (line: string) => {
+      records.push(JSON.parse(line));
+    },
+  });
   const handler = createMcpHandler(() => {
     const server = new Server({ name: 'protocol-error', version: '1.0.0' }, { capabilities: { tools: {} } });
-    server.setRequestHandler('tools/list', () => { throw new ProtocolError(-32603, 'Fixture could not list tools'); });
+    server.setRequestHandler('tools/list', () => {
+      throw new ProtocolError(-32603, 'Fixture could not list tools');
+    });
     return server;
   });
   const fixture = await listen(toNodeHandler(handler));
@@ -536,9 +630,14 @@ test('an already-running probe can time out without killing a new tool call', { 
     }
     void handle(request, response);
   });
-  const connection = new McpConnection({ name: 'overlap', type: 'http', url: fixture.url }, {
-    logger, healthCheckIntervalMs: 80, healthCheckTimeoutMs: 250,
-  });
+  const connection = new McpConnection(
+    { name: 'overlap', type: 'http', url: fixture.url },
+    {
+      logger,
+      healthCheckIntervalMs: 80,
+      healthCheckTimeoutMs: 250,
+    },
+  );
   t.after(async () => {
     release.resolve();
     await connection.close();
@@ -548,7 +647,10 @@ test('an already-running probe can time out without killing a new tool call', { 
   await waitFor(() => connection.summary().status === 'online');
   stallNextProbe = true;
   await probeStarted.promise;
-  const running = connection.callTool('hold', {}, callOptions).then(() => true, () => false);
+  const running = connection.callTool('hold', {}, callOptions).then(
+    () => true,
+    () => false,
+  );
   await toolStarted.promise;
   await probeClosed.promise;
   assert.equal(connection.summary().status, 'online');

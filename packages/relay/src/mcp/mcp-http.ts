@@ -12,7 +12,11 @@ export interface McpHttp {
 }
 
 /** SDK 2.6 reports broken result streams through a shared onerror, without settling the originating call. */
-function watchToolStream(response: Response, stream: ReadableStream<Uint8Array>, onError: (error: unknown) => void): Response {
+function watchToolStream(
+  response: Response,
+  stream: ReadableStream<Uint8Array>,
+  onError: (error: unknown) => void,
+): Response {
   const reader = stream.getReader();
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {

@@ -1,7 +1,7 @@
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
+import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import type { Logger } from 'pino';
 import type { McpUrlEntry } from '../config/parse-mcp-config.ts';
 import { mcpErrorForLog } from './mcp-errors.ts';
@@ -28,7 +28,10 @@ export class McpConnection {
   #summary: McpSummary;
   #session: McpSession | undefined;
 
-  constructor(entry: McpUrlEntry, { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000 }: McpConnectionOptions) {
+  constructor(
+    entry: McpUrlEntry,
+    { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000 }: McpConnectionOptions,
+  ) {
     this.name = entry.name;
     this.#entry = entry;
     this.#options = { logger, healthCheckIntervalMs, healthCheckTimeoutMs };
@@ -45,7 +48,9 @@ export class McpConnection {
   }
 
   async callTool(tool: string, args: Record<string, unknown>, options: ToolCallOptions): Promise<ToolResult> {
-    if (options.signal.aborted) throw new CallError('cancelled', 'MCP tool call was cancelled.', { cause: options.signal.reason });
+    if (options.signal.aborted) {
+      throw new CallError('cancelled', 'MCP tool call was cancelled.', { cause: options.signal.reason });
+    }
     const session = this.#session;
     if (!session || session.ended.aborted || this.#summary.status === 'offline') {
       const cause = session?.ended.reason ?? new SdkError(SdkErrorCode.NotConnected, 'The MCP is offline.');
@@ -89,29 +94,44 @@ export class McpConnection {
       online = true;
       logger.info({ event: 'mcp_connected', mcp: this.name }, 'Connected to the MCP');
       this.#update({ name: this.name, status: 'online', protocolVersion: session.protocolVersion, tools });
-      if (!session.ended.aborted) await once(session.ended, 'abort');
+      if (!session.ended.aborted) {
+        await once(session.ended, 'abort');
+      }
       this.#logEnd('mcp_disconnected', 'Disconnected from the MCP', session.ended.reason, 'warn');
     } catch (error) {
       // An MCP that stays offline is reported once, not at every attempt.
-      this.#logEnd('mcp_connect_failed', 'Could not connect to the MCP', session.ended.reason ?? error, earlierFailures === 0 ? 'warn' : 'debug');
+      this.#logEnd(
+        'mcp_connect_failed',
+        'Could not connect to the MCP',
+        session.ended.reason ?? error,
+        earlierFailures === 0 ? 'warn' : 'debug',
+      );
     } finally {
       this.#session = undefined;
-      if (online) this.#update(this.#offline());
+      if (online) {
+        this.#update(this.#offline());
+      }
       await session.close();
     }
     return online;
   }
 
   #logEnd(event: string, message: string, error: unknown, level: 'warn' | 'debug'): void {
-    if (!this.#stop.signal.aborted) this.#options.logger[level]({ event, mcp: this.name, error: mcpErrorForLog(error) }, message);
+    if (!this.#stop.signal.aborted) {
+      this.#options.logger[level]({ event, mcp: this.name, error: mcpErrorForLog(error) }, message);
+    }
   }
 
   /** Waits a little longer after each failure. The random part keeps several MCPs from trying at the same moment. */
   async #waitBeforeRetry(failures: number): Promise<void> {
     const wait = Math.min(MAX_RETRY_MS, FIRST_RETRY_MS * 2 ** (failures - 1));
-    await sleep(Math.min(MAX_RETRY_MS, wait * (1 + Math.random() / 4)), undefined, { signal: this.#stop.signal }).catch((error: unknown) => {
-      if (!this.#stop.signal.aborted) throw error;
-    });
+    await sleep(Math.min(MAX_RETRY_MS, wait * (1 + Math.random() / 4)), undefined, { signal: this.#stop.signal }).catch(
+      (error: unknown) => {
+        if (!this.#stop.signal.aborted) {
+          throw error;
+        }
+      },
+    );
   }
 
   #offline(): McpSummary {
@@ -124,7 +144,10 @@ export class McpConnection {
       try {
         listener();
       } catch (error) {
-        this.#options.logger.warn({ event: 'mcp_listener_failed', mcp: this.name, error }, 'MCP change listener failed');
+        this.#options.logger.warn(
+          { event: 'mcp_listener_failed', mcp: this.name, error },
+          'MCP change listener failed',
+        );
       }
     }
   }

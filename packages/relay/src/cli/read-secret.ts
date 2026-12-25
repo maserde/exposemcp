@@ -6,12 +6,16 @@ export async function readSecret(prompt: string): Promise<string> {
   const { stdin, stderr } = process;
   const hidden = new Writable({ write: (_chunk, _encoding, done) => done() });
   const lines = createInterface({ input: stdin, output: hidden, terminal: stdin.isTTY });
-  if (stdin.isTTY) stderr.write(prompt);
+  if (stdin.isTTY) {
+    stderr.write(prompt);
+  }
   try {
     const { value } = await lines[Symbol.asyncIterator]().next();
     return value?.trim() ?? '';
   } finally {
     lines.close();
-    if (stdin.isTTY) stderr.write('\n');
+    if (stdin.isTTY) {
+      stderr.write('\n');
+    }
   }
 }

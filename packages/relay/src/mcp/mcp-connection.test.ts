@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { CallError, type CallErrorCode } from '@mcp-platform/shared';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino, { type Logger } from 'pino';
 import { DUMMY_FAILURE_MESSAGE, startDummyMcp } from '../../../dummy-mcp/src/start-dummy-mcp.ts';
 import { McpConnection } from './mcp-connection.ts';
@@ -38,11 +38,14 @@ async function vacantPort(): Promise<number> {
 /** Capture connection events without capturing tool requests or responses. */
 function captureEvents(): { logger: Logger; events: { event: string; level: number }[] } {
   const events: { event: string; level: number }[] = [];
-  const logger = pino({ level: 'debug' }, {
-    write(line: string) {
-      events.push(JSON.parse(line));
+  const logger = pino(
+    { level: 'debug' },
+    {
+      write(line: string) {
+        events.push(JSON.parse(line));
+      },
     },
-  });
+  );
   return { logger, events };
 }
 
@@ -61,7 +64,13 @@ test('lists and calls tools, preserves tool errors, and receives progress in ord
   assert.deepEqual(connection.summary(), { name: 'dummy', status: 'offline', protocolVersion: null, tools: [] });
   await waitFor(() => connection.summary().status === 'online');
   assert.equal(connection.summary().protocolVersion, '2026-07-28');
-  assert.deepEqual(connection.summary().tools.map(({ name }) => name).sort(), ['echo', 'fail', 'large', 'silent', 'slow']);
+  assert.deepEqual(
+    connection
+      .summary()
+      .tools.map(({ name }) => name)
+      .sort(),
+    ['echo', 'fail', 'large', 'silent', 'slow'],
+  );
   const signal = new AbortController().signal;
   const options = { signal, onProgress: noProgress };
   const echo = await connection.callTool('echo', { text: 'dummy-input' }, options);
@@ -70,18 +79,26 @@ test('lists and calls tools, preserves tool errors, and receives progress in ord
   assert.equal(failed.isError, true);
   assert.ok(failed.content.some(({ type, text }) => type === 'text' && text === DUMMY_FAILURE_MESSAGE));
   const seen: number[] = [];
-  await connection.callTool('slow', { steps: 3, delayMs: 10 }, {
-    signal,
-    onProgress: ({ progress, total }) => {
-      assert.equal(total, 3);
-      seen.push(progress);
+  await connection.callTool(
+    'slow',
+    { steps: 3, delayMs: 10 },
+    {
+      signal,
+      onProgress: ({ progress, total }) => {
+        assert.equal(total, 3);
+        seen.push(progress);
+      },
     },
-  });
+  );
   assert.deepEqual(seen, [1, 2, 3]);
-  const silent = await connection.callTool('silent', { durationMs: 30 }, {
-    signal,
-    onProgress: () => assert.fail('The silent tool sent progress.'),
-  });
+  const silent = await connection.callTool(
+    'silent',
+    { durationMs: 30 },
+    {
+      signal,
+      onProgress: () => assert.fail('The silent tool sent progress.'),
+    },
+  );
   assert.notEqual(silent.isError, true);
   const large = await connection.callTool('large', { bytes: 4_096 }, options);
   assert.ok(large.content.some(({ text }) => typeof text === 'string' && Buffer.byteLength(text) === 4_096));
@@ -96,13 +113,20 @@ test('aborting after progress actually stops the remote slow tool', { timeout: 7
   await waitFor(() => connection.summary().status === 'online');
   const controller = new AbortController();
   const seen: number[] = [];
-  await assert.rejects(connection.callTool('slow', { steps: 100, delayMs: 20 }, {
-    signal: controller.signal,
-    onProgress: ({ progress }) => {
-      seen.push(progress);
-      controller.abort();
-    },
-  }), hasCode('cancelled'));
+  await assert.rejects(
+    connection.callTool(
+      'slow',
+      { steps: 100, delayMs: 20 },
+      {
+        signal: controller.signal,
+        onProgress: ({ progress }) => {
+          seen.push(progress);
+          controller.abort();
+        },
+      },
+    ),
+    hasCode('cancelled'),
+  );
   await waitFor(() => dummy.wasCancelled());
   assert.deepEqual(seen, [1]);
   assert.equal(connection.summary().status, 'online');
@@ -113,9 +137,17 @@ test('returns an offline error and reconnects when the MCP starts later', { time
   const { logger, events } = captureEvents();
   const connection = new McpConnection({ name: 'late', url: `http://127.0.0.1:${port}/mcp`, type: 'http' }, { logger });
   t.after(() => connection.close());
-  await assert.rejects(connection.callTool('echo', {}, {
-    signal: new AbortController().signal, onProgress: noProgress,
-  }), hasCode('mcp_unavailable'));
+  await assert.rejects(
+    connection.callTool(
+      'echo',
+      {},
+      {
+        signal: new AbortController().signal,
+        onProgress: noProgress,
+      },
+    ),
+    hasCode('mcp_unavailable'),
+  );
   await waitFor(() => events.some(({ event }) => event === 'mcp_connect_failed'));
   assert.equal(events.find(({ event }) => event === 'mcp_connect_failed')?.level, 40);
   const dummy = await startDummyMcp({ port });
@@ -124,7 +156,9 @@ test('returns an offline error and reconnects when the MCP starts later', { time
   assert.ok(events.some(({ event }) => event === 'mcp_connected'));
 });
 
-test('reports a stopped MCP, fails an in-flight tool once, and reconnects when it returns', { timeout: 8_000 }, async (t) => {
+test('reports a stopped MCP, fails an in-flight tool once, and reconnects when it returns', {
+  timeout: 8_000,
+}, async (t) => {
   const dummy = await startDummyMcp({ port: 0 });
   t.after(() => dummy.close());
   const { logger, events } = captureEvents();
@@ -132,12 +166,19 @@ test('reports a stopped MCP, fails an in-flight tool once, and reconnects when i
   t.after(() => connection.close());
   await waitFor(() => connection.summary().status === 'online');
   const stopped = Promise.withResolvers<void>();
-  await assert.rejects(connection.callTool('slow', { steps: 100, delayMs: 20 }, {
-    signal: new AbortController().signal,
-    onProgress() {
-      void dummy.close().then(stopped.resolve, stopped.reject);
-    },
-  }), hasCode('mcp_unavailable'));
+  await assert.rejects(
+    connection.callTool(
+      'slow',
+      { steps: 100, delayMs: 20 },
+      {
+        signal: new AbortController().signal,
+        onProgress() {
+          void dummy.close().then(stopped.resolve, stopped.reject);
+        },
+      },
+    ),
+    hasCode('mcp_unavailable'),
+  );
   await stopped.promise;
   await waitFor(() => connection.summary().status === 'offline');
   assert.ok(events.some(({ event }) => event === 'mcp_disconnected'));
@@ -149,10 +190,16 @@ test('reports a stopped MCP, fails an in-flight tool once, and reconnects when i
 test('close cancels a scheduled retry and logs repeated failures at debug', { timeout: 8_000 }, async (t) => {
   const port = await vacantPort();
   const { logger, events } = captureEvents();
-  const connection = new McpConnection({ name: 'close', url: `http://127.0.0.1:${port}/mcp`, type: 'http' }, { logger });
+  const connection = new McpConnection(
+    { name: 'close', url: `http://127.0.0.1:${port}/mcp`, type: 'http' },
+    { logger },
+  );
   t.after(() => connection.close());
   await waitFor(() => events.filter(({ event }) => event === 'mcp_connect_failed').length >= 2);
-  assert.deepEqual(events.map(({ level }) => level), [40, 20]);
+  assert.deepEqual(
+    events.map(({ level }) => level),
+    [40, 20],
+  );
   await connection.close();
   const responder = createServer((_request, response) => {
     requests += 1;
@@ -174,9 +221,13 @@ test('close cancels a scheduled retry and logs repeated failures at debug', { ti
 test('the dummy also serves the legacy 2025-11-25 handshake and tool calls', { timeout: 5_000 }, async (t) => {
   const dummy = await startDummyMcp({ port: 0 });
   t.after(() => dummy.close());
-  const client = new Client({ name: 'legacy-fixture', version: '1.0.0' }, {
-    supportedProtocolVersions: ['2025-11-25'], logger: {},
-  });
+  const client = new Client(
+    { name: 'legacy-fixture', version: '1.0.0' },
+    {
+      supportedProtocolVersions: ['2025-11-25'],
+      logger: {},
+    },
+  );
   t.after(() => client.close());
   await client.connect(new StreamableHTTPClientTransport(new URL(dummy.url)));
   assert.equal(client.getNegotiatedProtocolVersion(), '2025-11-25');

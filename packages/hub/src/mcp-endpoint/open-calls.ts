@@ -20,7 +20,9 @@ export class OpenCalls {
     return {
       signal: controller.signal,
       remove: () => {
-        if (this.#calls.get(text) === controller) this.#calls.delete(text);
+        if (this.#calls.get(text) === controller) {
+          this.#calls.delete(text);
+        }
       },
     };
   }

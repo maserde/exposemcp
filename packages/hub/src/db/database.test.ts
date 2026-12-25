@@ -8,7 +8,7 @@ import type { PublicKey } from '@mcp-platform/shared';
 import Sqlite from 'better-sqlite3';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
-import { openDatabase, type Database } from './database.ts';
+import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
 import { PairingTokenRepository } from './pairing-token-repository.ts';
 import { RelayRepository } from './relay-repository.ts';
@@ -38,10 +38,14 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     before(async () => {
       db = schema
-        ? new Kysely({ dialect: new PostgresDialect({ pool: new pg.Pool({
-          connectionString: postgresUrl,
-          connectionTimeoutMillis: 3_000,
-        }) }) })
+        ? new Kysely({
+            dialect: new PostgresDialect({
+              pool: new pg.Pool({
+                connectionString: postgresUrl,
+                connectionTimeoutMillis: 3_000,
+              }),
+            }),
+          })
         : openDatabase(':memory:');
 
       if (schema) {
@@ -75,8 +79,12 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const relay = await relays.create({ id: 'relay-1', name: 'office' });
       const depot = await relays.create({ id: 'relay-4', name: 'depot' });
       assert.deepEqual(relay, {
-        id: 'relay-1', name: 'office', publicKey: null, pairedAt: null,
-        createdAt: relay.createdAt, updatedAt: relay.createdAt,
+        id: 'relay-1',
+        name: 'office',
+        publicKey: null,
+        pairedAt: null,
+        createdAt: relay.createdAt,
+        updatedAt: relay.createdAt,
       });
       assert.equal(new Date(relay.createdAt).toISOString(), relay.createdAt);
       assert.deepEqual(await relays.findById(relay.id), relay);
@@ -99,9 +107,14 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('consumes a valid hash once across 20 concurrent calls', async () => {
       const relay = await relays.create({ id: 'relay-2', name: 'lab' });
       await tokens.create({ id: 'pair-1', relayId: relay.id, tokenHash: 'hash-1', expiresAt: later });
-      await assert.rejects(tokens.create({ id: 'duplicate', relayId: relay.id, tokenHash: 'hash-1', expiresAt: later }));
+      await assert.rejects(
+        tokens.create({ id: 'duplicate', relayId: relay.id, tokenHash: 'hash-1', expiresAt: later }),
+      );
       const results = await Promise.all(Array.from({ length: 20 }, () => tokens.use('hash-1', now)));
-      assert.deepEqual(results.filter((result) => result !== null), [relay.id]);
+      assert.deepEqual(
+        results.filter((result) => result !== null),
+        [relay.id],
+      );
       assert.equal(await tokens.use('hash-1', now), null);
       assert.equal(await tokens.use('unknown-hash', now), null);
       await tokens.create({ id: 'pair-2', relayId: relay.id, tokenHash: 'hash-2', expiresAt: now });
@@ -138,6 +151,9 @@ test('rethrows the original SQLite error if a migration fails', async (t) => {
   const db = openDatabase(':memory:');
   t.after(() => db.destroy());
   await db.schema.createTable('relays').addColumn('id', 'text').execute();
-  await assert.rejects(migrateToLatest(db), (error: unknown) =>
-    error instanceof Sqlite.SqliteError && error.code === 'SQLITE_ERROR' && /already exists/.test(error.message));
+  await assert.rejects(
+    migrateToLatest(db),
+    (error: unknown) =>
+      error instanceof Sqlite.SqliteError && error.code === 'SQLITE_ERROR' && /already exists/.test(error.message),
+  );
 });

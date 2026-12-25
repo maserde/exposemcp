@@ -25,6 +25,10 @@ test('a damaged file is an error that does not show its content', async (t) => {
   const file = join(dir, 'key.json');
   for (const text of ['{"privateKey":"very-secret', '{"privateKey":"very-secret"}']) {
     await writeFile(file, text);
-    await assert.rejects(readPrivateFile(file, keyPairSchema), (error: Error) => /damaged/.test(error.message) && !JSON.stringify([error.message, String(error.cause)]).includes('very-secret'));
+    await assert.rejects(
+      readPrivateFile(file, keyPairSchema),
+      (error: Error) =>
+        /damaged/.test(error.message) && !JSON.stringify([error.message, String(error.cause)]).includes('very-secret'),
+    );
   }
 });

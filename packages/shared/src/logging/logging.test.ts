@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { CallError } from '../call-error.ts';
 import { createLogger } from './logger.ts';
 import { findLogsByRequestId } from './reader.ts';
@@ -48,16 +48,29 @@ test('rotates at UTC midnight and emits the same redacted JSON to stdout and dis
   }
   const redacted = Object.fromEntries(Object.keys(fields).map((key) => [key, '[Redacted]']));
   assert.deepEqual(JSON.parse(first), {
-    time: beforeMidnight, level: 'info', service: 'hub', message: 'started', requestId: 'req-1',
-    ...redacted, details: { ...redacted, safe: 'visible' },
+    time: beforeMidnight,
+    level: 'info',
+    service: 'hub',
+    message: 'started',
+    requestId: 'req-1',
+    ...redacted,
+    details: { ...redacted, safe: 'visible' },
   });
   const matches = await findLogsByRequestId(dir, 'req-1');
   assert.equal(matches.length, 2);
   const nodeError = { type: 'Error', message: cause.message, code: 'ENOENT', stack: cause.stack };
   assert.partialDeepStrictEqual(matches[1], {
-    time: midnight, level: 'error', service: 'hub', message: 'failed', requestId: 'req-1', relayId: 'relay-1',
+    time: midnight,
+    level: 'error',
+    service: 'hub',
+    message: 'failed',
+    requestId: 'req-1',
+    relayId: 'relay-1',
     error: {
-      type: 'CallError', message: 'fixture failure', code: 'internal_error', stack: error.stack,
+      type: 'CallError',
+      message: 'fixture failure',
+      code: 'internal_error',
+      stack: error.stack,
       cause: nodeError,
     },
   });
@@ -90,11 +103,17 @@ test('skips malformed entries and unrelated files and sorts matching entries by 
   await appendFile(lateFile, `${JSON.stringify({ ...base, time: 'broken' })}\n`);
   await appendFile(lateFile, `${JSON.stringify({ ...base, time: '2026-12-26T00:00:00.1Z', message: 'later' })}\n`);
   await appendFile(lateFile, `${JSON.stringify({ ...base, time: '2026-12-26T00:00:00Z', message: 'same instant' })}\n`);
-  await writeFile(join(dir, 'app-2026-12-25.log'), `${JSON.stringify({ ...base, time: beforeMidnight, message: 'early' })}\n`);
+  await writeFile(
+    join(dir, 'app-2026-12-25.log'),
+    `${JSON.stringify({ ...base, time: beforeMidnight, message: 'early' })}\n`,
+  );
   await writeFile(join(dir, 'audit-2026-12-26.log'), `${JSON.stringify(base)}\n`);
   await mkdir(join(dir, 'app-2026-12-27.log'));
 
   const entries = await findLogsByRequestId(dir, 'req-1');
-  assert.deepEqual(entries.map((entry) => entry.message), ['early', 'late', 'same instant', 'later']);
+  assert.deepEqual(
+    entries.map((entry) => entry.message),
+    ['early', 'late', 'same instant', 'later'],
+  );
   assert.deepEqual(await findLogsByRequestId(dir, 'absent'), []);
 });

@@ -17,16 +17,25 @@ Add --json to get the result as JSON.`;
 const paths = relayPaths(DATA_DIR);
 
 async function run(): Promise<void> {
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, request: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { json: { type: 'boolean' }, request: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+  });
   const [command, argument] = positionals;
   const show = (data: object, text: string) => console.log(values.json ? JSON.stringify(data, null, 2) : text);
   if (command === 'pair' && argument) {
-    const { relayId, hubUrl } = await pairWithHub(paths.pairing, argument, await readSecret('Pairing token (hidden): '));
+    const { relayId, hubUrl } = await pairWithHub(
+      paths.pairing,
+      argument,
+      await readSecret('Pairing token (hidden): '),
+    );
     return show({ relayId, hubUrl }, `Paired with ${hubUrl} as ${relayId}. The Relay connects in a few seconds.`);
   }
   if (command === 'status') {
     const pairing = await readPairing(paths.pairing);
-    if (!pairing) return show({ status: 'not_paired' }, 'This Relay is not paired.');
+    if (!pairing) {
+      return show({ status: 'not_paired' }, 'This Relay is not paired.');
+    }
     const { relayId, hubUrl } = pairing;
     return show({ status: 'paired', relayId, hubUrl }, `Paired with ${hubUrl} as ${relayId}.`);
   }
@@ -36,10 +45,15 @@ async function run(): Promise<void> {
   }
   if (command === 'logs' && values.request) {
     const entries = await findLogsByRequestId(paths.logs, values.request);
-    return show(entries, entries.map((entry) => JSON.stringify(entry)).join('\n') || 'There are no log lines for this request.');
+    return show(
+      entries,
+      entries.map((entry) => JSON.stringify(entry)).join('\n') || 'There are no log lines for this request.',
+    );
   }
   console.log(HELP);
-  if (command && !values.help) process.exitCode = 1;
+  if (command && !values.help) {
+    process.exitCode = 1;
+  }
 }
 
 run().catch((error: unknown) => {

@@ -29,14 +29,17 @@ export function createLogger({ service, dir, level = 'info', now }: LoggerConfig
     },
   };
 
-  return pino({
-    base: { service },
-    level,
-    timestamp: now ? () => `,"time":"${now().toISOString()}"` : pino.stdTimeFunctions.isoTime,
-    messageKey: 'message',
-    errorKey: 'error',
-    formatters: { level: (label) => ({ level: label }) },
-    serializers: { error: pino.stdSerializers.errWithCause },
-    redact,
-  }, destination);
+  return pino(
+    {
+      base: { service },
+      level,
+      timestamp: now ? () => `,"time":"${now().toISOString()}"` : pino.stdTimeFunctions.isoTime,
+      messageKey: 'message',
+      errorKey: 'error',
+      formatters: { level: (label) => ({ level: label }) },
+      serializers: { error: pino.stdSerializers.errWithCause },
+      redact,
+    },
+    destination,
+  );
 }

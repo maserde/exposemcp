@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { HUB_IDENTITY, verifyProof, type PublicKey } from '@mcp-platform/shared';
+import { HUB_IDENTITY, type PublicKey, verifyProof } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import type { PairingTokenRepository } from '../db/pairing-token-repository.ts';
 import type { Relay, RelayRepository } from '../db/relay-repository.ts';
@@ -31,7 +31,9 @@ export class RelayService {
 
   async create(name: string) {
     const { relays, logger } = this.#options;
-    if ((await relays.list()).some((relay) => relay.name === name)) throw new HttpProblem(409, 'relay_name_taken', `A Relay named "${name}" already exists.`);
+    if ((await relays.list()).some((relay) => relay.name === name)) {
+      throw new HttpProblem(409, 'relay_name_taken', `A Relay named "${name}" already exists.`);
+    }
     const relay = await relays.create({ id: `rly_${randomUUID()}`, name });
     logger.info({ event: 'relay_created', relayId: relay.id, name }, 'Created a Relay');
     return this.#toResponse(relay);
@@ -51,7 +53,13 @@ export class RelayService {
   async pair(token: string, publicKey: PublicKey) {
     const { pairingTokens, identity, logger } = this.#options;
     const relayId = await pairingTokens.use(hash(token), new Date());
-    if (!relayId) throw new HttpProblem(401, 'pairing_token_invalid', 'The pairing token is unknown, expired or already used. Create a new one in the Hub.');
+    if (!relayId) {
+      throw new HttpProblem(
+        401,
+        'pairing_token_invalid',
+        'The pairing token is unknown, expired or already used. Create a new one in the Hub.',
+      );
+    }
     await this.#setPublicKey(relayId, publicKey);
     logger.info({ event: 'relay_paired', relayId }, 'Paired a Relay');
     return { relayId, hubPublicKey: identity.current.keyPair.publicKey };
@@ -62,11 +70,24 @@ export class RelayService {
     const { logger } = this.#options;
     const current = (await this.#find(relayId)).publicKey;
     // The Relay repeats the request if it did not get the first answer. Then the change is already done.
-    if (current?.x === publicKey.x) return;
-    const refused = new HttpProblem(403, 'key_change_refused', 'The current key of the Relay did not sign this change.');
-    if (!current) throw refused;
+    if (current?.x === publicKey.x) {
+      return;
+    }
+    const refused = new HttpProblem(
+      403,
+      'key_change_refused',
+      'The current key of the Relay did not sign this change.',
+    );
+    if (!current) {
+      throw refused;
+    }
     try {
-      await verifyProof(proof, current, { issuer: relayId, audience: HUB_IDENTITY, purpose: 'change_key', newKey: publicKey.x });
+      await verifyProof(proof, current, {
+        issuer: relayId,
+        audience: HUB_IDENTITY,
+        purpose: 'change_key',
+        newKey: publicKey.x,
+      });
     } catch (error) {
       logger.warn({ event: 'relay_key_change_refused', relayId, error }, 'Refused a key change of a Relay');
       throw refused;
@@ -78,7 +99,9 @@ export class RelayService {
   /** Removes a Relay. Its open connection closes at once. */
   async unpair(relayId: string): Promise<void> {
     const { relays, connections, logger } = this.#options;
-    if (!(await relays.delete(relayId))) throw notFound(relayId);
+    if (!(await relays.delete(relayId))) {
+      throw notFound(relayId);
+    }
     connections.disconnect(relayId);
     logger.info({ event: 'relay_unpaired', relayId }, 'Unpaired a Relay');
   }
@@ -92,18 +115,29 @@ export class RelayService {
 
   /** The old key stops working at once, so an open connection with it is closed. */
   async #setPublicKey(relayId: string, publicKey: PublicKey): Promise<void> {
-    if (!(await this.#options.relays.setPublicKey(relayId, publicKey))) throw notFound(relayId);
+    if (!(await this.#options.relays.setPublicKey(relayId, publicKey))) {
+      throw notFound(relayId);
+    }
     this.#options.connections.disconnect(relayId);
   }
 
   async #find(relayId: string): Promise<Relay> {
     const relay = await this.#options.relays.findById(relayId);
-    if (!relay) throw notFound(relayId);
+    if (!relay) {
+      throw notFound(relayId);
+    }
     return relay;
   }
 
   #toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay) {
-    return { id, name, status: this.#options.connections.isOnline(id) ? 'online' : 'offline', pairedAt, createdAt, updatedAt };
+    return {
+      id,
+      name,
+      status: this.#options.connections.isOnline(id) ? 'online' : 'offline',
+      pairedAt,
+      createdAt,
+      updatedAt,
+    };
   }
 }
 

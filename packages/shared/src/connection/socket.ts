@@ -45,7 +45,9 @@ export function startHeartbeat(socket: WebSocket, intervalMs = HEARTBEAT_INTERVA
   let alive = true;
   socket.on('pong', () => (alive = true));
   const timer = setInterval(() => {
-    if (!alive) return socket.terminate();
+    if (!alive) {
+      return socket.terminate();
+    }
     alive = false;
     socket.ping();
   }, intervalMs);

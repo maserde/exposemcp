@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { publicKeySchema, type KeyPair, type PublicKey } from './key-pair.ts';
-import { HUB_IDENTITY, signProof, verifyProof, type ProofSubject } from './proof.ts';
+import { type KeyPair, type PublicKey, publicKeySchema } from './key-pair.ts';
+import { HUB_IDENTITY, type ProofSubject, signProof, verifyProof } from './proof.ts';
 
 /** A planned change of the Hub key: the new key, signed with the old key (BE-27). */
 export const hubKeyChangeSchema = z.object({ publicKey: publicKeySchema, proof: z.string().max(2000) });
@@ -14,8 +14,13 @@ export async function signHubKeyChange(oldKeyPair: KeyPair, publicKey: PublicKey
 export async function followHubKeyChanges(trustedKey: PublicKey, changes: HubKeyChange[]): Promise<PublicKey> {
   let key = trustedKey;
   for (const { publicKey, proof } of changes) {
-    const signedByCurrentKey = await verifyProof(proof, key, subject(publicKey), { permanent: true }).then(() => true, () => false);
-    if (signedByCurrentKey) key = publicKey;
+    const signedByCurrentKey = await verifyProof(proof, key, subject(publicKey), { permanent: true }).then(
+      () => true,
+      () => false,
+    );
+    if (signedByCurrentKey) {
+      key = publicKey;
+    }
   }
   return key;
 }

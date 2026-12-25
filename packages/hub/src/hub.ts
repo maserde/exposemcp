@@ -33,8 +33,18 @@ export async function createHub({ paths, logger, test }: HubOptions): Promise<Hu
   await migrateToLatest(db);
   const relays = new RelayRepository(db);
   const identity = await loadIdentity(paths, relays);
-  const connections = new RelayConnections({ identity: () => identity.current, findPublicKey: async (relayId) => (await relays.findById(relayId))?.publicKey ?? null, logger });
-  const relayService = new RelayService({ relays, pairingTokens: new PairingTokenRepository(db), connections, identity, logger });
+  const connections = new RelayConnections({
+    identity: () => identity.current,
+    findPublicKey: async (relayId) => (await relays.findById(relayId))?.publicKey ?? null,
+    logger,
+  });
+  const relayService = new RelayService({
+    relays,
+    pairingTokens: new PairingTokenRepository(db),
+    connections,
+    identity,
+    logger,
+  });
 
   const publicServer = createPublicServer({
     relays: connections,
@@ -43,7 +53,9 @@ export async function createHub({ paths, logger, test }: HubOptions): Promise<Hu
     authenticate: async (request) => checkTestKey(request, test.key),
     findTarget: async () => {
       const relay = (await relays.list()).find(({ name }) => name === test.relay);
-      if (!relay || !test.mcp) throw new HttpProblem(404, 'mcp_not_found', 'No MCP is exposed at this address.');
+      if (!relay || !test.mcp) {
+        throw new HttpProblem(404, 'mcp_not_found', 'No MCP is exposed at this address.');
+      }
       return { relayId: relay.id, mcp: test.mcp };
     },
   });
@@ -64,15 +76,21 @@ export async function createHub({ paths, logger, test }: HubOptions): Promise<Hu
 /** Creates the first key only when no Relay is paired yet, so a lost key is never replaced silently (BE-27). */
 async function loadIdentity({ identity: file }: HubPaths, relays: RelayRepository): Promise<HubIdentityStore> {
   const identity = await HubIdentityStore.load(file);
-  if (identity) return identity;
+  if (identity) {
+    return identity;
+  }
   if ((await relays.list()).some(({ publicKey }) => publicKey)) {
-    throw new Error(`The key of the Hub is missing (${file}). Restore it from a backup. Or run "hub identity create", and then pair every Relay again.`);
+    throw new Error(
+      `The key of the Hub is missing (${file}). Restore it from a backup. Or run "hub identity create", and then pair every Relay again.`,
+    );
   }
   return HubIdentityStore.create(file);
 }
 
 function checkTestKey({ headers }: FastifyRequest, key: string | undefined): string {
   const digest = (text: string) => createHash('sha256').update(text).digest();
-  if (key && timingSafeEqual(digest(headers.authorization ?? ''), digest(`Bearer ${key}`))) return 'test_key';
+  if (key && timingSafeEqual(digest(headers.authorization ?? ''), digest(`Bearer ${key}`))) {
+    return 'test_key';
+  }
   throw new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.');
 }

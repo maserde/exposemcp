@@ -1,4 +1,4 @@
-import { publicKeySchema, type PublicKey } from '@mcp-platform/shared';
+import { type PublicKey, publicKeySchema } from '@mcp-platform/shared';
 import type { Kysely } from 'kysely';
 import type { Database, RelayTable } from './database.ts';
 
@@ -31,14 +31,18 @@ export class RelayRepository {
 
   async create({ id, name }: { id: string; name: string }): Promise<Relay> {
     const now = new Date().toISOString();
-    const row = await this.#db.insertInto('relays').values({
-      id,
-      name,
-      public_key: null,
-      paired_at: null,
-      created_at: now,
-      updated_at: now,
-    }).returningAll().executeTakeFirstOrThrow();
+    const row = await this.#db
+      .insertInto('relays')
+      .values({
+        id,
+        name,
+        public_key: null,
+        paired_at: null,
+        created_at: now,
+        updated_at: now,
+      })
+      .returningAll()
+      .executeTakeFirstOrThrow();
     return toRelay(row);
   }
 
@@ -54,11 +58,16 @@ export class RelayRepository {
 
   async setPublicKey(id: string, publicKey: PublicKey): Promise<Relay | null> {
     const now = new Date().toISOString();
-    const row = await this.#db.updateTable('relays').set({
-      public_key: JSON.stringify(publicKeySchema.parse(publicKey)),
-      paired_at: now,
-      updated_at: now,
-    }).where('id', '=', id).returningAll().executeTakeFirst();
+    const row = await this.#db
+      .updateTable('relays')
+      .set({
+        public_key: JSON.stringify(publicKeySchema.parse(publicKey)),
+        paired_at: now,
+        updated_at: now,
+      })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirst();
     return row ? toRelay(row) : null;
   }
 

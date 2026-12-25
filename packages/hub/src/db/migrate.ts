@@ -1,11 +1,12 @@
 import type { Kysely } from 'kysely';
-import { Migrator, type Migration } from 'kysely/migration';
+import { type Migration, Migrator } from 'kysely/migration';
 import type { Database } from './database.ts';
 
 const initial: Migration = {
   /** Creates the Hub's Relay and pairing token tables. */
   async up(db) {
-    await db.schema.createTable('relays')
+    await db.schema
+      .createTable('relays')
       .addColumn('id', 'text', (column) => column.primaryKey().notNull())
       .addColumn('name', 'text', (column) => column.unique().notNull())
       .addColumn('public_key', 'text')
@@ -13,7 +14,8 @@ const initial: Migration = {
       .addColumn('created_at', 'text', (column) => column.notNull())
       .addColumn('updated_at', 'text', (column) => column.notNull())
       .execute();
-    await db.schema.createTable('pairing_tokens')
+    await db.schema
+      .createTable('pairing_tokens')
       .addColumn('id', 'text', (column) => column.primaryKey().notNull())
       .addColumn('relay_id', 'text', (column) => column.notNull().references('relays.id').onDelete('cascade'))
       .addColumn('token_hash', 'text', (column) => column.unique().notNull())

@@ -5,7 +5,9 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { mcpHttp } from './mcp-http.ts';
 
-test('host.docker.internal is resolved separately while Host remains localhost and port', { timeout: 4_000 }, async (t) => {
+test('host.docker.internal is resolved separately while Host remains localhost and port', {
+  timeout: 4_000,
+}, async (t) => {
   let host: string | undefined;
   const server = createServer((request, response) => {
     host = request.headers.host;

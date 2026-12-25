@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdtemp, rm } from 'node:fs/promises';
-import { createServer, type AddressInfo } from 'node:net';
+import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { type TestContext, test } from 'node:test';
 
 const file = (path: string) => new URL(path, import.meta.url).pathname;
 
@@ -21,14 +21,19 @@ async function setup(t: TestContext) {
       let text = '';
       child.stdout.on('data', (part) => {
         text += part;
-        if (/hub_started|hub_start_failed/.test(text)) resolve(text);
+        if (/hub_started|hub_start_failed/.test(text)) {
+          resolve(text);
+        }
       });
     });
     return { child, output };
   };
-  const hub = (...args: string[]) => new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
-    execFile(process.execPath, [file('./main.ts'), ...args], { env }, (error, stdout, stderr) => resolve({ code: error ? 1 : 0, stdout, stderr }));
-  });
+  const hub = (...args: string[]) =>
+    new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
+      execFile(process.execPath, [file('./main.ts'), ...args], { env }, (error, stdout, stderr) =>
+        resolve({ code: error ? 1 : 0, stdout, stderr }),
+      );
+    });
   return { dir, start, hub };
 }
 
@@ -61,6 +66,8 @@ test('exits with an error when the port is already in use', async (t) => {
   const { start } = await setup(t);
   const { child, output } = await start(await takenPort(t));
   assert.match(output, /EADDRINUSE/);
-  if (child.exitCode === null) await once(child, 'exit');
+  if (child.exitCode === null) {
+    await once(child, 'exit');
+  }
   assert.equal(child.exitCode, 1);
 });

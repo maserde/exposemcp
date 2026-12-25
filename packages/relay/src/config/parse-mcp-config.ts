@@ -3,11 +3,13 @@ import { dockerEntryMessage } from './docker-entry.ts';
 
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
 const nameSchema = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
-const entryTypeSchema = z.object({
-  url: z.unknown().optional(),
-  command: z.unknown().optional(),
-  image: z.unknown().optional(),
-}).refine(({ url, command, image }) => [url, command, image].filter((value) => value !== undefined).length === 1);
+const entryTypeSchema = z
+  .object({
+    url: z.unknown().optional(),
+    command: z.unknown().optional(),
+    image: z.unknown().optional(),
+  })
+  .refine(({ url, command, image }) => [url, command, image].filter((value) => value !== undefined).length === 1);
 const stringMap = z.record(z.string(), z.string());
 const processOptions = {
   args: z.array(z.string()).optional(),
@@ -30,7 +32,8 @@ const imageEntrySchema = z.strictObject({
 });
 
 export type McpUrlEntry = { name: string } & z.output<typeof urlEntrySchema>;
-export type McpEntry = McpUrlEntry
+export type McpEntry =
+  | McpUrlEntry
   | ({ name: string } & z.output<typeof commandEntrySchema>)
   | ({ name: string } & z.output<typeof imageEntrySchema>);
 export interface McpConfig {
@@ -58,7 +61,9 @@ function resolveMap(values: Record<string, string>, resolve: (value: string) => 
 
 function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   if (!nameSchema.safeParse(name).success) {
-    throw new Error('MCP name must be 1 to 40 lowercase letters, digits or hyphens, and start and end with a letter or digit.');
+    throw new Error(
+      'MCP name must be 1 to 40 lowercase letters, digits or hyphens, and start and end with a letter or digit.',
+    );
   }
   const kind = entryTypeSchema.safeParse(value);
   if (!kind.success) {
@@ -87,9 +92,11 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   const command = kind.data.command !== undefined;
   const parsed = command ? commandEntrySchema.safeParse(value) : imageEntrySchema.safeParse(value);
   if (!parsed.success) {
-    throw new Error(command
-      ? 'A command entry requires a command string; optional fields are args (strings), env (string values) and runtime (container or host).'
-      : 'An image entry requires an image string; optional fields are args (strings) and env (string values).');
+    throw new Error(
+      command
+        ? 'A command entry requires a command string; optional fields are args (strings), env (string values) and runtime (container or host).'
+        : 'An image entry requires an image string; optional fields are args (strings) and env (string values).',
+    );
   }
   const entry = parsed.data;
   if ('command' in entry && entry.command === 'docker') {

@@ -1,4 +1,12 @@
-import { createKeyPair, createPrivateFile, hubKeyChangeSchema, keyPairSchema, readPrivateFile, replacePrivateFile, signHubKeyChange } from '@mcp-platform/shared';
+import {
+  createKeyPair,
+  createPrivateFile,
+  hubKeyChangeSchema,
+  keyPairSchema,
+  readPrivateFile,
+  replacePrivateFile,
+  signHubKeyChange,
+} from '@mcp-platform/shared';
 import { z } from 'zod';
 
 const hubIdentitySchema = z.object({ keyPair: keyPairSchema, keyChanges: z.array(hubKeyChangeSchema) });

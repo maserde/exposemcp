@@ -1,4 +1,13 @@
-import { createKeyPair, HUB_IDENTITY, keyPairSchema, publicKeySchema, readPrivateFile, replacePrivateFile, signProof, type PublicKey } from '@mcp-platform/shared';
+import {
+  createKeyPair,
+  HUB_IDENTITY,
+  keyPairSchema,
+  type PublicKey,
+  publicKeySchema,
+  readPrivateFile,
+  replacePrivateFile,
+  signProof,
+} from '@mcp-platform/shared';
 import { z } from 'zod';
 
 const pairingSchema = z.object({
@@ -21,7 +30,9 @@ export function readPairing(file: string): Promise<Pairing | null> {
 export async function pairWithHub(file: string, hubUrl: string, token: string): Promise<Pairing> {
   const url = parseHubUrl(hubUrl);
   const keyPair = await createKeyPair();
-  const paired = pairedSchema.parse(await send(url, 'POST', '/api/v1/pairings', { token, publicKey: keyPair.publicKey }));
+  const paired = pairedSchema.parse(
+    await send(url, 'POST', '/api/v1/pairings', { token, publicKey: keyPair.publicKey }),
+  );
   const pairing: Pairing = { ...paired, hubUrl: url.origin, keyPair };
   await replacePrivateFile(file, pairing);
   return pairing;
@@ -30,12 +41,19 @@ export async function pairWithHub(file: string, hubUrl: string, token: string): 
 /** Changes the key of this Relay without pairing again. The current key signs the new one (BE-27). */
 export async function rotateRelayKey(file: string): Promise<void> {
   const pairing = await readPairing(file);
-  if (!pairing) throw new Error('This Relay is not paired.');
+  if (!pairing) {
+    throw new Error('This Relay is not paired.');
+  }
   const { relayId, hubUrl, keyPair } = pairing;
   const nextKeyPair = pairing.nextKeyPair ?? (await createKeyPair());
   await replacePrivateFile(file, { ...pairing, nextKeyPair });
   const { publicKey } = nextKeyPair;
-  const proof = await signProof(keyPair, { issuer: relayId, audience: HUB_IDENTITY, purpose: 'change_key', newKey: publicKey.x });
+  const proof = await signProof(keyPair, {
+    issuer: relayId,
+    audience: HUB_IDENTITY,
+    purpose: 'change_key',
+    newKey: publicKey.x,
+  });
   await send(new URL(hubUrl), 'PUT', `/api/v1/relays/${relayId}/public-key`, { publicKey, proof });
   const { nextKeyPair: _done, ...current } = pairing;
   await replacePrivateFile(file, { ...current, keyPair: nextKeyPair });
@@ -43,28 +61,44 @@ export async function rotateRelayKey(file: string): Promise<void> {
 
 export async function saveHubKey(file: string, hubPublicKey: PublicKey): Promise<void> {
   const pairing = await readPairing(file);
-  if (pairing) await replacePrivateFile(file, { ...pairing, hubPublicKey });
+  if (pairing) {
+    await replacePrivateFile(file, { ...pairing, hubPublicKey });
+  }
 }
 
 /** The pairing token and the key of the Hub must not travel over an open connection. */
 function parseHubUrl(text: string): URL {
   const url = URL.parse(text);
   const local = url?.hostname === 'localhost' || url?.hostname === '127.0.0.1';
-  if (!url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) throw new Error('The address of the Hub must start with https://');
+  if (!url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
+    throw new Error('The address of the Hub must start with https://');
+  }
   return url;
 }
 
 async function send(hub: URL, method: string, path: string, body: object): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(new URL(path, hub), { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(30_000) });
+    response = await fetch(new URL(path, hub), {
+      method,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      redirect: 'error',
+      signal: AbortSignal.timeout(30_000),
+    });
   } catch (cause) {
     throw new Error(`Could not reach the Hub at ${hub.origin}.`, { cause });
   }
   const text = await response.text();
-  if (response.ok) return text ? JSON.parse(text) : undefined;
+  if (response.ok) {
+    return text ? JSON.parse(text) : undefined;
+  }
   const problem = z.object({ detail: z.string(), code: z.string(), requestId: z.string() }).safeParse(parseJson(text));
-  throw new Error(problem.success ? `${problem.data.detail} (${problem.data.code}, requestId ${problem.data.requestId})` : `The Hub at ${hub.origin} answered with status ${response.status}.`);
+  throw new Error(
+    problem.success
+      ? `${problem.data.detail} (${problem.data.code}, requestId ${problem.data.requestId})`
+      : `The Hub at ${hub.origin} answered with status ${response.status}.`,
+  );
 }
 
 function parseJson(text: string): unknown {

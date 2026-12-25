@@ -16,20 +16,24 @@ export class PairingTokenRepository {
   }
 
   async create({ id, relayId, tokenHash, expiresAt }: NewPairingToken): Promise<void> {
-    await this.#db.insertInto('pairing_tokens').values({
-      id,
-      relay_id: relayId,
-      token_hash: tokenHash,
-      expires_at: expiresAt.toISOString(),
-      used_at: null,
-      created_at: new Date().toISOString(),
-    }).executeTakeFirst();
+    await this.#db
+      .insertInto('pairing_tokens')
+      .values({
+        id,
+        relay_id: relayId,
+        token_hash: tokenHash,
+        expires_at: expiresAt.toISOString(),
+        used_at: null,
+        created_at: new Date().toISOString(),
+      })
+      .executeTakeFirst();
   }
 
   async use(tokenHash: string, now: Date): Promise<string | null> {
     const usedAt = now.toISOString();
     // Checking and marking in the same write prevents parallel callers from both succeeding.
-    const row = await this.#db.updateTable('pairing_tokens')
+    const row = await this.#db
+      .updateTable('pairing_tokens')
       .set('used_at', usedAt)
       .where('token_hash', '=', tokenHash)
       .where('used_at', 'is', null)

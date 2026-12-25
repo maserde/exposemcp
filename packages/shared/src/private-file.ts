@@ -21,11 +21,15 @@ export async function readPrivateFile<T>(file: string, schema: z.ZodType<T>): Pr
   try {
     text = await readFile(file, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
     throw error;
   }
   const parsed = schema.safeParse(parseJson(text));
-  if (!parsed.success) throw new Error(`The file ${file} is damaged`);
+  if (!parsed.success) {
+    throw new Error(`The file ${file} is damaged`);
+  }
   return parsed.data;
 }
 

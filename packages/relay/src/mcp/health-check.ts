@@ -23,21 +23,30 @@ export class HealthCheck {
   }
 
   schedule(): void {
-    if (this.#stopped) return;
+    if (this.#stopped) {
+      return;
+    }
     this.#timer = setTimeout(() => {
-      if (this.#openCalls > 0) this.#repeatWhenIdle = true;
-      else this.#check();
+      if (this.#openCalls > 0) {
+        this.#repeatWhenIdle = true;
+      } else {
+        this.#check();
+      }
     }, this.#options.intervalMs);
   }
 
   callStarted(): void {
     this.#openCalls += 1;
-    if (this.#running) this.#repeatWhenIdle = true;
+    if (this.#running) {
+      this.#repeatWhenIdle = true;
+    }
   }
 
   callEnded({ connectionFailed }: { connectionFailed: boolean }): void {
     this.#openCalls -= 1;
-    if (connectionFailed || (this.#openCalls === 0 && this.#repeatWhenIdle)) this.#check();
+    if (connectionFailed || (this.#openCalls === 0 && this.#repeatWhenIdle)) {
+      this.#check();
+    }
   }
 
   async stop(): Promise<void> {
@@ -47,13 +56,17 @@ export class HealthCheck {
   }
 
   #check(): void {
-    if (this.#stopped || this.#running) return;
+    if (this.#stopped || this.#running) {
+      return;
+    }
     clearTimeout(this.#timer);
     this.#repeatWhenIdle = this.#openCalls > 0;
     this.#running = this.#options.probe().then(
       () => this.#finish(),
       (error: unknown) => {
-        if (!this.#stopped && !this.#repeatWhenIdle) this.#options.onDead(error);
+        if (!this.#stopped && !this.#repeatWhenIdle) {
+          this.#options.onDead(error);
+        }
         this.#finish();
       },
     );
@@ -61,7 +74,10 @@ export class HealthCheck {
 
   #finish(): void {
     this.#running = undefined;
-    if (!this.#repeatWhenIdle) this.schedule();
-    else if (this.#openCalls === 0) this.#check();
+    if (!this.#repeatWhenIdle) {
+      this.schedule();
+    } else if (this.#openCalls === 0) {
+      this.#check();
+    }
   }
 }

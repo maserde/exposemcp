@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
-import { test, type TestContext } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { CallError, createKeyPair, type McpSummary } from '@mcp-platform/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -13,17 +13,33 @@ import type { RelayService } from '../relays/relay-service.ts';
 import { HttpProblem } from './problem.ts';
 import { createPublicServer, RELAY_CONNECTION_PATH } from './public-server.ts';
 
-const tool = (name: string) => ({ name, inputSchema: { type: 'object' as const }, annotations: { readOnlyHint: true } });
+const tool = (name: string) => ({
+  name,
+  inputSchema: { type: 'object' as const },
+  annotations: { readOnlyHint: true },
+});
 const mcps: McpSummary[] = [
-  { name: 'dummy', status: 'online', protocolVersion: '2026-07-28', tools: ['echo', 'fail', 'slow', 'broken'].map(tool) },
+  {
+    name: 'dummy',
+    status: 'online',
+    protocolVersion: '2026-07-28',
+    tools: ['echo', 'fail', 'slow', 'broken'].map(tool),
+  },
   { name: 'stopped', status: 'offline', protocolVersion: null, tools: [] },
 ];
 
 async function setup(t: TestContext) {
   const events: Record<string, any>[] = [];
-  const logger = pino({ level: 'debug', serializers: { error: pino.stdSerializers.err } }, { write: (line: string) => void events.push(JSON.parse(line)) });
+  const logger = pino(
+    { level: 'debug', serializers: { error: pino.stdSerializers.err } },
+    { write: (line: string) => void events.push(JSON.parse(line)) },
+  );
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
-  const relays = new RelayConnections({ identity: () => ({ keyPair: hubKeys, keyChanges: [] }), findPublicKey: async () => relayKeys.publicKey, logger });
+  const relays = new RelayConnections({
+    identity: () => ({ keyPair: hubKeys, keyChanges: [] }),
+    findPublicKey: async () => relayKeys.publicKey,
+    logger,
+  });
   const target = { relayId: 'rly_1', mcp: 'dummy' };
   const app = createPublicServer({
     relays,
@@ -31,7 +47,9 @@ async function setup(t: TestContext) {
     logger,
     authenticate: async ({ headers }) => {
       const id = /^Bearer key_(\w+)$/.exec(headers.authorization ?? '')?.[1];
-      if (!id) throw new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.');
+      if (!id) {
+        throw new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.');
+      }
       return id;
     },
     findTarget: async () => target,
@@ -40,36 +58,68 @@ async function setup(t: TestContext) {
   const port = (app.server.address() as AddressInfo).port;
   const state = { running: 0, stopped: [] as unknown[] };
   const callTool = async ({ tool: name, arguments: args, signal, onProgress }: ToolCall) => {
-    if (name === 'fail') return { isError: true, content: [{ type: 'text', text: 'real cause 42' }] };
-    if (name === 'broken') throw new CallError('mcp_unavailable', 'The MCP "dummy" is offline.');
+    if (name === 'fail') {
+      return { isError: true, content: [{ type: 'text', text: 'real cause 42' }] };
+    }
+    if (name === 'broken') {
+      throw new CallError('mcp_unavailable', 'The MCP "dummy" is offline.');
+    }
     if (name === 'slow') {
       state.running++;
       for (let i = 1; i <= Number(args.steps); i++) {
-        if (signal.aborted) { state.stopped.push(args.who); throw new CallError('cancelled', 'stopped'); }
+        if (signal.aborted) {
+          state.stopped.push(args.who);
+          throw new CallError('cancelled', 'stopped');
+        }
         onProgress({ progress: i });
         await sleep(20);
       }
     }
     return { content: [{ type: 'text', text: String(args.text ?? 'done') }] };
   };
-  const relay = new HubConnection({ url: `ws://127.0.0.1:${port}${RELAY_CONNECTION_PATH}`, relayId: 'rly_1', keyPair: relayKeys, hubPublicKey: hubKeys.publicKey, onHubKeyChange: async () => {}, mcps: () => mcps, callTool, logger });
+  const relay = new HubConnection({
+    url: `ws://127.0.0.1:${port}${RELAY_CONNECTION_PATH}`,
+    relayId: 'rly_1',
+    keyPair: relayKeys,
+    hubPublicKey: hubKeys.publicKey,
+    onHubKeyChange: async () => {},
+    mcps: () => mcps,
+    callTool,
+    logger,
+  });
   relay.start();
-  t.after(async () => { relay.close(); await app.close(); });
-  for (let i = 0; i < 200 && !relays.isOnline('rly_1'); i++) await sleep(10);
+  t.after(async () => {
+    relay.close();
+    await app.close();
+  });
+  for (let i = 0; i < 200 && !relays.isOnline('rly_1'); i++) {
+    await sleep(10);
+  }
   const url = new URL(`http://127.0.0.1:${port}/mcp`);
   const connect = async (version: 'old' | 'new', key = 'a') => {
     const requestInit = { headers: { authorization: `Bearer key_${key}` } };
     if (version === 'new') {
-      const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+      const client = new Client(
+        { name: 'test', version: '1' },
+        { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+      );
       await client.connect(new StreamableHTTPClientTransport(url, { requestInit }));
       t.after(() => client.close());
-      return { list: () => client.listTools(), call: (name: string, args = {}, options = {}) => client.callTool({ name, arguments: args }, options), sessionId: undefined };
+      return {
+        list: () => client.listTools(),
+        call: (name: string, args = {}, options = {}) => client.callTool({ name, arguments: args }, options),
+        sessionId: undefined,
+      };
     }
     const client = new OldClient({ name: 'test', version: '1' });
     const transport = new OldTransport(url, { requestInit });
     await client.connect(transport);
     t.after(() => client.close());
-    return { list: () => client.listTools(), call: (name: string, args = {}, options = {}) => client.callTool({ name, arguments: args }, undefined, options), sessionId: transport.sessionId };
+    return {
+      list: () => client.listTools(),
+      call: (name: string, args = {}, options = {}) => client.callTool({ name, arguments: args }, undefined, options),
+      sessionId: transport.sessionId,
+    };
   };
   return { relay, relays, target, events, state, url, connect };
 }
@@ -79,7 +129,10 @@ for (const version of ['old', 'new'] as const) {
     const { connect } = await setup(t);
     const client = await connect(version);
     const { tools } = await client.list();
-    assert.deepEqual(tools.map(({ name }) => name), ['echo', 'fail', 'slow', 'broken']);
+    assert.deepEqual(
+      tools.map(({ name }) => name),
+      ['echo', 'fail', 'slow', 'broken'],
+    );
     assert.equal(tools[0]!.annotations?.readOnlyHint, true);
     assert.deepEqual((await client.call('echo', { text: 'hé' })).content, [{ type: 'text', text: 'hé' }]);
     const failed = await client.call('fail');
@@ -94,10 +147,19 @@ for (const version of ['old', 'new'] as const) {
     const { connect, state } = await setup(t);
     const [one, two, other] = [await connect(version), await connect(version), await connect(version, 'b')];
     const controller = new AbortController();
-    const results = Promise.allSettled([one.call('slow', { steps: 30, who: 'one' }, { signal: controller.signal }), two.call('slow', { steps: 30, who: 'two' }), other.call('slow', { steps: 30, who: 'other' })]);
-    while (state.running < 3) await sleep(5);
+    const results = Promise.allSettled([
+      one.call('slow', { steps: 30, who: 'one' }, { signal: controller.signal }),
+      two.call('slow', { steps: 30, who: 'two' }),
+      other.call('slow', { steps: 30, who: 'other' }),
+    ]);
+    while (state.running < 3) {
+      await sleep(5);
+    }
     controller.abort('stop');
-    assert.deepEqual((await results).map(({ status }) => status), ['rejected', 'fulfilled', 'fulfilled']);
+    assert.deepEqual(
+      (await results).map(({ status }) => status),
+      ['rejected', 'fulfilled', 'fulfilled'],
+    );
     assert.deepEqual(state.stopped, ['one']);
   });
 
@@ -105,20 +167,29 @@ for (const version of ['old', 'new'] as const) {
     const { connect, target, relays, relay, events } = await setup(t);
     const client = await connect(version);
     const expectCode = async (code: string, run: () => Promise<unknown>) => {
-      const error = await run().then(() => assert.fail('no error'), (cause: Error) => cause);
+      const error = await run().then(
+        () => assert.fail('no error'),
+        (cause: Error) => cause,
+      );
       const requestId = new RegExp(`\\(${code}, requestId ([\\w-]+)\\)`).exec(error.message)?.[1];
       assert.ok(requestId, error.message);
       return events.filter((event) => event.requestId === requestId);
     };
     const logged = await expectCode('mcp_unavailable', () => client.call('broken'));
-    assert.deepEqual(logged.filter(({ event }) => event === 'tool_call_failed').map(({ error }) => error.message), Array(2).fill('The MCP "dummy" is offline.'), 'logged by the Hub and the Relay');
+    assert.deepEqual(
+      logged.filter(({ event }) => event === 'tool_call_failed').map(({ error }) => error.message),
+      Array(2).fill('The MCP "dummy" is offline.'),
+      'logged by the Hub and the Relay',
+    );
     target.mcp = 'stopped';
     await expectCode('mcp_unavailable', () => client.call('echo'));
     target.mcp = 'unknown';
     await expectCode('mcp_not_found', () => client.list());
     target.mcp = 'dummy';
     relay.close();
-    while (relays.isOnline('rly_1')) await sleep(5);
+    while (relays.isOnline('rly_1')) {
+      await sleep(5);
+    }
     await expectCode('relay_offline', () => client.call('echo'));
   });
 }
@@ -127,11 +198,18 @@ test('another credential cannot cancel a call, even with the right session and c
   const { connect, state, url } = await setup(t);
   const client = await connect('old');
   const result = client.call('slow', { steps: 20, who: 'victim' });
-  while (state.running < 1) await sleep(5);
+  while (state.running < 1) {
+    await sleep(5);
+  }
   for (const requestId of [0, 1, 2]) {
     const response = await fetch(url, {
       method: 'POST',
-      headers: { authorization: 'Bearer key_b', 'mcp-session-id': client.sessionId!, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+      headers: {
+        authorization: 'Bearer key_b',
+        'mcp-session-id': client.sessionId!,
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
       body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } }),
     });
     assert.equal(response.status, 202);
@@ -142,17 +220,18 @@ test('another credential cannot cancel a call, even with the right session and c
 
 test('an old or unknown session ID is accepted, and a missing credential is refused', async (t) => {
   const { url } = await setup(t);
-  const post = (headers: Record<string, string>) => fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
-  });
+  const post = (headers: Record<string, string>) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
   const stale = await post({ authorization: 'Bearer key_a', 'mcp-session-id': 'from-last-week' });
   assert.equal(stale.status, 200);
   assert.match(stale.headers.get('content-type') ?? '', /event-stream/);
   assert.match(await stale.text(), /"echo"/);
   const refused = await post({});
-  const problem = await refused.json() as Record<string, unknown>;
+  const problem = (await refused.json()) as Record<string, unknown>;
   assert.deepEqual([refused.status, problem.code, problem.status], [401, 'unauthenticated', 401]);
   assert.equal(typeof problem.requestId, 'string');
 });
@@ -160,7 +239,7 @@ test('an old or unknown session ID is accepted, and a missing credential is refu
 test('unknown addresses and broken JSON give a problem response', async (t) => {
   const { url } = await setup(t);
   const missing = await fetch(new URL('/nothing', url));
-  assert.deepEqual([missing.status, (await missing.json() as { code: string }).code], [404, 'not_found']);
+  assert.deepEqual([missing.status, ((await missing.json()) as { code: string }).code], [404, 'not_found']);
   const broken = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{' });
-  assert.deepEqual([broken.status, (await broken.json() as { code: string }).code], [400, 'invalid_request']);
+  assert.deepEqual([broken.status, ((await broken.json()) as { code: string }).code], [400, 'invalid_request']);
 });

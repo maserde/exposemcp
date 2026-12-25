@@ -22,14 +22,29 @@ export function createNonce(): string {
 }
 
 /** A signed token that shows that the sender has the private key. It is short-lived, unless `permanent` is set. */
-export async function signProof(keyPair: KeyPair, { issuer, audience, ...claims }: ProofSubject, { permanent = false } = {}): Promise<string> {
-  const token = new SignJWT(claims).setProtectedHeader({ alg: ALGORITHM }).setIssuer(issuer).setAudience(audience).setIssuedAt();
-  if (!permanent) token.setExpirationTime('30s');
+export async function signProof(
+  keyPair: KeyPair,
+  { issuer, audience, ...claims }: ProofSubject,
+  { permanent = false } = {},
+): Promise<string> {
+  const token = new SignJWT(claims)
+    .setProtectedHeader({ alg: ALGORITHM })
+    .setIssuer(issuer)
+    .setAudience(audience)
+    .setIssuedAt();
+  if (!permanent) {
+    token.setExpirationTime('30s');
+  }
   return token.sign(await importJWK(keyPair.privateKey, ALGORITHM));
 }
 
 /** Throws if the proof was not made by this key for exactly this subject. */
-export async function verifyProof(proof: string, publicKey: PublicKey, { issuer, audience, ...claims }: ProofSubject, { permanent = false } = {}): Promise<void> {
+export async function verifyProof(
+  proof: string,
+  publicKey: PublicKey,
+  { issuer, audience, ...claims }: ProofSubject,
+  { permanent = false } = {},
+): Promise<void> {
   const { payload } = await jwtVerify(proof, await importJWK(publicKey, ALGORITHM), {
     algorithms: [ALGORITHM],
     issuer,
@@ -38,6 +53,8 @@ export async function verifyProof(proof: string, publicKey: PublicKey, { issuer,
     requiredClaims: permanent ? ['iat'] : ['iat', 'exp'],
   });
   for (const [name, expected] of Object.entries(claims)) {
-    if (payload[name] !== expected) throw new Error(`The proof has a wrong "${name}"`);
+    if (payload[name] !== expected) {
+      throw new Error(`The proof has a wrong "${name}"`);
+    }
   }
 }

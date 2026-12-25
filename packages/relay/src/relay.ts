@@ -5,7 +5,7 @@ import type { Logger } from 'pino';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
 import { HubConnection } from './hub-connection/hub-connection.ts';
 import { McpRegistry } from './mcp-registry.ts';
-import { readPairing, saveHubKey, type Pairing } from './pairing/pairing.ts';
+import { type Pairing, readPairing, saveHubKey } from './pairing/pairing.ts';
 
 const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
 
@@ -36,7 +36,12 @@ export class Relay {
     const { configFile, pairingFile, pollIntervalMs = 2000 } = this.#options;
     await this.#loadConfig();
     await this.#loadPairing();
-    if (!this.#hub) this.#logger.info({ event: 'waiting_for_pairing' }, 'Waiting for setup. Pair this Relay with "relay pair <hub address>"');
+    if (!this.#hub) {
+      this.#logger.info(
+        { event: 'waiting_for_pairing' },
+        'Waiting for setup. Pair this Relay with "relay pair <hub address>"',
+      );
+    }
     watchFile(configFile, { interval: pollIntervalMs }, () => void this.#loadConfig());
     watchFile(pairingFile, { interval: pollIntervalMs }, () => void this.#loadPairing());
   }
@@ -53,15 +58,23 @@ export class Relay {
     const { configFile, env } = this.#options;
     try {
       const { entries, errors } = parseMcpConfig(await readFile(configFile, 'utf8'), env);
-      for (const { name, message } of errors) this.#logger.error({ event: 'mcp_config_invalid', mcp: name }, message);
+      for (const { name, message } of errors) {
+        this.#logger.error({ event: 'mcp_config_invalid', mcp: name }, message);
+      }
       this.#registry.apply(entries);
       this.#logger.info({ event: 'mcp_config_loaded', mcps: entries.map(({ name }) => name) }, 'Loaded mcp.json');
     } catch (error) {
       if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-        this.#logger.warn({ event: 'mcp_config_missing', configFile }, 'There is no mcp.json. Add it, and the Relay reads it by itself');
+        this.#logger.warn(
+          { event: 'mcp_config_missing', configFile },
+          'There is no mcp.json. Add it, and the Relay reads it by itself',
+        );
         return;
       }
-      this.#logger.error({ event: 'mcp_config_failed', configFile, error }, 'Could not read mcp.json. Nothing was changed');
+      this.#logger.error(
+        { event: 'mcp_config_failed', configFile, error },
+        'Could not read mcp.json. Nothing was changed',
+      );
     }
   }
 
@@ -69,7 +82,9 @@ export class Relay {
     const { pairingFile, logger } = this.#options;
     try {
       const pairing = await readPairing(pairingFile);
-      if (!pairing || (this.#pairing && sameConnection(this.#pairing, pairing))) return;
+      if (!pairing || (this.#pairing && sameConnection(this.#pairing, pairing))) {
+        return;
+      }
       this.#pairing = pairing;
       this.#hub?.close();
       const url = new URL(RELAY_CONNECTION_PATH, pairing.hubUrl);
@@ -84,7 +99,10 @@ export class Relay {
       });
       this.#hub.start();
     } catch (error) {
-      this.#logger.error({ event: 'pairing_failed', error }, 'Could not read the pairing. Pair this Relay again with "relay pair"');
+      this.#logger.error(
+        { event: 'pairing_failed', error },
+        'Could not read the pairing. Pair this Relay again with "relay pair"',
+      );
     }
   }
 }

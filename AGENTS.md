@@ -9,7 +9,7 @@ A platform to expose MCP servers safely over the internet. It has two parts:
 - **Hub:** the public service. It owns the dashboard, authentication, exposure and access control.
 - **Relay:** the private service that runs next to the MCPs. It owns MCP configuration and MCP secrets.
 
-The code is in `packages/`: `hub`, `relay`, `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Check a change with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
+The code is in `packages/`: `hub`, `relay`, `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
 
 ## Engineering principles
 
@@ -21,6 +21,7 @@ These apply to all code. Details and reasons are in [docs/requirements/2026-12-2
 - **REST API (BE-30):** the API for the frontend follows REST conventions. Read [docs/requirements/2026-12-25-1838-backend-rest-api.md](docs/requirements/2026-12-25-1838-backend-rest-api.md) before you add or change a route.
 - **Consistent names and shapes (ENG-04):** before you decide a name, or a request or response shape, read the existing code for the same or similar resources and reuse it. Use the terms and base shapes in [docs/requirements/2026-12-25-1840-engineering-consistency.md](docs/requirements/2026-12-25-1840-engineering-consistency.md). If the existing code is inconsistent, tell the user.
 - **Easy to debug (ENG-05):** a developer who did not write the code must be able to find a problem from the logs. Log the start, result and real cause of failures for every flow, with the `requestId`. Never log secrets. Read [docs/requirements/2026-12-25-1848-backend-observability.md](docs/requirements/2026-12-25-1848-backend-observability.md).
+- **Formatter and linter (ENG-10):** run `npm run format` and `npm run check` before every commit. Biome sets the style, not the author. Details: [docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md](docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md).
 - **Inspection after every phase (ENG-09):** a phase is finished only after its code was inspected with WebStorm and cleaned up. Follow the steps in [docs/requirements/2026-12-25-1953-engineering-code-inspection.md](docs/requirements/2026-12-25-1953-engineering-code-inspection.md).
 
 ## Decision records
