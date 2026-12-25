@@ -9,6 +9,8 @@ export function relayPaths(dataDir: string) {
     env: join(dataDir, '.env'),
     pairing: join(dataDir, 'relay.json'),
     logs: join(dataDir, 'logs'),
+    /** Errors from before the log files are open (macOS). */
+    serviceErrors: join(dataDir, 'service-errors.log'),
     /** The copy of the Relay that the service runs (BE-58). */
     program: join(dataDir, 'relay.mjs'),
   };

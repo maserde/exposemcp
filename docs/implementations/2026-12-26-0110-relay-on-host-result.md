@@ -35,7 +35,7 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 
 | Check | Result |
 |---|---|
-| Automatic tests | 162 passed |
+| Automatic tests | 163 passed |
 | WebStorm, `npx`, `uvx`, `docker run` and two URL MCPs | Online, and tool calls of `npx`, `uvx`, `docker` and a URL worked |
 | The terminal MCP has the normal rights of the user | Home folder, normal file rights and Docker work |
 | Call through the public address | Passed, about 0.3 seconds. The same `requestId` is in both logs |
@@ -43,6 +43,7 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 | `npx @exposemcp/relay stop` | No process and no login entry stays |
 | An older MCP that never answers the question for its version | Works after 10 seconds. Before the fix it never connected |
 | First download of a package takes longer than 10 seconds | Works |
+| `status` of a Relay that crashes again and again | Shows "restarting" and where the errors are, on macOS and Ubuntu 24.04. Before, it showed "running" on macOS and "stopped" on Linux |
 | `systemd` file | Accepted by `systemd-analyze verify` in Debian |
 | WebStorm inspection and a search for unused code | Clean, except hints that were accepted before |
 
