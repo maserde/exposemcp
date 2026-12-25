@@ -3,13 +3,13 @@
 - **Date:** 2026-12-26 02:00 WIB
 - **Scope:** Names of the Hub commands for the approval window, MVP
 - **Supersedes:** two command names of BE-47 in [2026-12-25-2143-backend-approval-window.md](2026-12-25-2143-backend-approval-window.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0230-backend-auto-approve.md](2026-12-26-0230-backend-auto-approve.md) (BE-56)
 
 ## Decisions
 
 ### BE-56. `hub clients approve-all` opens the approval window
 
-**Status:** Accepted
+**Status:** Superseded by BE-57
 
 **Decision:** Only the names change. The behaviour and the rules of BE-47 stay.
 

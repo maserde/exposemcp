@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 21:43 WIB
 - **Scope:** Approval of client apps, MVP
 - **Supersedes:** part of BE-09 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md). Extends BE-46 in [2026-12-25-2128-backend-remembered-apps.md](2026-12-25-2128-backend-remembered-apps.md)
-- **Superseded by:** [2026-12-26-0200-backend-approve-all-command.md](2026-12-26-0200-backend-approve-all-command.md) (command names of BE-47)
+- **Superseded by:** [2026-12-26-0200-backend-approve-all-command.md](2026-12-26-0200-backend-approve-all-command.md) (command names of BE-47), [2026-12-26-0230-backend-auto-approve.md](2026-12-26-0230-backend-auto-approve.md) (BE-47)
 
 ## Context
 
@@ -13,7 +13,7 @@ A new app is blocked until the owner approves it (BE-09). The Hub sends the reas
 
 ### BE-47. The owner can allow new apps for 10 minutes
 
-**Status:** Accepted, partly superseded by BE-56
+**Status:** Superseded by BE-57
 
 **Decision:** The owner opens a window, adds the MCPs in the client apps, and closes the window. Apps that connect during this time get access at once. Later, the owner can block the ones that are not wanted.
 

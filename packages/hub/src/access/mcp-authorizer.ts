@@ -4,7 +4,7 @@ import { HttpProblem } from '../http/problem.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { McpUser, WorkOsConnection } from '../workos/workos-connection.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
-import type { ApprovalWindow } from './approval-window.ts';
+import type { AutoApproval } from './auto-approval.ts';
 import { isSameApp } from './client-app.ts';
 import type { Credential, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
@@ -19,7 +19,7 @@ export interface McpAuthorizerOptions {
   mcps: McpRepository;
   credentials: CredentialRepository;
   workos: WorkOsConnection;
-  approvalWindow: ApprovalWindow;
+  autoApproval: AutoApproval;
   logger: Logger;
 }
 
@@ -87,8 +87,8 @@ export class McpAuthorizer {
       (await this.#recognizeApp(user, mcp)) ??
       (await this.#requestApproval(user, mcp));
     // The logs must show the registration that was used, not the first one of this app.
-    const { approvalWindow } = this.#options;
-    return { ...(await approvalWindow.admit({ ...grant, clientId: user.clientId }, mcp, id)), clientId: user.clientId };
+    const { autoApproval } = this.#options;
+    return { ...(await autoApproval.admit({ ...grant, clientId: user.clientId }, mcp, id)), clientId: user.clientId };
   }
 
   async #findApiKey(key: string, mcp: Mcp): Promise<Credential> {

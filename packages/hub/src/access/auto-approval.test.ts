@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import pino from 'pino';
+import { createHub } from '../hub.ts';
+import { setUpHub } from '../setup/set-up-hub.ts';
 import { online, startTestHub } from '../testing/start-test-hub.ts';
 
-const PATH = '/api/v1/approval-window';
+const PATH = '/api/v1/auto-approval';
 
 async function setup(t: TestContext) {
   const hub = await startTestHub(t);
@@ -17,9 +20,9 @@ async function setup(t: TestContext) {
 
 test('lets apps of the owner in, each only to the MCP that it asks for', async (t) => {
   const { files, db, connect, grants, owner, events } = await setup(t);
-  assert.equal((await connect(files)).code, 'client_not_approved', 'closed by default');
-  const opened = await owner('PUT', PATH, { body: {} });
-  assert.deepEqual([opened.status, opened.body.status, opened.body.mcpIds], [200, 'open', null]);
+  assert.equal((await connect(files)).code, 'client_not_approved', 'off by default');
+  const turnedOn = await owner('PUT', PATH, { body: {} });
+  assert.deepEqual([turnedOn.status, turnedOn.body], [200, { enabled: true, mcpIds: null }]);
 
   // An app that already waits, and several requests at the same time.
   const answers = await Promise.all([connect(files), connect(files), connect(files)]);
@@ -33,11 +36,12 @@ test('lets apps of the owner in, each only to the MCP that it asks for', async (
   // Claude uses the same app for all MCPs, so a second MCP is added to the first one.
   assert.equal((await connect(db)).result.tools.length, 1);
   assert.equal((await connect(files)).result.tools.length, 2);
-  assert.deepEqual((await owner('GET', PATH)).body.grantIds, [grant.id]);
   assert.ok(events.some(({ event, mcp }) => event === 'client_admitted' && mcp === 'db'));
 
   assert.equal((await owner('DELETE', PATH)).status, 204);
-  assert.equal((await owner('GET', PATH)).body.code, 'approval_window_not_found');
+  assert.equal((await owner('DELETE', PATH)).status, 204, 'off twice is fine');
+  assert.deepEqual((await owner('GET', PATH)).body, { enabled: false, mcpIds: null });
+  assert.equal((await connect(files)).result.tools.length, 2, 'apps keep their access');
   assert.equal((await connect(files, { client_id: 'later' })).code, 'client_not_approved');
 });
 
@@ -56,13 +60,25 @@ test('keeps other users, other MCPs and blocked apps out', async (t) => {
   assert.deepEqual([unknown.status, unknown.body.errors[0].field], [422, 'mcpIds']);
 });
 
-test('ends by itself after 10 minutes', async (t) => {
-  const { files, connect, owner } = await setup(t);
-  await owner('PUT', PATH, { body: {} });
-  const start = Date.now();
-  const clock = t.mock.method(Date, 'now', () => start + 10 * 60_000 + 1000);
-  assert.equal((await connect(files)).code, 'client_not_approved');
-  assert.equal((await owner('GET', PATH)).body.status, 'ended');
-  clock.mock.mockImplementation(() => start + 9 * 60_000);
+test('stays on after a restart, but not for another owner', async (t) => {
+  const { files, connect, owner, logIn, paths, url, workos } = await setup(t);
+  await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
+  // Another Hub object on the same data reads what a restarted Hub reads.
+  const restarted = await createHub({ paths, logger: pino({ level: 'silent' }), workosApi: workos.api });
+  t.after(() => restarted.close());
+  const { body } = await restarted.ownerServer.inject({ method: 'GET', url: PATH });
+  assert.deepEqual(JSON.parse(body), { enabled: true, mcpIds: [files.id] });
+
+  const setUpFor = (ownerEmail: string) =>
+    setUpHub(paths, { publicUrl: url, ownerEmail, workos: workos.settings }, workos.api);
+  await setUpFor('owner@example.com');
+  assert.equal((await owner('GET', PATH)).body.enabled, false, 'the owner is not known before the login');
+  await logIn();
+  assert.equal((await owner('GET', PATH)).body.enabled, true, 'the same owner keeps the choice');
   assert.ok((await connect(files)).result);
+
+  workos.state.user = { id: 'user_other', email: 'other@example.com', email_verified: true };
+  await setUpFor('other@example.com');
+  await logIn();
+  assert.equal((await owner('GET', PATH)).body.enabled, false, 'a new owner decides again');
 });
