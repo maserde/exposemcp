@@ -126,5 +126,5 @@ function loginService() {
       check: () => systemctl('is-active', '--quiet', LINUX_UNIT),
     };
   }
-  throw new Error('"relay start" supports macOS and Linux. Use "relay run" on this system.');
+  throw new Error('"start" supports macOS and Linux. Use "run" on this system.');
 }

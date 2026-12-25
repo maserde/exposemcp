@@ -12,11 +12,11 @@ The Relay is one program without Docker and without `sudo`. It starts the MCPs f
 | Task | Command |
 |---|---|
 | Start the Hub | `docker compose up -d` |
-| Build and install the Relay during development | `npm run build -w @exposemcp/relay`, then `npm install -g ./packages/relay` |
-| Pair. It shows the risks and asks for the token | `relay pair https://<hub address>` |
-| Start it now and at every login | `relay start` |
-| Stop it, also at login | `relay stop` |
-| See the state, or the log lines of one request | `relay status`, `relay logs --request <id>` |
+| Build the Relay during development | `npm run build -w @exposemcp/relay`. In this repository, `npx` then uses this build |
+| Pair. It shows the risks and asks for the token | `npx @exposemcp/relay pair https://<hub address>` |
+| Start it now and at every login | `npx @exposemcp/relay start` |
+| Stop it, also at login | `npx @exposemcp/relay stop` |
+| See the state, or the log lines of one request | `npx @exposemcp/relay status`, `npx @exposemcp/relay logs --request <id>` |
 
 Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 
@@ -40,7 +40,7 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 | The terminal MCP has the normal rights of the user | Home folder, normal file rights and Docker work |
 | Call through the public address | Passed, about 0.3 seconds. The same `requestId` is in both logs |
 | The Relay is killed | macOS starts it again within 3 seconds, and no old MCP process stays |
-| `relay stop` | No process and no login entry stays |
+| `npx @exposemcp/relay stop` | No process and no login entry stays |
 | An older MCP that never answers the question for its version | Works after 10 seconds. Before the fix it never connected |
 | First download of a package takes longer than 10 seconds | Works |
 | `systemd` file | Accepted by `systemd-analyze verify` in Debian |
@@ -48,7 +48,7 @@ Example of `~/.exposemcp/mcp.json`. Secrets are in `~/.exposemcp/.env`:
 
 ## Not tested
 
-- A real login after a restart of the Mac, and a reboot of a real Linux machine. **Closed (2026-12-26):** `relay start` with a real `systemd` works, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
+- A real login after a restart of the Mac, and a reboot of a real Linux machine. **Closed (2026-12-26):** `npx @exposemcp/relay start` with a real `systemd` works, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
 - PhpStorm, GoLand and DataGrip
-- `npm install -g` of the package. The built file was started directly
+- `npx` with the package from npm, because it is not published yet. **Closed for a local package (2026-12-26):** see [BE-58](../requirements/2026-12-26-0400-backend-relay-npx.md)
 - A terminal MCP through the public address. It stayed hidden in the Hub

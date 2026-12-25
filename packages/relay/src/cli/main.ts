@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -12,16 +12,17 @@ import { isLoginServiceRunning, startLoginService, stopLoginService } from '../s
 
 const paths = relayPaths(DATA_DIR);
 
-const HELP = `Usage: relay <command>
+const HELP = `Usage: npx @exposemcp/relay <command>
 
-  relay pair <hub address>   Pair with a Hub, or replace a lost key. It asks for the token from "hub relays create" or "hub relays pair".
-                             Add --accept-risks to skip the question about the risks
-  relay start                Start the Relay now, and at every login (macOS) or boot (Linux). Run it again after an update of the Relay or Node.js
-  relay stop                 Stop the Relay, and do not start it again by itself
-  relay run                  Run the Relay in this terminal
-  relay status               Show if the Relay runs, and its Hub
-  relay identity rotate      Change the key pair of this Relay. No new pairing is needed
-  relay logs --request <id>  Show all log lines of one request
+  pair <hub address>   Pair with a Hub, or replace a lost key. It asks for the token from "hub relays create" or "hub relays pair".
+                       Add --accept-risks to skip the question about the risks
+  start                Start the Relay now, and at every login (macOS) or boot (Linux). Run it again after an update of Node.js.
+                       To update the Relay: npx @exposemcp/relay@latest start
+  stop                 Stop the Relay, and do not start it again by itself
+  run                  Run the Relay in this terminal
+  status               Show if the Relay runs, and its Hub
+  identity rotate      Change the key pair of this Relay. No new pairing is needed
+  logs --request <id>  Show all log lines of one request
 
 Add --json to get the result as JSON.
 MCPs: ${paths.config}
@@ -54,11 +55,21 @@ async function acceptRisks(accepted: boolean): Promise<void> {
   }
 }
 
+/**
+ * `npx` runs this file from a cache that can be deleted at any time, so the service runs its own copy (BE-58).
+ * This works because the built file contains all its libraries.
+ */
 async function start(): Promise<void> {
   await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
-  const { PATH = '', LOG_LEVEL } = process.env;
+  await copyFile(fileURLToPath(import.meta.url), paths.program);
+  const { LOG_LEVEL } = process.env;
+  // npx adds folders of its cache and of the current project, which the MCPs must not use.
+  const PATH = (process.env.PATH ?? '')
+    .split(delimiter)
+    .filter((folder) => !folder.includes('node_modules'))
+    .join(delimiter);
   await startLoginService({
-    command: [process.execPath, fileURLToPath(import.meta.url), 'run'],
+    command: [process.execPath, paths.program, 'run'],
     env: { PATH, DATA_DIR, ...(LOG_LEVEL && { LOG_LEVEL }) },
     errorFile: join(DATA_DIR, 'service-errors.log'),
   });
@@ -98,7 +109,7 @@ async function run(): Promise<void> {
     const { relayId, hubUrl } = await pairWithHub(paths.pairing, argument, token);
     return show(
       { relayId, hubUrl },
-      `Paired with ${hubUrl} as ${relayId}. A running Relay connects in a few seconds. To start it: relay start`,
+      `Paired with ${hubUrl} as ${relayId}. A running Relay connects in a few seconds. To start it: npx @exposemcp/relay start`,
     );
   }
   if (command === 'status') {

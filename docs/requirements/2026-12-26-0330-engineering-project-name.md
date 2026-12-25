@@ -3,13 +3,13 @@
 - **Date:** 2026-12-26 03:30 WIB
 - **Scope:** Name of the project in texts, code, packages and paths
 - **Supersedes:** part of BE-54 in [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0400-backend-relay-npx.md](2026-12-26-0400-backend-relay-npx.md) (part of ENG-11)
 
 ## Decision
 
 ### ENG-11. The project is called ExposeMCP
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-58
 
 **Decision:** The name is **ExposeMCP** in texts and `exposemcp` in code, packages and paths. The description is "a self-hosted MCP gateway to reach private MCP servers safely over the internet".
 
@@ -25,6 +25,9 @@
 
 **Rules:**
 - The parts are still called Hub and Relay, and the commands are still `hub` and `relay`.
+
+  > **Superseded by BE-58 (2026-12-26):** The commands of the Relay start with `npx @exposemcp/relay`.
+
 - Older documents keep the old name. Read "MCP platform" as ExposeMCP there.
 - A tunnel that exists already keeps its name, because the Hub saved it.
 
