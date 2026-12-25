@@ -149,6 +149,29 @@ test('the Relay refuses a Hub with a wrong key, and never sends its MCP list', a
   assert.equal(relays.isOnline('rly_1'), false);
 });
 
+test('an address that cannot be reached is not logged as a failed login', async (t) => {
+  const events: Record<string, any>[] = [];
+  const keyPair = await createKeyPair();
+  const relay = new HubConnection({
+    url: 'ws://127.0.0.1:1',
+    relayId: 'rly_1',
+    keyPair,
+    hubPublicKey: keyPair.publicKey,
+    onHubKeyChange: async () => {},
+    mcps: () => mcps,
+    callTool: async () => text(''),
+    logger: pino(
+      { serializers: { error: pino.stdSerializers.err } },
+      { write: (line) => events.push(JSON.parse(line)) },
+    ),
+  });
+  t.after(() => relay.close());
+  relay.start();
+  await waitFor(() => events.filter(({ event }) => event === 'hub_disconnected').length === 2);
+  assert.deepEqual([...new Set(events.map(({ event }) => event))], ['hub_connection_error', 'hub_disconnected']);
+  assert.equal(events[0]!.error.code, 'ECONNREFUSED');
+});
+
 test('a cancelled call stops on the Relay', async (t) => {
   let stopped = false;
   const { relays, call } = await setup(t, {

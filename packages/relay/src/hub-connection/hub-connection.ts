@@ -95,8 +95,15 @@ export class HubConnection {
       const timer = setTimeout(() => this.start(), delayMs);
       this.#stop.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     });
+    let reached = false;
+    socket.once('open', () => {
+      reached = true;
+    });
     this.#authenticate(socket).catch((error: unknown) => {
-      this.#logger.error({ event: 'hub_authentication_failed', error }, 'Could not connect to the Hub safely');
+      // Without a connection, the real reason is already in `hub_connection_error`.
+      if (reached) {
+        this.#logger.error({ event: 'hub_authentication_failed', error }, 'Could not connect to the Hub safely');
+      }
       socket.terminate();
     });
   }
