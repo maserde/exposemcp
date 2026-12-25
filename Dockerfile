@@ -8,13 +8,22 @@ RUN npm ci --omit=dev --ignore-scripts --workspace @exposemcp/hub && rm -rf pack
 
 # The image also has cloudflared, because the official cloudflared image cannot wait for the setup (INF-01).
 FROM node:24.24.0-alpine
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/maserde/exposemcp" \
+      org.opencontainers.image.description="Self-hosted gateway for private MCP servers" \
+      org.opencontainers.image.licenses="MIT AND Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}"
 ENV NODE_ENV=production
 WORKDIR /app
 RUN install -d -o node -g node -m 700 /data /tunnel
 VOLUME /data
 COPY --from=cloudflare/cloudflared:2026.12.2 /usr/local/bin/cloudflared /usr/local/bin/cloudflared
+# Use the license from the same upstream release as the cloudflared binary.
+ADD --checksum=sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd https://raw.githubusercontent.com/cloudflare/cloudflared/2026.12.2/LICENSE /usr/share/licenses/cloudflared/LICENSE
 COPY --from=build /app .
+COPY LICENSE /usr/share/licenses/exposemcp/LICENSE
 COPY --chmod=755 packages/hub/run-tunnel.sh /usr/local/bin/run-tunnel
-RUN chmod +x packages/hub/src/cli/main.ts && ln -s /app/packages/hub/src/cli/main.ts /usr/local/bin/hub
+RUN chmod a+r /usr/share/licenses/cloudflared/LICENSE \
+  && chmod +x packages/hub/src/cli/main.ts && ln -s /app/packages/hub/src/cli/main.ts /usr/local/bin/hub
 USER node
 CMD ["node", "packages/hub/src/main.ts"]

@@ -3,7 +3,7 @@ name: exposemcp
 
 services:
   hub:
-    image: exposemcp/hub:0.1.0
+    image: &hub-image ghcr.io/maserde/exposemcp-hub:0.1.0
     build: .
     init: true
     restart: unless-stopped
@@ -27,7 +27,7 @@ services:
       start_interval: 1s
 
   cloudflared:
-    image: exposemcp/hub:0.1.0
+    image: *hub-image
     command: ["run-tunnel"]
     init: true
     restart: unless-stopped

@@ -1,17 +1,38 @@
 {
   "name": "@exposemcp/relay",
   "version": "0.1.0",
-  "private": true,
+  "description": "Connect private MCP servers to an ExposeMCP Hub.",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maserde/exposemcp",
+    "directory": "packages/relay"
+  },
+  "homepage": "https://github.com/maserde/exposemcp#readme",
+  "bugs": "https://github.com/maserde/exposemcp/issues",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "exposemcp",
+    "relay"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "relay": "dist/relay.mjs"
   },
   "files": [
-    "dist"
+    "dist/relay.mjs",
+    "dist/THIRD-PARTY-LICENSES.txt"
   ],
   "scripts": {
-    "build": "esbuild src/cli/main.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/relay.mjs --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\""
+    "build": "node build.mjs",
+    "prepack": "npm run build"
   },
   "devDependencies": {
     "@exposemcp/shared": "0.1.0",

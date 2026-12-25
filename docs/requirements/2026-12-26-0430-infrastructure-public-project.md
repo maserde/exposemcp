@@ -26,4 +26,4 @@
 | 1 | **Closed (2026-12-26):** the license is MIT |
 | 2 | **Closed (2026-12-26):** the owner publishes with the personal GitHub account `maserde`. The history stays, and its author address changes to the noreply address of this account before the first publication. A scan of all 64 commits found no secrets, hostnames or personal paths, only the work email address of the owner as the author |
 | 3 | **Closed (2026-12-26):** the source code is at `github.com/maserde/exposemcp`. The npm organization is `exposemcp` |
-| 4 | The name of the image. Proposed: `ghcr.io/maserde/exposemcp-hub`, because images of a GitHub account must be below its name |
+| 4 | **Closed by INF-08** ([2026-12-26-0600-infrastructure-release.md](2026-12-26-0600-infrastructure-release.md)): `ghcr.io/maserde/exposemcp-hub` |
