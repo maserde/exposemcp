@@ -39,7 +39,7 @@ export class Relay {
     if (!this.#hub) {
       this.#logger.info(
         { event: 'waiting_for_pairing' },
-        'Waiting for setup. Pair this Relay with "relay pair <hub address>"',
+        'Waiting for setup. Pair this Relay with "npx @exposemcp/relay pair <hub address>"',
       );
     }
     watchFile(paths.config, { interval }, () => void this.#loadConfig());
@@ -106,7 +106,7 @@ export class Relay {
     } catch (error) {
       this.#logger.error(
         { event: 'pairing_failed', error },
-        'Could not read the pairing. Pair this Relay again with "relay pair"',
+        'Could not read the pairing. Pair this Relay again with "npx @exposemcp/relay pair"',
       );
     }
   }

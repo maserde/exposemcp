@@ -9,6 +9,8 @@ export function relayPaths(dataDir: string) {
     env: join(dataDir, '.env'),
     pairing: join(dataDir, 'relay.json'),
     logs: join(dataDir, 'logs'),
+    /** The copy of the Relay that the service runs (BE-58). */
+    program: join(dataDir, 'relay.mjs'),
   };
 }
 export type RelayPaths = ReturnType<typeof relayPaths>;

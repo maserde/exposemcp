@@ -27,7 +27,7 @@ test('shows the help, and fails for an unknown command', async (t) => {
   const { dir, relay } = await setup(t);
   const help = relay('--help');
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /relay start/);
+  assert.match(help.stdout, /^Usage: npx @exposemcp\/relay/);
   assert.ok(help.stdout.includes(join(dir, 'mcp.json')));
   assert.equal(relay('unknown').status, 1);
 });
