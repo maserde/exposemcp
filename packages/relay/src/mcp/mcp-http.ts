@@ -1,11 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { lookup } from 'node:dns';
-import type { LookupFunction } from 'node:net';
 import type { FetchLike } from '@modelcontextprotocol/client';
 import { Agent, fetch, type RequestInit } from 'undici';
 
 export interface McpHttp {
-  url: URL;
   fetch: FetchLike;
   runTool<T>(onStreamError: (error: unknown) => void, run: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -39,35 +36,13 @@ function watchToolStream(
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
-/** Keep the JetBrains Host rewrite and all connection-owned HTTP resources in one place. */
-export function mcpHttp(url: URL, connectionSignal: AbortSignal, lookupAddress: LookupFunction = lookup): McpHttp {
-  const host = url.hostname;
-  const endpoint = new URL(url);
-  const rewriteHost = host === 'host.docker.internal';
-  if (rewriteHost) {
-    endpoint.hostname = 'localhost';
-  }
+/** Keeps all connection-owned HTTP resources in one place. */
+export function mcpHttp(connectionSignal: AbortSignal): McpHttp {
   // Use the same Undici version for fetch and its dispatcher. The SDK owns the request deadline.
-  const agent = new Agent({
-    headersTimeout: 0,
-    bodyTimeout: 0,
-    ...(rewriteHost && {
-      connect: {
-        lookup(hostname, options, callback) {
-          lookupAddress(hostname === 'localhost' ? host : hostname, options, callback);
-        },
-      },
-    }),
-  });
+  const agent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
   const toolScope = new AsyncLocalStorage<(error: unknown) => void>();
   return {
-    url: endpoint,
     async fetch(input, init) {
-      // The owner approves one exact address (BE-17). The SDK would follow a redirect from port 80 to port 443.
-      const { origin } = new URL(input);
-      if (origin !== endpoint.origin) {
-        throw new Error(`The MCP redirects to ${origin}. Use this address in mcp.json if it is correct.`);
-      }
       const signal = init?.signal ? AbortSignal.any([init.signal, connectionSignal]) : connectionSignal;
       const raw = await fetch(input, { ...init, signal, dispatcher: agent } as RequestInit);
       // The SDK uses Fetch methods common to both Response types, not the Node iterator disposal type.

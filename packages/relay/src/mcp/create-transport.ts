@@ -1,4 +1,6 @@
-import type { HostLaunch, Launch } from '@mcp-platform/shared';
+import { homedir } from 'node:os';
+import { createInterface } from 'node:readline';
+import type { Readable } from 'node:stream';
 import type { Transport } from '@modelcontextprotocol/client';
 import {
   type FetchLike,
@@ -7,48 +9,42 @@ import {
   SSEClientTransport,
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
-import type { McpUrlEntry } from '../config/parse-mcp-config.ts';
-import type { RunnerConnection } from '../host-runner/runner-connection.ts';
-import { StdioTransport } from '../host-runner/stdio-transport.ts';
-import { LauncherTransport } from './launcher-transport.ts';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import type { McpCommandEntry, McpEntry, McpUrlEntry } from '../config/parse-mcp-config.ts';
 import { type McpHttp, mcpHttp } from './mcp-http.ts';
-
-export type McpSessionEntry =
-  | McpUrlEntry
-  | { name: string; socketPath: string; launch: Launch }
-  | { name: string; runner: RunnerConnection; launch: HostLaunch };
 
 /** Creates a transport and only allocates HTTP resources for a URL entry. */
 export function createTransport(
-  entry: McpSessionEntry,
+  entry: McpEntry,
   signal: AbortSignal,
   onLog: (line: string) => void,
 ): { transport: Transport; http?: McpHttp } {
-  if ('runner' in entry) {
-    return {
-      transport: new StdioTransport(
-        ({ receive, finish }) => entry.runner.startRun(entry.launch, receive, finish),
-        onLog,
-        (message) => message,
-      ),
-    };
+  if ('command' in entry) {
+    return { transport: createStdioTransport(entry, onLog) };
   }
-  if ('launch' in entry) {
-    return { transport: new LauncherTransport({ ...entry, onLog }) };
-  }
-  const http = mcpHttp(new URL(entry.url), signal);
+  const http = mcpHttp(signal);
   return { transport: createHttpTransport(entry, http), http };
+}
+
+/**
+ * The MCP runs as the same OS user as the Relay (BE-53). The SDK passes only a few variables on, such as PATH and HOME,
+ * so an MCP does not see the secrets of the others in its environment.
+ */
+function createStdioTransport({ command, args, env }: McpCommandEntry, onLog: (line: string) => void): Transport {
+  const transport = new StdioClientTransport({ command, args, env, cwd: homedir(), stderr: 'pipe' });
+  createInterface({ input: transport.stderr as Readable }).on('line', onLog);
+  return transport;
 }
 
 /** SSE is deprecated in the protocol, but older MCPs still need it (BE-07). */
 function createHttpTransport(
-  { type, headers }: McpUrlEntry,
+  { url, type, headers }: McpUrlEntry,
   http: McpHttp,
 ): SSEClientTransport | StreamableHTTPClientTransport {
   const options = { redirectPolicy: 'same-origin' as const, requestInit: { headers } };
   return type === 'sse'
-    ? new SSEClientTransport(http.url, { ...options, fetch: withoutErrorBody(http.fetch) })
-    : new StreamableHTTPClientTransport(http.url, { ...options, fetch: http.fetch });
+    ? new SSEClientTransport(new URL(url), { ...options, fetch: withoutErrorBody(http.fetch) })
+    : new StreamableHTTPClientTransport(new URL(url), { ...options, fetch: http.fetch });
 }
 
 /** The SSE transport would otherwise put the raw response body into the error message. */

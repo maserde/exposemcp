@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 19:10 WIB
 - **Scope:** How an MCP container is kept away from the host and private network, MVP
 - **Supersedes:** part of BE-05 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md), part of BE-32 in [2026-12-25-1842-backend-launcher.md](2026-12-25-1842-backend-launcher.md), part of INF-02 in [2026-12-25-1900-infrastructure-images.md](2026-12-25-1900-infrastructure-images.md)
-- **Superseded by:** [2026-12-25-2303-backend-guard-restart.md](2026-12-25-2303-backend-guard-restart.md) (part of BE-40)
+- **Superseded by:** [2026-12-25-2303-backend-guard-restart.md](2026-12-25-2303-backend-guard-restart.md) (part of BE-40), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-40)
 
 ## Context
 
@@ -13,7 +13,7 @@ BE-05 says that containers cannot reach the host or private network. Docker does
 
 ### BE-40. A small network guard for each MCP container
 
-**Status:** Accepted, partly superseded by BE-48
+**Status:** Superseded by BE-53
 
 **Decision:** The Launcher starts a small guard container for each MCP. The guard sets firewall rules (`iptables`) that block private address ranges, and the MCP container uses the guard's network. The internet stays available.
 

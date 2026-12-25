@@ -3,8 +3,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import type { Logger } from 'pino';
-import type { McpSessionEntry } from './create-transport.ts';
-import { connectionClosed, launchLogFilter, mcpErrorForLog, stdioErrorForLog } from './mcp-errors.ts';
+import type { McpEntry } from '../config/parse-mcp-config.ts';
+import { connectionClosed, mcpErrorForLog, stdioErrorForLog, stdioLogFilter } from './mcp-errors.ts';
 import { McpSession, type ToolCallOptions } from './mcp-session.ts';
 
 const FIRST_RETRY_MS = 1_000;
@@ -23,7 +23,7 @@ export interface McpConnectionOptions {
 /** Keeps one MCP connected. After a lost connection it tries again until it is closed. */
 export class McpConnection {
   readonly name: string;
-  readonly #entry: McpSessionEntry;
+  readonly #entry: McpEntry;
   readonly #options: Required<Omit<McpConnectionOptions, 'startAfter'>>;
   readonly #stop = new AbortController();
   readonly #listeners = new Set<() => void>();
@@ -32,7 +32,7 @@ export class McpConnection {
   #session: McpSession | undefined;
 
   constructor(
-    entry: McpSessionEntry,
+    entry: McpEntry,
     { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000, startAfter }: McpConnectionOptions,
   ) {
     this.name = entry.name;
@@ -82,7 +82,7 @@ export class McpConnection {
   /** Runs one session until it ends, and returns if it was online. */
   async #runSession(earlierFailures: number): Promise<boolean> {
     const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.#options;
-    const filter = 'launch' in this.#entry ? launchLogFilter(this.#entry.launch) : undefined;
+    const filter = 'command' in this.#entry ? stdioLogFilter(this.#entry) : undefined;
     const lastOutput: string[] = [];
     const session = new McpSession(this.#entry, {
       healthCheckIntervalMs,
@@ -110,6 +110,8 @@ export class McpConnection {
     };
     this.#session = session;
     let online = false;
+    const message = 'Connecting to the MCP. The first start can take minutes, because it may download a package';
+    logger[earlierFailures === 0 ? 'info' : 'debug']({ event: 'mcp_connecting', mcp: this.name }, message);
     try {
       const tools = await session.connect();
       online = true;

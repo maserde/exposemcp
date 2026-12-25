@@ -1,0 +1,122 @@
+import { execFile } from 'node:child_process';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir, userInfo } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+
+const MAC_LABEL = 'dev.mcp-platform.relay';
+const LINUX_UNIT = 'mcp-platform-relay.service';
+
+export interface LoginServiceSettings {
+  command: string[];
+  /** A login service starts with a very short PATH, so programs such as npx would not be found. */
+  env: Record<string, string>;
+  /** Receives errors from before the log files are open. Linux uses the journal instead. */
+  errorFile: string;
+}
+
+const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+export function launchAgent({ command, env, errorFile }: LoginServiceSettings): string {
+  const string = (text: string) => `<string>${xml(text)}</string>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>${string(MAC_LABEL)}
+  <key>ProgramArguments</key><array>${command.map(string).join('')}</array>
+  <key>EnvironmentVariables</key><dict>${Object.entries(env)
+    .map(([name, value]) => `<key>${xml(name)}</key>${string(value)}`)
+    .join('')}</dict>
+  <key>StandardErrorPath</key>${string(errorFile)}
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+</dict>
+</plist>
+`;
+}
+
+export function systemdUnit({ command, env }: LoginServiceSettings): string {
+  const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
+  return `[Unit]
+Description=MCP platform Relay
+
+[Service]
+ExecStart=${command.map((part) => quote(part).replaceAll('$', '$$$$')).join(' ')}
+${Object.entries(env)
+  .map(([name, value]) => `Environment=${quote(`${name}=${value}`)}`)
+  .join('\n')}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+`;
+}
+
+/** Starts the Relay now and at every login of this user, without admin rights. An older service is replaced. */
+export async function startLoginService(settings: LoginServiceSettings): Promise<void> {
+  const service = loginService();
+  await stopLoginService();
+  await mkdir(dirname(service.file), { recursive: true });
+  await writeFile(service.file, service.definition(settings), { mode: 0o600 });
+  await service.start();
+}
+
+/** Stops the Relay and removes it from the login. Does nothing if there is no service. */
+export async function stopLoginService(): Promise<void> {
+  const service = loginService();
+  const failure = await service.stop().then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  // launchctl returns before the service is gone, and a new start would then fail.
+  for (let i = 0; !failure && i < 60 && (await isLoginServiceRunning()); i++) {
+    await sleep(500);
+  }
+  if (await isLoginServiceRunning()) {
+    throw new Error('The Relay did not stop. Try again in a minute.', { cause: failure });
+  }
+  await rm(service.file, { force: true });
+}
+
+export async function isLoginServiceRunning(): Promise<boolean> {
+  try {
+    await loginService().check();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loginService() {
+  if (process.platform === 'darwin') {
+    const domain = `gui/${userInfo().uid}`;
+    const file = join(homedir(), 'Library/LaunchAgents', `${MAC_LABEL}.plist`);
+    const launchctl = (...args: string[]) => exec('/bin/launchctl', args);
+    return {
+      file,
+      definition: launchAgent,
+      start: () => launchctl('bootstrap', domain, file),
+      stop: () => launchctl('bootout', `${domain}/${MAC_LABEL}`),
+      check: () => launchctl('print', `${domain}/${MAC_LABEL}`),
+    };
+  }
+  if (process.platform === 'linux') {
+    const systemctl = (...args: string[]) => exec('systemctl', ['--user', ...args]);
+    return {
+      file: join(homedir(), '.config/systemd/user', LINUX_UNIT),
+      definition: systemdUnit,
+      start: async () => {
+        await systemctl('daemon-reload');
+        await systemctl('enable', '--now', LINUX_UNIT);
+      },
+      stop: () => systemctl('disable', '--now', LINUX_UNIT),
+      check: () => systemctl('is-active', '--quiet', LINUX_UNIT),
+    };
+  }
+  throw new Error('"relay start" supports macOS and Linux. Use "relay run" on this system.');
+}

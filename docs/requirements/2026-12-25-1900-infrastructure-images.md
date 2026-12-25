@@ -3,17 +3,19 @@
 - **Date:** 2026-12-25 19:00 WIB
 - **Scope:** Where the container images are built and published, MVP
 - **Supersedes:** none. Extends INF-01 in [2026-12-25-1859-infrastructure-compose.md](2026-12-25-1859-infrastructure-compose.md)
-- **Superseded by:** [2026-12-25-1910-backend-container-network.md](2026-12-25-1910-backend-container-network.md) (part of INF-02)
+- **Superseded by:** [2026-12-25-1910-backend-container-network.md](2026-12-25-1910-backend-container-network.md) (part of INF-02), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (part of INF-02)
 
 ## Decisions
 
 ### INF-02. Public images on GitHub Container Registry
 
-**Status:** Accepted, partly superseded by BE-40
+**Status:** Accepted, partly superseded by BE-40 and INF-05
 
 **Decision:** The `hub`, `relay`, `launcher` and common MCP images are public on GitHub Container Registry. GitHub Actions builds and publishes them when a version is released.
 
 > **Superseded by BE-40 (2026-12-25):** There is one more public image, for the network guard.
+
+> **Superseded by INF-05 (2026-12-26):** There is only one image, `hub`.
 
 **Rules:**
 - Each image supports ARM and Intel/AMD processors (`linux/arm64` and `linux/amd64`).

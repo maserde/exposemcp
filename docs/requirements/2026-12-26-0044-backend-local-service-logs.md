@@ -3,7 +3,7 @@
 - **Date:** 2026-12-26 00:44 WIB
 - **Scope:** Where the services next to the Relay keep their logs, MVP
 - **Supersedes:** part of BE-34 in [2026-12-25-1848-backend-observability.md](2026-12-25-1848-backend-observability.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-52)
 
 ## Context
 
@@ -13,7 +13,7 @@ BE-34 said that the Launcher and the host runner send their logs to the Relay, a
 
 ### BE-52. The Launcher and the host runner keep their own logs
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** The Launcher and the host runner write their own daily files for 7 days and do not send them to the Relay. When an MCP cannot start or stops, they send the reason to the Relay, and the Relay logs it.
 

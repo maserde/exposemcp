@@ -1,0 +1,51 @@
+import { createInterface } from 'node:readline';
+
+/** A small MCP of the older protocol, started as a real process in tests. */
+const tools = ['env', 'exit', 'hold'].map((name) => ({ name, inputSchema: { type: 'object' } }));
+const send = (message: object) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+
+console.log('Text on stdout that is not a message');
+console.log('{"level":"info"}');
+console.error(`Starting with ${process.env.TOKEN}`);
+
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'notifications/cancelled') {
+    console.error(`Cancelled ${params.reason}`);
+  }
+  if (id === undefined) {
+    return;
+  }
+  switch (method) {
+    case 'initialize':
+      return send({
+        id,
+        result: {
+          protocolVersion: '2025-11-25',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'stdio', version: '1' },
+        },
+      });
+    case 'ping':
+      return send({ id, result: {} });
+    case 'tools/list':
+      return send({ id, result: { tools } });
+    case 'tools/call':
+      if (params.name === 'exit') {
+        console.error('Stopping on purpose');
+        process.exit(3);
+      }
+      if (params.name === 'env') {
+        const text = process.env[params.arguments.name] ?? 'not set';
+        send({ id, result: { content: [{ type: 'text', text }] } });
+      }
+      return;
+    case 'server/discover':
+      if (process.argv.includes('--silent')) {
+        return;
+      }
+      return send({ id, error: { code: -32601, message: 'Method not found' } });
+    default:
+      send({ id, error: { code: -32601, message: 'Method not found' } });
+  }
+});

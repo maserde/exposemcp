@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 23:59 WIB
 - **Scope:** How the host runner is packed for npm and for the protected copy, MVP
 - **Supersedes:** part of BE-33 in [2026-12-25-1845-backend-host-runner-install.md](2026-12-25-1845-backend-host-runner-install.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-50)
 
 ## Context
 
@@ -13,7 +13,7 @@ All packages run their TypeScript directly with Node.js. This does not work for 
 
 ### BE-50. The host runner is built into one JavaScript file
 
-**Status:** Accepted
+**Status:** Superseded by BE-54
 
 **Decision:** `npm run build -w @mcp-platform/host-runner` uses `esbuild` to create `dist/relay-host.mjs`. This file contains the runner and all its dependencies. It is the only file that the npm package needs, and the only code that `relay-host install` copies.
 

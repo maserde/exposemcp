@@ -1,16 +1,16 @@
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-/** Where the Relay keeps its data. The service and the CLI use the same paths. */
+/** Where the Relay keeps its files. The service and the CLI use the same paths. */
 export function relayPaths(dataDir: string) {
   return {
+    config: join(dataDir, 'mcp.json'),
+    /** Secrets for references such as ${GRAFANA_TOKEN} in mcp.json. */
+    env: join(dataDir, '.env'),
     pairing: join(dataDir, 'relay.json'),
-    runner: join(dataDir, 'runner.json'),
-    approvals: join(dataDir, 'approvals.json'),
     logs: join(dataDir, 'logs'),
   };
 }
+export type RelayPaths = ReturnType<typeof relayPaths>;
 
-export const DATA_DIR = process.env.DATA_DIR ?? '/data';
-/** In a volume that only the Relay and the Launcher share (BE-32). */
-export const LAUNCHER_SOCKET = process.env.LAUNCHER_SOCKET ?? '/launcher/launcher.sock';
-export const MCP_CONFIG_FILE = process.env.MCP_CONFIG_FILE ?? '/config/mcp.json';
+export const DATA_DIR = process.env.DATA_DIR ?? join(homedir(), '.mcp-relay');

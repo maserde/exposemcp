@@ -197,8 +197,13 @@ test('close cancels a scheduled retry and logs repeated failures at debug', { ti
   t.after(() => connection.close());
   await waitFor(() => events.filter(({ event }) => event === 'mcp_connect_failed').length >= 2);
   assert.deepEqual(
-    events.map(({ level }) => level),
-    [40, 20],
+    events.map(({ event, level }) => [event, level]),
+    [
+      ['mcp_connecting', 30],
+      ['mcp_connect_failed', 40],
+      ['mcp_connecting', 20],
+      ['mcp_connect_failed', 20],
+    ],
   );
   await connection.close();
   const responder = createServer((_request, response) => {

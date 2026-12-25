@@ -1,5 +1,5 @@
-import type { HostLaunch, Launch } from '@mcp-platform/shared';
 import { SdkError, SdkErrorCode, SdkHttpError, SseError } from '@modelcontextprotocol/client';
+import type { McpCommandEntry } from '../config/parse-mcp-config.ts';
 
 /** Preserves the underlying transport failure in a connection error. */
 export function connectionClosed(message: string, cause?: unknown): SdkError {
@@ -9,11 +9,9 @@ export function connectionClosed(message: string, cause?: unknown): SdkError {
 /** Shorter values are settings such as "true" or "1". Masking them would make the log unreadable. */
 const MIN_SECRET_LENGTH = 8;
 
-/** Masks configured launch values before a stdio diagnostic is logged. */
-export function launchLogFilter(launch: Launch | HostLaunch): (text: string) => string {
-  const args = 'source' in launch ? launch.source.args : launch.args;
-  const minimumLength = 'source' in launch ? MIN_SECRET_LENGTH : 1;
-  const values = [...new Set([...Object.values(launch.env), ...args])].filter((value) => value.length >= minimumLength);
+/** Masks configured values before a stdio diagnostic is logged. */
+export function stdioLogFilter({ args = [], env = {} }: McpCommandEntry): (text: string) => string {
+  const values = [...new Set([...Object.values(env), ...args])].filter((value) => value.length >= MIN_SECRET_LENGTH);
   if (values.length === 0) {
     return (text) => text;
   }

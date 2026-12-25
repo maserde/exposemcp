@@ -1,192 +1,117 @@
 #!/usr/bin/env node
-import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { appendLogLine, findLogsByRequestId, readSecret } from '@mcp-platform/shared';
-import { approveAddress, parseAddress, readApprovals, revokeAddress } from '../approvals/address-approvals.ts';
-import { issueRunnerToken, readRunnerFile, unpairRunner } from '../host-runner/pairing-store.ts';
+import { findLogsByRequestId, readSecret } from '@mcp-platform/shared';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
+import { runRelay } from '../run-relay.ts';
+import { isLoginServiceRunning, startLoginService, stopLoginService } from '../service/login-service.ts';
+
+const paths = relayPaths(DATA_DIR);
 
 const HELP = `Usage: relay <command>
 
-  relay pair <hub address>     Pair with a Hub, or replace a lost key. It asks for the token from "hub relays create" or "hub relays pair"
-  relay status                 Show the Hub that this Relay is paired with
-  relay identity rotate        Change the key pair of this Relay. No new pairing is needed
-  relay logs --request <id>    Show all log lines of one request
-  relay approve <mcp> <host:port>  Approve one private address for an MCP
-  relay revoke <mcp> <host:port>   Remove one private address approval
-  relay approvals                  List private address approvals
-  relay runner pair                Create a host runner pairing token
-  relay runner status              Show the host runner pairing status
-  relay runner unpair              Remove the host runner pairing
+  relay pair <hub address>   Pair with a Hub, or replace a lost key. It asks for the token from "hub relays create" or "hub relays pair".
+                             Add --accept-risks to skip the question about the risks
+  relay start                Start the Relay now and at every login. Run it again after an update of the Relay or Node.js
+  relay stop                 Stop the Relay, and do not start it at login
+  relay run                  Run the Relay in this terminal
+  relay status               Show if the Relay runs, and its Hub
+  relay identity rotate      Change the key pair of this Relay. No new pairing is needed
+  relay logs --request <id>  Show all log lines of one request
 
-Add --json to get the result as JSON.`;
+Add --json to get the result as JSON.
+MCPs: ${paths.config}
+Secrets for references such as \${GRAFANA_TOKEN}: ${paths.env}`;
 
-const paths = relayPaths(DATA_DIR);
-type ApprovalCommand = 'approve' | 'revoke' | 'approvals';
+const RISKS = `Read this before you connect this machine to a Hub:
 
-/** Record local CLI actions without mixing log lines into command output. */
-async function runApprovalCommand(command: ApprovalCommand, args: string[], json: boolean): Promise<void> {
-  const requestId = randomUUID();
-  const startedAt = Date.now();
-  try {
-    await mkdir(paths.logs, { recursive: true, mode: 0o700 });
-  } catch (error) {
-    console.error(
-      'Could not create the Relay log directory:',
-      error instanceof Error ? error.message : 'unknown error',
-    );
+- Every MCP in mcp.json runs as your user. It can read and change everything that you can, such as SSH keys, .env files,
+  Docker and the secrets of other MCPs. This is also true for a harmful package.
+- If the Hub exposes a terminal MCP, everyone with access to it controls your user account. Only the Hub protects this access.
+- If the Hub runs on this machine too, a terminal MCP can also change the Hub.
+
+The Hub can never add an MCP or change a command. Only someone on this machine can do that.
+`;
+
+/** The owner of the machine takes the risk, so they must see it once (BE-53). */
+async function acceptRisks(accepted: boolean): Promise<void> {
+  if (accepted) {
+    return;
   }
-  const log = (event: string, error?: unknown) => {
-    const time = new Date().toISOString();
-    try {
-      appendLogLine(
-        paths.logs,
-        'app',
-        time,
-        JSON.stringify({
-          time,
-          service: 'relay',
-          level: error === undefined ? 'info' : 'error',
-          event,
-          requestId,
-          command,
-          actor: 'local CLI',
-          durationMs: Date.now() - startedAt,
-          message: error instanceof Error ? error.message : `Relay ${command}: ${event}.`,
-        }),
-      );
-    } catch (cause) {
-      const code = cause instanceof Error && 'code' in cause ? cause.code : 'unknown';
-      console.error(`Could not write the Relay CLI log (${code}).`);
-    }
-  };
-  log('approval_cli_started');
-  try {
-    await showApprovalResult(command, args, json);
-  } catch (error) {
-    log('approval_cli_failed', error);
-    throw error;
+  console.error(RISKS);
+  if (!process.stdin.isTTY) {
+    throw new Error('Nothing was changed. Add --accept-risks if you accept this.');
   }
-  log('approval_cli_completed');
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  const answer = await terminal.question('Type "yes" if you accept this: ');
+  terminal.close();
+  if (answer.trim().toLowerCase() !== 'yes') {
+    throw new Error('Nothing was changed.');
+  }
 }
 
-/** Validate the arguments, run the approval action and render its result. */
-async function showApprovalResult(command: ApprovalCommand, args: string[], json: boolean): Promise<void> {
-  if (command === 'approvals') {
-    if (args.length !== 0) {
-      throw new Error('Usage: relay approvals [--json]');
-    }
-    const { addresses } = await readApprovals(paths.approvals);
-    const rows = Object.entries(addresses).flatMap(([mcp, list]) =>
-      list.map(({ host, port }) => ({ mcp, address: `${host}:${port}` })),
-    );
-    if (json) {
-      console.log(JSON.stringify(rows, null, 2));
-    } else if (rows.length > 0) {
-      console.table(rows);
-    } else {
-      console.log('There are no private address approvals.');
-    }
-    return;
-  }
-  const [mcp, text] = args;
-  if (args.length !== 2 || !mcp || !text) {
-    throw new Error(`Usage: relay ${command} <mcp> <host:port> [--json]`);
-  }
-  const address = parseAddress(text);
-  const destination = `${address.host}:${address.port}`;
-  const show = (data: object, message: string) => console.log(json ? JSON.stringify(data, null, 2) : message);
-  if (command === 'approve') {
-    await approveAddress(paths.approvals, mcp, address);
-    show(
-      { mcp, address: destination, approved: true },
-      `Approved. "${mcp}" can now reach ${destination}. It restarts in a few seconds.`,
-    );
-    return;
-  }
-  const removed = await revokeAddress(paths.approvals, mcp, address);
-  const message = removed
-    ? `Revoked. "${mcp}" can no longer reach ${destination}. It restarts in a few seconds.`
-    : `No approval for "${mcp}" at ${destination}.`;
-  show({ mcp, address: destination, removed }, message);
-}
-
-/** Runs a local runner command without writing credentials to the logs. */
-async function runRunnerCommand(args: string[], json: boolean): Promise<void> {
-  const [command] = args;
-  if (args.length !== 1 || (command !== 'pair' && command !== 'status' && command !== 'unpair')) {
-    throw new Error('Usage: relay runner <pair|status|unpair> [--json]');
-  }
-  const show = (data: object, message: string) => console.log(json ? JSON.stringify(data, null, 2) : message);
-  if (command === 'pair') {
-    const { token, expiresAt } = await issueRunnerToken(paths.runner);
-    const nextStep = 'Run on the host: sudo relay-host pair';
-    show({ token, expiresAt, nextStep }, `${token}\nExpires at ${expiresAt}.\n${nextStep}`);
-    return;
-  }
-  if (command === 'unpair') {
-    await unpairRunner(paths.runner);
-    show({ status: 'not_paired' }, 'Host runner unpaired. The connection closes in a few seconds.');
-    return;
-  }
-  const runner = (await readRunnerFile(paths.runner))?.runner;
-  if (!runner) {
-    show({ status: 'not_paired' }, 'No host runner is paired.');
-    return;
-  }
-  show(
-    { status: 'paired', runnerId: runner.id, pairedAt: runner.pairedAt },
-    `Host runner ${runner.id} paired at ${runner.pairedAt}.`,
-  );
+async function start(): Promise<void> {
+  await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+  const { PATH = '', LOG_LEVEL } = process.env;
+  await startLoginService({
+    command: [process.execPath, fileURLToPath(import.meta.url), 'run'],
+    env: { PATH, DATA_DIR, ...(LOG_LEVEL && { LOG_LEVEL }) },
+    errorFile: join(DATA_DIR, 'service-errors.log'),
+  });
 }
 
 /** Dispatch one Relay CLI command. */
 async function run(): Promise<void> {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { json: { type: 'boolean' }, request: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
+    options: {
+      'accept-risks': { type: 'boolean', default: false },
+      json: { type: 'boolean' },
+      request: { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
   });
-  const [command, argument] = positionals;
-  if (command === 'runner') {
-    if (values.help) {
-      console.log(HELP);
-      return;
-    }
-    if (values.request !== undefined) {
-      throw new Error('--request is only supported by relay logs.');
-    }
-    await runRunnerCommand(positionals.slice(1), values.json ?? false);
-    return;
-  }
-  if (command === 'approve' || command === 'revoke' || command === 'approvals') {
-    if (values.help) {
-      console.log(HELP);
-      return;
-    }
-    if (values.request !== undefined) {
-      throw new Error('--request is only supported by relay logs.');
-    }
-    await runApprovalCommand(command, positionals.slice(1), values.json ?? false);
-    return;
-  }
+  const [command, argument] = values.help ? [] : positionals;
   const show = (data: object, text: string) => console.log(values.json ? JSON.stringify(data, null, 2) : text);
-  if (command === 'pair' && argument) {
-    const { relayId, hubUrl } = await pairWithHub(
-      paths.pairing,
-      argument,
-      await readSecret('Pairing token (hidden): '),
+  if (command === 'run') {
+    return runRelay();
+  }
+  if (command === 'start') {
+    await start();
+    return show(
+      { service: 'running' },
+      `The Relay runs, and starts at every login.\nMCPs: ${paths.config}\nLogs: ${paths.logs}`,
     );
-    return show({ relayId, hubUrl }, `Paired with ${hubUrl} as ${relayId}. The Relay connects in a few seconds.`);
+  }
+  if (command === 'stop') {
+    await stopLoginService();
+    return show({ service: 'stopped' }, 'The Relay stopped, and does not start at login.');
+  }
+  if (command === 'pair' && argument) {
+    await acceptRisks(values['accept-risks']);
+    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    const token = await readSecret('Pairing token (hidden): ');
+    const { relayId, hubUrl } = await pairWithHub(paths.pairing, argument, token);
+    return show(
+      { relayId, hubUrl },
+      `Paired with ${hubUrl} as ${relayId}. A running Relay connects in a few seconds. To start it: relay start`,
+    );
   }
   if (command === 'status') {
+    const service = (await isLoginServiceRunning()) ? 'running' : 'stopped';
     const pairing = await readPairing(paths.pairing);
     if (!pairing) {
-      return show({ status: 'not_paired' }, 'This Relay is not paired.');
+      return show({ service, status: 'not_paired' }, `Service: ${service}. This Relay is not paired.`);
     }
     const { relayId, hubUrl } = pairing;
-    return show({ status: 'paired', relayId, hubUrl }, `Paired with ${hubUrl} as ${relayId}.`);
+    return show(
+      { service, status: 'paired', relayId, hubUrl },
+      `Service: ${service}. Paired with ${hubUrl} as ${relayId}.`,
+    );
   }
   if (command === 'identity' && argument === 'rotate') {
     await rotateRelayKey(paths.pairing);
@@ -200,7 +125,7 @@ async function run(): Promise<void> {
     );
   }
   console.log(HELP);
-  if (command && !values.help) {
+  if (command) {
     process.exitCode = 1;
   }
 }

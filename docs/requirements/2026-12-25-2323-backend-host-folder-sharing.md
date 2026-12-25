@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 23:23 WIB
 - **Scope:** What `--allow` and `--as-user` protect on macOS, MVP
 - **Supersedes:** part of BE-20 in [2026-12-25-1817-backend-host-user.md](2026-12-25-1817-backend-host-user.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-49)
 
 ## Context
 
@@ -23,7 +23,7 @@ So a host MCP cannot approve itself directly (BE-17). But to reach a shared fold
 
 ### BE-49. `--allow` shares a folder with a warning, and does not hide the other files
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** `--allow <folder>` gives the separate user access to the folder. When the folder is inside a home folder, the runner first shows a warning: the MCP can also open other files there that are readable for everyone, if it knows their path.
 

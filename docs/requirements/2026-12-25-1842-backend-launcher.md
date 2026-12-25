@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:42 WIB
 - **Scope:** How MCP containers are started on a Relay machine, MVP
 - **Supersedes:** part of BE-05 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** [2026-12-25-1910-backend-container-network.md](2026-12-25-1910-backend-container-network.md) (part of BE-32)
+- **Superseded by:** [2026-12-25-1910-backend-container-network.md](2026-12-25-1910-backend-container-network.md) (part of BE-32), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-32)
 
 ## Context
 
@@ -13,7 +13,7 @@ Each stdio MCP runs in its own container (BE-05), so something must control Dock
 
 ### BE-32. Only a separate Launcher container has the Docker socket
 
-**Status:** Accepted, partly superseded by BE-40
+**Status:** Superseded by BE-53
 
 **Decision:** A small container, the Launcher, starts MCP containers for the Relay. The Relay has no access to the Docker socket. The Launcher accepts only a few fixed operations and safe settings, and uses the `dockerode` library.
 
