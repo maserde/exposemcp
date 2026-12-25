@@ -29,10 +29,12 @@ The separate user (BE-20) limits files, but not network connections. Tested on t
 
 **Checked (2026-12-26):**
 - macOS: `pf` rules for one user work while VPN programs are active, and do not affect the owner.
+- macOS with the installed host runner: local ports, IPv6 and the Mac's own address are blocked, the approved port and the internet work, and the MCP cannot change the firewall.
 - Linux (Debian container): the complete flow, with removed rules and a firewall that cannot be changed.
 
 **Risks:**
 - **Medium:** all MCPs with the separate user share the approved ports, as they share folders. The firewall only knows the user.
 - **Low:** when another program removes the rules, local ports are open for up to 30 seconds.
 - **Low:** two programs of the same MCP cannot connect to each other through a local port, for example an MCP that controls a browser. Such an MCP needs `--allow-port` and a fixed port.
+- **Low:** macOS does not refuse a blocked connection at once. The program waits until its own time limit. The check of the runner therefore adds about 2 seconds to each start on macOS.
 - **Low:** Linux needs `iptables`. Without it, MCPs with the separate user do not start, and the log says why.
