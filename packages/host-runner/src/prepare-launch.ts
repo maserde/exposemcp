@@ -2,7 +2,8 @@ import { chown, mkdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import type { HostLaunch } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
-import { type ApprovalStore, type RequestStore, toProgram } from './approvals.ts';
+import { type ApprovalStore, allowedPorts, type RequestStore, toProgram } from './approvals.ts';
+import type { Firewall } from './firewall.ts';
 import type { ProcessSettings } from './host-process.ts';
 import { findUser, SEPARATE_USER } from './os-user.ts';
 import type { RunnerPaths } from './paths.ts';
@@ -11,12 +12,20 @@ export interface PrepareOptions {
   paths: RunnerPaths;
   approvals: Pick<ApprovalStore, 'all'>;
   requests: Pick<RequestStore, 'save'>;
+  firewall: Pick<Firewall, 'ensure'>;
   logger: Logger;
   findUser?: typeof findUser;
 }
 
 /** Checks every start against the approvals of the owner. It does not trust the Relay (BE-37). */
-export function createPrepare({ paths, approvals, requests, logger, findUser: find = findUser }: PrepareOptions) {
+export function createPrepare({
+  paths,
+  approvals,
+  requests,
+  firewall,
+  logger,
+  findUser: find = findUser,
+}: PrepareOptions) {
   return async (launch: HostLaunch): Promise<ProcessSettings> => {
     const { mcp, command, args, env } = launch;
     const file = programFile(command, paths);
@@ -39,6 +48,9 @@ export function createPrepare({ paths, approvals, requests, logger, findUser: fi
       throw new Error(`The user "${approval.user ?? SEPARATE_USER}" for "${mcp}" does not exist or is not allowed.`);
     }
     const { uid, gid } = user;
+    if (approval.user === null) {
+      await firewall.ensure(user, allowedPorts(all));
+    }
     const home = approval.user === null ? await createHome(join(paths.homes, mcp), uid, gid) : user.home;
     const base = {
       HOME: home,

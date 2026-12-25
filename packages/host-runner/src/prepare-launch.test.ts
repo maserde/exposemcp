@@ -23,7 +23,10 @@ async function setup(t: TestContext, uid = process.getuid!()) {
   await Promise.all([mkdir(paths.data), mkdir(paths.homes)]);
   const logs: string[] = [];
   const [approvals, requests] = [new ApprovalStore(paths.approvals), new RequestStore(paths.requests)];
+  const checks: [number, number[]][] = [];
+  const firewall = { ensure: async (user: { uid: number }, ports: number[]) => void checks.push([user.uid, ports]) };
   const prepare = createPrepare({
+    firewall,
     paths,
     approvals,
     requests,
@@ -31,8 +34,8 @@ async function setup(t: TestContext, uid = process.getuid!()) {
     findUser: async (name) => ({ name, uid, gid: process.getgid!(), home: `/home/${name}` }),
   });
   const approve = (change: Partial<Approval> = {}) =>
-    approvals.set('terminal', { ...toProgram(launch), user: null, folders: [], approvedAt: '', ...change });
-  return { paths, approvals, requests, prepare, approve, logs };
+    approvals.set('terminal', { ...toProgram(launch), user: null, folders: [], ports: [], approvedAt: '', ...change });
+  return { paths, approvals, requests, prepare, approve, logs, checks, firewall };
 }
 
 test('starts nothing without an approval, and saves the request without secrets', async (t) => {
@@ -103,4 +106,18 @@ test('the request is always the program that the Relay wants now, also after a c
   assert.equal(logs.length, 1, 'a repeated request is logged once');
   await prepare(launch);
   assert.deepEqual((await requests.all()).terminal, toProgram(launch));
+});
+
+test('checks the firewall before every start of the separate user, and does not start without it (BE-51)', async (t) => {
+  const { prepare, approve, approvals, checks, firewall } = await setup(t);
+  await approve({ ports: [5432, 80] });
+  await approvals.set('other', { ...(await approvals.all()).terminal!, ports: [80, 3306] });
+  await prepare(launch);
+  assert.deepEqual(checks, [[process.getuid!(), [80, 3306, 5432]]]);
+  firewall.ensure = async () => {
+    throw new Error('not blocked');
+  };
+  await assert.rejects(prepare(launch), /not blocked/);
+  await approve({ user: 'me' });
+  await prepare(launch);
 });

@@ -17,6 +17,8 @@ const approvalSchema = programSchema.extend({
   /** Null means the separate user (BE-20). */
   user: z.string().nullable(),
   folders: z.array(z.string()),
+  /** Local ports that the separate user may connect to (BE-51). */
+  ports: z.array(z.int().min(1).max(65_535)),
   approvedAt: z.string(),
 });
 export type Approval = z.infer<typeof approvalSchema>;
@@ -31,6 +33,12 @@ export function toProgram({ command, args, env }: HostLaunch): Program {
     .update(JSON.stringify([command, args, variables]))
     .digest('hex');
   return { command, args, envNames: variables.map(([name]) => name), fingerprint };
+}
+
+/** All MCPs with the separate user share these ports, because the firewall only knows the user. */
+export function allowedPorts(approvals: Record<string, Approval>): number[] {
+  const ports = Object.values(approvals).flatMap((approval) => approval.ports);
+  return [...new Set(ports)].sort((a, b) => a - b);
 }
 
 /** Changed only by the CLI, which needs admin rights. The service only reads it. */

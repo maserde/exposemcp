@@ -27,6 +27,7 @@ const HELP = `Usage: sudo ${PROGRAM} <command>
   status                     Show the service and the pairing
   approve <mcp>              Approve the program that this MCP wants to start
     --allow <folder>         Share one folder with it. Can be used several times
+    --allow-port <port>      Let it use one program on this machine. Can be used several times
     --as-user <name>         Run it as this user, not as the separate user
   revoke <mcp>               Remove an approval. The MCP stops
   approvals                  List the approvals, and the programs that wait for one
@@ -39,6 +40,7 @@ const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
     allow: { type: 'string', multiple: true, default: [] },
+    'allow-port': { type: 'string', multiple: true, default: [] },
     'as-user': { type: 'string' },
     port: { type: 'string', default: String(RUNNER_PORT) },
     yes: { type: 'boolean', default: false },
@@ -79,6 +81,14 @@ function mcpName(): string {
   return name!;
 }
 
+function toPort(text: string): number {
+  const port = Number(text);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error(`"${text}" is not a port. Use a number from 1 to 65535.`);
+  }
+  return port;
+}
+
 async function approve(): Promise<void> {
   const mcp = mcpName();
   const requested = Object.entries(await new RequestStore(paths.requests).all()).find(([name]) => name === mcp)?.[1];
@@ -90,8 +100,8 @@ async function approve(): Promise<void> {
     );
   }
   const userName = values['as-user'] ?? null;
-  if (userName !== null && values.allow.length > 0) {
-    throw new Error('Use --allow or --as-user, not both. A normal user already has its own files.');
+  if (userName !== null && values.allow.length + values['allow-port'].length > 0) {
+    throw new Error('Use --as-user without --allow and --allow-port. A normal user already has this access.');
   }
   const separateUser = await findUser(SEPARATE_USER);
   const user = userName === null ? separateUser : await findUser(userName);
@@ -99,6 +109,7 @@ async function approve(): Promise<void> {
     throw new Error(`The user "${userName ?? SEPARATE_USER}" does not exist or is not allowed.`);
   }
   const folders = [...new Set(await Promise.all(values.allow.map((folder) => checkFolder(folder))))];
+  const ports = [...new Set(values['allow-port'].map(toPort))];
   console.error(`"${mcp}" wants to run this program on this machine:\n\n${describe(program)}\n`);
   if (userName !== null) {
     console.error(
@@ -107,12 +118,21 @@ passwords, and control Docker. If the Hub also runs on this machine, it can give
 It can also change your shell files, for example to steal your password at the next "sudo".\n`,
     );
   } else {
-    console.error(`It runs as the separate user "${SEPARATE_USER}".\n`);
+    console.error(
+      `It runs as the separate user "${SEPARATE_USER}", and cannot connect to ${ports.length > 0 ? 'other ' : ''}programs on this machine.\n`,
+    );
   }
   if (folders.length > 0) {
     console.error(
       `WARNING: It can read and change everything in:\n${folders.map((folder) => `  ${folder}`).join('\n')}
 It can also open other files in the same home folder that are readable for everyone, if it knows their path.
+Other MCPs that run as "${SEPARATE_USER}" get the same access.\n`,
+    );
+  }
+  if (ports.length > 0) {
+    console.error(
+      `WARNING: It can connect to these ports on this machine: ${ports.join(', ')}
+If the program there needs no login, it can do everything that this program can.
 Other MCPs that run as "${SEPARATE_USER}" get the same access.\n`,
     );
   }
@@ -128,6 +148,7 @@ Other MCPs that run as "${SEPARATE_USER}" get the same access.\n`,
     fingerprint,
     user: userName,
     folders,
+    ports,
     approvedAt: new Date().toISOString(),
   };
   await approvals.set(mcp, approval);
@@ -164,7 +185,7 @@ async function list(): Promise<void> {
   const text = [
     ...Object.entries(approved).map(
       ([mcp, approval]) =>
-        `${mcp}: approved, runs as ${approval.user ?? SEPARATE_USER}\n${describe(approval)}${approval.folders.map((folder) => `\n  Folder:    ${folder}`).join('')}`,
+        `${mcp}: approved, runs as ${approval.user ?? SEPARATE_USER}\n${describe(approval)}${approval.folders.map((folder) => `\n  Folder:    ${folder}`).join('')}${approval.ports.map((port) => `\n  Port:      ${port}`).join('')}`,
     ),
     ...waiting.map(([mcp, program]) => `${mcp}: waits for an approval\n${describe(program)}`),
   ].join('\n\n');

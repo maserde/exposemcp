@@ -4,6 +4,7 @@ import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/pr
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { ApprovalStore } from './approvals.ts';
+import { removeRules } from './firewall.ts';
 import { nodeRelease } from './node-release.ts';
 import { createSeparateUser, deleteSeparateUser, findUser, SEPARATE_USER } from './os-user.ts';
 import type { RunnerPaths } from './paths.ts';
@@ -35,7 +36,7 @@ export async function install(paths: RunnerPaths, bundle: string, report: (step:
   await startService(paths);
 }
 
-/** Removes everything: the service, shared folder rights, the separate user, approvals, logs and homes. */
+/** Removes everything: the service, shared folder rights, the firewall rules, the separate user, approvals, logs and homes. */
 export async function uninstall(paths: RunnerPaths): Promise<void> {
   await stopService();
   const user = await findUser(SEPARATE_USER);
@@ -45,6 +46,7 @@ export async function uninstall(paths: RunnerPaths): Promise<void> {
         await unshareFolder(folder, user, []);
       }
     }
+    await removeRules(user.uid);
   }
   await deleteSeparateUser();
   await rm(paths.base, { recursive: true, force: true });
