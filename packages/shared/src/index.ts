@@ -6,6 +6,7 @@ export * from './connection/socket.ts';
 export * from './identity/hub-key-change.ts';
 export * from './identity/key-pair.ts';
 export * from './identity/proof.ts';
+export * from './launcher-protocol.ts';
 export { deleteOldLogs, type LogRetention } from './logging/cleanup.ts';
 export { appendLogLine, type LogType } from './logging/daily-file.ts';
 export { LogFollower, type LogFollowerConfig, type LogFollowerEntry } from './logging/follower.ts';
