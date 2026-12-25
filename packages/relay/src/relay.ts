@@ -1,7 +1,7 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { type LogEntry, LogFollower } from '@mcp-platform/shared';
+import { type LogEntry, LogFollower, MAX_LOG_ENTRIES } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
 import { HubConnection } from './hub-connection/hub-connection.ts';
@@ -37,6 +37,7 @@ export class Relay {
     this.#logs = new LogFollower({
       dir: options.logsDir,
       types: ['app'],
+      maxLines: MAX_LOG_ENTRIES,
       checkpointFile: options.logCheckpointFile,
       send: async (batch) => {
         if (!this.#hub) {

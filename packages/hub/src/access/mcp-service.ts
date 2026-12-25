@@ -45,6 +45,11 @@ export class McpService {
     if (!updated) {
       throw notFound(id);
     }
+    const { name, relayId, exposed, logInputs } = updated;
+    this.#options.logger.info(
+      { event: 'mcp_changed', relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
+      'Changed an MCP',
+    );
     return this.#toResponse(updated);
   }
 
@@ -58,6 +63,7 @@ export class McpService {
       );
     }
     await this.#options.mcps.delete(id);
+    this.#options.logger.info({ event: 'mcp_deleted', relayId: mcp.relayId, mcp: mcp.name }, 'Deleted an MCP');
   }
 
   async listTools(mcpId: string) {

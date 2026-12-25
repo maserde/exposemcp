@@ -64,6 +64,7 @@ export class CredentialService {
       expiresAt,
       access: await this.#resolveAccess(access),
     });
+    this.#log('api_key_created', credential);
     return { ...credential, key };
   }
 
@@ -84,12 +85,22 @@ export class CredentialService {
     if (!updated) {
       throw notFound(id);
     }
+    this.#log('credential_changed', updated);
     return updated;
   }
 
   async delete(type: CredentialType, id: string): Promise<void> {
-    await this.get(type, id);
+    const credential = await this.get(type, id);
     await this.#options.credentials.delete(id);
+    this.#log('credential_deleted', credential);
+  }
+
+  #log(event: string, { id, type, name, status, clientId, access }: Credential): void {
+    const mcpIds = access.map(({ mcpId }) => mcpId);
+    this.#options.logger.info(
+      { event, credentialId: id, type, name, status, clientId, mcpIds },
+      'Changed a credential',
+    );
   }
 
   async #resolveAccess(access: AccessInput[]): Promise<McpAccess[]> {

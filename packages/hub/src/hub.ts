@@ -20,7 +20,7 @@ import { OwnerLogin } from './login/owner-login.ts';
 import { LogDelivery } from './loki/log-delivery.ts';
 import type { HubPaths } from './paths.ts';
 import { RelayConnections } from './relays/relay-connections.ts';
-import { saveRelayLogs } from './relays/relay-logs.ts';
+import { RelayLogs } from './relays/relay-logs.ts';
 import { RelayService } from './relays/relay-service.ts';
 import { HubSettingsStore } from './settings/hub-settings.ts';
 import { IntegrationService } from './settings/integration-service.ts';
@@ -73,11 +73,12 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     encrypt: (text) => encryption.encrypt(text),
   });
 
+  const relayLogs = new RelayLogs(paths.logs);
   const connections = new RelayConnections({
     identity: () => identity.current,
     findPublicKey: async (relayId) => (await relays.findById(relayId))?.publicKey ?? null,
     onMcps: (relayId, summaries) => mcpService.saveReported(relayId, summaries),
-    onLogs: (relayId, entries) => saveRelayLogs(paths.logs, relayId, entries),
+    onLogs: (relayId, entries) => relayLogs.save(relayId, entries),
     logger,
   });
   const mcpService = new McpService({ mcps, connections, hubSettings, logger });

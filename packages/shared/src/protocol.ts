@@ -8,6 +8,8 @@ export const RELAY_PROTOCOL_VERSION = 1;
 export const HEARTBEAT_INTERVAL_MS = 25_000;
 export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 export const MAX_OPEN_CALLS = 100;
+/** The most log lines in one message of a Relay (BE-34). */
+export const MAX_LOG_ENTRIES = 250;
 
 const id = z.string().min(1).max(100);
 
@@ -76,7 +78,9 @@ export const relayMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('logs'),
     id,
     // The level becomes a label in Loki, so only a few values are allowed.
-    entries: z.array(logEntrySchema.extend({ level: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']) })),
+    entries: z
+      .array(logEntrySchema.extend({ level: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal']) }))
+      .max(MAX_LOG_ENTRIES),
   }),
   z.object({ type: z.literal('progress'), id, progress: progressSchema }),
   z.object({ type: z.literal('result'), id, result: toolResultSchema }),
