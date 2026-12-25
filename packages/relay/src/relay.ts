@@ -45,6 +45,11 @@ export class Relay {
     watchFile(paths.config, { interval }, () => void this.#loadConfig());
     watchFile(paths.env, { interval }, () => void this.#loadConfig());
     watchFile(paths.pairing, { interval }, () => void this.#loadPairing());
+    watchFile(paths.restoreMarker, { interval }, (current) => {
+      if (current.nlink > 0) {
+        void this.#reloadRestoredFiles();
+      }
+    });
   }
 
   async close(): Promise<void> {
@@ -52,16 +57,27 @@ export class Relay {
     unwatchFile(paths.config);
     unwatchFile(paths.env);
     unwatchFile(paths.pairing);
+    unwatchFile(paths.restoreMarker);
     this.#hub?.close();
     await this.#registry.close();
   }
 
+  /** Reloads the full restored state, including files intentionally omitted from the export. */
+  async #reloadRestoredFiles(): Promise<void> {
+    await this.#loadConfig(true);
+    await this.#loadPairing(true);
+  }
+
   /** A broken file never stops MCPs that already run. */
-  async #loadConfig(): Promise<void> {
+  async #loadConfig(restored = false): Promise<void> {
     const { paths, env } = this.#options;
     try {
       const text = await readOptional(paths.config);
       if (text === null) {
+        if (restored) {
+          this.#registry.apply([]);
+          return;
+        }
         this.#logger.warn(
           { event: 'mcp_config_missing', configFile: paths.config },
           'There is no mcp.json. Add it, and the Relay reads it by itself',
@@ -83,11 +99,24 @@ export class Relay {
     }
   }
 
-  async #loadPairing(): Promise<void> {
+  /** Keeps the current connection on ordinary file removal, but applies the exact restored pairing. */
+  async #loadPairing(restored = false): Promise<void> {
     const { paths, logger } = this.#options;
     try {
       const pairing = await readPairing(paths.pairing);
-      if (!pairing || (this.#pairing && sameConnection(this.#pairing, pairing))) {
+      if (!pairing) {
+        if (restored) {
+          this.#hub?.close();
+          this.#hub = undefined;
+          this.#pairing = null;
+        }
+        return;
+      }
+      if (
+        this.#pairing &&
+        sameConnection(this.#pairing, pairing) &&
+        (!restored || isDeepStrictEqual(this.#pairing.hubPublicKey, pairing.hubPublicKey))
+      ) {
         return;
       }
       this.#pairing = pairing;

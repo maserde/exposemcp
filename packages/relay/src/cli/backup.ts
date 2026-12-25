@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { parseEnv } from 'node:util';
+import {
+  backupTimestamp,
+  checkRestoreTargets,
+  makeBackupDirectory,
+  readBackup,
+  readBackupPassword,
+  restoreFiles,
+  writeBackup,
+} from '@exposemcp/shared';
+import { type McpConfig, parseMcpConfig } from '../config/parse-mcp-config.ts';
+import { validatePairingBackup } from '../pairing/pairing.ts';
+import type { RelayPaths } from '../paths.ts';
+
+/** Maps only the three backed-up files, in installation order. */
+function backupPaths(paths: RelayPaths) {
+  return { '.env': paths.env, 'mcp.json': paths.config, 'relay.json': paths.pairing };
+}
+
+/** Reads bytes verbatim and treats only a missing file as optional. */
+async function readOptionalFile(path: string): Promise<string | undefined> {
+  try {
+    return (await readFile(path)).toString('base64');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/** Exports whichever Relay data files exist, without touching the running Relay. */
+export async function exportRelay(
+  paths: RelayPaths,
+  output: string | undefined,
+  getPassword = () => readBackupPassword(true),
+): Promise<string> {
+  const files = {
+    '.env': await readOptionalFile(paths.env),
+    'mcp.json': await readOptionalFile(paths.config),
+    'relay.json': await readOptionalFile(paths.pairing),
+  };
+  if (Object.values(files).every((value) => value === undefined)) {
+    throw new Error('There is no Relay data to export.');
+  }
+  const file = resolve(output ?? `exposemcp-relay-${backupTimestamp()}.age`);
+  await writeBackup(file, 'relay', files, await getPassword());
+  return file;
+}
+
+/** Rejects invalid text and NUL bytes without exposing the content. */
+function decodeText(bytes: Buffer, name: string): string {
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(`The export has an invalid ${name} file.`);
+  }
+  if (text.includes('\0')) {
+    throw new Error(`The export has an invalid ${name} file.`);
+  }
+  return text;
+}
+
+/** Applies the runtime parser, preserving its per-MCP warnings for the owner. */
+function configWarnings(config: Buffer | undefined, env: Buffer | undefined): McpConfig['errors'] {
+  let secrets: ReturnType<typeof parseEnv> = {};
+  if (env) {
+    const text = decodeText(env, '.env');
+    try {
+      secrets = parseEnv(text);
+    } catch {
+      throw new Error('The export contains an invalid .env file.');
+    }
+  }
+  if (!config) {
+    return [];
+  }
+  return parseMcpConfig(decodeText(config, 'mcp.json'), { ...secrets, ...process.env }).errors;
+}
+
+/** Authenticates and validates a Relay export before replacing any active files. */
+export async function restoreRelay(
+  paths: RelayPaths,
+  file: string,
+  replace: boolean,
+  getPassword = readBackupPassword,
+): Promise<{ saved: string | null; warnings: McpConfig['errors'] }> {
+  const archive = await readBackup(file, 'relay', await getPassword());
+  const filesByName = backupPaths(paths);
+  const config = archive['mcp.json'] === undefined ? undefined : Buffer.from(archive['mcp.json'], 'base64');
+  const env = archive['.env'] === undefined ? undefined : Buffer.from(archive['.env'], 'base64');
+  const warnings = configWarnings(config, env);
+  // Validate pairing in memory with its existing schema before creating a staging folder.
+  const pairing = archive['relay.json'] === undefined ? undefined : Buffer.from(archive['relay.json'], 'base64');
+  if (pairing) {
+    validatePairingBackup(decodeText(pairing, 'relay.json'));
+  }
+  const destinations = Object.values(filesByName);
+  await checkRestoreTargets(destinations, replace);
+  await makeBackupDirectory(paths.backups);
+  const stage = await mkdtemp(join(paths.backups, '.restore-'));
+  try {
+    const contents = { '.env': env, 'mcp.json': config, 'relay.json': pairing };
+    const staged = new Map<string, string>();
+    for (const name of Object.keys(filesByName) as (keyof typeof filesByName)[]) {
+      const bytes = contents[name];
+      if (bytes === undefined) {
+        continue;
+      }
+      const next = join(stage, name);
+      await writeFile(next, bytes, { flag: 'wx', mode: 0o600 });
+      staged.set(filesByName[name], next);
+    }
+    const marker = join(stage, '.restored');
+    await writeFile(marker, randomUUID(), { flag: 'wx', mode: 0o600 });
+    const saved = await restoreFiles(paths.backups, destinations, staged, replace, () =>
+      rename(marker, paths.restoreMarker),
+    );
+    return { saved, warnings };
+  } finally {
+    await rm(stage, { recursive: true, force: true });
+  }
+}

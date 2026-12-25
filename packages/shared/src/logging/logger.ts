@@ -9,14 +9,17 @@ export interface LoggerConfig {
   dir: string;
   level?: LoggerOptions['level'];
   now?: () => Date;
+  toStdout?: boolean;
 }
 
-export function createLogger({ service, dir, level = 'info', now }: LoggerConfig): Logger {
+export function createLogger({ service, dir, level = 'info', now, toStdout = true }: LoggerConfig): Logger {
   const destination = {
     [pino.symbols.needsMetadataGsym]: true,
     lastTime: '',
     write(line: string) {
-      process.stdout.write(line);
+      if (toStdout) {
+        process.stdout.write(line);
+      }
       try {
         // Pino includes the surrounding JSON quotes in the timestamp metadata.
         appendLogLine(dir, 'app', this.lastTime.slice(1, -1), line);

@@ -5,6 +5,9 @@ import { join } from 'node:path';
 export function relayPaths(dataDir: string) {
   return {
     config: join(dataDir, 'mcp.json'),
+    backups: join(dataDir, 'backups'),
+    /** The running Relay reloads after every restored file is in place. */
+    restoreMarker: join(dataDir, 'backups', '.restored'),
     /** Secrets for references such as ${GRAFANA_TOKEN} in mcp.json. */
     env: join(dataDir, '.env'),
     pairing: join(dataDir, 'relay.json'),

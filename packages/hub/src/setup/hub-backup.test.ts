@@ -1,0 +1,404 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import fs, { access, chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { readBackup, writeBackup } from '@exposemcp/shared';
+import Sqlite from 'better-sqlite3';
+import { DEFAULT_MIGRATION_TABLE } from 'kysely/migration';
+import pino from 'pino';
+import { CredentialRepository } from '../access/credential-repository.ts';
+import { backUpDaily, validateDatabase } from '../db/backup-database.ts';
+import { openDatabase } from '../db/database.ts';
+import { createMigrator, migrationNames } from '../db/migrate.ts';
+import { RelayRepository } from '../db/relay-repository.ts';
+import { createHub } from '../hub.ts';
+import { HubIdentityStore } from '../identity/hub-identity-store.ts';
+import { type HubPaths, hubPaths } from '../paths.ts';
+import { Encryption } from '../settings/encryption.ts';
+import { SettingsRepository } from '../settings/settings-repository.ts';
+import { startFakeWorkOs } from '../testing/fake-workos.ts';
+import { exportHub, restoreHub } from './hub-backup.ts';
+import { setUpHub } from './set-up-hub.ts';
+
+const PASSWORD = 'fake backup password for tests';
+const SECRET = 'FAKE_SECRET_DO_NOT_PRINT';
+const logger = pino({ level: 'silent' });
+const password = async () => PASSWORD;
+
+/** Makes a private sandbox, with a short path for Unix sockets on macOS. */
+async function setup(t: TestContext) {
+  const dir = await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'hub-backup-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  return { dir, paths: hubPaths(dir) };
+}
+
+/** Creates application rows with actual encryption and credential storage. */
+async function populate(paths: HubPaths) {
+  const db = openDatabase(paths.database);
+  try {
+    const relay = await new RelayRepository(db).create({ id: 'fixture-relay', name: 'office' });
+    const credential = await new CredentialRepository(db).createApiKey({
+      name: 'fixture key',
+      keyHash: 'test-hash',
+      keyHint: 'fixture',
+      expiresAt: '2031-01-01T00:00:00.000Z',
+      access: [],
+    });
+    const encryption = await Encryption.load(paths.encryptionKey);
+    assert.ok(encryption);
+    await new SettingsRepository(db).save('fixture-setting', { value: await encryption.encrypt(SECRET) });
+    return { relay, credential };
+  } finally {
+    await db.destroy();
+  }
+}
+
+/** Leaves one pending migration and an existing application row. */
+async function oldDatabase(paths: HubPaths): Promise<void> {
+  const db = openDatabase(paths.database);
+  try {
+    const { error } = await createMigrator(db).migrateUp();
+    assert.equal(error, undefined);
+    await new RelayRepository(db).create({ id: 'old-relay', name: 'old' });
+  } finally {
+    await db.destroy();
+  }
+}
+
+/** Lists the applied migrations directly from a fixture or snapshot. */
+function applied(file: string): unknown[] {
+  const db = new Sqlite(file, { readonly: true, fileMustExist: true });
+  try {
+    return db.prepare(`SELECT name FROM ${DEFAULT_MIGRATION_TABLE} ORDER BY name`).pluck().all();
+  } finally {
+    db.close();
+  }
+}
+
+/** Runs the Hub backup CLI against only the isolated fixture. */
+async function hubCli(paths: HubPaths, args: string[], input = PASSWORD, environment: NodeJS.ProcessEnv = {}) {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../cli/main.ts', import.meta.url)), ...args], {
+    env: { ...process.env, ...environment, DATA_DIR: join(paths.database, '..') },
+    stdio: 'pipe',
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => {
+    stdout += chunk;
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => {
+    stderr += chunk;
+  });
+  child.stdin.end(`${input}\n`);
+  const [status] = await once(child, 'close');
+  return { status, stdout, stderr };
+}
+
+test('makes one startup and daily snapshot per UTC date, keeps seven, and retries failures', async (t) => {
+  const { paths } = await setup(t);
+  const hub = await createHub({ paths, logger });
+  try {
+    assert.deepEqual(await readdir(paths.backups), [`daily-${new Date().toISOString().slice(0, 10)}.sqlite`]);
+  } finally {
+    await hub.close();
+  }
+  await populate(paths);
+  const events: string[] = [];
+  const logging = pino(
+    { serializers: { error: pino.stdSerializers.err } },
+    {
+      write: (line: string) => {
+        events.push(line);
+      },
+    },
+  );
+  const first = new Date('2090-01-01T00:00:00.000Z');
+  const broken = { ...paths, database: `${paths.database}-missing` };
+  await backUpDaily(broken, logging, first);
+  assert.match(events.join(''), /daily_backup_failed.*unable to open database file.*SQLITE_CANTOPEN/);
+  await backUpDaily(paths, logging, first);
+  await backUpDaily(paths, logging, first);
+  assert.equal(events.filter((line) => line.includes('daily_backup_created')).length, 1);
+  const snapshot = join(paths.backups, 'daily-2090-01-01.sqlite');
+  assert.equal((await stat(snapshot)).mode & 0o777, 0o600);
+  validateDatabase(snapshot);
+  for (let day = 2; day <= 9; day++) {
+    await backUpDaily(paths, logger, new Date(Date.UTC(2090, 0, day)));
+  }
+  assert.deepEqual(
+    (await readdir(paths.backups)).sort(),
+    [3, 4, 5, 6, 7, 8, 9].map((day) => `daily-2090-01-0${day}.sqlite`),
+  );
+});
+
+test('backs up before pending migrations and retains only seven before-update snapshots', async (t) => {
+  const { paths } = await setup(t);
+  await oldDatabase(paths);
+  await mkdir(paths.backups);
+  for (let day = 1; day <= 7; day++) {
+    await writeFile(join(paths.backups, `before-update-2000-01-0${day}T00-00-00.000Z.sqlite`), 'fixture');
+  }
+  const hub = await createHub({ paths, logger });
+  await hub.close();
+  const files = (await readdir(paths.backups)).filter((name) => name.startsWith('before-update-')).sort();
+  assert.equal(files.length, 7);
+  assert.match(files[0]!, /2000-01-02/);
+  assert.deepEqual(applied(join(paths.backups, files[6]!)), migrationNames().slice(0, 1));
+  assert.deepEqual(applied(paths.database), migrationNames());
+});
+
+test('blocks both Hub startup and offline setup when a pre-migration backup fails', async (t) => {
+  const { paths } = await setup(t);
+  const workos = await startFakeWorkOs(t);
+  await oldDatabase(paths);
+  const before = await readFile(paths.database);
+  await writeFile(paths.backups, 'not a directory');
+  await assert.rejects(createHub({ paths, logger }), /before migrations.*database was not changed.*EEXIST/i);
+  await assert.rejects(
+    setUpHub(
+      paths,
+      { publicUrl: 'https://hub.example.com', ownerEmail: 'owner@example.com', workos: workos.settings },
+      workos.api,
+    ),
+    /before migrations/,
+  );
+  assert.deepEqual(await readFile(paths.database), before);
+  assert.deepEqual(applied(paths.database), migrationNames().slice(0, 1));
+  const appLog = (await readdir(paths.logs)).find((name) => name.startsWith('app-'));
+  assert.match(await readFile(join(paths.logs, appLog!), 'utf8'), /before_update_backup_failed.*EEXIST/);
+  await rm(paths.backups);
+  await setUpHub(
+    paths,
+    { publicUrl: 'https://hub.example.com', ownerEmail: 'owner@example.com', workos: workos.settings },
+    workos.api,
+  );
+  assert.equal((await readdir(paths.backups)).filter((name) => name.startsWith('before-update-')).length, 1);
+  assert.deepEqual(applied(paths.database), migrationNames());
+});
+
+test('exports online, refuses online restore, and restores credentials, decryptable settings and identity offline', async (t) => {
+  const { paths } = await setup(t);
+  const { paths: restored } = await setup(t);
+  const hub = await createHub({ paths, logger });
+  t.after(() => hub.close());
+  await hub.ownerServer.listen({ path: paths.ownerSocket });
+  const expected = await populate(paths);
+  const originalIdentity = (await HubIdentityStore.load(paths.identity))?.current;
+  const output = await hubCli(paths, ['backup', 'export', '--json']);
+  assert.equal(output.status, 0, output.stderr);
+  const { file, copy, restore } = JSON.parse(output.stdout);
+  assert.match(copy, /docker compose cp 'hub:.*\.age' \./);
+  assert.match(restore, /mkdir -p \/data\/backups && cat > \/data\/backups\/restore\.age/);
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  const encrypted = await readFile(file);
+  assert.match(encrypted.toString('ascii', 0, 22), /^age-encryption.org\/v1/);
+  assert.ok(!encrypted.includes(Buffer.from(SECRET)));
+  assert.ok(!encrypted.includes(Buffer.from(originalIdentity!.keyPair.privateKey.d)));
+  const blocked = await hubCli(paths, ['backup', 'restore', file, '--replace']);
+  assert.match(blocked.stderr, /docker compose stop hub.*docker compose run --rm hub hub backup restore/);
+  const recovered = await hubCli(restored, ['backup', 'restore', file]);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.match(recovered.stdout, /Do not run two copies/);
+  const newHub = await createHub({ paths: restored, logger });
+  try {
+    const result = await newHub.ownerServer.inject('/api/v1/relays');
+    assert.equal(result.json().items[0].id, expected.relay.id);
+    const db = openDatabase(restored.database);
+    try {
+      assert.deepEqual(await new CredentialRepository(db).findByKeyHash('test-hash'), expected.credential);
+      const saved = (await new SettingsRepository(db).find('fixture-setting')) as { value: string };
+      assert.equal(await (await Encryption.load(restored.encryptionKey))?.decrypt(saved.value), SECRET);
+    } finally {
+      await db.destroy();
+    }
+    assert.deepEqual((await HubIdentityStore.load(restored.identity))?.current, originalIdentity);
+  } finally {
+    await newHub.close();
+  }
+  const date = new Date().toISOString().slice(0, 10);
+  const audit =
+    (await readFile(join(paths.logs, `audit-${date}.log`), 'utf8')) +
+    (await readFile(join(restored.logs, `audit-${date}.log`), 'utf8'));
+  assert.match(audit, /hub_backup_exported/);
+  assert.match(audit, /hub_backup_restored/);
+  for (const text of [audit, output.stdout, output.stderr, blocked.stderr, recovered.stdout, recovered.stderr]) {
+    assert.ok(
+      !text.includes(PASSWORD) && !text.includes(SECRET) && !text.includes(originalIdentity!.keyPair.privateKey.d),
+    );
+  }
+});
+
+test('refuses wrong passwords, damaged exports, invalid keys, unknown migrations, and the wrong kind without changing data', async (t) => {
+  const { dir, paths } = await setup(t);
+  const hub = await createHub({ paths, logger });
+  await hub.close();
+  const file = await exportHub(paths, PASSWORD);
+  const original = await readFile(paths.database);
+  await assert.rejects(
+    restoreHub(paths, file, true, async () => 'incorrect backup password'),
+    /wrong or the file is damaged/,
+  );
+  const broken = join(dir, 'broken.age');
+  const ciphertext = await readFile(file);
+  await writeFile(broken, ciphertext.subarray(0, ciphertext.length - 1));
+  await assert.rejects(restoreHub(paths, broken, true, password), /wrong or the file is damaged/);
+  const otherKind = join(dir, 'relay.age');
+  await writeBackup(otherKind, 'relay', { 'mcp.json': Buffer.from('{}').toString('base64') }, PASSWORD);
+  await assert.rejects(restoreHub(paths, otherKind, true, password), /Relay export in the Hub/);
+  const contents = await readBackup(file, 'hub', PASSWORD);
+  const badKeys = join(dir, 'bad-keys.age');
+  await writeBackup(
+    badKeys,
+    'hub',
+    { ...contents, 'encryption-key.json': Buffer.from('{}').toString('base64') },
+    PASSWORD,
+  );
+  await assert.rejects(restoreHub(paths, badKeys, true, password), /valid encryption-key.json/);
+  const newer = join(dir, 'newer.sqlite');
+  await writeFile(newer, Buffer.from(contents['hub.sqlite'], 'base64'));
+  const db = new Sqlite(newer);
+  db.prepare(`INSERT INTO ${DEFAULT_MIGRATION_TABLE} (name, timestamp) VALUES (?, ?)`).run(
+    '999_future',
+    new Date().toISOString(),
+  );
+  db.close();
+  await assert.rejects(restoreHub(paths, newer, true), /unknown migrations.*newer version/);
+  assert.deepEqual(await readFile(paths.database), original);
+  assert.ok(!(await readdir(paths.backups)).some((name) => name.startsWith('before-restore-')));
+});
+
+test('requires --replace and keeps old database, keys and SQLite sidecars when restoring', async (t) => {
+  const { paths } = await setup(t);
+  const hub = await createHub({ paths, logger });
+  await hub.close();
+  const file = await exportHub(paths, PASSWORD);
+  await populate(paths);
+  const before = await readFile(paths.database);
+  await writeFile(`${paths.database}-wal`, 'old WAL fixture');
+  await writeFile(`${paths.database}-shm`, 'old SHM fixture');
+  await assert.rejects(restoreHub(paths, file, false, password), /Add --replace/);
+  const saved = await restoreHub(paths, file, true, password);
+  assert.ok(saved);
+  assert.deepEqual(await readFile(join(saved, 'hub.sqlite')), before);
+  assert.equal(await readFile(join(saved, 'hub.sqlite-wal'), 'utf8'), 'old WAL fixture');
+  assert.equal(await readFile(join(saved, 'hub.sqlite-shm'), 'utf8'), 'old SHM fixture');
+  await access(join(saved, 'encryption-key.json'));
+  await access(join(saved, 'hub-identity.json'));
+  await assert.rejects(access(`${paths.database}-wal`));
+  await assert.rejects(access(`${paths.database}-shm`));
+  validateDatabase(paths.database);
+});
+
+test('restores an automatic .sqlite backup and keeps the original encryption and identity keys', async (t) => {
+  const { paths } = await setup(t);
+  const hub = await createHub({ paths, logger });
+  const expected = await populate(paths);
+  await backUpDaily(paths, logger, new Date('2090-03-01T00:00:00.000Z'));
+  await hub.close();
+  const snapshot = join(paths.backups, 'daily-2090-03-01.sqlite');
+  const previous = (await HubIdentityStore.load(paths.identity))?.current;
+  await rm(paths.database);
+  assert.equal(await restoreHub(paths, snapshot, false), null);
+  assert.deepEqual((await HubIdentityStore.load(paths.identity))?.current, previous);
+  const db = openDatabase(paths.database);
+  try {
+    assert.deepEqual(await new RelayRepository(db).findById(expected.relay.id), expected.relay);
+    const saved = (await new SettingsRepository(db).find('fixture-setting')) as { value: string };
+    assert.equal(await (await Encryption.load(paths.encryptionKey))?.decrypt(saved.value), SECRET);
+  } finally {
+    await db.destroy();
+  }
+  await rm(paths.encryptionKey);
+  await assert.rejects(restoreHub(paths, snapshot, true), /valid encryption-key.json/);
+});
+
+test('the Hub CLI restores with a nonexistent TMPDIR and removes staging after a refusal', async (t) => {
+  const { dir, paths } = await setup(t);
+  const { paths: target } = await setup(t);
+  const hub = await createHub({ paths, logger });
+  await hub.close();
+  const file = await exportHub(paths, PASSWORD);
+  const nonexistent = join(dir, 'unavailable-tmp');
+  const recovered = await hubCli(target, ['backup', 'restore', file], PASSWORD, { TMPDIR: nonexistent });
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.match(recovered.stdout, /Restored the Hub/);
+  validateDatabase(target.database);
+  const files = await readBackup(file, 'hub', PASSWORD);
+  const damaged = join(dir, 'damaged.age');
+  await writeBackup(damaged, 'hub', { ...files, 'hub.sqlite': Buffer.from('not SQLite').toString('base64') }, PASSWORD);
+  const rejected = await hubCli(target, ['backup', 'restore', damaged, '--replace'], PASSWORD, { TMPDIR: nonexistent });
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.stderr, /database is damaged/);
+  assert.deepEqual(await readdir(target.backups), []);
+  await assert.rejects(access(nonexistent));
+  validateDatabase(target.database);
+});
+
+test('the Hub CLI gives fresh-volume import commands for unreadable age and SQLite files', async (t) => {
+  if (process.getuid?.() === 0) {
+    t.skip('Root can read a file with mode 000.');
+    return;
+  }
+  const { dir, paths } = await setup(t);
+  for (const extension of ['age', 'sqlite']) {
+    const file = join(dir, `unreadable.${extension}`);
+    await writeFile(file, 'fixture');
+    await chmod(file, 0);
+    const result = await hubCli(paths, ['backup', 'restore', file]);
+    const importPath = `/data/backups/restore.${extension}`;
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /cannot read the backup \(EACCES\)/);
+    assert.ok(
+      result.stderr.includes(
+        `docker compose run --rm -T hub sh -c 'umask 077; mkdir -p /data/backups && cat > ${importPath}' < <file>`,
+      ),
+    );
+    assert.ok(result.stderr.includes(`docker compose run --rm hub hub backup restore ${importPath}`));
+  }
+  await assert.rejects(access(paths.backups));
+});
+
+test('migrates after publishing a backup even when old backup cleanup fails', async (t) => {
+  const { paths } = await setup(t);
+  await oldDatabase(paths);
+  await mkdir(paths.backups);
+  const oldest = join(paths.backups, 'before-update-2000-01-01T00-00-00.000Z.sqlite');
+  for (let day = 1; day <= 7; day++) {
+    await writeFile(join(paths.backups, `before-update-2000-01-0${day}T00-00-00.000Z.sqlite`), 'fixture');
+  }
+  const remove = fs.rm;
+  t.mock.method(fs, 'rm', async (...args: Parameters<typeof remove>) => {
+    if (args[0] === oldest) {
+      throw Object.assign(new Error('Old snapshot is locked'), { code: 'EACCES' });
+    }
+    return remove(...args);
+  });
+  syncBuiltinESMExports();
+  const events: string[] = [];
+  const logging = pino(
+    { serializers: { error: pino.stdSerializers.err } },
+    {
+      write: (line: string) => {
+        events.push(line);
+      },
+    },
+  );
+  try {
+    const hub = await createHub({ paths, logger: logging });
+    await hub.close();
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.deepEqual(applied(paths.database), migrationNames());
+  const snapshots = (await readdir(paths.backups)).filter((name) => name.startsWith('before-update-')).sort();
+  assert.equal(snapshots.length, 8);
+  assert.deepEqual(applied(join(paths.backups, snapshots[7]!)), migrationNames().slice(0, 1));
+  assert.match(events.join(''), /before_update_backup_cleanup_failed.*Old snapshot is locked.*EACCES/);
+  assert.doesNotMatch(events.join(''), /before_update_backup_failed/);
+});

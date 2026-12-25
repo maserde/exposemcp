@@ -9,8 +9,7 @@ import { McpAuthorizer } from './access/mcp-authorizer.ts';
 import { McpRepository } from './access/mcp-repository.ts';
 import { McpService } from './access/mcp-service.ts';
 import { AuditLog } from './audit/audit-log.ts';
-import { openDatabase } from './db/database.ts';
-import { migrateToLatest } from './db/migrate.ts';
+import { backUpDaily, migrateHubDatabase, scheduleDailyBackups } from './db/backup-database.ts';
 import { PairingTokenRepository } from './db/pairing-token-repository.ts';
 import { RelayRepository } from './db/relay-repository.ts';
 import { ExternalResourceRepository } from './external-resources/external-resource-repository.ts';
@@ -59,8 +58,7 @@ export interface Hub {
 
 export async function createHub(options: HubOptions): Promise<Hub> {
   const { paths, logger, retention = DEFAULT_RETENTION, workosApi, cloudflareUrl } = options;
-  const db = openDatabase(paths.database);
-  await migrateToLatest(db);
+  const db = await migrateHubDatabase(paths, logger);
   const relays = new RelayRepository(db);
   const mcps = new McpRepository(db);
   const credentials = new CredentialRepository(db);
@@ -145,6 +143,9 @@ export async function createHub(options: HubOptions): Promise<Hub> {
           },
   });
 
+  await backUpDaily(paths, logger);
+  const stopBackups = scheduleDailyBackups(paths, logger);
+
   return {
     publicServer,
     ownerServer: ownerServer as unknown as FastifyInstance,
@@ -152,6 +153,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
       stopCleanup();
       await Promise.all([publicServer.close(), ownerServer.close()]);
       await Promise.all([logDelivery.close(), mcpService.close()]);
+      await stopBackups();
       await db.destroy();
       await rm(paths.ownerSocket, { force: true });
     },

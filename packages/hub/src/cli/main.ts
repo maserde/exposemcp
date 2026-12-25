@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
 import { DATA_DIR, hubPaths } from '../paths.ts';
+import { backupCommands } from './backup-commands.ts';
 import { type Command, OPTIONS, required } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
 import { mcpCommands } from './mcp-commands.ts';
@@ -11,6 +12,7 @@ import { setupCommands } from './setup-commands.ts';
 
 const commands: Record<string, Command> = {
   ...setupCommands,
+  ...backupCommands,
   ...relayCommands,
   ...mcpCommands,
   ...credentialCommands,
@@ -26,6 +28,9 @@ const commands: Record<string, Command> = {
 
 async function run(): Promise<void> {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: OPTIONS });
+  if (values.replace && !(positionals[0] === 'backup' && positionals[1] === 'restore')) {
+    throw new Error("Unknown option '--replace'");
+  }
   const words = commands[positionals[0] ?? ''] ? 1 : 2;
   const command = commands[positionals.slice(0, words).join(' ')];
   if (!command || values.help) {

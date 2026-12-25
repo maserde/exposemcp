@@ -3,6 +3,7 @@
 - **Date:** 2026-12-25 19:01 WIB
 - **Scope:** How the Hub and Relay are backed up, restored and updated, MVP
 - **Supersedes:** none. Extends BE-14, BE-26 and BE-27
+- **Extended by:** INF-07 in [2026-12-26-0500-infrastructure-backup-details.md](2026-12-26-0500-infrastructure-backup-details.md)
 - **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (parts of INF-03)
 
 ## Context

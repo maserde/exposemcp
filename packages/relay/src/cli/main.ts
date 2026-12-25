@@ -4,7 +4,7 @@ import { delimiter } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { findLogsByRequestId, readSecret } from '@exposemcp/shared';
+import { BACKUP_IDENTITY_WARNING, BACKUP_SECRET_WARNING, findLogsByRequestId, readSecret } from '@exposemcp/shared';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
 import { runRelay } from '../run-relay.ts';
@@ -15,6 +15,7 @@ import {
   startLoginService,
   stopLoginService,
 } from '../service/login-service.ts';
+import { exportRelay, restoreRelay } from './backup.ts';
 
 const paths = relayPaths(DATA_DIR);
 
@@ -29,6 +30,8 @@ const HELP = `Usage: npx @exposemcp/relay <command>
   status               Show if the Relay runs, and its Hub
   identity rotate      Change the key pair of this Relay. No new pairing is needed
   logs --request <id>  Show all log lines of one request
+  backup export [file] Export Relay settings and keys to an encrypted file
+  backup restore <file> [--replace] Restore an encrypted Relay export
 
 Add --json to get the result as JSON.
 MCPs: ${paths.config}
@@ -99,12 +102,34 @@ async function run(): Promise<void> {
     options: {
       'accept-risks': { type: 'boolean', default: false },
       json: { type: 'boolean' },
+      replace: { type: 'boolean' },
       request: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
   });
-  const [command, argument] = values.help ? [] : positionals;
+  const [command, argument, file, ...extra] = values.help ? [] : positionals;
+  if (values.replace && !(positionals[0] === 'backup' && positionals[1] === 'restore')) {
+    throw new Error("Unknown option '--replace'");
+  }
   const show = (data: object, text: string) => console.log(values.json ? JSON.stringify(data, null, 2) : text);
+  if (command === 'backup' && argument === 'export' && extra.length === 0) {
+    const exported = await exportRelay(paths, file);
+    return show(
+      { file: exported, warning: BACKUP_SECRET_WARNING },
+      `Exported to ${exported}\n${BACKUP_SECRET_WARNING}`,
+    );
+  }
+  if (command === 'backup' && argument === 'restore' && file && extra.length === 0) {
+    const { saved, warnings } = await restoreRelay(paths, file, values.replace ?? false);
+    return show(
+      { status: 'restored', saved, warning: BACKUP_IDENTITY_WARNING, warnings },
+      [
+        `Restored the Relay.${saved ? ` Old files: ${saved}` : ''}`,
+        BACKUP_IDENTITY_WARNING,
+        ...warnings.map(({ name, message }) => `Warning: MCP ${JSON.stringify(name)}: ${message}`),
+      ].join('\n'),
+    );
+  }
   if (command === 'run') {
     return runRelay();
   }

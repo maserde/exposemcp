@@ -2,11 +2,13 @@
   "name": "@exposemcp/shared",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "age-encryption": "0.4.0",
     "jose": "6.3.1",
     "pino": "10.4.0",
     "ws": "8.23.4",

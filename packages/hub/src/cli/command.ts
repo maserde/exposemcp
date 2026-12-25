@@ -4,6 +4,7 @@ import type { OwnerApi } from './owner-api.ts';
 /** The options that commands can have. They are the same in every command. */
 export const OPTIONS = {
   json: { type: 'boolean' },
+  replace: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   request: { type: 'string' },
   mcp: { type: 'string', multiple: true },

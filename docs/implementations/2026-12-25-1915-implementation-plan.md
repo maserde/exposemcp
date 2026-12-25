@@ -141,6 +141,8 @@ This plan says in which order we build. The decisions say what we build. If they
 
 > **Superseded by INF-05 and BE-54 (2026-12-26):** 6.2 publishes one image, `hub`, and the npm package of the Relay.
 
+> **Update (2026-12-26):** 6.1 is finished, see [2026-12-26-0510-phase-6-1-result.md](2026-12-26-0510-phase-6-1-result.md). The project is public with the MIT license (INF-06).
+
 **Needs the owner's decision:** public or private source repository, the npm package name, and the first publication.
 
 **Done when:**
