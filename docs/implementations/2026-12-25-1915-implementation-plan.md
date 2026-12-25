@@ -156,7 +156,7 @@ This plan says in which order we build. The decisions say what we build. If they
 | **Closed in phase 2.** How old a log line can be before Loki rejects it: 7 days, and about 1 hour behind the newest line of its stream | 2 |
 | Linux: guard, host runner, and containers that need the host's `127.0.0.1` | 5 |
 
-> **Superseded by BE-53 (2026-12-26):** On Linux, test `relay start` with a real `systemd`.
+> **Superseded by BE-53 (2026-12-26):** On Linux, test `relay start` with a real `systemd`. Passed in an Ubuntu container (BE-55).
 
 ## Confirmed with this plan
 

@@ -57,7 +57,7 @@ WantedBy=default.target
 `;
 }
 
-/** Starts the Relay now and at every login of this user, without admin rights. An older service is replaced. */
+/** Starts the Relay now, and at every login (macOS) or boot (Linux), without admin rights. An older service is replaced. */
 export async function startLoginService(settings: LoginServiceSettings): Promise<void> {
   const service = loginService();
   await stopLoginService();
@@ -66,7 +66,7 @@ export async function startLoginService(settings: LoginServiceSettings): Promise
   await service.start();
 }
 
-/** Stops the Relay and removes it from the login. Does nothing if there is no service. */
+/** Stops the Relay and removes the service. Linger stays on, because other services of the user can need it. */
 export async function stopLoginService(): Promise<void> {
   const service = loginService();
   const failure = await service.stop().then(
@@ -113,6 +113,14 @@ function loginService() {
       start: async () => {
         await systemctl('daemon-reload');
         await systemctl('enable', '--now', LINUX_UNIT);
+        // Without this, systemd starts user services only at login, and stops them at logout (BE-55).
+        await exec('loginctl', ['enable-linger']).catch((cause: unknown) => {
+          const { username } = userInfo();
+          throw new Error(
+            `The Relay runs, but only while you are logged in. To change this: sudo loginctl enable-linger ${username}`,
+            { cause },
+          );
+        });
       },
       stop: () => systemctl('disable', '--now', LINUX_UNIT),
       check: () => systemctl('is-active', '--quiet', LINUX_UNIT),

@@ -48,7 +48,7 @@ Example of `~/.mcp-relay/mcp.json`. Secrets are in `~/.mcp-relay/.env`:
 
 ## Not tested
 
-- `relay start` with a real `systemd`, and a real login after a restart of the machine
+- A real login after a restart of the Mac, and a reboot of a real Linux machine. **Closed (2026-12-26):** `relay start` with a real `systemd` works, see [BE-55](../requirements/2026-12-26-0140-backend-relay-linux-boot.md)
 - PhpStorm, GoLand and DataGrip
 - `npm install -g` of the package. The built file was started directly
 - A terminal MCP through the public address. It stayed hidden in the Hub
