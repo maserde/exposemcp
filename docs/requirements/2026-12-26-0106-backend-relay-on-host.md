@@ -3,7 +3,7 @@
 - **Date:** 2026-12-26 01:06 WIB
 - **Scope:** How the Relay and its MCPs run, how the Relay is installed, and what Docker Compose starts, MVP
 - **Supersedes:** BE-06, BE-17, BE-20, BE-32, BE-33, BE-35, BE-36, BE-37, BE-40, BE-48, BE-49, BE-50, BE-51 and BE-52. Parts of BE-01, BE-02, BE-04, BE-05, BE-16, BE-28, BE-34, INF-01, INF-02, INF-03, INF-04 and ENG-06. Each replaced statement has a note in its document
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0140-backend-relay-linux-boot.md](2026-12-26-0140-backend-relay-linux-boot.md) (part of BE-54)
 
 ## Context
 
@@ -40,9 +40,11 @@ The owner decided to remove the isolation and to accept the risks. The last vers
 
 ### BE-54. The Relay is an npm package that starts at login without admin rights
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-55
 
 **Decision:** The Relay is a global npm package with one built JavaScript file. `relay start` starts it now and at every login of the user: with a LaunchAgent on macOS and a `systemd` user service on Linux. It never needs `sudo`.
+
+> **Superseded by BE-55 (2026-12-26):** On Linux, it starts at boot, also without a login. macOS does not change.
 
 **Details, set during implementation:**
 
@@ -59,6 +61,8 @@ The owner decided to remove the isolation and to accept the risks. The last vers
 **Consequences:**
 - The SDK starts each `command` MCP twice for a short time: first to find out its protocol version, then for the real connection. An older MCP that does not answer the first question needs 10 more seconds.
 - A Linux server without a logged-in user needs `loginctl enable-linger` once.
+
+  > **Superseded by BE-55 (2026-12-26):** `relay start` does this itself.
 
 **Risk:**
 - **Low:** if an MCP ignores the end of its input **and** the stop signal, and runs through `npx`, its processes can survive a stop of only this MCP. Stop them by hand.

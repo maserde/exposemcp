@@ -16,8 +16,8 @@ const HELP = `Usage: relay <command>
 
   relay pair <hub address>   Pair with a Hub, or replace a lost key. It asks for the token from "hub relays create" or "hub relays pair".
                              Add --accept-risks to skip the question about the risks
-  relay start                Start the Relay now and at every login. Run it again after an update of the Relay or Node.js
-  relay stop                 Stop the Relay, and do not start it at login
+  relay start                Start the Relay now, and at every login (macOS) or boot (Linux). Run it again after an update of the Relay or Node.js
+  relay stop                 Stop the Relay, and do not start it again by itself
   relay run                  Run the Relay in this terminal
   relay status               Show if the Relay runs, and its Hub
   relay identity rotate      Change the key pair of this Relay. No new pairing is needed
@@ -84,12 +84,12 @@ async function run(): Promise<void> {
     await start();
     return show(
       { service: 'running' },
-      `The Relay runs, and starts at every login.\nMCPs: ${paths.config}\nLogs: ${paths.logs}`,
+      `The Relay runs, and starts again by itself.\nMCPs: ${paths.config}\nLogs: ${paths.logs}`,
     );
   }
   if (command === 'stop') {
     await stopLoginService();
-    return show({ service: 'stopped' }, 'The Relay stopped, and does not start at login.');
+    return show({ service: 'stopped' }, 'The Relay stopped, and does not start again by itself.');
   }
   if (command === 'pair' && argument) {
     await acceptRisks(values['accept-risks']);
