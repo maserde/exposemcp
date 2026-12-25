@@ -1,0 +1,95 @@
+import { unwatchFile, watchFile } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
+import type { Logger } from 'pino';
+import { parseMcpConfig } from './config/parse-mcp-config.ts';
+import { HubConnection } from './hub-connection/hub-connection.ts';
+import { McpRegistry } from './mcp-registry.ts';
+import { readPairing, saveHubKey, type Pairing } from './pairing/pairing.ts';
+
+const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
+
+export interface RelayOptions {
+  pairingFile: string;
+  configFile: string;
+  env: Record<string, string | undefined>;
+  logger: Logger;
+  /** Polling also works for files that Docker shares from the host, where change events can get lost. */
+  pollIntervalMs?: number;
+}
+
+/** Runs the MCPs from `mcp.json` and offers them to the Hub. It follows changes of both files while it runs. */
+export class Relay {
+  readonly #options: RelayOptions;
+  readonly #logger: Logger;
+  readonly #registry: McpRegistry;
+  #pairing: Pairing | null = null;
+  #hub: HubConnection | undefined;
+
+  constructor(options: RelayOptions) {
+    this.#options = options;
+    this.#logger = options.logger;
+    this.#registry = new McpRegistry(options.logger, () => this.#hub?.sendMcps());
+  }
+
+  async start(): Promise<void> {
+    const { configFile, pairingFile, pollIntervalMs = 2000 } = this.#options;
+    await this.#loadConfig();
+    await this.#loadPairing();
+    if (!this.#hub) this.#logger.info({ event: 'waiting_for_pairing' }, 'Waiting for setup. Pair this Relay with "relay pair <hub address>"');
+    watchFile(configFile, { interval: pollIntervalMs }, () => void this.#loadConfig());
+    watchFile(pairingFile, { interval: pollIntervalMs }, () => void this.#loadPairing());
+  }
+
+  async close(): Promise<void> {
+    unwatchFile(this.#options.configFile);
+    unwatchFile(this.#options.pairingFile);
+    this.#hub?.close();
+    await this.#registry.close();
+  }
+
+  /** A broken file never stops MCPs that already run. */
+  async #loadConfig(): Promise<void> {
+    const { configFile, env } = this.#options;
+    try {
+      const { entries, errors } = parseMcpConfig(await readFile(configFile, 'utf8'), env);
+      for (const { name, message } of errors) this.#logger.error({ event: 'mcp_config_invalid', mcp: name }, message);
+      this.#registry.apply(entries);
+      this.#logger.info({ event: 'mcp_config_loaded', mcps: entries.map(({ name }) => name) }, 'Loaded mcp.json');
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        this.#logger.warn({ event: 'mcp_config_missing', configFile }, 'There is no mcp.json. Add it, and the Relay reads it by itself');
+        return;
+      }
+      this.#logger.error({ event: 'mcp_config_failed', configFile, error }, 'Could not read mcp.json. Nothing was changed');
+    }
+  }
+
+  async #loadPairing(): Promise<void> {
+    const { pairingFile, logger } = this.#options;
+    try {
+      const pairing = await readPairing(pairingFile);
+      if (!pairing || (this.#pairing && sameConnection(this.#pairing, pairing))) return;
+      this.#pairing = pairing;
+      this.#hub?.close();
+      const url = new URL(RELAY_CONNECTION_PATH, pairing.hubUrl);
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+      this.#hub = new HubConnection({
+        ...pairing,
+        url: url.href,
+        mcps: () => this.#registry.mcps(),
+        callTool: (call) => this.#registry.callTool(call),
+        onHubKeyChange: (publicKey) => saveHubKey(pairingFile, publicKey),
+        logger,
+      });
+      this.#hub.start();
+    } catch (error) {
+      this.#logger.error({ event: 'pairing_failed', error }, 'Could not read the pairing. Pair this Relay again with "relay pair"');
+    }
+  }
+}
+
+/** The open connection already knows a new Hub key, so only the other values need a new connection. */
+function sameConnection(a: Pairing, b: Pairing): boolean {
+  return isDeepStrictEqual([a.hubUrl, a.relayId, a.keyPair], [b.hubUrl, b.relayId, b.keyPair]);
+}
