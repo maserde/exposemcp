@@ -145,9 +145,16 @@ test('shows changes from outside, and repairs them on request', async (t) => {
 });
 
 test('uses a wildcard of the owner, refuses a wrong token, and cleans up after a Relay', async (t) => {
-  const { connect, setMcp, owner, records, uris, relay, workos } = await setup(t);
+  const { cloudflare, connect, setMcp, owner, records, uris, relay, workos } = await setup(t);
   const wrong = await connect('wrong');
   assert.deepEqual([wrong.status, wrong.body.code], [422, 'integration_test_failed']);
+  for (const [path, permission] of [
+    ['accounts/account_1/cfd_tunnel', /"Account, Cloudflare Tunnel, Edit"/],
+    ['zones/zone_1/dns_records', /"Zone, DNS, Edit"/],
+  ] as const) {
+    cloudflare.failNext = { method: 'GET', path: `/client/v4/${path}`, status: 403 };
+    assert.match((await connect()).body.detail, permission);
+  }
   await connect();
   const wildcard = { object: 'authkit_oauth_resource', default: false, created_at: '', updated_at: '' };
   workos.state.oauthResources.push({ ...wildcard, id: 'wildcard', uri: 'https://mcp-*.example.com/mcp' });

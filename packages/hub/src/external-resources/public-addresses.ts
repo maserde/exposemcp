@@ -71,8 +71,8 @@ export class PublicAddresses {
     try {
       const api = this.#cloudflare(apiToken);
       const zone = await findZone(api, hostname);
-      await api.tunnels(zone.accountId).find('test');
-      await api.dnsRecords(zone, 'test').find(hostname);
+      await needs('Account, Cloudflare Tunnel, Edit', api.tunnels(zone.accountId).find('test'));
+      await needs('Zone, DNS, Edit', api.dnsRecords(zone, 'test').find(hostname));
     } catch (error) {
       this.#options.logger.warn(
         { event: 'integration_test_failed', integration: 'cloudflare', error },
@@ -279,10 +279,24 @@ function toState({ type, name }: Resource, status: PublicAddressState['status'])
   return { type, name, status, error: null };
 }
 
+/** Cloudflare only says "Authentication error" when a permission is missing. */
+async function needs(permission: string, request: Promise<unknown>): Promise<void> {
+  try {
+    await request;
+  } catch (cause) {
+    if ((cause as { status?: unknown }).status !== 403) {
+      throw cause;
+    }
+    throw new Error(`The API token needs the permission "${permission}".`, { cause });
+  }
+}
+
 async function findZone(api: CloudflareApi, hostname: string): Promise<Zone> {
   const zone = await api.findZone(hostname);
   if (!zone) {
-    throw new Error(`The API token has no access to the domain of ${hostname}.`);
+    throw new Error(
+      `The API token cannot see the domain of ${hostname}. It needs the permission "Zone, Zone, Read" for this domain.`,
+    );
   }
   return zone;
 }
