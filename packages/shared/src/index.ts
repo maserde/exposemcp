@@ -1,7 +1,11 @@
 export * from './call-error.ts';
+export * from './close-on-stop.ts';
 export * from './connection/handshake.ts';
 export * from './connection/socket.ts';
 export * from './identity/hub-key-change.ts';
 export * from './identity/key-pair.ts';
 export * from './identity/proof.ts';
+export { createLogger, type LoggerConfig } from './logging/logger.ts';
+export { findLogsByRequestId, type LogEntry } from './logging/reader.ts';
+export * from './private-file.ts';
 export * from './protocol.ts';

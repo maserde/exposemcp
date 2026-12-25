@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto';
 import {
   authenticateSchema, CallError, CLOSE_CODES, createNonce, HANDSHAKE_TIMEOUT_MS, HUB_IDENTITY, MAX_OPEN_CALLS, parseMessage,
   receiveMessage, RELAY_PROTOCOL_VERSION, relayMessageSchema, sendMessage, signProof, startHeartbeat, verifyProof,
-  type HubKeyChange, type KeyPair, type McpSummary, type Progress, type PublicKey, type RelayMessage, type ToolResult,
+  type McpSummary, type Progress, type PublicKey, type RelayMessage, type ToolResult,
 } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
+import type { HubIdentity } from '../identity/hub-identity-store.ts';
 
 export interface RelayCall {
   requestId: string;
@@ -27,11 +28,6 @@ interface RelayConnection {
   socket: WebSocket;
   mcps: McpSummary[];
   openCalls: Map<string, OpenCall>;
-}
-
-export interface HubIdentity {
-  keyPair: KeyPair;
-  keyChanges: HubKeyChange[];
 }
 
 export interface RelayConnectionsOptions {

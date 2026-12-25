@@ -6,7 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { CallError, createKeyPair, MAX_MESSAGE_BYTES, MAX_OPEN_CALLS, signHubKeyChange, type McpSummary, type PublicKey } from '@mcp-platform/shared';
 import pino from 'pino';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { RelayConnections, type HubIdentity, type RelayCall } from '../../../hub/src/relays/relay-connections.ts';
+import type { HubIdentity } from '../../../hub/src/identity/hub-identity-store.ts';
+import { RelayConnections, type RelayCall } from '../../../hub/src/relays/relay-connections.ts';
 import { HubConnection, type ToolCall } from './hub-connection.ts';
 
 const mcps: McpSummary[] = [{ name: 'dummy', status: 'online', protocolVersion: '2026-07-28', tools: [] }];
