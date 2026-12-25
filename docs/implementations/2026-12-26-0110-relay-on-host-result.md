@@ -1,0 +1,54 @@
+# Result: the Relay runs directly on the host
+
+- **Date:** 2026-12-26 01:10 WIB
+- **Status:** Finished. Tested on the owner's Mac (macOS 26, ARM)
+- **Based on:** BE-53, BE-54 and INF-05 in [2026-12-26-0106-backend-relay-on-host.md](../requirements/2026-12-26-0106-backend-relay-on-host.md)
+- **Supersedes:** the results of [phase 4](2026-12-25-2243-phase-4-result.md) and [phase 5](2026-12-26-0043-phase-5-result.md)
+
+The Relay is one program without Docker and without `sudo`. It starts the MCPs from `mcp.json` directly. The Launcher, the network guard, the host runner, the approvals and their images are removed. The old version has the git tag `isolated-mcps`.
+
+## How to use it
+
+| Task | Command |
+|---|---|
+| Start the Hub | `docker compose up -d` |
+| Build and install the Relay during development | `npm run build -w @mcp-platform/relay`, then `npm install -g ./packages/relay` |
+| Pair. It shows the risks and asks for the token | `relay pair https://<hub address>` |
+| Start it now and at every login | `relay start` |
+| Stop it, also at login | `relay stop` |
+| See the state, or the log lines of one request | `relay status`, `relay logs --request <id>` |
+
+Example of `~/.mcp-relay/mcp.json`. Secrets are in `~/.mcp-relay/.env`:
+
+```json
+{
+  "mcpServers": {
+    "webstorm": { "url": "http://127.0.0.1:64344/stream" },
+    "terminal": { "command": "npx", "args": ["-y", "@wonderwhy-er/desktop-commander@0.3.9"] },
+    "time": { "command": "docker", "args": ["run", "-i", "--rm", "mcp/time"] },
+    "example": { "command": "uvx", "args": ["some-mcp"], "env": { "TOKEN": "${MY_TOKEN}" } }
+  }
+}
+```
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Automatic tests | 162 passed |
+| WebStorm, `npx`, `uvx`, `docker run` and two URL MCPs | Online, and tool calls of `npx`, `uvx`, `docker` and a URL worked |
+| The terminal MCP has the normal rights of the user | Home folder, normal file rights and Docker work |
+| Call through the public address | Passed, about 0.3 seconds. The same `requestId` is in both logs |
+| The Relay is killed | macOS starts it again within 3 seconds, and no old MCP process stays |
+| `relay stop` | No process and no login entry stays |
+| An older MCP that never answers the question for its version | Works after 10 seconds. Before the fix it never connected |
+| First download of a package takes longer than 10 seconds | Works |
+| `systemd` file | Accepted by `systemd-analyze verify` in Debian |
+| WebStorm inspection and a search for unused code | Clean, except hints that were accepted before |
+
+## Not tested
+
+- `relay start` with a real `systemd`, and a real login after a restart of the machine
+- PhpStorm, GoLand and DataGrip
+- `npm install -g` of the package. The built file was started directly
+- A terminal MCP through the public address. It stayed hidden in the Hub

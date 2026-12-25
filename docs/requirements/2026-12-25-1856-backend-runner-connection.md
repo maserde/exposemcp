@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:56 WIB
 - **Scope:** How the Relay container and the host runner talk to each other, MVP
 - **Supersedes:** part of BE-01 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-37)
 
 ## Context
 
@@ -13,7 +13,7 @@ The Relay runs in Docker, and the host runner runs on the host with admin rights
 
 ### BE-37. The host runner connects to the Relay on a local port
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** The host runner opens a WebSocket connection to the Relay. The Relay's port is open only on `127.0.0.1` of that machine. The host runner has no open port. The connection uses the same method and code as the Hub to Relay connection: WebSocket (BE-25) and key pairs (BE-26, BE-27).
 

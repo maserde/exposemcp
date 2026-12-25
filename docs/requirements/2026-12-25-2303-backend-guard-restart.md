@@ -3,13 +3,13 @@
 - **Date:** 2026-12-25 23:03 WIB
 - **Scope:** What happens when the network guard of an MCP container stops, MVP
 - **Supersedes:** part of BE-40 in [2026-12-25-1910-backend-container-network.md](2026-12-25-1910-backend-container-network.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-48)
 
 ## Decisions
 
 ### BE-48. The Launcher removes both containers, and the Relay asks for a new start
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** When a guard stops, the Launcher removes the guard and its MCP container. The Relay then asks the Launcher to start the MCP again.
 

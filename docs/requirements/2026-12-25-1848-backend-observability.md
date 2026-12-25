@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:48 WIB
 - **Scope:** Errors, connection logs and end-to-end feature logs of the whole platform, MVP
 - **Supersedes:** part of BE-23 in [2026-12-25-1820-backend-logging.md](2026-12-25-1820-backend-logging.md). Extends the error shape of ENG-04 in [2026-12-25-1840-engineering-consistency.md](2026-12-25-1840-engineering-consistency.md)
-- **Superseded by:** [2026-12-25-1947-backend-log-delivery-and-cli.md](2026-12-25-1947-backend-log-delivery-and-cli.md) (part of BE-34), [2026-12-25-2104-backend-relay-logs.md](2026-12-25-2104-backend-relay-logs.md) (part of BE-34); part of BE-34 by BE-52 in [2026-12-26-0044-backend-local-service-logs.md](2026-12-26-0044-backend-local-service-logs.md)
+- **Superseded by:** [2026-12-25-1947-backend-log-delivery-and-cli.md](2026-12-25-1947-backend-log-delivery-and-cli.md) (part of BE-34), [2026-12-25-2104-backend-relay-logs.md](2026-12-25-2104-backend-relay-logs.md) (part of BE-34); part of BE-34 by BE-52 in [2026-12-26-0044-backend-local-service-logs.md](2026-12-26-0044-backend-local-service-logs.md), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (part of BE-34)
 
 ## Context
 
@@ -15,7 +15,7 @@ BE-22 covers the audit log: which client called which tool. The owner also needs
 
 ### BE-34. All platform logs go to the configured Loki
 
-**Status:** Accepted, partly superseded by BE-42, BE-45 and BE-52
+**Status:** Accepted, partly superseded by BE-42, BE-45, BE-52 and BE-53
 
 **Decision:** Platform errors, connection logs and end-to-end feature logs exist for every part of the platform, and go to the same Loki as the audit log (BE-23). Without Loki, they go to daily files.
 
@@ -35,11 +35,15 @@ BE-22 covers the audit log: which client called which tool. The owner also needs
 
   > **Superseded by BE-52 (2026-12-26):** The Launcher and the host runner do not get the `requestId`, because they do not see single calls.
 
+  > **Superseded by BE-53 (2026-12-26):** The Launcher and the host runner do not exist. The `requestId` is in the logs of the Hub and the Relay.
+
 - **Path to Loki:** the Relay sends its logs to the Hub over the WebSocket connection. The Launcher and host runner send theirs to the Relay. Only the Hub has Loki credentials.
 
   > **Superseded by BE-45 (2026-12-25):** The Relay does not send logs to the Hub. The Launcher and host runner still send theirs to the Relay.
 
   > **Superseded by BE-52 (2026-12-26):** The Launcher and the host runner keep their own files. They send only the reason of a failure to the Relay.
+
+  > **Superseded by BE-53 (2026-12-26):** There are only the logs of the Hub and the Relay.
 
 - **When the Hub is not reachable:** the Relay keeps its logs in local daily files and sends them after it reconnects.
 
@@ -54,6 +58,8 @@ BE-22 covers the audit log: which client called which tool. The owner also needs
 - **MCP output (`stderr`)** stays in local files on the Relay, because it can contain secrets. The log sent to Loki only says that an MCP failed, and its exit code.
 
   > **Superseded by BE-45 (2026-12-25):** The exit code is only in the log of the Relay. The Hub logs that an MCP is offline or that a call failed.
+
+  > **Superseded by BE-53 (2026-12-26):** The SDK does not report the exit code. The log of the Relay contains the last lines of the MCP output instead.
 
 - **Logging never breaks a feature:** if Loki is slow or down, calls continue.
 - **Library:** `pino`, which Fastify already uses, with an existing Loki transport (ENG-02).

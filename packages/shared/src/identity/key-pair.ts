@@ -1,4 +1,4 @@
-import { calculateJwkThumbprint, exportJWK, generateKeyPair, type JWK } from 'jose';
+import { exportJWK, generateKeyPair, type JWK } from 'jose';
 import { z } from 'zod';
 
 export const publicKeySchema = z.strictObject({
@@ -20,11 +20,6 @@ export async function createKeyPair(): Promise<KeyPair> {
     publicKey: pickKey(await exportJWK(publicKey)),
     privateKey: pickKey(await exportJWK(privateKey)),
   });
-}
-
-/** A short, public name of a key. Two keys never have the same one. */
-export function keyThumbprint(publicKey: PublicKey): Promise<string> {
-  return calculateJwkThumbprint(publicKey, 'sha256');
 }
 
 function pickKey({ kty, crv, x, d }: JWK) {

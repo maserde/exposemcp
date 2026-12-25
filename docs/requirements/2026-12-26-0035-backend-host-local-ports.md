@@ -3,7 +3,7 @@
 - **Date:** 2026-12-26 00:35 WIB
 - **Scope:** Which programs on the same machine a host MCP can connect to, MVP
 - **Supersedes:** none. Extends BE-20 in [2026-12-25-1817-backend-host-user.md](2026-12-25-1817-backend-host-user.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-51)
 
 ## Context
 
@@ -13,7 +13,7 @@ The separate user (BE-20) limits files, but not network connections. Tested on t
 
 ### BE-51. The separate user cannot connect to local ports, except approved ones
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** The host runner blocks new connections from the separate user to this machine with the firewall of the system: `pf` on macOS and `iptables` on Linux. `relay-host approve <mcp> --allow-port <port>` opens one port after a warning.
 

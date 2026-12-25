@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:40 WIB
 - **Scope:** Names in all code and docs, and request and response shapes of the Hub API
 - **Supersedes:** none. Extends ENG-01 in [2026-12-25-1837-engineering-principles.md](2026-12-25-1837-engineering-principles.md) and BE-30 in [2026-12-25-1838-backend-rest-api.md](2026-12-25-1838-backend-rest-api.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (three terms of the glossary)
 
 ## Decisions
 
@@ -46,6 +46,8 @@ Use these terms. Add a term here when a new concept appears.
 | **Expose / hide** | Make an MCP public, or private again | publish, enable |
 | **Approve** | Allow a host MCP or a new client | accept, confirm |
 | **Pair / unpair** | Connect a Relay to the Hub, or remove it | register, link |
+
+> **Superseded by BE-53 (2026-12-26):** The terms Launcher and host runner are gone, and "Approve" is only used for a new client.
 
 ## Base shapes (Accepted 2026-12-25)
 

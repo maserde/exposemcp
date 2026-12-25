@@ -3,13 +3,13 @@
 - **Date:** 2026-12-25 18:55 WIB
 - **Scope:** Image and package cache of container MCPs that use `npx` or `uvx`, MVP
 - **Supersedes:** none. Extends BE-05 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md) and BE-32 in [2026-12-25-1842-backend-launcher.md](2026-12-25-1842-backend-launcher.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-36)
 
 ## Decisions
 
 ### BE-36. One common image, and a separate package cache for each MCP
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** MCPs that use `npx` or `uvx` run from one common image that the project publishes. It contains Node.js, Python and `uv`. Each MCP has its own package cache on a Docker volume.
 

@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:53 WIB
 - **Scope:** How `mcp.json` describes an MCP that is published as a container image, MVP
 - **Supersedes:** none. Extends BE-04 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md) and BE-32 in [2026-12-25-1842-backend-launcher.md](2026-12-25-1842-backend-launcher.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-35)
 
 ## Context
 
@@ -13,7 +13,7 @@ Many published examples start an MCP with `"command": "docker"` and `docker run`
 
 ### BE-35. Container images use an `image` field, and `docker` commands are refused
 
-**Status:** Accepted
+**Status:** Superseded by BE-53
 
 **Decision:** An MCP from a container image is described with our own `image` field:
 

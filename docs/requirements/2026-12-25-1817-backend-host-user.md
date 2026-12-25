@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:17 WIB
 - **Scope:** Which OS user the host runner uses to start host processes, MVP
 - **Supersedes:** none. Extends BE-06 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md) and BE-17 in [2026-12-25-1809-backend-cli.md](2026-12-25-1809-backend-cli.md)
-- **Superseded by:** [2026-12-25-2323-backend-host-folder-sharing.md](2026-12-25-2323-backend-host-folder-sharing.md) (part of BE-20)
+- **Superseded by:** [2026-12-25-2323-backend-host-folder-sharing.md](2026-12-25-2323-backend-host-folder-sharing.md) (part of BE-20), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-20)
 
 ## Context
 
@@ -13,7 +13,7 @@ A terminal MCP that runs as the owner's OS user can do everything the owner can.
 
 ### BE-20. The OS user is chosen at approval, and the default is a separate user
 
-**Status:** Accepted, partly superseded by BE-49
+**Status:** Superseded by BE-53
 
 **Decision:** The host runner starts host processes as a separate OS user without Docker access, unless the owner chooses otherwise during approval.
 

@@ -87,6 +87,8 @@ This plan says in which order we build. The decisions say what we build. If they
 
 ## Phase 4: container MCPs
 
+> **Superseded by BE-53 (2026-12-26):** The result of this phase was removed, because the Relay runs MCPs directly. See [2026-12-26-0106-backend-relay-on-host.md](../requirements/2026-12-26-0106-backend-relay-on-host.md).
+
 **Status:** Finished (2026-12-25). See [the result](2026-12-25-2243-phase-4-result.md).
 
 **Result:** Grafana and Hoppscotch run in isolated containers.
@@ -106,6 +108,8 @@ This plan says in which order we build. The decisions say what we build. If they
 - Grafana works with one approved exception.
 
 ## Phase 5: host MCPs
+
+> **Superseded by BE-53 (2026-12-26):** The result of this phase was removed, because the Relay runs MCPs directly. See [2026-12-26-0106-backend-relay-on-host.md](../requirements/2026-12-26-0106-backend-relay-on-host.md).
 
 **Status:** Finished (2026-12-26). See [the result](2026-12-26-0043-phase-5-result.md).
 
@@ -135,6 +139,8 @@ This plan says in which order we build. The decisions say what we build. If they
 | 6.2 | Publish the images and the npm package | INF-02, BE-33 |
 | 6.3 | Move MCPs and clients one at a time | INF-04 |
 
+> **Superseded by INF-05 and BE-54 (2026-12-26):** 6.2 publishes one image, `hub`, and the npm package of the Relay.
+
 **Needs the owner's decision:** public or private source repository, the npm package name, and the first publication.
 
 **Done when:**
@@ -150,6 +156,8 @@ This plan says in which order we build. The decisions say what we build. If they
 | **Closed in phase 2.** How old a log line can be before Loki rejects it: 7 days, and about 1 hour behind the newest line of its stream | 2 |
 | Linux: guard, host runner, and containers that need the host's `127.0.0.1` | 5 |
 
+> **Superseded by BE-53 (2026-12-26):** On Linux, test `relay start` with a real `systemd`.
+
 ## Confirmed with this plan
 
 Recorded as ENG-06 and ENG-07 in [2026-12-25-1917-engineering-repository.md](../requirements/2026-12-25-1917-engineering-repository.md).
@@ -158,3 +166,5 @@ Recorded as ENG-06 and ENG-07 in [2026-12-25-1917-engineering-repository.md](../
 |---|---|---|
 | 1 | One repository with npm workspaces, in `app/`: `packages/` for `hub`, `relay`, `launcher`, `host-runner` and `shared` | The parts share the connection code and types, and npm is already used |
 | 2 | The test runner built into Node.js (`node:test`) | No extra dependency (ENG-02) |
+
+> **Superseded by BE-53 (2026-12-26):** The packages in row 1 are now `hub`, `relay`, `shared` and `dummy-mcp`.

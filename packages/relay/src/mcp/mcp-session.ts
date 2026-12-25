@@ -16,12 +16,15 @@ import {
   SseError,
   type Tool as ToolDefinition,
 } from '@modelcontextprotocol/client';
-import { createTransport, type McpSessionEntry } from './create-transport.ts';
+import type { McpEntry } from '../config/parse-mcp-config.ts';
+import { createTransport } from './create-transport.ts';
 import { HealthCheck } from './health-check.ts';
 import { connectionClosed, isConnectionError } from './mcp-errors.ts';
 
 const URL_CONNECT_TIMEOUT_MS = 30_000;
 const STDIO_CONNECT_TIMEOUT_MS = 5 * 60_000;
+/** Some older MCPs never answer the question for their version. The SDK then uses the older protocol. */
+const STDIO_PROBE_TIMEOUT_MS = 10_000;
 const TOOL_TIMEOUT_MS = 2 * 60 * 60 * 1_000;
 
 export interface ToolCallOptions {
@@ -40,10 +43,7 @@ export interface McpSessionOptions {
 export class McpSession {
   readonly #options: McpSessionOptions;
   readonly #end = new AbortController();
-  readonly #client = new Client(
-    { name: 'relay', version: '0.1.0' },
-    { versionNegotiation: { mode: 'auto' }, inputRequired: { autoFulfill: false }, logger: {} },
-  );
+  readonly #client: Client;
   readonly #http: ReturnType<typeof createTransport>['http'];
   readonly #transport: ReturnType<typeof createTransport>['transport'];
   readonly #health: HealthCheck;
@@ -55,10 +55,18 @@ export class McpSession {
   #refreshNeeded = false;
   #refreshing: Promise<void> | undefined;
 
-  constructor(entry: McpSessionEntry, options: McpSessionOptions) {
+  constructor(entry: McpEntry, options: McpSessionOptions) {
     this.#options = options;
     const { http, transport } = createTransport(entry, this.#end.signal, (line) => options.onLog?.(line));
     this.#http = http;
+    this.#client = new Client(
+      { name: 'relay', version: '0.1.0' },
+      {
+        versionNegotiation: { mode: 'auto', ...(!http && { probe: { timeoutMs: STDIO_PROBE_TIMEOUT_MS } }) },
+        inputRequired: { autoFulfill: false },
+        logger: {},
+      },
+    );
     this.#transport = transport;
     this.#request = { signal: this.#end.signal, timeout: http ? URL_CONNECT_TIMEOUT_MS : STDIO_CONNECT_TIMEOUT_MS };
     this.#health = new HealthCheck({
@@ -70,17 +78,16 @@ export class McpSession {
       this.#refreshNeeded = true;
       this.#refreshTools();
     });
-    if (http) {
-      this.#client.onclose = () => this.end(connectionClosed('MCP transport closed.'));
-      this.#client.onerror = (error) => {
-        if (error instanceof SseError) {
-          this.end(error);
-        }
-      };
-    } else {
-      // The SDK forwards pre-set callbacks even during the version probe.
-      transport.onerror = (error) => this.end(error);
-    }
+    this.#client.onclose = () =>
+      this.end(connectionClosed(http ? 'MCP transport closed.' : 'The MCP process stopped.'));
+    this.#client.onerror = (error) => {
+      if (error instanceof SseError) {
+        this.end(error);
+      } else if (!http) {
+        // For example a line on stdout that is not a valid message. The connection still works.
+        options.onLog?.(error.message);
+      }
+    };
   }
 
   get protocolVersion(): string | null {

@@ -1,77 +1,9 @@
-import { mcpNameSchema } from '@mcp-platform/shared';
 import { z } from 'zod';
-import { dockerEntryMessage } from './docker-entry.ts';
 
+/** The Hub uses the same rule, because the name can become part of a hostname. */
+const mcpNameSchema = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
-type PackageCommand = 'npx' | 'uvx';
-const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i;
-const semver =
-  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([\da-z-]+(?:\.[\da-z-]+)*))?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?$/i;
-const uvVersion =
-  /^\d+(?:\.\d+)+(?:[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*)?(?:-\d+|[-_.]?(?:post|rev|r)[-_.]?\d*)?(?:[-_.]?dev[-_.]?\d*)?(?:\+[\da-z]+(?:[-_.][\da-z]+)*)?$/i;
-
-/** Find the first package argument or package-selecting option. */
-function packageSpec(command: PackageCommand, args: string[]): string | undefined {
-  const option = command === 'npx' ? '--package' : '--from';
-  for (const [index, arg] of args.entries()) {
-    if (arg === '--' || arg === option || (command === 'npx' && arg === '-p')) {
-      const value = args[index + 1];
-      return value && !value.startsWith('-') ? value : undefined;
-    }
-    if (arg.startsWith(`${option}=`)) {
-      return arg.slice(option.length + 1) || undefined;
-    }
-    if (arg && !arg.startsWith('-')) {
-      return arg;
-    }
-  }
-  return undefined;
-}
-
-/** Split the version selector without mistaking the leading @ of a scope for a version. */
-function splitPackage(spec: string): { name: string; selector: string } {
-  const versionStart = spec.slice(1).search(/[@=<>!~]/) + 1;
-  if (versionStart === 0) {
-    return { name: spec, selector: '' };
-  }
-  return { name: spec.slice(0, versionStart), selector: spec.slice(versionStart) };
-}
-
-/** Check an exact version, not a dist tag or a range. */
-export function isPinned(command: PackageCommand, args: string[]): boolean {
-  const spec = packageSpec(command, args);
-  if (!spec) {
-    return false;
-  }
-  const { name, selector } = splitPackage(spec);
-  if (!packageName.test(name)) {
-    return false;
-  }
-  if (command === 'uvx' && selector.startsWith('==')) {
-    return uvVersion.test(selector.slice(2));
-  }
-  if (!selector.startsWith('@')) {
-    return false;
-  }
-  const version = selector.slice(1);
-  if (command === 'uvx') {
-    return uvVersion.test(version);
-  }
-  const match = semver.exec(version);
-  return match !== null && !(match[1]?.split('.').some((part) => /^0\d+$/.test(part)) ?? false);
-}
-const entryTypeSchema = z
-  .object({
-    url: z.unknown().optional(),
-    command: z.unknown().optional(),
-    image: z.unknown().optional(),
-  })
-  .refine(({ url, command, image }) => [url, command, image].filter((value) => value !== undefined).length === 1);
 const stringMap = z.record(z.string(), z.string());
-const processOptions = {
-  args: z.array(z.string()).optional(),
-  env: stringMap.optional(),
-};
 const urlEntrySchema = z.strictObject({
   url: z.string().min(1),
   type: z.enum(['http', 'sse']).default('http'),
@@ -80,23 +12,16 @@ const urlEntrySchema = z.strictObject({
 const httpUrlSchema = z.url({ protocol: /^https?$/ });
 const commandEntrySchema = z.strictObject({
   command: z.string().min(1),
-  runtime: z.enum(['container', 'host']).default('container'),
-  ...processOptions,
-});
-const imageEntrySchema = z.strictObject({
-  image: z.string().min(1),
-  ...processOptions,
+  args: z.array(z.string()).optional(),
+  env: stringMap.optional(),
 });
 
 export type McpUrlEntry = { name: string } & z.output<typeof urlEntrySchema>;
-export type McpEntry =
-  | McpUrlEntry
-  | ({ name: string } & z.output<typeof commandEntrySchema>)
-  | ({ name: string } & z.output<typeof imageEntrySchema>);
+export type McpCommandEntry = { name: string } & z.output<typeof commandEntrySchema>;
+export type McpEntry = McpUrlEntry | McpCommandEntry;
 export interface McpConfig {
   entries: McpEntry[];
   errors: { name: string; message: string }[];
-  warnings: { name: string; message: string }[];
 }
 
 type Environment = Record<string, string | undefined>;
@@ -117,19 +42,20 @@ function resolveMap(values: Record<string, string>, resolve: (value: string) => 
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, resolve(value)]));
 }
 
-/** Validate one entry, then expand its values and collect any package warning. */
-function parseEntry(name: string, value: unknown, env: Environment, warnings: McpConfig['warnings']): McpEntry {
+/** Validate one entry, then expand its values. */
+function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   if (!mcpNameSchema.safeParse(name).success) {
     throw new Error(
       'MCP name must be 1 to 40 lowercase letters, digits or hyphens, and start and end with a letter or digit.',
     );
   }
-  const kind = entryTypeSchema.safeParse(value);
-  if (!kind.success) {
-    throw new Error('An MCP entry must be an object with exactly one of url, command or image.');
+  const isUrl = typeof value === 'object' && value !== null && 'url' in value;
+  const isCommand = typeof value === 'object' && value !== null && 'command' in value;
+  if (isUrl === isCommand) {
+    throw new Error('An MCP entry must be an object with exactly one of url or command.');
   }
   const resolve = (text: string) => resolveValue(text, env, name);
-  if (kind.data.url !== undefined) {
+  if (isUrl) {
     const parsed = urlEntrySchema.safeParse(value);
     if (!parsed.success) {
       throw new Error('A URL entry accepts only url (string), type (http or sse) and headers (string values).');
@@ -148,38 +74,17 @@ function parseEntry(name: string, value: unknown, env: Environment, warnings: Mc
     }
     return { name, url, type: parsed.data.type, ...(headers && { headers }) };
   }
-  const command = kind.data.command !== undefined;
-  const parsed = command ? commandEntrySchema.safeParse(value) : imageEntrySchema.safeParse(value);
+  const parsed = commandEntrySchema.safeParse(value);
   if (!parsed.success) {
-    throw new Error(
-      command
-        ? 'A command entry requires a command string; optional fields are args (strings), env (string values) and runtime (container or host).'
-        : 'An image entry requires an image string; optional fields are args (strings) and env (string values).',
-    );
+    throw new Error('A command entry accepts only command (string), args (strings) and env (string values).');
   }
-  const entry = parsed.data;
-  if ('command' in entry && entry.command === 'docker') {
-    throw new Error(dockerEntryMessage(entry.args, entry.env));
-  }
-  const args = entry.args?.map(resolve);
-  const resolvedEnv = entry.env && resolveMap(entry.env, resolve);
-  if ('command' in entry && entry.runtime === 'container' && (entry.command === 'npx' || entry.command === 'uvx')) {
-    const warning = packageWarning(entry.command, args ?? [], entry.args ?? []);
-    if (warning) {
-      warnings.push({ name, message: warning });
-    }
-  }
-  return { name, ...entry, ...(args && { args }), ...(resolvedEnv && { env: resolvedEnv }) };
-}
-
-/** Use the resolved spec to check pinning, but never show an interpolated value. */
-function packageWarning(command: PackageCommand, args: string[], configuredArgs: string[]): string | undefined {
-  if (!packageSpec(command, args) || isPinned(command, args)) {
-    return undefined;
-  }
-  const { name } = splitPackage(packageSpec(command, configuredArgs) ?? '');
-  const label = packageName.test(name) ? name : '<package>';
-  return `"${label}" has no fixed version, so it can change at any start. Add one, such as ${label}@1.2.3.`;
+  const { command, args, env: values } = parsed.data;
+  return {
+    name,
+    command,
+    ...(args && { args: args.map(resolve) }),
+    ...(values && { env: resolveMap(values, resolve) }),
+  };
 }
 
 /** Parse a complete config and collect entry failures without losing valid MCPs. */
@@ -194,10 +99,10 @@ export function parseMcpConfig(text: string, env: Environment): McpConfig {
   if (!config.success) {
     throw new Error('mcpServers must be an object.');
   }
-  const result: McpConfig = { entries: [], errors: [], warnings: [] };
+  const result: McpConfig = { entries: [], errors: [] };
   for (const [name, entry] of Object.entries(config.data.mcpServers)) {
     try {
-      result.entries.push(parseEntry(name, entry, env, result.warnings));
+      result.entries.push(parseEntry(name, entry, env));
     } catch (error) {
       if (!(error instanceof Error)) {
         throw error;

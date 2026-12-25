@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:45 WIB
 - **Scope:** How the host runner is built, published and installed, MVP
 - **Supersedes:** none. Extends BE-06 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md) and BE-20 in [2026-12-25-1817-backend-host-user.md](2026-12-25-1817-backend-host-user.md)
-- **Superseded by:** part of BE-33 by BE-50 in [2026-12-25-2359-backend-host-runner-build.md](2026-12-25-2359-backend-host-runner-build.md)
+- **Superseded by:** part of BE-33 by BE-50 in [2026-12-25-2359-backend-host-runner-build.md](2026-12-25-2359-backend-host-runner-build.md), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (BE-33)
 
 ## Context
 
@@ -15,7 +15,7 @@ When Node.js is installed with nvm, the Node.js program and the global npm packa
 
 ### BE-33. The host runner is published as a global npm package
 
-**Status:** Accepted, partly superseded by BE-50
+**Status:** Superseded by BE-54
 
 **Decision:** The host runner is written in TypeScript and installed as a global npm package.
 
