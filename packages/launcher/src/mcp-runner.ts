@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
-import { type Launch, MAX_MESSAGE_BYTES } from '@mcp-platform/shared';
+import { type Launch, MAX_MESSAGE_BYTES, splitLines } from '@mcp-platform/shared';
 import type Docker from 'dockerode';
 import type { Container } from 'dockerode';
 import type { Logger } from 'pino';
 import { cacheVolume, guardSettings, INSTANCE_LABEL, MCP_LABEL, mcpSettings } from './container-settings.ts';
-import { splitLines } from './line-splitter.ts';
 
 const GUARD_TIMEOUT_MS = 20_000;
 /** Room for the JSON around a line, so that a message with it is never too large. */

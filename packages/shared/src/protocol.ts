@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 /** Raise this when a change breaks an older Hub or Relay (INF-03). */
 export const RELAY_PROTOCOL_VERSION = 1;
+/** The same for the connection between a Relay and its host runner. */
+export const RUNNER_PROTOCOL_VERSION = 1;
 
 /** Cloudflare closes a connection that is silent for 125 seconds (BE-25). */
 export const HEARTBEAT_INTERVAL_MS = 25_000;

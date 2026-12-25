@@ -7,12 +7,13 @@ const ALGORITHM = 'EdDSA';
 const CLOCK_TOLERANCE_SECONDS = 300;
 
 export const HUB_IDENTITY = 'hub';
+export const RELAY_IDENTITY = 'relay';
 
 export interface ProofSubject {
   issuer: string;
   audience: string;
   /** Prevents that a proof for one action is accepted for another one (BE-26). */
-  purpose: 'relay_connect' | 'hub_connect' | 'change_key';
+  purpose: 'relay_connect' | 'hub_connect' | 'change_key' | 'runner_connect' | 'relay_accept';
   /** Everything else that the proof is about, such as the random values of both sides. */
   [claim: string]: string;
 }

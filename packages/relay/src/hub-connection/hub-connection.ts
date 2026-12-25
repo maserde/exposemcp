@@ -1,33 +1,22 @@
 import {
-  authenticatedSchema,
+  authenticateToServer,
   CallError,
-  challengeSchema,
-  createNonce,
   followHubKeyChanges,
-  HANDSHAKE_TIMEOUT_MS,
-  HUB_IDENTITY,
+  HUB_LINK,
   type HubMessage,
   hubMessageSchema,
   type KeyPair,
-  MAX_MESSAGE_BYTES,
   type McpSummary,
+  PersistentConnection,
   type Progress,
   type PublicKey,
   parseMessage,
-  RELAY_PROTOCOL_VERSION,
   type RelayMessage,
-  receiveMessage,
   sendMessage,
-  signProof,
-  startHeartbeat,
   type ToolResult,
-  verifyProof,
 } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
-import { WebSocket } from 'ws';
-
-const FIRST_RETRY_MS = 500;
-const MAX_RETRY_MS = 30_000;
+import type { WebSocket } from 'ws';
 
 export interface ToolCall {
   requestId: string;
@@ -56,106 +45,46 @@ export interface HubConnectionOptions {
 export class HubConnection {
   readonly #options: HubConnectionOptions;
   readonly #logger: Logger;
-  readonly #stop = new AbortController();
-  #socket: WebSocket | undefined;
-  #ready = false;
+  readonly #connection: PersistentConnection;
   #hubPublicKey: PublicKey;
-  #retryMs = FIRST_RETRY_MS;
 
   constructor(options: HubConnectionOptions) {
+    const { url, relayId, hubPublicKey, heartbeatIntervalMs } = options;
     this.#options = options;
-    this.#hubPublicKey = options.hubPublicKey;
-    this.#logger = options.logger.child({ relayId: options.relayId });
+    this.#hubPublicKey = hubPublicKey;
+    this.#logger = options.logger.child({ relayId });
+    this.#connection = new PersistentConnection({
+      url,
+      peer: 'hub',
+      authenticate: (socket) => this.#authenticate(socket),
+      onReady: () => this.sendMcps(),
+      logger: this.#logger,
+      heartbeatIntervalMs,
+    });
   }
 
   start(): void {
-    if (this.#stop.signal.aborted) {
-      return;
-    }
-    const socket = new WebSocket(this.#options.url, {
-      maxPayload: MAX_MESSAGE_BYTES,
-      handshakeTimeout: HANDSHAKE_TIMEOUT_MS,
-    });
-    this.#socket = socket;
-    startHeartbeat(socket, this.#options.heartbeatIntervalMs);
-    socket.on('error', (error) =>
-      this.#logger.warn({ event: 'hub_connection_error', error }, 'The Hub connection had an error'),
-    );
-    socket.once('close', (closeCode, reason) => {
-      this.#ready = false;
-      if (this.#stop.signal.aborted) {
-        return;
-      }
-      const delayMs = Math.round(this.#retryMs * (0.5 + Math.random() / 2));
-      this.#retryMs = Math.min(this.#retryMs * 2, MAX_RETRY_MS);
-      this.#logger.warn(
-        { event: 'hub_disconnected', closeCode, reason: reason.toString(), delayMs },
-        'The Hub connection closed. Trying again',
-      );
-      const timer = setTimeout(() => this.start(), delayMs);
-      this.#stop.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-    });
-    let reached = false;
-    socket.once('open', () => {
-      reached = true;
-    });
-    this.#authenticate(socket).catch((error: unknown) => {
-      // Without a connection, the real reason is already in `hub_connection_error`.
-      if (reached) {
-        this.#logger.error({ event: 'hub_authentication_failed', error }, 'Could not connect to the Hub safely');
-      }
-      socket.terminate();
-    });
+    this.#connection.start();
   }
 
   /** Sends the current MCP list. Call this when an MCP or its tools changed. */
   sendMcps(): void {
-    if (this.#ready && this.#socket) {
-      this.#send(this.#socket, { type: 'mcps', mcps: this.#options.mcps() });
+    const { socket } = this.#connection;
+    if (socket) {
+      this.#send(socket, { type: 'mcps', mcps: this.#options.mcps() });
     }
   }
 
   close(): void {
-    this.#stop.abort();
-    this.#socket?.terminate();
+    this.#connection.close();
   }
 
   async #authenticate(socket: WebSocket): Promise<void> {
     const { relayId, keyPair, onHubKeyChange } = this.#options;
-    const { protocolVersion, nonce: hubNonce } = await receiveMessage(
-      socket,
-      challengeSchema,
-      HANDSHAKE_TIMEOUT_MS * 2,
-    );
-    if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
-      throw new Error(
-        `The Hub uses protocol version ${protocolVersion}. This Relay needs version ${RELAY_PROTOCOL_VERSION}.`,
-      );
-    }
-    const relayNonce = createNonce();
-    const proof = await signProof(keyPair, {
-      issuer: relayId,
-      audience: HUB_IDENTITY,
-      purpose: 'relay_connect',
-      hubNonce,
-      relayNonce,
-    });
-    const answer = receiveMessage(socket, authenticatedSchema, HANDSHAKE_TIMEOUT_MS);
-    sendMessage(socket, {
-      type: 'authenticate',
-      protocolVersion: RELAY_PROTOCOL_VERSION,
-      relayId,
-      nonce: relayNonce,
-      proof,
-    });
-    const { proof: hubProof, keyChanges } = await answer;
-    const hubPublicKey = await followHubKeyChanges(this.#hubPublicKey, keyChanges);
-    await verifyProof(hubProof, hubPublicKey, {
-      issuer: HUB_IDENTITY,
-      audience: relayId,
-      purpose: 'hub_connect',
-      hubNonce,
-      relayNonce,
+    const hubPublicKey = await authenticateToServer(socket, HUB_LINK, {
+      id: relayId,
+      keyPair,
+      serverKey: (keyChanges) => followHubKeyChanges(this.#hubPublicKey, keyChanges),
     });
     if (hubPublicKey.x !== this.#hubPublicKey.x) {
       await onHubKeyChange(hubPublicKey);
@@ -163,10 +92,6 @@ export class HubConnection {
       this.#logger.info({ event: 'hub_key_changed' }, 'The Hub has a new key, signed with the old one');
     }
     this.#listen(socket);
-    this.#ready = true;
-    this.#retryMs = FIRST_RETRY_MS;
-    this.sendMcps();
-    this.#logger.info({ event: 'hub_connected' }, 'Connected to the Hub');
   }
 
   #listen(socket: WebSocket): void {
