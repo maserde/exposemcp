@@ -9,6 +9,7 @@ export const OPTIONS = {
   mcp: { type: 'string', multiple: true },
   tool: { type: 'string', multiple: true },
   'future-tools': { type: 'boolean' },
+  'remember-app': { type: 'boolean' },
   days: { type: 'string' },
   hostname: { type: 'string' },
   email: { type: 'string' },

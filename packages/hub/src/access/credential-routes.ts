@@ -19,6 +19,7 @@ const credentialSchema = z.object({
   clientId: z.string().nullable(),
   redirectUris: z.array(z.string()),
   requestedMcpId: z.string().nullable(),
+  rememberApp: z.boolean(),
   access: z.array(z.object({ mcpId: z.string(), includeFutureTools: z.boolean(), toolIds: z.array(z.string()) })),
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -81,7 +82,16 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       schema: {
         tags,
         params,
-        body: z.strictObject({ name, status: z.enum(['active', 'revoked']), access: accessInput }).partial(),
+        body: z
+          .strictObject({
+            name,
+            status: z.enum(['active', 'revoked']),
+            rememberApp: z
+              .boolean()
+              .describe('Only for client apps. New registrations of the same app get this access.'),
+            access: accessInput,
+          })
+          .partial(),
         response: { 200: credentialSchema },
       },
     },

@@ -117,14 +117,15 @@ export const credentialCommands: Record<string, Command> = {
     },
   },
   'clients approve': {
-    usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')}`,
-    help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for',
+    usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')} [--remember-app]`,
+    help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
     run: async (input) => {
       const grants = await input.api.list<Credential>('/api/v1/oauth-grants');
       const grant = findOne(grants, 'client', input.args[0]);
       const access = await readAccess(input, grant.requestedMcpId);
       const data = await input.api.call<Credential>('PATCH', `/api/v1/oauth-grants/${grant.id}`, {
         status: 'active',
+        rememberApp: input.options['remember-app'] ?? false,
         access,
       });
       return { data, text: `Approved "${grant.name}" for ${grant.userEmail}.` };

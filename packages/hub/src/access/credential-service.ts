@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import { HttpProblem } from '../http/problem.ts';
 import { createApiKey, hashApiKey } from './api-key.ts';
+import { canRemember } from './client-app.ts';
 import type {
   Credential,
   CredentialChange,
@@ -77,6 +78,9 @@ export class CredentialService {
     // A revoked API key may have leaked, so it can never become active again.
     if (type === 'api_key' && current.status === 'revoked' && change.status === 'active') {
       throw new HttpProblem(409, 'api_key_revoked', 'A revoked API key cannot be used again. Create a new one.');
+    }
+    if (change.rememberApp && !canRemember(current.redirectUris)) {
+      throw invalid('rememberApp', 'Works only for apps whose redirect addresses are all public https:// addresses.');
     }
     const updated = await this.#options.credentials.update(id, {
       ...change,

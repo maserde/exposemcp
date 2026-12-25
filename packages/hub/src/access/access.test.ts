@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+import { canRemember } from './client-app.ts';
 
 const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
 const names = (response: { body: { result: { tools: { name: string }[] } } }) =>
@@ -126,6 +127,56 @@ test('an OAuth client must be approved, and its token works for one MCP only', a
   assert.equal((await mcp(db.hostname, await workos.mcpToken(db.hostname), 'tools/list')).status, 200);
   await owner('PATCH', `/api/v1/oauth-grants/${grant.id}`, { body: { status: 'revoked' } });
   assert.equal((await mcp(files.hostname, token, 'tools/list')).body.code, 'access_denied');
+});
+
+test('a remembered app keeps its access when it registers again, and other apps do not get it', async (t) => {
+  const { files, db, mcp, owner, workos, events } = await setup(t);
+  const google = ['https://oauth.example.com/r/1', 'https://oauth.example.com/a/1'];
+  const register = (id: string, uris: string[]) =>
+    workos.state.apps.push({ client_id: id, name: 'Google', redirect_uris: uris.map((uri) => ({ uri })) });
+  const list = async (id: string, { hostname } = files) =>
+    mcp(hostname, await workos.mcpToken(hostname, { client_id: id }), 'tools/list');
+  register('first', google);
+  await list('first');
+  const [grant] = (await owner('GET', '/api/v1/oauth-grants')).body.items;
+  const change = (body: object) => owner('PATCH', `/api/v1/oauth-grants/${grant.id}`, { body });
+  await change({ status: 'active', access: [{ mcpId: files.id }] });
+  register('second', google);
+  assert.equal((await list('second')).body.code, 'client_not_approved', 'nothing is remembered by default');
+
+  assert.equal((await change({ rememberApp: true })).body.rememberApp, true);
+  register('third', google.toReversed());
+  assert.deepEqual(names(await list('third')), ['read', 'write']);
+  assert.deepEqual(names(await list('first')), ['read', 'write'], 'both registrations work at the same time');
+  assert.equal((await list('third', db)).body.code, 'access_denied');
+  assert.ok(events.some(({ event, clientId }) => event === 'client_recognized' && clientId === 'third'));
+
+  register('more', [...google, 'https://evil.example.com/']);
+  register('less', google.slice(1));
+  for (const id of ['more', 'less', 'unknown']) {
+    assert.equal((await list(id)).body.code, 'client_not_approved', id);
+  }
+  await change({ status: 'revoked' });
+  register('fourth', google);
+  for (const id of ['first', 'third', 'fourth']) {
+    assert.equal((await list(id)).body.code, 'access_denied', id);
+  }
+});
+
+test('an app can be remembered only by public https addresses', () => {
+  assert.ok(canRemember(['https://claude.ai/callback']));
+  for (const uri of [
+    'http://claude.ai/',
+    'https://localhost/',
+    'https://a.localhost/',
+    'https://127.0.0.1:9/',
+    'https://[::1]/',
+    'cursor://login',
+    'nonsense',
+  ]) {
+    assert.ok(!canRemember(['https://claude.ai/callback', uri]), uri);
+  }
+  assert.ok(!canRemember([]));
 });
 
 test('refuses every token that is not valid, and tells the client where to log in', async (t) => {

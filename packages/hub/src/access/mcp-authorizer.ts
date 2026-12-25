@@ -4,6 +4,7 @@ import { HttpProblem } from '../http/problem.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { McpUser, WorkOsConnection } from '../workos/workos-connection.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
+import { isSameApp } from './client-app.ts';
 import type { Credential, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
 
@@ -79,7 +80,12 @@ export class McpAuthorizer {
     if (!user) {
       throw unauthenticated(mcp);
     }
-    return (await this.#options.credentials.findGrant(user.userId, user.clientId)) ?? this.#requestApproval(user, mcp);
+    const grant =
+      (await this.#options.credentials.findGrant(user.userId, user.clientId)) ??
+      (await this.#recognizeApp(user, mcp)) ??
+      (await this.#requestApproval(user, mcp));
+    // The logs must show the registration that was used, not the first one of this app.
+    return { ...grant, clientId: user.clientId };
   }
 
   async #findApiKey(key: string, mcp: Mcp): Promise<Credential> {
@@ -88,6 +94,26 @@ export class McpAuthorizer {
       throw unauthenticated(mcp);
     }
     return credential;
+  }
+
+  /** Some apps, such as Gemini, register again each time. The owner can let them keep their access (BE-46). */
+  async #recognizeApp({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential | null> {
+    const { credentials, workos, logger } = this.#options;
+    const remembered = await credentials.listRemembered(userId);
+    if (remembered.length === 0) {
+      return null;
+    }
+    const app = await workos.findClientApp(clientId);
+    const grant = remembered.find(({ redirectUris }) => isSameApp(redirectUris, app?.redirectUris ?? []));
+    if (!grant) {
+      return null;
+    }
+    await credentials.addRegistration(grant.id, userId, clientId);
+    logger.warn(
+      { event: 'client_recognized', credentialId: grant.id, clientId, clientName: grant.name, mcp: mcp.name },
+      'A known client app registered again',
+    );
+    return grant;
   }
 
   async #requestApproval({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential> {

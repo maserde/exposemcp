@@ -103,13 +103,38 @@ const access: Migration = {
   },
 };
 
+const rememberedApps: Migration = {
+  async up(db) {
+    await db.schema
+      .alterTable('credentials')
+      .addColumn('remember_app', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+    await db.schema
+      .createTable('credential_clients')
+      .addColumn('credential_id', 'text', (column) => column.notNull().references('credentials.id').onDelete('cascade'))
+      .addColumn('user_id', 'text', (column) => column.notNull())
+      .addColumn('client_id', 'text', (column) => column.notNull())
+      .addPrimaryKeyConstraint('credential_clients_primary', ['user_id', 'client_id'])
+      .execute();
+  },
+
+  async down(db) {
+    await db.schema.dropTable('credential_clients').execute();
+    await db.schema.alterTable('credentials').dropColumn('remember_app').execute();
+  },
+};
+
 /** Uses one migration set for SQLite and PostgreSQL, including schema-isolated tests. */
 export function createMigrator(db: Kysely<Database>, schema?: string): Migrator {
   return new Migrator({
     db: schema ? db.withSchema(schema) : db,
     migrationTableSchema: schema,
     provider: {
-      getMigrations: async () => ({ '001_relays_and_pairing_tokens': initial, '002_settings_and_access': access }),
+      getMigrations: async () => ({
+        '001_relays_and_pairing_tokens': initial,
+        '002_settings_and_access': access,
+        '003_remembered_apps': rememberedApps,
+      }),
     },
   });
 }

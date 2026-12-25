@@ -48,7 +48,8 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
     [name, status, user, address],
     ['Claude', 'pending', 'Owner@example.com', 'https://claude.ai/callback'],
   );
-  assert.match((await cli(`clients approve ${id}`)).stdout, /Approved "Claude"/);
+  assert.match((await cli(`clients approve ${id} --remember-app`)).stdout, /Approved "Claude"/);
+  assert.equal(JSON.parse((await cli('clients list --json')).stdout)[0].rememberApp, true);
   assert.equal((await mcp(hostname, token, 'tools/list')).status, 200);
 
   relay.report([online('files', ['read', 'write', 'erase'])]);

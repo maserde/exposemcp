@@ -1,5 +1,5 @@
 import Sqlite from 'better-sqlite3';
-import { Kysely, SqliteDialect } from 'kysely';
+import { type Generated, Kysely, SqliteDialect } from 'kysely';
 
 export interface RelayTable {
   id: string;
@@ -63,8 +63,17 @@ export interface CredentialTable {
   client_id: string | null;
   redirect_uris: string | null;
   requested_mcp_id: string | null;
+  /** 1 when new registrations of the same app use this grant too (BE-46). */
+  remember_app: Generated<number>;
   created_at: string;
   updated_at: string;
+}
+
+/** Later registrations of an app that the owner wants to remember (BE-46). */
+export interface CredentialClientTable {
+  credential_id: string;
+  user_id: string;
+  client_id: string;
 }
 
 export interface CredentialMcpTable {
@@ -85,6 +94,7 @@ export interface Database {
   mcps: McpTable;
   tools: ToolTable;
   credentials: CredentialTable;
+  credential_clients: CredentialClientTable;
   credential_mcps: CredentialMcpTable;
   credential_tools: CredentialToolTable;
 }

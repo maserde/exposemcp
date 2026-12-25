@@ -24,6 +24,8 @@ export interface Credential {
   clientId: string | null;
   redirectUris: string[];
   requestedMcpId: string | null;
+  /** New registrations of the same app use this grant too (BE-46). */
+  rememberApp: boolean;
   access: McpAccess[];
   createdAt: string;
   updatedAt: string;
@@ -49,10 +51,11 @@ export interface NewOAuthGrant {
 export interface CredentialChange {
   name?: string | undefined;
   status?: CredentialStatus | undefined;
+  rememberApp?: boolean | undefined;
   access?: McpAccess[] | undefined;
 }
 
-type NewRow = Omit<CredentialTable, 'id' | 'created_at' | 'updated_at'>;
+type NewRow = Omit<CredentialTable, 'id' | 'remember_app' | 'created_at' | 'updated_at'>;
 
 const emptyRow = {
   key_hash: null,
@@ -91,8 +94,37 @@ export class CredentialRepository {
     return this.#findWhere({ key_hash: keyHash });
   }
 
-  findGrant(userId: string, clientId: string): Promise<Credential | null> {
-    return this.#findWhere({ user_id: userId, client_id: clientId });
+  async findGrant(userId: string, clientId: string): Promise<Credential | null> {
+    const grant = await this.#findWhere({ user_id: userId, client_id: clientId });
+    if (grant) {
+      return grant;
+    }
+    const registration = await this.#db
+      .selectFrom('credential_clients')
+      .select('credential_id')
+      .where('user_id', '=', userId)
+      .where('client_id', '=', clientId)
+      .executeTakeFirst();
+    return registration ? this.findById(registration.credential_id) : null;
+  }
+
+  /** The apps of this user that keep their access when they register again. */
+  async listRemembered(userId: string): Promise<Credential[]> {
+    const rows = await this.#db
+      .selectFrom('credentials')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('remember_app', '=', 1)
+      .execute();
+    return Promise.all(rows.map((row) => this.#toCredential(this.#db, row)));
+  }
+
+  async addRegistration(credentialId: string, userId: string, clientId: string): Promise<void> {
+    await this.#db
+      .insertInto('credential_clients')
+      .values({ credential_id: credentialId, user_id: userId, client_id: clientId })
+      .onConflict((conflict) => conflict.columns(['user_id', 'client_id']).doNothing())
+      .execute();
   }
 
   async countPending(): Promise<number> {
@@ -144,13 +176,14 @@ export class CredentialRepository {
     );
   }
 
-  async update(id: string, { name, status, access }: CredentialChange): Promise<Credential | null> {
+  async update(id: string, { name, status, rememberApp, access }: CredentialChange): Promise<Credential | null> {
     return this.#db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('credentials')
         .set({
           ...(name !== undefined && { name }),
           ...(status !== undefined && { status }),
+          ...(rememberApp !== undefined && { remember_app: Number(rememberApp) }),
           updated_at: new Date().toISOString(),
         })
         .where('id', '=', id)
@@ -236,6 +269,7 @@ export class CredentialRepository {
       clientId: row.client_id,
       redirectUris: row.redirect_uris === null ? [] : JSON.parse(row.redirect_uris),
       requestedMcpId: row.requested_mcp_id,
+      rememberApp: row.remember_app === 1,
       access: mcps.map(({ mcp_id: mcpId, include_future_tools }) => ({
         mcpId,
         includeFutureTools: include_future_tools === 1,
