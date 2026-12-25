@@ -2,6 +2,7 @@
   "name": "@exposemcp/dummy-mcp",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.3",

@@ -141,18 +141,25 @@ const externalResources: Migration = {
   },
 };
 
+const migrations = {
+  '001_relays_and_pairing_tokens': initial,
+  '002_settings_and_access': access,
+  '003_remembered_apps': rememberedApps,
+  '004_external_resources': externalResources,
+};
+
+/** Returns the ordered migration names used for snapshot compatibility checks. */
+export function migrationNames(): string[] {
+  return Object.keys(migrations).sort();
+}
+
 /** Uses one migration set for SQLite and PostgreSQL, including schema-isolated tests. */
 export function createMigrator(db: Kysely<Database>, schema?: string): Migrator {
   return new Migrator({
     db: schema ? db.withSchema(schema) : db,
     migrationTableSchema: schema,
     provider: {
-      getMigrations: async () => ({
-        '001_relays_and_pairing_tokens': initial,
-        '002_settings_and_access': access,
-        '003_remembered_apps': rememberedApps,
-        '004_external_resources': externalResources,
-      }),
+      getMigrations: async () => migrations,
     },
   });
 }

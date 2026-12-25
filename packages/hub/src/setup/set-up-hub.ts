@@ -1,10 +1,9 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { appendLogLine } from '@exposemcp/shared';
+import { appendLogLine, createLogger } from '@exposemcp/shared';
 import pino from 'pino';
 import { AuditLog } from '../audit/audit-log.ts';
-import { openDatabase } from '../db/database.ts';
-import { migrateToLatest } from '../db/migrate.ts';
+import { migrateHubDatabase } from '../db/backup-database.ts';
 import type { HubPaths } from '../paths.ts';
 import { Encryption } from '../settings/encryption.ts';
 import { HubSettingsStore } from '../settings/hub-settings.ts';
@@ -54,16 +53,21 @@ export async function replaceEncryptionKey(paths: HubPaths): Promise<void> {
 
 async function withSettings(paths: HubPaths, run: (settings: SettingsRepository) => Promise<void>): Promise<void> {
   await mkdir(paths.logs, { recursive: true });
-  const db = openDatabase(paths.database);
+  const db = await migrateHubDatabase(paths, createLogger({ service: 'hub', dir: paths.logs, toStdout: false }));
   try {
-    await migrateToLatest(db);
     await run(new SettingsRepository(db));
   } finally {
     await db.destroy();
   }
 }
 
-function recordChange({ logs: dir }: HubPaths, event: string, details: Record<string, unknown>): void {
-  const audit = new AuditLog({ dir, logger, append: appendLogLine, encrypt: async (text) => text });
+/** Records an offline CLI action without logging secrets or writing to stdout. */
+export function recordChange(
+  { logs: dir }: HubPaths,
+  event: string,
+  details: Record<string, unknown>,
+  auditLogger = logger,
+): void {
+  const audit = new AuditLog({ dir, logger: auditLogger, append: appendLogLine, encrypt: async (text) => text });
   audit.recordOwnerChange({ event, actor: 'local_cli', resourceId: 'hub', details });
 }

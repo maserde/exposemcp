@@ -26,6 +26,15 @@ export function readPairing(file: string): Promise<Pairing | null> {
   return readPrivateFile(file, pairingSchema);
 }
 
+/** Checks a backed-up pairing using the runtime schema without leaking its content. */
+export function validatePairingBackup(text: string): void {
+  const parsed = pairingSchema.safeParse(parseJson(text));
+  if (!parsed.success) {
+    throw new Error('The export has an invalid relay.json file.');
+  }
+  parseHubUrl(parsed.data.hubUrl);
+}
+
 /** Creates a new key pair and gives the public key to the Hub. The private key never leaves this machine (BE-26). */
 export async function pairWithHub(file: string, hubUrl: string, token: string): Promise<Pairing> {
   const url = parseHubUrl(hubUrl);

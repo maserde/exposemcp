@@ -1,3 +1,4 @@
+export * from './backup-format.ts';
 export * from './call-error.ts';
 export * from './cli/read-secret.ts';
 export * from './close-on-stop.ts';
@@ -13,3 +14,4 @@ export { findLogsByRequestId, type LogEntry } from './logging/reader.ts';
 export { startLogCleanup } from './logging/scheduled-cleanup.ts';
 export * from './private-file.ts';
 export * from './protocol.ts';
+export * from './restore-files.ts';

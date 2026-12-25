@@ -7,12 +7,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { writeBackup } from '@exposemcp/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { startDummyMcp } from '../../dummy-mcp/src/start-dummy-mcp.ts';
 import { createHub } from '../../hub/src/hub.ts';
 import { hubPaths } from '../../hub/src/paths.ts';
+import { restoreRelay } from './cli/backup.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from './pairing/pairing.ts';
 import { relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
@@ -248,4 +250,21 @@ test('starts a command MCP with a secret from .env, and restarts it when the sec
   await writeSecrets('MY_TOKEN=second-secret-value');
   await waitFor(async () => connections() === 2 && (await online()));
   assert.doesNotMatch(JSON.stringify(events), /(first|second)-secret-value/);
+});
+
+test('a running Relay applies a restore that intentionally omits its config and pairing', async (t) => {
+  const mcp = await startDummyMcp({ port: 0 });
+  t.after(() => mcp.close());
+  const { relay, writeConfig, pair, online, tools, dataDir } = await setup(t);
+  await writeConfig({ dummy: { url: mcp.url } });
+  await pair();
+  await relay.start();
+  await waitFor(async () => (await online()) && (await tools())[0]?.status === 'online');
+  const file = join(dataDir, 'relay-backup.age');
+  const password = 'test restore notification password';
+  await writeBackup(file, 'relay', { '.env': Buffer.from('# test fixture').toString('base64') }, password);
+  const { saved } = await restoreRelay(relayPaths(dataDir), file, true, async () => password);
+  assert.ok(saved);
+  await waitFor(async () => !(await online()));
+  assert.equal(await readPairing(relayPaths(dataDir).pairing), null);
 });
