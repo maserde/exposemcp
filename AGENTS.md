@@ -9,7 +9,7 @@ A platform to expose MCP servers safely over the internet. It has two parts:
 - **Hub:** the public service. It owns the dashboard, authentication, exposure and access control.
 - **Relay:** the private service that runs next to the MCPs. It owns MCP configuration and MCP secrets.
 
-The project is in the requirements phase. There is no application code yet.
+The code is in `packages/`: `hub`, `relay`, `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Check a change with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
 
 ## Engineering principles
 
