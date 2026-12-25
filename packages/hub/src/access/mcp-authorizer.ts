@@ -82,13 +82,20 @@ export class McpAuthorizer {
     if (!user) {
       throw unauthenticated(mcp);
     }
-    const grant =
-      (await this.#options.credentials.findGrant(user.userId, user.clientId)) ??
-      (await this.#recognizeApp(user, mcp)) ??
-      (await this.#requestApproval(user, mcp));
+    const { credentials, autoApproval, logger } = this.#options;
+    const known = (await credentials.findGrant(user.userId, user.clientId)) ?? (await this.#recognizeApp(user, mcp));
+    const grant = known ?? (await this.#requestApproval(user, mcp));
     // The logs must show the registration that was used, not the first one of this app.
-    const { autoApproval } = this.#options;
-    return { ...(await autoApproval.admit({ ...grant, clientId: user.clientId }, mcp, id)), clientId: user.clientId };
+    const { clientId } = user;
+    const credential = { ...(await autoApproval.admit({ ...grant, clientId }, mcp, id)), clientId };
+    if (!known && credential.status === 'pending') {
+      const { id: credentialId, name: clientName, userEmail } = credential;
+      logger.warn(
+        { event: 'client_needs_approval', requestId: id, credentialId, clientId, clientName, userEmail, mcp: mcp.name },
+        'A new client waits for approval',
+      );
+    }
+    return credential;
   }
 
   async #findApiKey(key: string, mcp: Mcp): Promise<Credential> {
@@ -120,7 +127,7 @@ export class McpAuthorizer {
   }
 
   async #requestApproval({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential> {
-    const { credentials, workos, logger } = this.#options;
+    const { credentials, workos } = this.#options;
     if ((await credentials.countPending()) >= MAX_PENDING_GRANTS) {
       throw new HttpProblem(
         403,
@@ -138,25 +145,13 @@ export class McpAuthorizer {
       requestedMcpId: mcp.id,
     };
     // Several first requests can arrive at the same time. Only one of them creates the grant.
-    const created = await credentials.createPendingGrant(grant).catch(async (error: unknown) => {
+    return credentials.createPendingGrant(grant).catch(async (error: unknown) => {
       const existing = await credentials.findGrant(userId, clientId);
       if (!existing) {
         throw error;
       }
       return existing;
     });
-    logger.warn(
-      {
-        event: 'client_needs_approval',
-        credentialId: created.id,
-        clientId,
-        clientName: created.name,
-        userEmail,
-        mcp: mcp.name,
-      },
-      'A new client asks for access',
-    );
-    return created;
   }
 }
 

@@ -45,6 +45,20 @@ test('lets apps of the owner in, each only to the MCP that it asks for', async (
   assert.equal((await connect(files, { client_id: 'later' })).code, 'client_not_approved');
 });
 
+test('warns about an app that needs approval only when it really waits', async (t) => {
+  const { files, connect, owner, events } = await setup(t);
+  const waiting = () => events.filter(({ event }) => event === 'client_needs_approval');
+  await owner('PUT', PATH, { body: {} });
+  assert.ok((await connect(files)).result);
+  assert.equal(waiting().length, 0);
+
+  await owner('DELETE', PATH);
+  assert.equal((await connect(files, { client_id: 'later' })).code, 'client_not_approved');
+  await connect(files, { client_id: 'later' });
+  assert.equal(waiting().length, 1, 'only once for each app');
+  assert.ok(waiting()[0]!.requestId);
+});
+
 test('keeps other users, other MCPs and blocked apps out', async (t) => {
   const { files, db, connect, grants, owner, workos } = await setup(t);
   await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
