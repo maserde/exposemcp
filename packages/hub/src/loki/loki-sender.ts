@@ -45,6 +45,35 @@ function group(samples: readonly Sample[]): LokiStream[] {
   return [...streams.values()];
 }
 
+const maxStreamSpanNs = 30n * 60n * 1_000_000_000n;
+
+/** Keeps contiguous parts in input order and caps each stream's timestamp span independently. */
+function splitSamples(samples: readonly Sample[]): Sample[][] {
+  const parts: Sample[][] = [];
+  const spans = new Map<string, { oldest: bigint; newest: bigint }>();
+  let part: Sample[] = [];
+  for (const sample of samples) {
+    const key = JSON.stringify(sample.stream);
+    const timestamp = BigInt(sample.value[0]);
+    const span = spans.get(key);
+    if (span && (timestamp - span.oldest > maxStreamSpanNs || span.newest - timestamp > maxStreamSpanNs)) {
+      parts.push(part);
+      part = [];
+      spans.clear();
+    }
+    const current = spans.get(key);
+    spans.set(key, {
+      oldest: current && current.oldest < timestamp ? current.oldest : timestamp,
+      newest: current && current.newest > timestamp ? current.newest : timestamp,
+    });
+    part.push(sample);
+  }
+  if (part.length > 0) {
+    parts.push(part);
+  }
+  return parts;
+}
+
 /** Isolates expired samples on a 400 so a mixed batch does not lose fresh entries. */
 async function pushSamples(push: Push, samples: readonly Sample[]): Promise<number> {
   if ((await push(group(samples))) === 'accepted') {
@@ -80,15 +109,22 @@ export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (te
         const stream = { service: 'hub', type, level: 'info', mcp: record.entry.mcp };
         samples.push({ stream, value: [timestamp, JSON.stringify({ ...record.entry, inputs })] });
       } else {
-        const { service, level, mcp } = record.entry;
+        const { service, level, mcp, relayId } = record.entry;
         const stream: Record<string, string> = { service, type, level };
         if (type === 'audit' && mcp !== undefined) {
           stream.mcp = mcp;
         }
+        if (type === 'relay' && relayId !== undefined) {
+          stream.relay_id = relayId;
+        }
         samples.push({ stream, value: [timestamp, JSON.stringify(entry)] });
       }
     }
-    const count = await pushSamples(push, samples);
+    const parts = splitSamples(samples);
+    let count = 0;
+    for (const part of parts) {
+      count += await pushSamples(push, part);
+    }
     if (count > 0) {
       // Keep delivery diagnostics out of the daily files the follower reads.
       process.stderr.write(

@@ -287,3 +287,119 @@ test('probes with a real line and never exposes credentials from failed response
     return true;
   });
 });
+
+const minuteNs = 60_000_000_000n;
+const dayMinutes = 24 * 60;
+const nowMs = Date.parse('2026-12-25T12:00:00.000Z');
+const nowNs = BigInt(nowMs) * 1_000_000n;
+
+/** Accepts valid lines even on a 400 and keeps the newest timestamp per stream across pushes. */
+async function windowedLoki(t: TestContext) {
+  const newest = new Map<string, bigint>();
+  const accepted: string[] = [];
+  const pushes: LokiStream[][] = [];
+  const { server } = await fixture(t, async (req, res) => {
+    const streams = await pushBody(req);
+    pushes.push(streams);
+    const failures = new Set<string>();
+    for (const { stream, values } of streams) {
+      const key = JSON.stringify(Object.entries(stream).sort());
+      for (const [timestamp, line] of values) {
+        const ns = BigInt(timestamp);
+        if (ns < nowNs - BigInt(7 * dayMinutes) * minuteNs) {
+          failures.add('entry for stream fixture has timestamp too old: outside the seven-day limit');
+          continue;
+        }
+        const latest = newest.get(key);
+        if (latest !== undefined && ns < latest - 60n * minuteNs) {
+          failures.add('entry too far behind: outside the one-hour stream window');
+          continue;
+        }
+        accepted.push(String(JSON.parse(line).message));
+        if (latest === undefined || ns > latest) {
+          newest.set(key, ns);
+        }
+      }
+    }
+    res.writeHead(failures.size > 0 ? 400 : 204).end([...failures].join('\n'));
+  });
+  const port = await listen(server);
+  const send = createLokiSender(
+    { url: `http://${host}:${port}` },
+    { decrypt: async () => assert.fail('Unexpected decrypt') },
+  );
+  return { send, accepted, pushes };
+}
+
+/** Builds a log entry relative to the fixture clock. */
+function agedEntry(message: string, minutes: number, type: 'app' | 'relay' = 'app', relayId?: string) {
+  return {
+    type,
+    entry: {
+      ...app,
+      service: type === 'relay' ? 'relay' : app.service,
+      message,
+      time: new Date(nowMs - minutes * 60_000).toISOString(),
+      relayId,
+    },
+  };
+}
+
+test('splits historical pushes before partial acceptance can move the stream window', { timeout: 4500 }, async (t) => {
+  const stderr = t.mock.method(process.stderr, 'write', () => true);
+  const { send, accepted, pushes } = await windowedLoki(t);
+  await send([
+    agedEntry('30 days', 30 * dayMinutes),
+    agedEntry('8 days', 8 * dayMinutes),
+    agedEntry('6 days', 6 * dayMinutes),
+    agedEntry('5 minutes', 5),
+    agedEntry('4 minutes', 4),
+  ]);
+  assert.deepEqual(accepted, ['6 days', '5 minutes', '4 minutes']);
+  await send([agedEntry('3 hours, same stream', 180)]);
+  assert.deepEqual(accepted, ['6 days', '5 minutes', '4 minutes']);
+  assert.deepEqual(
+    pushes.map((streams) => streams.flatMap(({ values }) => values.map(([, line]) => JSON.parse(line).message))),
+    [['30 days'], ['8 days'], ['6 days'], ['5 minutes', '4 minutes'], ['3 hours, same stream']],
+  );
+  const counts = stderr.mock.calls
+    .map((call) => String(call.arguments[0]))
+    .filter((text) => text.includes('loki_old_entries_skipped'))
+    .map((text) => JSON.parse(text).count);
+  assert.deepEqual(counts, [2, 1]);
+});
+
+test('keeps Relay streams independent and omits the label when the ID is missing', { timeout: 4500 }, async (t) => {
+  const { send, accepted, pushes } = await windowedLoki(t);
+  await send([agedEntry('relay A current', 1, 'relay', 'relay-a')]);
+  await send([
+    agedEntry('relay B backfill', 180, 'relay', 'relay-b'),
+    agedEntry('relay B current', 0, 'relay', 'relay-b'),
+    agedEntry('relay without ID', 0, 'relay'),
+  ]);
+  assert.deepEqual(accepted, ['relay A current', 'relay B backfill', 'relay B current', 'relay without ID']);
+  assert.deepEqual(
+    pushes.flat().map(({ stream }) => stream),
+    [
+      { service: 'relay', type: 'relay', level: 'info', relay_id: 'relay-a' },
+      { service: 'relay', type: 'relay', level: 'info', relay_id: 'relay-b' },
+      { service: 'relay', type: 'relay', level: 'info', relay_id: 'relay-b' },
+      { service: 'relay', type: 'relay', level: 'info' },
+    ],
+  );
+});
+
+test('allows exactly thirty minutes per stream, not per request', { timeout: 4500 }, async (t) => {
+  const { send, accepted, pushes } = await windowedLoki(t);
+  await send([
+    agedEntry('relay A start', 61, 'relay', 'relay-a'),
+    agedEntry('relay B current', 0, 'relay', 'relay-b'),
+    agedEntry('relay A boundary', 31, 'relay', 'relay-a'),
+    agedEntry('relay A outside', 30, 'relay', 'relay-a'),
+  ]);
+  assert.deepEqual(
+    pushes.map((streams) => streams.map(({ values }) => values.length)),
+    [[2, 1], [1]],
+  );
+  assert.deepEqual(accepted, ['relay A start', 'relay A boundary', 'relay B current', 'relay A outside']);
+});
