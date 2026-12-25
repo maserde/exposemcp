@@ -1,0 +1,149 @@
+# ExposeMCP
+
+ExposeMCP is a self-hosted gateway for developers who want an AI app to use private MCP tools without putting the MCP servers directly on the internet. The Hub handles login and access. The Relay runs on the machine that can reach your MCP servers.
+
+This is an early **0.x** release. The setup and interfaces may change.
+
+```mermaid
+flowchart LR
+    A[AI app] --> C[Cloudflare]
+    C --> H[Hub]
+    H --> R[Relay]
+    R --> M[MCP server]
+```
+
+## From zero to a tool call
+
+You need Docker with Compose and at least 1 GB of free memory on the Hub host, Node.js 24 or later on the Relay host, a domain managed by Cloudflare, and a WorkOS account with AuthKit. Use a Google account for the Hub owner. The time server in this example also needs [uv](https://docs.astral.sh/uv/) on the Relay host. The Relay does not need Docker.
+
+1. **Start the Hub.** In an empty folder on the Hub host, download only `compose.yml` from the release. No clone is needed. Run later Compose commands from this folder.
+
+   ```sh
+   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.1.0/compose.yml
+   docker compose up -d --no-build
+   ```
+
+2. **Set up login and the tunnel.** Replace the example URLs, email, and client ID. Enter the WorkOS API key when asked. Follow the printed checklist to enable Google, Client ID Metadata Documents, and Dynamic Client Registration in WorkOS, then create the scoped Cloudflare API token. Enter that token in the second command. The Hub creates the tunnel and DNS records.
+
+   ```sh
+   docker compose exec hub hub setup --url https://hub.example.com \
+     --email owner@example.com --client-id client_example \
+     --authkit-url https://auth.example.com
+   docker compose exec hub hub integrations set cloudflare
+   ```
+
+   Open `https://hub.example.com/auth/login` and sign in as the owner.
+
+3. **Pair the Relay.** Create a one-time token on the Hub host. Run the two `npx` commands on the Relay host. Read the pairing warning and enter the token when asked.
+
+   ```sh
+   docker compose exec hub hub relays create home
+   npx @exposemcp/relay pair https://hub.example.com
+   ```
+
+4. **Add a tool server.** On the Relay host, save this as `~/.exposemcp/mcp.json`. This example uses a pinned time server and does not need API credentials.
+
+   ```json
+   {
+     "mcpServers": {
+       "time": {
+         "command": "uvx",
+         "args": ["mcp-server-time==2025.8.4"]
+       }
+     }
+   }
+   ```
+
+   ```sh
+   npx @exposemcp/relay start
+   ```
+
+   On the Hub host, wait for `time` to show as online, then expose it. Copy the full URL that the command prints.
+
+   ```sh
+   docker compose exec hub hub mcps list
+   docker compose exec hub hub mcps expose time
+   ```
+
+5. **Connect your AI app.** Add the URL as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in with the owner account. With manual approval (the default), list requests, check the app and its redirect addresses, and replace `CLIENT_ID` with the ID from the list. Retry the connection if the app timed out.
+
+   ```sh
+   docker compose exec hub hub clients list
+   docker compose exec hub hub clients approve CLIENT_ID
+   ```
+
+   If an app cannot wait for manual approval, turn on auto-approval for `time` **before** connecting the app. Turn it off right after. Apps already waiting must reconnect. Turning it off does not revoke access already granted.
+
+   ```sh
+   docker compose exec hub hub clients auto-approve on --mcp time
+   # Connect the app now.
+   docker compose exec hub hub clients auto-approve off
+   ```
+
+   Ask the app to use the `time` MCP to report the current time in UTC.
+
+For the full command lists, add `--help` to `docker compose exec hub hub` or `npx @exposemcp/relay`.
+
+## Back up and restore
+
+An export or restore briefly needs about 400 MB of memory. The `age` format uses this memory on purpose to make password guessing more expensive. At 256 MB, the process was killed in testing.
+
+Run the Hub export on the Hub host and the Relay export on the Relay host. Follow the Hub command's printed `docker compose cp` instruction. Keep both encrypted files and their passwords somewhere off the hosts.
+
+```sh
+docker compose exec hub hub backup export
+npx @exposemcp/relay backup export relay-backup.age
+```
+
+To restore the Hub, stop it first and replace `hub-backup.age` with the local export filename. Use `--replace` after the restore filename only if you intend to replace existing data. Restore can bring back access you later revoked, so review clients and keys after restart.
+
+```sh
+docker compose stop hub
+docker compose run --rm -T hub sh -c 'umask 077; mkdir -p /data/backups && cat > /data/backups/restore.age' < hub-backup.age
+docker compose run --rm hub hub backup restore /data/backups/restore.age
+docker compose up -d --no-build
+```
+
+On the Relay host, run `npx @exposemcp/relay backup restore relay-backup.age`. Add `--replace` only to replace existing settings and keys. The Relay can stay running.
+
+## Update
+
+Export a backup first. Replace `compose.yml` with the asset from the release you want, using that release's version in the download URL above. Then update the Hub and the Relay on their respective hosts. The Hub image uses an exact version tag; only the npm update command uses `latest`.
+
+```sh
+docker compose pull
+docker compose up -d --no-build
+npx @exposemcp/relay@latest start
+```
+
+## Find a problem
+
+Use the same request ID on the Hub and the Relay. Replace `REQUEST_ID` with the `requestId` from your logs. If the Relay is not connecting, check its status first.
+
+```sh
+npx @exposemcp/relay status
+docker compose exec hub hub logs --request REQUEST_ID
+npx @exposemcp/relay logs --request REQUEST_ID
+```
+
+## Security
+
+- **No isolation.** The Relay starts command MCPs with your user rights. They can read or change anything you can, including files, keys, and other MCP secrets. Run only code you trust and pin package versions.
+- **Terminal MCPs give anyone with access full control of your computer as your user.** Keep them hidden. If that user can manage Docker on the Hub host, a terminal MCP can also change the Hub.
+- **Keep auto-approval off.** While it is on, a new app you sign in to as the owner can get access without review. If you need it, limit it to one MCP and turn it off immediately after connecting.
+- **Cloudflare can read the traffic.** Cloudflare terminates HTTPS on the public connection. The tunnel does not hide requests or tool results from Cloudflare.
+- Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/maserde/exposemcp/security/advisories/new), not a public issue.
+
+## Development
+
+From a source checkout with Node.js 24 or later:
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm test
+npm run build -w @exposemcp/relay
+docker compose build
+```
+
+[MIT license](LICENSE)

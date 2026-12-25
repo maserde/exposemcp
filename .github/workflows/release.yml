@@ -1,0 +1,149 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/check.yml
+
+  version:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: version
+        name: Match the tag, package versions, and Compose image
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node --input-type=module <<'JS'
+          import { appendFileSync, globSync, readFileSync } from 'node:fs';
+
+          const tag = process.env.RELEASE_TAG;
+          const version = /^v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(tag)?.[1];
+          if (!version || tag !== `v${version}`) {
+            throw new Error('Expected a release tag in vMAJOR.MINOR.PATCH format.');
+          }
+
+          const manifests = globSync('packages/*/package.json');
+          if (manifests.length === 0) {
+            throw new Error('No workspace package manifests found.');
+          }
+          for (const file of manifests) {
+            const actual = JSON.parse(readFileSync(file, 'utf8')).version;
+            if (actual !== version) {
+              throw new Error(`${file} has version ${actual}; expected ${version}.`);
+            }
+          }
+
+          const compose = readFileSync('compose.yml', 'utf8');
+          const images = [...compose.matchAll(/^[ \t]*image:[ \t]*(\S+(?:[ \t]+\S+)?)[ \t]*$/gm)].map((match) => match[1]);
+          if (images.length !== 2 || images[0] !== `&hub-image ghcr.io/maserde/exposemcp-hub:${version}` || images[1] !== '*hub-image') {
+            throw new Error(`Both Compose services must use ghcr.io/maserde/exposemcp-hub:${version}.`);
+          }
+
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);
+          console.log(`Workspace and Compose versions match ${tag}.`);
+          JS
+
+  image:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ghcr.io/maserde/exposemcp-hub:${{ needs.version.outputs.version }}
+          build-args: VERSION=${{ needs.version.outputs.version }}
+
+  relay:
+    needs: [version, image]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - id: registry
+        name: Check for an existing npm version
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          published_versions=$(npm view @exposemcp/relay versions --json --registry https://registry.npmjs.org/)
+          node --input-type=module - "$published_versions" <<'JS'
+          import { appendFileSync } from 'node:fs';
+
+          const result = JSON.parse(process.argv[2]);
+          const versions = typeof result === 'string' ? [result] : result;
+          if (!Array.isArray(versions) || !versions.length || !versions.every((v) => typeof v === 'string')) {
+            throw new Error('Could not read published versions. The owner must publish the first Relay version by hand.');
+          }
+          const exists = versions.includes(process.env.RELEASE_VERSION);
+          if (exists) {
+            console.log(`@exposemcp/relay@${process.env.RELEASE_VERSION} already exists on npm; skipping publish.`);
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `exists=${exists}\n`);
+          JS
+      - if: steps.registry.outputs.exists == 'false'
+        run: npm ci --ignore-scripts
+      - if: steps.registry.outputs.exists == 'false'
+        name: Publish Relay with npm trusted publishing
+        working-directory: packages/relay
+        run: npm publish --registry https://registry.npmjs.org/
+
+  release:
+    needs: relay
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Attach Compose to the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release create --verify-tag --title "$RELEASE_TAG" --notes '' -- "$RELEASE_TAG" compose.yml

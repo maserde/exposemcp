@@ -23,6 +23,7 @@ These apply to all code. Details and reasons are in [docs/requirements/2026-12-2
 - **Easy to debug (ENG-05):** a developer who did not write the code must be able to find a problem from the logs. Log the start, result and real cause of failures for every flow, with the `requestId`. Never log secrets. Read [docs/requirements/2026-12-25-1848-backend-observability.md](docs/requirements/2026-12-25-1848-backend-observability.md).
 - **Formatter and linter (ENG-10):** run `npm run format` and `npm run check` before every commit. Biome sets the style, not the author. Details: [docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md](docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md).
 - **Inspection after every phase (ENG-09):** a phase is finished only after its code was inspected with WebStorm and cleaned up. Follow the steps in [docs/requirements/2026-12-25-1953-engineering-code-inspection.md](docs/requirements/2026-12-25-1953-engineering-code-inspection.md).
+- **Public repository (INF-06):** everything here is public. Never write secrets, real hostnames, personal data, or details about the owner's own machine and accounts into code, documents or commit messages.
 
 ## Decision records
 

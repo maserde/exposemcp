@@ -18,6 +18,8 @@
 **Rules:**
 - Nothing is published before the owner approves the exact step.
 - Before the first publication, the repository is checked for secrets and personal data.
+- Documents, code and commit messages never describe the owner's own machine, accounts or current setup: no real hostnames, open ports, installed security programs, or weaknesses. Write the general finding instead.
+- On 2026-12-26, such details were removed from ten older documents, and from the history before the first publication. No decision changed.
 
 ## Open items
 
@@ -26,4 +28,4 @@
 | 1 | **Closed (2026-12-26):** the license is MIT |
 | 2 | **Closed (2026-12-26):** the owner publishes with the personal GitHub account `maserde`. The history stays, and its author address changes to the noreply address of this account before the first publication. A scan of all 64 commits found no secrets, hostnames or personal paths, only the work email address of the owner as the author |
 | 3 | **Closed (2026-12-26):** the source code is at `github.com/maserde/exposemcp`. The npm organization is `exposemcp` |
-| 4 | The name of the image. Proposed: `ghcr.io/maserde/exposemcp-hub`, because images of a GitHub account must be below its name |
+| 4 | **Closed by INF-08** ([2026-12-26-0600-infrastructure-release.md](2026-12-26-0600-infrastructure-release.md)): `ghcr.io/maserde/exposemcp-hub` |

@@ -3,7 +3,7 @@
 - **Date:** 2026-12-26 04:00 WIB
 - **Scope:** Command and installation of the Relay, MVP
 - **Supersedes:** part of BE-54 in [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md), and part of ENG-11 in [2026-12-26-0330-engineering-project-name.md](2026-12-26-0330-engineering-project-name.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-0600-infrastructure-release.md](2026-12-26-0600-infrastructure-release.md) (package content in BE-58)
 
 ## Decision
 
