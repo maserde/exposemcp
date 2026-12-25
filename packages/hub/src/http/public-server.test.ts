@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport as OldTransport } from '@modelcontextprot
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
 import { RelayConnections } from '../relays/relay-connections.ts';
+import type { RelayService } from '../relays/relay-service.ts';
 import { HttpProblem } from './problem.ts';
 import { createPublicServer, RELAY_CONNECTION_PATH } from './public-server.ts';
 
@@ -26,6 +27,7 @@ async function setup(t: TestContext) {
   const target = { relayId: 'rly_1', mcp: 'dummy' };
   const app = createPublicServer({
     relays,
+    relayService: {} as RelayService, // tested in relay-service.test.ts
     logger,
     authenticate: async ({ headers }) => {
       const id = /^Bearer key_(\w+)$/.exec(headers.authorization ?? '')?.[1];
