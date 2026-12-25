@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { closeOnStop, createLogger, startLogCleanup } from '@mcp-platform/shared';
 import { pairWithHub, readPairing } from './pairing/pairing.ts';
-import { DATA_DIR, MCP_CONFIG_FILE, relayPaths } from './paths.ts';
+import { DATA_DIR, LAUNCHER_SOCKET, MCP_CONFIG_FILE, relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
 
 const { LOG_LEVEL, HUB_URL, PAIRING_TOKEN } = process.env;
@@ -24,6 +24,8 @@ if (HUB_URL && PAIRING_TOKEN && !(await readPairing(paths.pairing))) {
 const relay = new Relay({
   pairingFile: paths.pairing,
   configFile: MCP_CONFIG_FILE,
+  approvalsFile: paths.approvals,
+  launcherSocket: LAUNCHER_SOCKET,
   env: process.env,
   logger,
 });

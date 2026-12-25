@@ -1,8 +1,65 @@
+import { mcpNameSchema } from '@mcp-platform/shared';
 import { z } from 'zod';
 import { dockerEntryMessage } from './docker-entry.ts';
 
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
-const nameSchema = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
+type PackageCommand = 'npx' | 'uvx';
+const packageName = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i;
+const semver =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-([\da-z-]+(?:\.[\da-z-]+)*))?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?$/i;
+const uvVersion =
+  /^\d+(?:\.\d+)+(?:[-_.]?(?:a|b|c|rc|alpha|beta|pre|preview)[-_.]?\d*)?(?:-\d+|[-_.]?(?:post|rev|r)[-_.]?\d*)?(?:[-_.]?dev[-_.]?\d*)?(?:\+[\da-z]+(?:[-_.][\da-z]+)*)?$/i;
+
+/** Find the first package argument or package-selecting option. */
+function packageSpec(command: PackageCommand, args: string[]): string | undefined {
+  const option = command === 'npx' ? '--package' : '--from';
+  for (const [index, arg] of args.entries()) {
+    if (arg === '--' || arg === option || (command === 'npx' && arg === '-p')) {
+      const value = args[index + 1];
+      return value && !value.startsWith('-') ? value : undefined;
+    }
+    if (arg.startsWith(`${option}=`)) {
+      return arg.slice(option.length + 1) || undefined;
+    }
+    if (arg && !arg.startsWith('-')) {
+      return arg;
+    }
+  }
+  return undefined;
+}
+
+/** Split the version selector without mistaking the leading @ of a scope for a version. */
+function splitPackage(spec: string): { name: string; selector: string } {
+  const versionStart = spec.slice(1).search(/[@=<>!~]/) + 1;
+  if (versionStart === 0) {
+    return { name: spec, selector: '' };
+  }
+  return { name: spec.slice(0, versionStart), selector: spec.slice(versionStart) };
+}
+
+/** Check an exact version, not a dist tag or a range. */
+export function isPinned(command: PackageCommand, args: string[]): boolean {
+  const spec = packageSpec(command, args);
+  if (!spec) {
+    return false;
+  }
+  const { name, selector } = splitPackage(spec);
+  if (!packageName.test(name)) {
+    return false;
+  }
+  if (command === 'uvx' && selector.startsWith('==')) {
+    return uvVersion.test(selector.slice(2));
+  }
+  if (!selector.startsWith('@')) {
+    return false;
+  }
+  const version = selector.slice(1);
+  if (command === 'uvx') {
+    return uvVersion.test(version);
+  }
+  const match = semver.exec(version);
+  return match !== null && !(match[1]?.split('.').some((part) => /^0\d+$/.test(part)) ?? false);
+}
 const entryTypeSchema = z
   .object({
     url: z.unknown().optional(),
@@ -39,6 +96,7 @@ export type McpEntry =
 export interface McpConfig {
   entries: McpEntry[];
   errors: { name: string; message: string }[];
+  warnings: { name: string; message: string }[];
 }
 
 type Environment = Record<string, string | undefined>;
@@ -59,8 +117,9 @@ function resolveMap(values: Record<string, string>, resolve: (value: string) => 
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, resolve(value)]));
 }
 
-function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
-  if (!nameSchema.safeParse(name).success) {
+/** Validate one entry, then expand its values and collect any package warning. */
+function parseEntry(name: string, value: unknown, env: Environment, warnings: McpConfig['warnings']): McpEntry {
+  if (!mcpNameSchema.safeParse(name).success) {
     throw new Error(
       'MCP name must be 1 to 40 lowercase letters, digits or hyphens, and start and end with a letter or digit.',
     );
@@ -102,12 +161,25 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   if ('command' in entry && entry.command === 'docker') {
     throw new Error(dockerEntryMessage(entry.args, entry.env));
   }
-  return {
-    name,
-    ...entry,
-    ...(entry.args && { args: entry.args.map(resolve) }),
-    ...(entry.env && { env: resolveMap(entry.env, resolve) }),
-  };
+  const args = entry.args?.map(resolve);
+  const resolvedEnv = entry.env && resolveMap(entry.env, resolve);
+  if ('command' in entry && entry.runtime === 'container' && (entry.command === 'npx' || entry.command === 'uvx')) {
+    const warning = packageWarning(entry.command, args ?? [], entry.args ?? []);
+    if (warning) {
+      warnings.push({ name, message: warning });
+    }
+  }
+  return { name, ...entry, ...(args && { args }), ...(resolvedEnv && { env: resolvedEnv }) };
+}
+
+/** Use the resolved spec to check pinning, but never show an interpolated value. */
+function packageWarning(command: PackageCommand, args: string[], configuredArgs: string[]): string | undefined {
+  if (!packageSpec(command, args) || isPinned(command, args)) {
+    return undefined;
+  }
+  const { name } = splitPackage(packageSpec(command, configuredArgs) ?? '');
+  const label = packageName.test(name) ? name : '<package>';
+  return `"${label}" has no fixed version, so it can change at any start. Add one, such as ${label}@1.2.3.`;
 }
 
 /** Parse a complete config and collect entry failures without losing valid MCPs. */
@@ -122,10 +194,10 @@ export function parseMcpConfig(text: string, env: Environment): McpConfig {
   if (!config.success) {
     throw new Error('mcpServers must be an object.');
   }
-  const result: McpConfig = { entries: [], errors: [] };
+  const result: McpConfig = { entries: [], errors: [], warnings: [] };
   for (const [name, entry] of Object.entries(config.data.mcpServers)) {
     try {
-      result.entries.push(parseEntry(name, entry, env));
+      result.entries.push(parseEntry(name, entry, env, result.warnings));
     } catch (error) {
       if (!(error instanceof Error)) {
         throw error;

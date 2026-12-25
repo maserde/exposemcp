@@ -7,14 +7,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { type LauncherRequest, sendMessage } from '@mcp-platform/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { startDummyMcp } from '../../dummy-mcp/src/start-dummy-mcp.ts';
 import { createHub } from '../../hub/src/hub.ts';
 import { hubPaths } from '../../hub/src/paths.ts';
+import { approveAddress } from './approvals/address-approvals.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from './pairing/pairing.ts';
 import { Relay } from './relay.ts';
+import { startFakeLauncher } from './testing/fake-launcher.ts';
 
 /** Connects every hostname to this computer, as the tunnel does it for the Hub. */
 const dispatcher = new Agent({
@@ -51,9 +54,20 @@ async function setup(t: TestContext) {
   };
   const { id } = await owner('POST', '/api/v1/relays', { name: 'home' });
   const [pairingFile, configFile] = [join(dir, 'relay.json'), join(dir, 'mcp.json')];
+  const approvalsFile = join(dir, 'approvals.json');
+  const launches: LauncherRequest[] = [];
+  const launcherSocket = await startFakeLauncher(t, (request, socket) => {
+    launches.push(request);
+    if (request.type === 'keep') {
+      sendMessage(socket, { type: 'done' });
+      socket.close();
+    }
+  });
   const relay = new Relay({
     pairingFile,
     configFile,
+    approvalsFile,
+    launcherSocket,
     env: {},
     logger,
     pollIntervalMs: 50,
@@ -72,6 +86,8 @@ async function setup(t: TestContext) {
     owner,
     id,
     pairingFile,
+    approvalsFile,
+    launches,
     events,
     online,
     tools,
@@ -211,4 +227,25 @@ test('the command line reads the pairing token from stdin', async (t) => {
   assert.equal(code, 0);
   assert.deepEqual(JSON.parse(output), { relayId: id, hubUrl });
   assert.equal((await readPairing(pairingFile))?.relayId, id);
+});
+
+test('restarts a container MCP after an approval, and tells the Launcher which caches to keep', async (t) => {
+  const { relay, writeConfig, approvalsFile, launches, events } = await setup(t);
+  await writeConfig({ grafana: { command: 'uvx', args: ['mcp-grafana@2.7.0'] }, wrong: { url: 'nothing' } });
+  await relay.start();
+  const starts = () => launches.flatMap((request) => (request.type === 'start' ? [request.launch.allow] : []));
+  await waitFor(() => starts().length === 1 && launches.some(({ type }) => type === 'keep'));
+  assert.deepEqual(
+    launches.find(({ type }) => type === 'keep'),
+    { type: 'keep', mcps: ['grafana', 'wrong'] },
+    'an entry with an error keeps its cache',
+  );
+  const address = { host: 'host.docker.internal' as const, port: 3847 };
+  await approveAddress(approvalsFile, 'grafana', address);
+  await waitFor(() => starts().length === 2);
+  assert.deepEqual(starts(), [[], [address]]);
+
+  await writeFile(approvalsFile, '{');
+  await waitFor(() => events.some(({ event }) => event === 'approvals_failed'));
+  assert.equal(starts().length, 2, 'a broken file changes nothing');
 });

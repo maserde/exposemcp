@@ -16,13 +16,12 @@ import {
   SseError,
   type Tool as ToolDefinition,
 } from '@modelcontextprotocol/client';
-import type { McpUrlEntry } from '../config/parse-mcp-config.ts';
-import { createTransport } from './create-transport.ts';
+import { createTransport, type McpSessionEntry } from './create-transport.ts';
 import { HealthCheck } from './health-check.ts';
-import { isConnectionError } from './mcp-errors.ts';
-import { mcpHttp } from './mcp-http.ts';
+import { connectionClosed, isConnectionError } from './mcp-errors.ts';
 
-const CONNECT_TIMEOUT_MS = 30_000;
+const URL_CONNECT_TIMEOUT_MS = 30_000;
+const CONTAINER_CONNECT_TIMEOUT_MS = 5 * 60_000;
 const TOOL_TIMEOUT_MS = 2 * 60 * 60 * 1_000;
 
 export interface ToolCallOptions {
@@ -34,6 +33,7 @@ export interface McpSessionOptions {
   healthCheckIntervalMs: number;
   healthCheckTimeoutMs: number;
   onToolsChanged: (tools: Tool[]) => void;
+  onLog?: (line: string) => void;
 }
 
 /** One connection to an MCP, from connecting until it ends. It is never used again after that. */
@@ -44,10 +44,10 @@ export class McpSession {
     { name: 'relay', version: '0.1.0' },
     { versionNegotiation: { mode: 'auto' }, inputRequired: { autoFulfill: false }, logger: {} },
   );
-  readonly #http: ReturnType<typeof mcpHttp>;
-  readonly #transport: ReturnType<typeof createTransport>;
+  readonly #http: ReturnType<typeof createTransport>['http'];
+  readonly #transport: ReturnType<typeof createTransport>['transport'];
   readonly #health: HealthCheck;
-  readonly #request = { signal: this.#end.signal, timeout: CONNECT_TIMEOUT_MS };
+  readonly #request: { signal: AbortSignal; timeout: number };
   /** The exact definitions from the MCP. The SDK needs them to send a call only once. */
   #definitions = new Map<string, ToolDefinition>();
   #tools: Tool[] = [];
@@ -55,10 +55,12 @@ export class McpSession {
   #refreshNeeded = false;
   #refreshing: Promise<void> | undefined;
 
-  constructor(entry: McpUrlEntry, options: McpSessionOptions) {
+  constructor(entry: McpSessionEntry, options: McpSessionOptions) {
     this.#options = options;
-    this.#http = mcpHttp(new URL(entry.url), this.#end.signal);
-    this.#transport = createTransport(entry, this.#http);
+    const { http, transport } = createTransport(entry, this.#end.signal, (line) => options.onLog?.(line));
+    this.#http = http;
+    this.#transport = transport;
+    this.#request = { signal: this.#end.signal, timeout: http ? URL_CONNECT_TIMEOUT_MS : CONTAINER_CONNECT_TIMEOUT_MS };
     this.#health = new HealthCheck({
       probe: () => this.#probe(),
       onDead: (error) => this.end(error),
@@ -68,9 +70,17 @@ export class McpSession {
       this.#refreshNeeded = true;
       this.#refreshTools();
     });
-    this.#client.onclose = () => this.end(connectionClosed('MCP transport closed.'));
-    // This error is about the one stream that all calls share. An error of a single request arrives at its call.
-    this.#client.onerror = (error) => error instanceof SseError && this.end(error);
+    if (http) {
+      this.#client.onclose = () => this.end(connectionClosed('MCP transport closed.'));
+      this.#client.onerror = (error) => {
+        if (error instanceof SseError) {
+          this.end(error);
+        }
+      };
+    } else {
+      // The SDK forwards pre-set callbacks even during the version probe.
+      transport.onerror = (error) => this.end(error);
+    }
   }
 
   get protocolVersion(): string | null {
@@ -86,7 +96,7 @@ export class McpSession {
   async connect(): Promise<Tool[]> {
     const deadline = setTimeout(
       () => this.end(new SdkError(SdkErrorCode.RequestTimeout, 'MCP connection timed out.')),
-      CONNECT_TIMEOUT_MS,
+      this.#request.timeout,
     );
     try {
       await this.#untilEnd(this.#client.connect(this.#transport, this.#request));
@@ -107,37 +117,38 @@ export class McpSession {
     args: Record<string, unknown>,
     { signal, onProgress }: ToolCallOptions,
   ): Promise<ToolResult> {
-    const stream = new AbortController();
-    const callSignal = AbortSignal.any([signal, stream.signal]);
-    const onStreamError = (cause: unknown) => stream.abort(connectionClosed('MCP tool response stream failed.', cause));
+    const stream = this.#http ? new AbortController() : undefined;
+    const callSignal = stream ? AbortSignal.any([signal, stream.signal]) : signal;
+    const call = () =>
+      this.#client.callTool(
+        { name: tool, arguments: args },
+        {
+          signal: callSignal,
+          timeout: TOOL_TIMEOUT_MS,
+          // With a definition, the SDK does not send the call a second time after a HEADER_MISMATCH.
+          toolDefinition: this.#definitions.get(tool) ?? { name: tool, inputSchema: { type: 'object' } },
+          onprogress: (progress) => void (callSignal.aborted || onProgress(progressSchema.parse(progress))),
+        },
+      );
     let connectionFailed = false;
     this.#health.callStarted();
     try {
-      const result = await this.#http.runTool(onStreamError, () =>
-        this.#client.callTool(
-          { name: tool, arguments: args },
-          {
-            signal: callSignal,
-            timeout: TOOL_TIMEOUT_MS,
-            // With a definition, the SDK does not send the call a second time after a HEADER_MISMATCH.
-            toolDefinition: this.#definitions.get(tool) ?? { name: tool, inputSchema: { type: 'object' } },
-            onprogress: (progress) => void (callSignal.aborted || onProgress(progressSchema.parse(progress))),
-          },
-        ),
-      );
+      const result = await (this.#http && stream
+        ? this.#http.runTool((cause) => stream.abort(connectionClosed('MCP tool response stream failed.', cause)), call)
+        : this.#untilEnd(call()));
       callSignal.throwIfAborted();
       return toolResultSchema.parse(result);
     } catch (error) {
       if (signal.aborted) {
         throw new CallError('cancelled', 'MCP tool call was cancelled.', { cause: error });
       }
-      const cause = this.ended.aborted ? this.ended.reason : stream.signal.aborted ? stream.signal.reason : error;
+      const cause = this.ended.aborted ? this.ended.reason : stream?.signal.aborted ? stream.signal.reason : error;
       if (!this.ended.aborted && !isConnectionError(cause)) {
         throw new CallError('internal_error', 'MCP tool call failed at the protocol level.', { cause });
       }
       // A failed request says nothing about the other calls. The health check decides if the session is over.
       connectionFailed = true;
-      if (this.#isExpiredSession(cause)) {
+      if (this.#http && this.#isExpiredSession(cause)) {
         this.end(cause);
       }
       throw new CallError('mcp_unavailable', 'MCP connection is unavailable.', { cause });
@@ -153,7 +164,7 @@ export class McpSession {
   async close(): Promise<void> {
     this.end(connectionClosed('MCP session ended.'));
     const closed = this.#client.transport ? this.#client.close() : this.#transport.close();
-    await Promise.all([closed, this.#http.close(), this.#refreshing, this.#health.stop()]);
+    await Promise.all([closed, this.#http?.close(), this.#refreshing, this.#health.stop()]);
   }
 
   /** Newer MCPs answer a request for their description, older ones a ping. */
@@ -170,7 +181,7 @@ export class McpSession {
     return error instanceof SdkHttpError && error.status === 404 && !this.#isModern();
   }
 
-  /** Newer MCPs report changes on a separate stream, which the client must open. */
+  /** Newer MCPs send tool updates only after the client subscribes. */
   async #listenForToolChanges(): Promise<void> {
     if (!this.#isModern() || !this.#client.getServerCapabilities()?.tools?.listChanged) {
       return;
@@ -221,8 +232,4 @@ export class McpSession {
       this.ended.removeEventListener('abort', onEnd);
     }
   }
-}
-
-export function connectionClosed(message: string, cause?: unknown): SdkError {
-  return new SdkError(SdkErrorCode.ConnectionClosed, message, undefined, { cause });
 }

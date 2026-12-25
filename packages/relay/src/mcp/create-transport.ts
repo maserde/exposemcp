@@ -1,3 +1,5 @@
+import type { Launch } from '@mcp-platform/shared';
+import type { Transport } from '@modelcontextprotocol/client';
 import {
   type FetchLike,
   SdkErrorCode,
@@ -6,10 +8,26 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import type { McpUrlEntry } from '../config/parse-mcp-config.ts';
-import type { McpHttp } from './mcp-http.ts';
+import { LauncherTransport } from './launcher-transport.ts';
+import { type McpHttp, mcpHttp } from './mcp-http.ts';
+
+export type McpSessionEntry = McpUrlEntry | { name: string; socketPath: string; launch: Launch };
+
+/** Creates a transport and only allocates HTTP resources for a URL entry. */
+export function createTransport(
+  entry: McpSessionEntry,
+  signal: AbortSignal,
+  onLog: (line: string) => void,
+): { transport: Transport; http?: McpHttp } {
+  if ('launch' in entry) {
+    return { transport: new LauncherTransport({ ...entry, onLog }) };
+  }
+  const http = mcpHttp(new URL(entry.url), signal);
+  return { transport: createHttpTransport(entry, http), http };
+}
 
 /** SSE is deprecated in the protocol, but older MCPs still need it (BE-07). */
-export function createTransport(
+function createHttpTransport(
   { type, headers }: McpUrlEntry,
   http: McpHttp,
 ): SSEClientTransport | StreamableHTTPClientTransport {

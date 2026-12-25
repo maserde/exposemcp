@@ -1,4 +1,42 @@
+import type { Launch } from '@mcp-platform/shared';
 import { SdkError, SdkErrorCode, SdkHttpError, SseError } from '@modelcontextprotocol/client';
+
+/** Preserves the underlying transport failure in a connection error. */
+export function connectionClosed(message: string, cause?: unknown): SdkError {
+  return new SdkError(SdkErrorCode.ConnectionClosed, message, undefined, { cause });
+}
+
+/** Shorter values are settings such as "true" or "1". Masking them would make the log unreadable. */
+const MIN_SECRET_LENGTH = 8;
+
+/** Masks configured launch values before any Launcher diagnostic is logged. */
+export function launcherLogFilter(launch: Launch): (text: string) => string {
+  const values = [...new Set([...Object.values(launch.env), ...launch.source.args])].filter(
+    (value) => value.length >= MIN_SECRET_LENGTH,
+  );
+  if (values.length === 0) {
+    return (text) => text;
+  }
+  values.sort((a, b) => b.length - a.length);
+  return (text) => values.reduce((line, value) => line.replaceAll(value, () => '[redacted]'), text);
+}
+
+/** Keeps SDK/validation payloads out of container logs while retaining useful failure fields. */
+export function launcherErrorForLog(error: unknown, filter: (text: string) => string): object {
+  if (!(error instanceof Error)) {
+    return { message: 'The MCP failed with an unknown error.' };
+  }
+  const code =
+    'code' in error && (typeof error.code === 'string' || typeof error.code === 'number') ? error.code : undefined;
+  return {
+    type: error.constructor.name,
+    code,
+    message: filter(error.message).slice(0, 2_000),
+    ...(error.cause instanceof Error && 'code' in error.cause && typeof error.cause.code === 'string'
+      ? { causeCode: error.cause.code }
+      : {}),
+  };
+}
 
 const networkCodes = new Set([
   'EAI_AGAIN',

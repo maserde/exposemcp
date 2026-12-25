@@ -3,25 +3,28 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/shared';
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import type { Logger } from 'pino';
-import type { McpUrlEntry } from '../config/parse-mcp-config.ts';
-import { mcpErrorForLog } from './mcp-errors.ts';
-import { connectionClosed, McpSession, type ToolCallOptions } from './mcp-session.ts';
+import type { McpSessionEntry } from './create-transport.ts';
+import { connectionClosed, launcherErrorForLog, launcherLogFilter, mcpErrorForLog } from './mcp-errors.ts';
+import { McpSession, type ToolCallOptions } from './mcp-session.ts';
 
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
+const OUTPUT_LINES = 10;
+const OUTPUT_LINE_LENGTH = 2_000;
 
 export interface McpConnectionOptions {
   logger: Logger;
   /** Shorter in tests. */
   healthCheckIntervalMs?: number;
   healthCheckTimeoutMs?: number;
+  startAfter?: Promise<void>;
 }
 
 /** Keeps one MCP connected. After a lost connection it tries again until it is closed. */
 export class McpConnection {
   readonly name: string;
-  readonly #entry: McpUrlEntry;
-  readonly #options: Required<McpConnectionOptions>;
+  readonly #entry: McpSessionEntry;
+  readonly #options: Required<Omit<McpConnectionOptions, 'startAfter'>>;
   readonly #stop = new AbortController();
   readonly #listeners = new Set<() => void>();
   readonly #done: Promise<void>;
@@ -29,14 +32,14 @@ export class McpConnection {
   #session: McpSession | undefined;
 
   constructor(
-    entry: McpUrlEntry,
-    { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000 }: McpConnectionOptions,
+    entry: McpSessionEntry,
+    { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000, startAfter }: McpConnectionOptions,
   ) {
     this.name = entry.name;
     this.#entry = entry;
     this.#options = { logger, healthCheckIntervalMs, healthCheckTimeoutMs };
     this.#summary = this.#offline();
-    this.#done = Promise.resolve().then(() => this.#run());
+    this.#done = (startAfter ?? Promise.resolve()).then(() => this.#run());
   }
 
   summary(): McpSummary {
@@ -79,14 +82,32 @@ export class McpConnection {
   /** Runs one session until it ends, and returns if it was online. */
   async #runSession(earlierFailures: number): Promise<boolean> {
     const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.#options;
+    const filter = 'launch' in this.#entry ? launcherLogFilter(this.#entry.launch) : undefined;
+    const lastOutput: string[] = [];
     const session = new McpSession(this.#entry, {
       healthCheckIntervalMs,
       healthCheckTimeoutMs,
+      onLog: (text) => {
+        const line = (filter ? filter(text) : text).slice(0, OUTPUT_LINE_LENGTH);
+        logger.debug({ event: 'mcp_output', mcp: this.name, line }, 'MCP output');
+        lastOutput.push(line);
+        if (lastOutput.length > OUTPUT_LINES) {
+          lastOutput.shift();
+        }
+      },
       onToolsChanged: (tools) => {
         logger.info({ event: 'mcp_tools_changed', mcp: this.name }, 'MCP tool list changed');
         this.#update({ ...this.#summary, tools });
       },
     });
+    const logEnd = (event: string, message: string, error: unknown, level: 'warn' | 'debug') => {
+      if (!this.#stop.signal.aborted) {
+        const diagnostic = filter
+          ? { error: launcherErrorForLog(error, filter), lastOutput }
+          : { error: mcpErrorForLog(error) };
+        logger[level]({ event, mcp: this.name, ...diagnostic }, message);
+      }
+    };
     this.#session = session;
     let online = false;
     try {
@@ -97,10 +118,10 @@ export class McpConnection {
       if (!session.ended.aborted) {
         await once(session.ended, 'abort');
       }
-      this.#logEnd('mcp_disconnected', 'Disconnected from the MCP', session.ended.reason, 'warn');
+      logEnd('mcp_disconnected', 'Disconnected from the MCP', session.ended.reason, 'warn');
     } catch (error) {
       // An MCP that stays offline is reported once, not at every attempt.
-      this.#logEnd(
+      logEnd(
         'mcp_connect_failed',
         'Could not connect to the MCP',
         session.ended.reason ?? error,
@@ -114,12 +135,6 @@ export class McpConnection {
       await session.close();
     }
     return online;
-  }
-
-  #logEnd(event: string, message: string, error: unknown, level: 'warn' | 'debug'): void {
-    if (!this.#stop.signal.aborted) {
-      this.#options.logger[level]({ event, mcp: this.name, error: mcpErrorForLog(error) }, message);
-    }
   }
 
   /** Waits a little longer after each failure. The random part keeps several MCPs from trying at the same moment. */
