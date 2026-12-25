@@ -62,12 +62,16 @@ test('opens a window for new clients, and shows who used it', async (t) => {
   const { cli, connectRelay, expose, logIn, mcp, workos } = await setup(t);
   await connectRelay('home', [online('files', ['read'])]);
   const { hostname } = await expose('files');
-  assert.match((await cli('clients allow-new')).stderr, /must log in to the Hub once/);
+  assert.match((await cli('clients approve-all')).stderr, /must log in to the Hub once/);
   await logIn();
-  assert.match((await cli('clients allow-new --mcp files')).stdout, /^Open until 20/);
+  assert.match((await cli('clients approve-all --mcp files')).stdout, /^Open until 20/);
   assert.equal((await mcp(hostname, await workos.mcpToken(hostname), 'tools/list')).status, 200);
-  assert.match((await cli('clients stop-new')).stdout, /revoke <id>"\.\nClaude\tactive\tfiles\tOwner@example\.com/);
-  assert.match((await cli('clients stop-new')).stderr, /There is no approval window/);
+  assert.match((await cli('clients approve-all --stop --mcp files')).stderr, /--stop without --mcp/);
+  assert.match(
+    (await cli('clients approve-all --stop')).stdout,
+    /revoke <id>"\.\nClaude\tactive\tfiles\tOwner@example\.com/,
+  );
+  assert.match((await cli('clients approve-all --stop')).stderr, /There is no approval window/);
 });
 
 test('explains wrong input, and never takes a secret as an argument', async (t) => {

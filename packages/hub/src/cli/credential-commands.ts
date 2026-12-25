@@ -57,6 +57,15 @@ async function clientTable(input: CommandInput, clients: Credential[], empty: st
   return table(rows, empty);
 }
 
+/** Ends the approval window early, and shows who used it (BE-47). */
+async function stopApprovals(input: CommandInput) {
+  const data = await input.api.call<ApprovalWindow>('GET', WINDOW);
+  await input.api.call('DELETE', WINDOW);
+  const admitted = (await input.api.list<Credential>(GRANTS)).filter(({ id }) => data.grantIds.includes(id));
+  const rows = await clientTable(input, admitted, 'No new app got access.');
+  return { data, text: `Closed. Block an app that you do not know with "hub clients revoke <id>".\n${rows}` };
+}
+
 /** Both kinds of credentials have the same commands to change and remove them. */
 function commonCommands(subject: string, path: string, kind: string): Record<string, Command> {
   const find = async (input: CommandInput) => findOne(await input.api.list<Credential>(path), kind, input.args[0]);
@@ -128,27 +137,23 @@ export const credentialCommands: Record<string, Command> = {
       return { data, text: await clientTable(input, data, 'No client app has asked for access yet.') };
     },
   },
-  'clients allow-new': {
-    usage: '[--mcp <mcp>]...',
-    help: 'For 10 minutes, apps that you log in to get access at once. Without --mcp, this works for every exposed MCP',
+  'clients approve-all': {
+    usage: '[--mcp <mcp>]... | --stop',
+    help: 'For 10 minutes, apps that you log in to get access at once. Without --mcp, this works for every exposed MCP. Use --stop to end it earlier and show the apps that got access',
     run: async (input) => {
+      if (input.options.stop) {
+        if (input.options.mcp) {
+          throw new Error('Use --stop without --mcp.');
+        }
+        return stopApprovals(input);
+      }
       const known = await listMcps(input);
       const mcpIds = input.options.mcp?.map((ref) => findOne(known, 'MCP', ref).id) ?? null;
       const data = await input.api.call<ApprovalWindow>('PUT', WINDOW, { mcpIds });
       const text = `Open until ${data.expiresAt}, only for the account of the owner.
-Add your MCPs in the client apps now. Then run "hub clients stop-new" to close it and check the new apps.`;
+Add your MCPs in the client apps now. Apps that already wait must connect again.
+Then run "hub clients approve-all --stop" to close it and check the new apps.`;
       return { data, text };
-    },
-  },
-  'clients stop-new': {
-    usage: '',
-    help: 'Stop allowing new apps, and show the ones that got access',
-    run: async (input) => {
-      const data = await input.api.call<ApprovalWindow>('GET', WINDOW);
-      await input.api.call('DELETE', WINDOW);
-      const admitted = (await input.api.list<Credential>(GRANTS)).filter(({ id }) => data.grantIds.includes(id));
-      const rows = await clientTable(input, admitted, 'No new app got access.');
-      return { data, text: `Closed. Block an app that you do not know with "hub clients revoke <id>".\n${rows}` };
     },
   },
   'clients approve': {
