@@ -63,12 +63,13 @@ export class RelayService {
     const current = (await this.#find(relayId)).publicKey;
     // The Relay repeats the request if it did not get the first answer. Then the change is already done.
     if (current?.x === publicKey.x) return;
+    const refused = new HttpProblem(403, 'key_change_refused', 'The current key of the Relay did not sign this change.');
+    if (!current) throw refused;
     try {
-      if (!current) throw new Error('The Relay is not paired');
       await verifyProof(proof, current, { issuer: relayId, audience: HUB_IDENTITY, purpose: 'change_key', newKey: publicKey.x });
     } catch (error) {
       logger.warn({ event: 'relay_key_change_refused', relayId, error }, 'Refused a key change of a Relay');
-      throw new HttpProblem(403, 'key_change_refused', 'The current key of the Relay did not sign this change.');
+      throw refused;
     }
     await this.#setPublicKey(relayId, publicKey);
     logger.info({ event: 'relay_key_changed', relayId }, 'Changed the key of a Relay');

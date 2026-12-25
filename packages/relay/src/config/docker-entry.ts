@@ -23,7 +23,7 @@ export function dockerEntryMessage(args: string[] = [], env: Record<string, stri
         return `${prefix} -e must be followed by an environment variable name.`;
       }
       const reference = Object.hasOwn(env, name) ? env[name] : undefined;
-      imageEnv.push([name, reference && /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(reference) ? reference : `\${${name}}`]);
+      imageEnv.push([name, reference && /^\$\{[A-Za-z_][A-Za-z0-9_]*}$/.test(reference) ? reference : `\${${name}}`]);
       index += 1;
       continue;
     }

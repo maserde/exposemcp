@@ -42,7 +42,7 @@ type Environment = Record<string, string | undefined>;
 
 /** Expand references once, without treating inherited properties as environment variables. */
 function resolveValue(value: string, env: Environment, name: string): string {
-  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_match: string, variable: string) => {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)}/g, (_match: string, variable: string) => {
     const resolved = Object.hasOwn(env, variable) ? env[variable] : undefined;
     if (resolved === undefined) {
       throw new Error(`Missing environment variable ${variable} for MCP ${name}.`);

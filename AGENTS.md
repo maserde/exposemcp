@@ -21,6 +21,7 @@ These apply to all code. Details and reasons are in [docs/requirements/2026-12-2
 - **REST API (BE-30):** the API for the frontend follows REST conventions. Read [docs/requirements/2026-12-25-1838-backend-rest-api.md](docs/requirements/2026-12-25-1838-backend-rest-api.md) before you add or change a route.
 - **Consistent names and shapes (ENG-04):** before you decide a name, or a request or response shape, read the existing code for the same or similar resources and reuse it. Use the terms and base shapes in [docs/requirements/2026-12-25-1840-engineering-consistency.md](docs/requirements/2026-12-25-1840-engineering-consistency.md). If the existing code is inconsistent, tell the user.
 - **Easy to debug (ENG-05):** a developer who did not write the code must be able to find a problem from the logs. Log the start, result and real cause of failures for every flow, with the `requestId`. Never log secrets. Read [docs/requirements/2026-12-25-1848-backend-observability.md](docs/requirements/2026-12-25-1848-backend-observability.md).
+- **Inspection after every phase (ENG-09):** a phase is finished only after its code was inspected with WebStorm and cleaned up. Follow the steps in [docs/requirements/2026-12-25-1953-engineering-code-inspection.md](docs/requirements/2026-12-25-1953-engineering-code-inspection.md).
 
 ## Decision records
 

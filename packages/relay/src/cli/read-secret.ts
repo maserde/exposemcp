@@ -8,8 +8,8 @@ export async function readSecret(prompt: string): Promise<string> {
   const lines = createInterface({ input: stdin, output: hidden, terminal: stdin.isTTY });
   if (stdin.isTTY) stderr.write(prompt);
   try {
-    for await (const line of lines) return line.trim();
-    return '';
+    const { value } = await lines[Symbol.asyncIterator]().next();
+    return value?.trim() ?? '';
   } finally {
     lines.close();
     if (stdin.isTTY) stderr.write('\n');

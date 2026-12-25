@@ -4,7 +4,7 @@ import type { LookupFunction } from 'node:net';
 import type { FetchLike } from '@modelcontextprotocol/client';
 import { Agent, fetch, type RequestInit } from 'undici';
 
-interface McpHttp {
+export interface McpHttp {
   url: URL;
   fetch: FetchLike;
   runTool<T>(onStreamError: (error: unknown) => void, run: () => Promise<T>): Promise<T>;

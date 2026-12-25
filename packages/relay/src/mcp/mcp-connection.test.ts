@@ -7,7 +7,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { CallError, type CallErrorCode } from '@mcp-platform/shared';
 import pino, { type Logger } from 'pino';
 import { DUMMY_FAILURE_MESSAGE, startDummyMcp } from '../../../dummy-mcp/src/start-dummy-mcp.ts';
-import { connectMcp } from './connect-mcp.ts';
+import { McpConnection } from './mcp-connection.ts';
 
 const quiet = pino({ level: 'silent' });
 const noProgress = () => {};
@@ -54,7 +54,7 @@ function hasCode(code: CallErrorCode): (error: unknown) => boolean {
 test('lists and calls tools, preserves tool errors, and receives progress in order', { timeout: 7_000 }, async (t) => {
   const dummy = await startDummyMcp({ port: 0 });
   t.after(() => dummy.close());
-  const connection = connectMcp({ name: 'dummy', url: dummy.url, type: 'http' }, { logger: quiet });
+  const connection = new McpConnection({ name: 'dummy', url: dummy.url, type: 'http' }, { logger: quiet });
   t.after(() => connection.close());
   const changes: string[] = [];
   connection.onChange(() => changes.push(connection.summary().status));
@@ -91,7 +91,7 @@ test('lists and calls tools, preserves tool errors, and receives progress in ord
 test('aborting after progress actually stops the remote slow tool', { timeout: 7_000 }, async (t) => {
   const dummy = await startDummyMcp({ port: 0 });
   t.after(() => dummy.close());
-  const connection = connectMcp({ name: 'cancel', url: dummy.url, type: 'http' }, { logger: quiet });
+  const connection = new McpConnection({ name: 'cancel', url: dummy.url, type: 'http' }, { logger: quiet });
   t.after(() => connection.close());
   await waitFor(() => connection.summary().status === 'online');
   const controller = new AbortController();
@@ -111,7 +111,7 @@ test('aborting after progress actually stops the remote slow tool', { timeout: 7
 test('returns an offline error and reconnects when the MCP starts later', { timeout: 7_000 }, async (t) => {
   const port = await vacantPort();
   const { logger, events } = captureEvents();
-  const connection = connectMcp({ name: 'late', url: `http://127.0.0.1:${port}/mcp`, type: 'http' }, { logger });
+  const connection = new McpConnection({ name: 'late', url: `http://127.0.0.1:${port}/mcp`, type: 'http' }, { logger });
   t.after(() => connection.close());
   await assert.rejects(connection.callTool('echo', {}, {
     signal: new AbortController().signal, onProgress: noProgress,
@@ -128,7 +128,7 @@ test('reports a stopped MCP, fails an in-flight tool once, and reconnects when i
   const dummy = await startDummyMcp({ port: 0 });
   t.after(() => dummy.close());
   const { logger, events } = captureEvents();
-  const connection = connectMcp({ name: 'restart', url: dummy.url, type: 'http' }, { logger });
+  const connection = new McpConnection({ name: 'restart', url: dummy.url, type: 'http' }, { logger });
   t.after(() => connection.close());
   await waitFor(() => connection.summary().status === 'online');
   const stopped = Promise.withResolvers<void>();
@@ -149,7 +149,7 @@ test('reports a stopped MCP, fails an in-flight tool once, and reconnects when i
 test('close cancels a scheduled retry and logs repeated failures at debug', { timeout: 8_000 }, async (t) => {
   const port = await vacantPort();
   const { logger, events } = captureEvents();
-  const connection = connectMcp({ name: 'close', url: `http://127.0.0.1:${port}/mcp`, type: 'http' }, { logger });
+  const connection = new McpConnection({ name: 'close', url: `http://127.0.0.1:${port}/mcp`, type: 'http' }, { logger });
   t.after(() => connection.close());
   await waitFor(() => events.filter(({ event }) => event === 'mcp_connect_failed').length >= 2);
   assert.deepEqual(events.map(({ level }) => level), [40, 20]);

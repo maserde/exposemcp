@@ -3,7 +3,7 @@ import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/share
 import type { Logger } from 'pino';
 import type { McpEntry } from './config/parse-mcp-config.ts';
 import type { ToolCall } from './hub-connection/hub-connection.ts';
-import { connectMcp, type McpConnection } from './mcp/connect-mcp.ts';
+import { McpConnection } from './mcp/mcp-connection.ts';
 
 interface RunningMcp {
   entry: McpEntry;
@@ -34,7 +34,7 @@ export class McpRegistry {
         this.#logger.warn({ event: 'mcp_not_supported', mcp: entry.name }, 'This version of the Relay can only use MCPs with a "url"');
         continue;
       }
-      const connection = connectMcp(entry, { logger: this.#logger });
+      const connection = new McpConnection(entry, { logger: this.#logger });
       connection.onChange(this.#onChange);
       this.#running.set(entry.name, { entry, connection });
     }

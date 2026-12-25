@@ -13,6 +13,7 @@ This plan says in which order we build. The decisions say what we build. If they
 - Every flow logs its start, result and failures with the `requestId` (BE-34, ENG-05).
 - Every flow has an automatic test for success and for at least one failure.
 - At the end, compare the result with the decisions and mark changes as superseded (see `AGENTS.md`).
+- Before the next phase starts, inspect the code with WebStorm and clean it up ([ENG-09](../requirements/2026-12-25-1953-engineering-code-inspection.md)).
 - No real MCP is exposed before phase 2 is finished.
 
 ## Phase 1: first working call
