@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, mock, type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { type LauncherRequest, sendMessage } from '@mcp-platform/shared';
+import { CLOSE_CODES, type LauncherRequest, sendMessage } from '@mcp-platform/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -18,9 +18,11 @@ import { startDummyMcp } from '../../dummy-mcp/src/start-dummy-mcp.ts';
 import { createHub } from '../../hub/src/hub.ts';
 import { hubPaths } from '../../hub/src/paths.ts';
 import { approveAddress, revokeAddress } from './approvals/address-approvals.ts';
+import { issueRunnerToken, unpairRunner } from './host-runner/pairing-store.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from './pairing/pairing.ts';
 import { Relay } from './relay.ts';
 import { startFakeLauncher } from './testing/fake-launcher.ts';
+import { startFakeRunner } from './testing/fake-runner.ts';
 
 /** Connects every hostname to this computer, as the tunnel does it for the Hub. */
 const dispatcher = new Agent({
@@ -90,6 +92,8 @@ async function setup(t: TestContext) {
   });
   const relay = new Relay({
     pairingFile,
+    runnerFile: join(dir, 'runner.json'),
+    runnerPort: 0,
     configFile,
     approvalsFile,
     launcherSocket,
@@ -389,4 +393,22 @@ test('restarts a container MCP after an approval, and tells the Launcher which c
   await writeFile(approvalsFile, '{');
   await waitFor(() => events.some(({ event }) => event === 'approvals_failed'));
   assert.equal(starts().length, 2, 'a broken file changes nothing');
+});
+
+test('watches a runner pairing file created after startup and closes the socket on unpair', {
+  timeout: 6_000,
+}, async (t) => {
+  const { relay, pairingFile, events } = await setup(t);
+  await relay.start();
+  const port = events.find(({ event }) => event === 'runner_listening')?.port;
+  assert.equal(typeof port, 'number');
+  const file = join(dirname(pairingFile), 'runner.json');
+  const { token } = await issueRunnerToken(file);
+  const fake = await startFakeRunner(t, `http://127.0.0.1:${port}`, token);
+  const socket = fake.connection.socket;
+  assert.ok(socket);
+  const closed = once(socket, 'close');
+  await unpairRunner(file);
+  assert.equal((await closed)[0], CLOSE_CODES.unpaired);
+  fake.connection.close();
 });

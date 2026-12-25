@@ -1,10 +1,14 @@
 import { mkdir } from 'node:fs/promises';
-import { closeOnStop, createLogger, startLogCleanup } from '@mcp-platform/shared';
+import { closeOnStop, createLogger, RUNNER_PORT, startLogCleanup } from '@mcp-platform/shared';
 import { pairWithHub, readPairing } from './pairing/pairing.ts';
 import { DATA_DIR, LAUNCHER_SOCKET, MCP_CONFIG_FILE, relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
 
 const { LOG_LEVEL, HUB_URL, PAIRING_TOKEN } = process.env;
+const runnerPort = Number(process.env.RUNNER_PORT ?? RUNNER_PORT);
+if (!Number.isInteger(runnerPort) || runnerPort < 1 || runnerPort > 65_535) {
+  throw new Error('RUNNER_PORT must be a port number between 1 and 65535.');
+}
 
 // Only the owner may read the data: it contains keys and logs.
 process.umask(0o077);
@@ -23,6 +27,8 @@ if (HUB_URL && PAIRING_TOKEN && !(await readPairing(paths.pairing))) {
 
 const relay = new Relay({
   pairingFile: paths.pairing,
+  runnerFile: paths.runner,
+  runnerPort,
   configFile: MCP_CONFIG_FILE,
   approvalsFile: paths.approvals,
   launcherSocket: LAUNCHER_SOCKET,

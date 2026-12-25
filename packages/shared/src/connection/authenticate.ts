@@ -1,4 +1,4 @@
-import type { WebSocket } from 'ws';
+import type { RawData, WebSocket } from 'ws';
 import type { HubKeyChange } from '../identity/hub-key-change.ts';
 import type { KeyPair, PublicKey } from '../identity/key-pair.ts';
 import {
@@ -39,13 +39,15 @@ export interface ClientIdentity {
   keyPair: KeyPair;
   /** Returns the key that the server must have now. It gets the planned key changes of the server (BE-27). */
   serverKey: (keyChanges: HubKeyChange[]) => PublicKey | Promise<PublicKey>;
+  /** Adds the message listeners. It runs only after the server is checked, and gets the messages sent during the check. */
+  listen?: () => void;
 }
 
 /** The client proves its identity first, and then checks the server. It returns the key of the server. */
 export async function authenticateToServer(
   socket: WebSocket,
   { version, server, client }: Link,
-  { id, keyPair, serverKey }: ClientIdentity,
+  { id, keyPair, serverKey, listen }: ClientIdentity,
 ): Promise<PublicKey> {
   const challenge = await receiveMessage(socket, challengeSchema, HANDSHAKE_TIMEOUT_MS * 2);
   if (challenge.protocolVersion !== version) {
@@ -61,6 +63,10 @@ export async function authenticateToServer(
     ...nonces,
   });
   const answer = receiveMessage(socket, authenticatedSchema, HANDSHAKE_TIMEOUT_MS);
+  // The server can send its first message directly after its proof, while the proof is still being checked here.
+  const early: RawData[] = [];
+  const keep = (data: RawData) => early.push(data);
+  socket.once('message', () => socket.on('message', keep));
   sendMessage(socket, { type: 'authenticate', protocolVersion: version, relayId: id, nonce: nonces.relayNonce, proof });
   const { proof: serverProof, keyChanges } = await answer;
   const publicKey = await serverKey(keyChanges);
@@ -70,6 +76,11 @@ export async function authenticateToServer(
     purpose: server.purpose,
     ...nonces,
   });
+  socket.off('message', keep);
+  listen?.();
+  for (const data of early) {
+    socket.emit('message', data, false);
+  }
   return publicKey;
 }
 

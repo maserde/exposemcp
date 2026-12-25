@@ -209,7 +209,7 @@ test('warns for host MCPs, unsupported commands, and container entries without L
   assert.deepEqual(
     lines.map(({ event, msg, level }) => [event, level, msg]),
     [
-      ['mcp_not_supported', 40, 'Host MCPs are not supported yet.'],
+      ['mcp_not_supported', 40, 'The host runner is not paired. Run: docker compose exec relay relay runner pair'],
       [
         'mcp_not_supported',
         40,

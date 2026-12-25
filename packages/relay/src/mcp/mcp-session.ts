@@ -21,7 +21,7 @@ import { HealthCheck } from './health-check.ts';
 import { connectionClosed, isConnectionError } from './mcp-errors.ts';
 
 const URL_CONNECT_TIMEOUT_MS = 30_000;
-const CONTAINER_CONNECT_TIMEOUT_MS = 5 * 60_000;
+const STDIO_CONNECT_TIMEOUT_MS = 5 * 60_000;
 const TOOL_TIMEOUT_MS = 2 * 60 * 60 * 1_000;
 
 export interface ToolCallOptions {
@@ -60,7 +60,7 @@ export class McpSession {
     const { http, transport } = createTransport(entry, this.#end.signal, (line) => options.onLog?.(line));
     this.#http = http;
     this.#transport = transport;
-    this.#request = { signal: this.#end.signal, timeout: http ? URL_CONNECT_TIMEOUT_MS : CONTAINER_CONNECT_TIMEOUT_MS };
+    this.#request = { signal: this.#end.signal, timeout: http ? URL_CONNECT_TIMEOUT_MS : STDIO_CONNECT_TIMEOUT_MS };
     this.#health = new HealthCheck({
       probe: () => this.#probe(),
       onDead: (error) => this.end(error),

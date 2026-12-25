@@ -1,4 +1,4 @@
-import type { Launch } from '@mcp-platform/shared';
+import type { HostLaunch, Launch } from '@mcp-platform/shared';
 import type { Transport } from '@modelcontextprotocol/client';
 import {
   type FetchLike,
@@ -8,10 +8,15 @@ import {
   StreamableHTTPClientTransport,
 } from '@modelcontextprotocol/client';
 import type { McpUrlEntry } from '../config/parse-mcp-config.ts';
+import type { RunnerConnection } from '../host-runner/runner-connection.ts';
+import { StdioTransport } from '../host-runner/stdio-transport.ts';
 import { LauncherTransport } from './launcher-transport.ts';
 import { type McpHttp, mcpHttp } from './mcp-http.ts';
 
-export type McpSessionEntry = McpUrlEntry | { name: string; socketPath: string; launch: Launch };
+export type McpSessionEntry =
+  | McpUrlEntry
+  | { name: string; socketPath: string; launch: Launch }
+  | { name: string; runner: RunnerConnection; launch: HostLaunch };
 
 /** Creates a transport and only allocates HTTP resources for a URL entry. */
 export function createTransport(
@@ -19,6 +24,15 @@ export function createTransport(
   signal: AbortSignal,
   onLog: (line: string) => void,
 ): { transport: Transport; http?: McpHttp } {
+  if ('runner' in entry) {
+    return {
+      transport: new StdioTransport(
+        ({ receive, finish }) => entry.runner.startRun(entry.launch, receive, finish),
+        onLog,
+        (message) => message,
+      ),
+    };
+  }
   if ('launch' in entry) {
     return { transport: new LauncherTransport({ ...entry, onLog }) };
   }

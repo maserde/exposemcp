@@ -66,3 +66,30 @@ test('a proof for the Hub does not work for a Relay, and the other way round', a
     assert.ok(await handshake(t, { clientLink, serverLink }));
   }
 });
+
+test('messages sent directly after the proof wait until the server is checked', async (t) => {
+  for (const expected of [serverKey, otherKey]) {
+    const { client, accepted } = await connect(t);
+    const received: string[] = [];
+    const clientSide = authenticateToServer(client, RUNNER_LINK, {
+      id: 'run_1',
+      keyPair: clientKey,
+      serverKey: () => expected.publicKey,
+      listen: () => client.on('message', (data) => received.push(data.toString())),
+    });
+    clientSide.catch(() => {});
+    const { confirm } = await authenticateClient(accepted, RUNNER_LINK, {
+      onClaimedId: () => {},
+      findPublicKey: async () => clientKey.publicKey,
+      identity: () => ({ keyPair: serverKey, keyChanges: [] }),
+    });
+    confirm();
+    accepted.send('first');
+    accepted.send('second');
+    await clientSide.catch(() => {});
+    accepted.send('third');
+    accepted.close();
+    await once(client, 'close');
+    assert.deepEqual(received, expected === serverKey ? ['first', 'second', 'third'] : []);
+  }
+});

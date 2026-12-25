@@ -4,6 +4,7 @@ import { join } from 'node:path';
 export function relayPaths(dataDir: string) {
   return {
     pairing: join(dataDir, 'relay.json'),
+    runner: join(dataDir, 'runner.json'),
     approvals: join(dataDir, 'approvals.json'),
     logs: join(dataDir, 'logs'),
   };

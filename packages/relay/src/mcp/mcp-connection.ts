@@ -4,7 +4,7 @@ import { CallError, type McpSummary, type ToolResult } from '@mcp-platform/share
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import type { Logger } from 'pino';
 import type { McpSessionEntry } from './create-transport.ts';
-import { connectionClosed, launcherErrorForLog, launcherLogFilter, mcpErrorForLog } from './mcp-errors.ts';
+import { connectionClosed, launchLogFilter, mcpErrorForLog, stdioErrorForLog } from './mcp-errors.ts';
 import { McpSession, type ToolCallOptions } from './mcp-session.ts';
 
 const FIRST_RETRY_MS = 1_000;
@@ -82,7 +82,7 @@ export class McpConnection {
   /** Runs one session until it ends, and returns if it was online. */
   async #runSession(earlierFailures: number): Promise<boolean> {
     const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.#options;
-    const filter = 'launch' in this.#entry ? launcherLogFilter(this.#entry.launch) : undefined;
+    const filter = 'launch' in this.#entry ? launchLogFilter(this.#entry.launch) : undefined;
     const lastOutput: string[] = [];
     const session = new McpSession(this.#entry, {
       healthCheckIntervalMs,
@@ -103,7 +103,7 @@ export class McpConnection {
     const logEnd = (event: string, message: string, error: unknown, level: 'warn' | 'debug') => {
       if (!this.#stop.signal.aborted) {
         const diagnostic = filter
-          ? { error: launcherErrorForLog(error, filter), lastOutput }
+          ? { error: stdioErrorForLog(error, filter), lastOutput }
           : { error: mcpErrorForLog(error) };
         logger[level]({ event, mcp: this.name, ...diagnostic }, message);
       }

@@ -4,6 +4,7 @@ import { mkdir } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { appendLogLine, findLogsByRequestId, readSecret } from '@mcp-platform/shared';
 import { approveAddress, parseAddress, readApprovals, revokeAddress } from '../approvals/address-approvals.ts';
+import { issueRunnerToken, readRunnerFile, unpairRunner } from '../host-runner/pairing-store.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
 
@@ -16,6 +17,9 @@ const HELP = `Usage: relay <command>
   relay approve <mcp> <host:port>  Approve one private address for an MCP
   relay revoke <mcp> <host:port>   Remove one private address approval
   relay approvals                  List private address approvals
+  relay runner pair                Create a host runner pairing token
+  relay runner status              Show the host runner pairing status
+  relay runner unpair              Remove the host runner pairing
 
 Add --json to get the result as JSON.`;
 
@@ -109,6 +113,35 @@ async function showApprovalResult(command: ApprovalCommand, args: string[], json
   show({ mcp, address: destination, removed }, message);
 }
 
+/** Runs a local runner command without writing credentials to the logs. */
+async function runRunnerCommand(args: string[], json: boolean): Promise<void> {
+  const [command] = args;
+  if (args.length !== 1 || (command !== 'pair' && command !== 'status' && command !== 'unpair')) {
+    throw new Error('Usage: relay runner <pair|status|unpair> [--json]');
+  }
+  const show = (data: object, message: string) => console.log(json ? JSON.stringify(data, null, 2) : message);
+  if (command === 'pair') {
+    const { token, expiresAt } = await issueRunnerToken(paths.runner);
+    const nextStep = 'Run on the host: sudo relay-host pair';
+    show({ token, expiresAt, nextStep }, `${token}\nExpires at ${expiresAt}.\n${nextStep}`);
+    return;
+  }
+  if (command === 'unpair') {
+    await unpairRunner(paths.runner);
+    show({ status: 'not_paired' }, 'Host runner unpaired. The connection closes in a few seconds.');
+    return;
+  }
+  const runner = (await readRunnerFile(paths.runner))?.runner;
+  if (!runner) {
+    show({ status: 'not_paired' }, 'No host runner is paired.');
+    return;
+  }
+  show(
+    { status: 'paired', runnerId: runner.id, pairedAt: runner.pairedAt },
+    `Host runner ${runner.id} paired at ${runner.pairedAt}.`,
+  );
+}
+
 /** Dispatch one Relay CLI command. */
 async function run(): Promise<void> {
   const { positionals, values } = parseArgs({
@@ -116,6 +149,17 @@ async function run(): Promise<void> {
     options: { json: { type: 'boolean' }, request: { type: 'string' }, help: { type: 'boolean', short: 'h' } },
   });
   const [command, argument] = positionals;
+  if (command === 'runner') {
+    if (values.help) {
+      console.log(HELP);
+      return;
+    }
+    if (values.request !== undefined) {
+      throw new Error('--request is only supported by relay logs.');
+    }
+    await runRunnerCommand(positionals.slice(1), values.json ?? false);
+    return;
+  }
   if (command === 'approve' || command === 'revoke' || command === 'approvals') {
     if (values.help) {
       console.log(HELP);

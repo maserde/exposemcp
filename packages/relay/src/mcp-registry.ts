@@ -2,7 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { CallError, type Launch, type McpSummary, type PrivateAddress, type ToolResult } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import { urlAddressPolicy } from './approvals/address-approvals.ts';
-import type { McpEntry, McpUrlEntry } from './config/parse-mcp-config.ts';
+import { isPinned, type McpEntry, type McpUrlEntry } from './config/parse-mcp-config.ts';
+import type { RunnerServer } from './host-runner/runner-server.ts';
 import type { ToolCall } from './hub-connection/hub-connection.ts';
 import type { McpSessionEntry } from './mcp/create-transport.ts';
 import { McpConnection } from './mcp/mcp-connection.ts';
@@ -23,14 +24,36 @@ export class McpRegistry {
   readonly #logger: Logger;
   readonly #onChange: () => void;
   readonly #containers?: Containers;
+  readonly #runner?: Pick<RunnerServer, 'paired' | 'connection'>;
   readonly #entries = new Map<string, RegisteredMcp>();
   readonly #stopping = new Map<string, Promise<void>>();
   #closed = false;
 
-  constructor(logger: Logger, onChange: () => void, containers?: Containers) {
+  constructor(
+    logger: Logger,
+    onChange: () => void,
+    containers?: Containers,
+    runner?: Pick<RunnerServer, 'paired' | 'connection'>,
+  ) {
     this.#logger = logger;
     this.#onChange = onChange;
     this.#containers = containers;
+    this.#runner = runner;
+  }
+
+  /** Rebuilds host sessions immediately when the runner connects, disconnects, or changes. */
+  runnerChanged(): void {
+    for (const mcp of this.#entries.keys()) {
+      this.restartHost(mcp);
+    }
+  }
+
+  /** Responds to host approval changes without restarting URL or container entries. */
+  restartHost(mcp: string): void {
+    const entry = this.#entries.get(mcp)?.entry;
+    if (entry && 'runtime' in entry && entry.runtime === 'host') {
+      this.restart(mcp);
+    }
   }
 
   /** Applies changed entries without replacing connections for unchanged entries. */
@@ -116,8 +139,22 @@ export class McpRegistry {
     const { name, args = [], env = {} } = entry;
     const context = { event: 'mcp_not_supported', mcp: name };
     if ('runtime' in entry && entry.runtime === 'host') {
-      this.#logger.warn(context, 'Host MCPs are not supported yet.');
-      return;
+      const { command } = entry;
+      if ((command === 'npx' || command === 'uvx') && !isPinned(command, args)) {
+        this.#logger.warn(context, 'Host MCPs need a fixed version, such as <package>@1.2.3.');
+        return;
+      }
+      const runner = this.#runner?.connection;
+      if (!runner) {
+        this.#logger.warn(
+          context,
+          this.#runner?.paired
+            ? 'The host runner is paired but not connected.'
+            : 'The host runner is not paired. Run: docker compose exec relay relay runner pair',
+        );
+        return;
+      }
+      return { name, runner, launch: { mcp: name, command, args, env } };
     }
     const containers = this.#containers;
     if (!containers) {
