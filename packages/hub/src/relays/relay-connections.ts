@@ -6,7 +6,6 @@ import {
   createNonce,
   HANDSHAKE_TIMEOUT_MS,
   HUB_IDENTITY,
-  type LogEntry,
   MAX_OPEN_CALLS,
   type McpSummary,
   type Progress,
@@ -54,8 +53,6 @@ export interface RelayConnectionsOptions {
   findPublicKey: (relayId: string) => Promise<PublicKey | null>;
   /** Called for every new MCP list of a Relay. */
   onMcps?: (relayId: string, mcps: McpSummary[]) => void;
-  /** Saves log lines of a Relay, or throws. The Relay sends them again when they were not saved. */
-  onLogs?: (relayId: string, entries: LogEntry[]) => void;
   logger: Logger;
   heartbeatIntervalMs?: number;
 }
@@ -206,9 +203,6 @@ export class RelayConnections {
       if (message.type === 'mcps') {
         return this.#updateMcps(relayId, relay, message.mcps);
       }
-      if (message.type === 'logs') {
-        return this.#saveLogs(relayId, socket, message.id, message.entries);
-      }
       // A late message of a call that was already cancelled has no open call. This is normal.
       const call = relay.openCalls.get(message.id);
       if (message.type === 'progress') {
@@ -223,16 +217,6 @@ export class RelayConnections {
       this.#remove(relayId, relay);
       this.#logger.info({ event: 'relay_disconnected', relayId, closeCode: code }, 'The Relay disconnected');
     });
-  }
-
-  /** Without the confirmation, the Relay sends the same lines again later. */
-  #saveLogs(relayId: string, socket: WebSocket, id: string, entries: LogEntry[]): void {
-    try {
-      this.#options.onLogs?.(relayId, entries);
-      sendMessage(socket, { type: 'logs_saved', id });
-    } catch (error) {
-      this.#logger.error({ event: 'relay_logs_not_saved', relayId, error }, 'Could not save the logs of a Relay');
-    }
   }
 
   /** The first list also makes the Relay available for calls. */

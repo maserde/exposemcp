@@ -115,17 +115,13 @@ test('skips malformed entries and unrelated files and sorts matching entries by 
     join(dir, 'audit-2026-12-26.log'),
     `${JSON.stringify({ ...base, time: '2026-12-26T00:00:00.200Z', message: 'audit' })}\n`,
   );
-  await writeFile(
-    join(dir, 'relay-2026-12-26.log'),
-    `${JSON.stringify({ ...base, time: '2026-12-26T00:00:00.300Z', message: 'relay' })}\n`,
-  );
   await writeFile(join(dir, 'audit-inputs-2026-12-26.log'), `${JSON.stringify(base)}\n`);
   await mkdir(join(dir, 'app-2026-12-27.log'));
 
   const entries = await findLogsByRequestId(dir, 'req-1');
   assert.deepEqual(
     entries.map((entry) => entry.message),
-    ['early', 'late', 'same instant', 'later', 'audit', 'relay'],
+    ['early', 'late', 'same instant', 'later', 'audit'],
   );
   assert.deepEqual(await findLogsByRequestId(dir, 'absent'), []);
 });

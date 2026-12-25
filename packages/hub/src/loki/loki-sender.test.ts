@@ -331,15 +331,14 @@ async function windowedLoki(t: TestContext) {
 }
 
 /** Builds a log entry relative to the fixture clock. */
-function agedEntry(message: string, minutes: number, type: 'app' | 'relay' = 'app', relayId?: string) {
+function agedEntry(message: string, minutes: number, type: 'app' | 'audit' = 'app', mcp?: string) {
   return {
     type,
     entry: {
       ...app,
-      service: type === 'relay' ? 'relay' : app.service,
       message,
       time: new Date(nowMs - minutes * 60_000).toISOString(),
-      relayId,
+      mcp,
     },
   };
 }
@@ -368,37 +367,17 @@ test('splits historical pushes before partial acceptance can move the stream win
   assert.deepEqual(counts, [2, 1]);
 });
 
-test('keeps Relay streams independent and omits the label when the ID is missing', { timeout: 4500 }, async (t) => {
-  const { send, accepted, pushes } = await windowedLoki(t);
-  await send([agedEntry('relay A current', 1, 'relay', 'relay-a')]);
-  await send([
-    agedEntry('relay B backfill', 180, 'relay', 'relay-b'),
-    agedEntry('relay B current', 0, 'relay', 'relay-b'),
-    agedEntry('relay without ID', 0, 'relay'),
-  ]);
-  assert.deepEqual(accepted, ['relay A current', 'relay B backfill', 'relay B current', 'relay without ID']);
-  assert.deepEqual(
-    pushes.flat().map(({ stream }) => stream),
-    [
-      { service: 'relay', type: 'relay', level: 'info', relay_id: 'relay-a' },
-      { service: 'relay', type: 'relay', level: 'info', relay_id: 'relay-b' },
-      { service: 'relay', type: 'relay', level: 'info', relay_id: 'relay-b' },
-      { service: 'relay', type: 'relay', level: 'info' },
-    ],
-  );
-});
-
 test('allows exactly thirty minutes per stream, not per request', { timeout: 4500 }, async (t) => {
   const { send, accepted, pushes } = await windowedLoki(t);
   await send([
-    agedEntry('relay A start', 61, 'relay', 'relay-a'),
-    agedEntry('relay B current', 0, 'relay', 'relay-b'),
-    agedEntry('relay A boundary', 31, 'relay', 'relay-a'),
-    agedEntry('relay A outside', 30, 'relay', 'relay-a'),
+    agedEntry('MCP A start', 61, 'audit', 'a'),
+    agedEntry('MCP B current', 0, 'audit', 'b'),
+    agedEntry('MCP A boundary', 31, 'audit', 'a'),
+    agedEntry('MCP A outside', 30, 'audit', 'a'),
   ]);
   assert.deepEqual(
     pushes.map((streams) => streams.map(({ values }) => values.length)),
     [[2, 1], [1]],
   );
-  assert.deepEqual(accepted, ['relay A start', 'relay A boundary', 'relay B current', 'relay A outside']);
+  assert.deepEqual(accepted, ['MCP A start', 'MCP A boundary', 'MCP B current', 'MCP A outside']);
 });

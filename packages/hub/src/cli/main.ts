@@ -16,7 +16,7 @@ const commands: Record<string, Command> = {
   ...credentialCommands,
   logs: {
     usage: '--request <id>',
-    help: 'Show all log lines of one request, from the Hub and its Relays',
+    help: 'Show all log lines of one request in the Hub. For the other side, run "relay logs" on the machine of the Relay',
     run: async ({ options, paths }) => {
       const data = await findLogsByRequestId(paths.logs, required(options.request, '--request with the ID'));
       return { data, text: data.map(formatLogEntry).join('\n') || 'There are no log lines for this request.' };

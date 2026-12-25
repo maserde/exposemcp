@@ -11,8 +11,7 @@ interface EncryptedInputs {
   inputs: string;
 }
 
-type LokiEntry =
-  { type: 'app' | 'audit' | 'relay'; entry: LogEntry } | { type: 'audit-inputs'; entry: EncryptedInputs };
+type LokiEntry = { type: 'app' | 'audit'; entry: LogEntry } | { type: 'audit-inputs'; entry: EncryptedInputs };
 
 type Push = ReturnType<typeof createLokiPush>;
 interface Sample {
@@ -109,13 +108,10 @@ export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (te
         const stream = { service: 'hub', type, level: 'info', mcp: record.entry.mcp };
         samples.push({ stream, value: [timestamp, JSON.stringify({ ...record.entry, inputs })] });
       } else {
-        const { service, level, mcp, relayId } = record.entry;
+        const { service, level, mcp } = record.entry;
         const stream: Record<string, string> = { service, type, level };
         if (type === 'audit' && mcp !== undefined) {
           stream.mcp = mcp;
-        }
-        if (type === 'relay' && relayId !== undefined) {
-          stream.relay_id = relayId;
         }
         samples.push({ stream, value: [timestamp, JSON.stringify(entry)] });
       }

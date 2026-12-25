@@ -3,15 +3,17 @@
 - **Date:** 2026-12-25 19:47 WIB
 - **Scope:** Sending logs to Loki, and the path of Hub CLI commands, MVP
 - **Supersedes:** parts of BE-34 in [2026-12-25-1848-backend-observability.md](2026-12-25-1848-backend-observability.md) and BE-30 in [2026-12-25-1838-backend-rest-api.md](2026-12-25-1838-backend-rest-api.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-25-2104-backend-relay-logs.md](2026-12-25-2104-backend-relay-logs.md) (part of BE-42)
 
 ## Decisions
 
 ### BE-42. Logs are sent from the daily files
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-45
 
 **Decision:** The Hub reads its own daily log files, sends new lines to Loki's HTTP API, and saves the last sent position. The Relay sends its logs to the Hub in the same way.
+
+> **Superseded by BE-45 (2026-12-25):** The Relay does not send its logs. Only the Hub sends logs, and only to Loki.
 
 **Rules:**
 - The position moves only after Loki, or the Hub, confirmed the lines. A line can arrive twice after a crash, but it is not lost.

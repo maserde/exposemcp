@@ -2,12 +2,12 @@ import { closeSync, constants, fchmodSync, fstatSync, openSync, writeFileSync } 
 import { join } from 'node:path';
 import { z } from 'zod';
 
-export const logTypeSchema = z.enum(['app', 'audit', 'audit-inputs', 'relay']);
+export const logTypeSchema = z.enum(['app', 'audit', 'audit-inputs']);
 export type LogType = z.infer<typeof logTypeSchema>;
 
 const dateSchema = z.iso.date();
 export const logTimestampSchema = z.iso.datetime().refine((time) => !/\.\d{10}/.test(time));
-const dailyName = /^(app|audit-inputs|audit|relay)-(\d{4}-\d{2}-\d{2})\.log$/;
+const dailyName = /^(app|audit-inputs|audit)-(\d{4}-\d{2}-\d{2})\.log$/;
 const ownerOnly = 0o600;
 
 /** Recognizes only exact daily log names with valid calendar dates. */

@@ -41,7 +41,7 @@ This plan says in which order we build. The decisions say what we build. If they
 - List, call, progress, error and cancel work with an old and a new SDK client.
 - A silent call of more than 125 seconds finishes.
 - A stopped Relay gives a clear `relay_offline` error, and works again after it returns.
-- One `requestId` shows the whole path in the logs.
+- One `requestId` shows the whole path in the logs. Since BE-45, this needs one search in the Hub and one in the Relay.
 
 ## Phase 2: login and access
 

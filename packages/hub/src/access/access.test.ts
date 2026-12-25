@@ -212,14 +212,6 @@ test('writes inputs only when it is turned on, and encrypted', async (t) => {
   assert.equal(typeof last.requestId, 'string');
 });
 
-test('saves the logs of a Relay under its own ID', async (t) => {
-  const { relay, readLogs } = await setup(t);
-  const line = { time: '2020-01-01T00:00:00.000Z', level: 'info', message: 'hé', requestId: 'r1' };
-  await relay.relay.sendLogs([{ ...line, service: 'hub', relayId: 'rly_other' }]);
-  const [saved] = await readLogs('relay');
-  assert.deepEqual([saved.service, saved.relayId, saved.message], ['relay', relay.id, 'hé']);
-});
-
 test('unknown addresses, broken JSON and wrong input give a problem response', async (t) => {
   const { url, owner } = await startTestHub(t);
   const missing = await fetch(new URL('/nothing', url));

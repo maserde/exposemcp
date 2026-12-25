@@ -5,7 +5,6 @@ export function relayPaths(dataDir: string) {
   return {
     pairing: join(dataDir, 'relay.json'),
     logs: join(dataDir, 'logs'),
-    logCheckpoint: join(dataDir, 'log-checkpoint.json'),
   };
 }
 

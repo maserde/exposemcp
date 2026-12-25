@@ -28,3 +28,10 @@ test('refuses unknown message types and unknown error codes', () => {
     false,
   );
 });
+
+test('a Relay cannot send log lines, and its error text is cut', () => {
+  assert.equal(relayMessageSchema.safeParse({ type: 'logs', id: '1', entries: [] }).success, false);
+  const error = { code: 'internal_error', message: 'x'.repeat(10_000) };
+  const message = relayMessageSchema.parse({ type: 'error', id: '1', error });
+  assert.equal(message.type === 'error' && message.error.message.length, 500);
+});

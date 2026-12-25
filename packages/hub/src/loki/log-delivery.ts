@@ -30,7 +30,7 @@ export class LogDelivery {
     }
     this.#follower = new LogFollower({
       dir,
-      types: ['app', 'audit', 'audit-inputs', 'relay'],
+      types: ['app', 'audit', 'audit-inputs'],
       checkpointFile,
       send: createLokiSender(toLokiConfig(settings), { decrypt: (text) => encryption.decrypt(text) }),
     });

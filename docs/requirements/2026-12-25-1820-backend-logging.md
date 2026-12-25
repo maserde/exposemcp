@@ -41,7 +41,7 @@ The owner must be able to see which client called which tool. Tool inputs can co
 
 ### BE-23. Logs go to Grafana Loki, or to daily files when Loki is not set up
 
-**Status:** Accepted, partly superseded by BE-34 and BE-44
+**Status:** Accepted, partly superseded by BE-34 and BE-44. BE-45 restores the statement about Relay files
 
 **Decision:** Grafana Loki is the logging system. It is configured in Integration Settings, in the dashboard or with the CLI. Until it is set up, the Hub writes logs to files, with one file per date.
 
@@ -58,6 +58,8 @@ The owner must be able to see which client called which tool. Tool inputs can co
 - The Relay writes daily files only. It has no Loki credentials.
 
   > **Superseded by BE-34 (2026-12-25):** The Relay still has no Loki credentials, but it sends its logs to the Hub, and the Hub sends them to Loki.
+  >
+  > **Superseded by BE-45 (2026-12-25):** The Relay writes daily files only, as first decided.
 
 - Tokens, API keys and integration secrets are never logged.
 

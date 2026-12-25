@@ -24,15 +24,13 @@ if (HUB_URL && PAIRING_TOKEN && !(await readPairing(paths.pairing))) {
 const relay = new Relay({
   pairingFile: paths.pairing,
   configFile: MCP_CONFIG_FILE,
-  logsDir: paths.logs,
-  logCheckpointFile: paths.logCheckpoint,
   env: process.env,
   logger,
 });
-// A Relay writes only app logs. The Hub has a copy of them (BE-23).
+// The logs of a Relay stay on its own machine (BE-45).
 const stopCleanup = startLogCleanup({
   dir: paths.logs,
-  retention: async () => ({ app: 7, relay: 7, audit: 7, 'audit-inputs': 7 }),
+  retention: async () => ({ app: 7, audit: 7, 'audit-inputs': 7 }),
   logger,
 });
 closeOnStop(logger, async () => {

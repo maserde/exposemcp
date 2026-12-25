@@ -1,7 +1,6 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { type LogEntry, LogFollower, MAX_LOG_ENTRIES } from '@mcp-platform/shared';
 import type { Logger } from 'pino';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
 import { HubConnection } from './hub-connection/hub-connection.ts';
@@ -13,8 +12,6 @@ const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
 export interface RelayOptions {
   pairingFile: string;
   configFile: string;
-  logsDir: string;
-  logCheckpointFile: string;
   env: Record<string, string | undefined>;
   logger: Logger;
   /** Polling also works for files that Docker shares from the host, where change events can get lost. */
@@ -28,24 +25,10 @@ export class Relay {
   readonly #registry: McpRegistry;
   #pairing: Pairing | null = null;
   #hub: HubConnection | undefined;
-  /** Sends the logs of this Relay to the Hub (BE-34, BE-42). It starts with the first connection. */
-  readonly #logs: LogFollower;
 
   constructor(options: RelayOptions) {
     this.#options = options;
     this.#logger = options.logger;
-    this.#logs = new LogFollower({
-      dir: options.logsDir,
-      types: ['app'],
-      maxLines: MAX_LOG_ENTRIES,
-      checkpointFile: options.logCheckpointFile,
-      send: async (batch) => {
-        if (!this.#hub) {
-          throw new Error('This Relay is not paired.');
-        }
-        await this.#hub.sendLogs(batch.map(({ entry }) => entry as LogEntry));
-      },
-    });
     this.#registry = new McpRegistry(options.logger, () => this.#hub?.sendMcps());
   }
 
@@ -68,7 +51,6 @@ export class Relay {
     unwatchFile(this.#options.pairingFile);
     this.#hub?.close();
     await this.#registry.close();
-    await this.#logs.close();
   }
 
   /** A broken file never stops MCPs that already run. */
@@ -112,7 +94,6 @@ export class Relay {
         url: url.href,
         mcps: () => this.#registry.mcps(),
         callTool: (call) => this.#registry.callTool(call),
-        onConnected: () => this.#logs.start(),
         onHubKeyChange: (publicKey) => saveHubKey(pairingFile, publicKey),
         logger,
       });

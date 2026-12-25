@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createLogger } from '@mcp-platform/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -52,13 +51,9 @@ async function setup(t: TestContext) {
   };
   const { id } = await owner('POST', '/api/v1/relays', { name: 'home' });
   const [pairingFile, configFile] = [join(dir, 'relay.json'), join(dir, 'mcp.json')];
-  const logsDir = join(dir, 'relay-logs');
-  await mkdir(logsDir);
   const relay = new Relay({
     pairingFile,
     configFile,
-    logsDir,
-    logCheckpointFile: join(dir, 'log-checkpoint.json'),
     env: {},
     logger,
     pollIntervalMs: 50,
@@ -72,8 +67,6 @@ async function setup(t: TestContext) {
   const tools = async () => (await owner('GET', '/api/v1/mcps')).items as { name: string; status: string }[];
   return {
     hub,
-    paths,
-    logsDir,
     hubUrl,
     relay,
     owner,
@@ -127,33 +120,6 @@ test('waits for pairing, and then a client can call an MCP through the Hub and t
     events.filter((entry) => entry.requestId === requestId).map(({ event }) => event),
     ['tool_call_started', 'tool_call_started', 'tool_call_finished', 'tool_call_finished'],
     'the Hub and the Relay log the same requestId',
-  );
-});
-
-test('sends its own log lines to the Hub', async (t) => {
-  const { relay, writeConfig, pair, paths, logsDir, id } = await setup(t);
-  const logger = createLogger({ service: 'relay', dir: logsDir });
-  logger.info({ requestId: 'before' }, 'written before the first connection');
-  await writeConfig({});
-  await pair();
-  await relay.start();
-  logger.info({ requestId: 'after' }, 'written later');
-  const received = async () => {
-    const files = (await readdir(paths.logs)).filter((file) => file.startsWith('relay-'));
-    const texts = await Promise.all(files.map((file) => readFile(join(paths.logs, file), 'utf8')));
-    return texts
-      .join('')
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
-  };
-  await waitFor(async () => (await received()).length === 2);
-  assert.deepEqual(
-    (await received()).map(({ requestId, relayId }) => [requestId, relayId]),
-    [
-      ['before', id],
-      ['after', id],
-    ],
   );
 });
 
