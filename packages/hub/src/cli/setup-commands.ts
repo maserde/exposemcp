@@ -38,7 +38,7 @@ function checklist(publicUrl: string, ownerEmail: string): string {
 Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addresses itself:
 
   3. Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for ${domain}:
-     Account, Cloudflare Tunnel, Edit
+     Account, Cloudflare One Connector: cloudflared, Edit (or the older name: Cloudflare Tunnel)
      Zone, DNS, Edit
      Zone, Zone, Read
   4. Run "hub integrations set cloudflare" and enter the token

@@ -71,7 +71,7 @@ export class PublicAddresses {
     try {
       const api = this.#cloudflare(apiToken);
       const zone = await findZone(api, hostname);
-      await needs('Account, Cloudflare Tunnel, Edit', api.tunnels(zone.accountId).find('test'));
+      await needs('Account, Cloudflare One Connector: cloudflared, Edit', api.tunnels(zone.accountId).find('test'));
       await needs('Zone, DNS, Edit', api.dnsRecords(zone, 'test').find(hostname));
     } catch (error) {
       this.#options.logger.warn(

@@ -149,7 +149,7 @@ test('uses a wildcard of the owner, refuses a wrong token, and cleans up after a
   const wrong = await connect('wrong');
   assert.deepEqual([wrong.status, wrong.body.code], [422, 'integration_test_failed']);
   for (const [path, permission] of [
-    ['accounts/account_1/cfd_tunnel', /"Account, Cloudflare Tunnel, Edit"/],
+    ['accounts/account_1/cfd_tunnel', /"Account, Cloudflare One Connector: cloudflared, Edit"/],
     ['zones/zone_1/dns_records', /"Zone, DNS, Edit"/],
   ] as const) {
     cloudflare.failNext = { method: 'GET', path: `/client/v4/${path}`, status: 403 };
