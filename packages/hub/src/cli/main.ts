@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { findLogsByRequestId } from '@mcp-platform/shared';
+import { findLogsByRequestId, type LogEntry } from '@mcp-platform/shared';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import { DATA_DIR, hubPaths } from '../paths.ts';
 import { callOwnerApi } from './owner-api.ts';
@@ -63,7 +63,7 @@ async function run(): Promise<void> {
     case 'logs': {
       if (!values.request) throw new Error('Add the ID of the request: hub logs --request <id>');
       const entries = await findLogsByRequestId(paths.logs, values.request);
-      return show(entries, () => entries.map(({ time, level, service, event, message, durationMs, error }) => [time, level, service, event, message, durationMs !== undefined && `${durationMs} ms`, error && JSON.stringify(error)].filter(Boolean).join('  ')).join('\n') || 'There are no log lines for this request.');
+      return show(entries, () => entries.map(formatLogEntry).join('\n') || 'There are no log lines for this request.');
     }
     default:
       console.log(HELP);
@@ -74,6 +74,11 @@ async function run(): Promise<void> {
     const pairing = await api('POST', `/api/v1/relays/${id}/pairing-tokens`);
     show(pairing, () => `Pairing token for "${name}", valid once until ${pairing.expiresAt}:\n${pairing.token}`);
   }
+}
+
+/** Shows the most important fields first, and then every other field of the log line. */
+function formatLogEntry({ time, level, service, event, message, requestId: _requestId, ...details }: LogEntry): string {
+  return [time, level, service, event, message, ...Object.entries(details).map(([name, value]) => `${name}=${typeof value === 'object' ? JSON.stringify(value) : value}`)].join('  ');
 }
 
 async function listRelays(): Promise<Relay[]> {
