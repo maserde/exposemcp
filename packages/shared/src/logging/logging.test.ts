@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -39,7 +39,11 @@ test('rotates at UTC midnight and emits the same redacted JSON to stdout and dis
   logger.child({ relayId: 'relay-1' }).error({ requestId: 'req-1', error }, 'failed');
   logger.error({ requestId: 'req-2', error: cause }, 'could not read file');
 
-  assert.deepEqual((await readdir(dir)).sort(), ['app-2026-12-25.log', 'app-2026-12-26.log']);
+  const names = (await readdir(dir)).sort();
+  assert.deepEqual(names, ['app-2026-12-25.log', 'app-2026-12-26.log']);
+  for (const name of names) {
+    assert.equal((await stat(join(dir, name))).mode & 0o777, 0o600);
+  }
   const first = await readFile(join(dir, 'app-2026-12-25.log'), 'utf8');
   const second = await readFile(join(dir, 'app-2026-12-26.log'), 'utf8');
   assert.equal(stdout.mock.calls.map((call) => call.arguments[0]).join(''), first + second);
@@ -107,13 +111,21 @@ test('skips malformed entries and unrelated files and sorts matching entries by 
     join(dir, 'app-2026-12-25.log'),
     `${JSON.stringify({ ...base, time: beforeMidnight, message: 'early' })}\n`,
   );
-  await writeFile(join(dir, 'audit-2026-12-26.log'), `${JSON.stringify(base)}\n`);
+  await writeFile(
+    join(dir, 'audit-2026-12-26.log'),
+    `${JSON.stringify({ ...base, time: '2026-12-26T00:00:00.200Z', message: 'audit' })}\n`,
+  );
+  await writeFile(
+    join(dir, 'relay-2026-12-26.log'),
+    `${JSON.stringify({ ...base, time: '2026-12-26T00:00:00.300Z', message: 'relay' })}\n`,
+  );
+  await writeFile(join(dir, 'audit-inputs-2026-12-26.log'), `${JSON.stringify(base)}\n`);
   await mkdir(join(dir, 'app-2026-12-27.log'));
 
   const entries = await findLogsByRequestId(dir, 'req-1');
   assert.deepEqual(
     entries.map((entry) => entry.message),
-    ['early', 'late', 'same instant', 'later'],
+    ['early', 'late', 'same instant', 'later', 'audit', 'relay'],
   );
   assert.deepEqual(await findLogsByRequestId(dir, 'absent'), []);
 });

@@ -1,0 +1,200 @@
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import pino from 'pino';
+import { z } from 'zod';
+import { readPrivateFile, replacePrivateFile } from '../private-file.ts';
+import { type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
+import { type LogBatchLimits, type LogFollowerEntry, readLogBatch } from './follower-batch.ts';
+
+export type { LogFollowerEntry } from './follower-batch.ts';
+
+const checkpointSchema = z
+  .partialRecord(logTypeSchema, z.record(z.string(), z.int().nonnegative()))
+  .refine((positions) =>
+    logTypeSchema.options.every((type) =>
+      Object.keys(positions[type] ?? {}).every((file) => parseDailyLogName(file)?.type === type),
+    ),
+  );
+type Positions = z.infer<typeof checkpointSchema>;
+
+export interface LogFollowerConfig extends Partial<LogBatchLimits> {
+  dir: string;
+  types: readonly LogType[];
+  checkpointFile: string;
+  send: (entries: readonly LogFollowerEntry[]) => Promise<void>;
+  pollIntervalMs?: number;
+}
+
+const maxBackoffMs = 60_000;
+// Never write delivery diagnostics to a daily file the follower could read.
+const diagnostics = pino(
+  {
+    base: { service: 'log-follower' },
+    timestamp: pino.stdTimeFunctions.isoTime,
+    messageKey: 'message',
+    serializers: { error: pino.stdSerializers.errWithCause },
+  },
+  process.stderr,
+);
+
+/** Follows append-only logs in UTC date order and checkpoints acknowledged batches. */
+export class LogFollower {
+  private readonly config: LogFollowerConfig;
+  private readonly limits: LogBatchLimits;
+  private readonly interval: number;
+  private controller?: AbortController;
+  private running?: Promise<void>;
+
+  constructor(config: LogFollowerConfig) {
+    this.config = config;
+    this.limits = {
+      maxLines: config.maxLines ?? 250,
+      maxBytes: config.maxBytes ?? 1024 * 1024,
+    };
+    this.interval = config.pollIntervalMs ?? 1000;
+    for (const [name, value] of Object.entries({ ...this.limits, pollIntervalMs: this.interval })) {
+      if (!Number.isSafeInteger(value) || value <= 0) {
+        throw new Error(`${name} must be a positive integer.`);
+      }
+    }
+    if (this.interval > maxBackoffMs) {
+      throw new Error('pollIntervalMs cannot exceed 60000.');
+    }
+  }
+
+  /** Starts polling; a second start does not create another delivery loop. */
+  start(): void {
+    if (this.running) {
+      return;
+    }
+    this.controller = new AbortController();
+    this.running = this.run(this.controller.signal);
+  }
+
+  /** Stops waiting and lets the current successful send finish checkpointing. */
+  async close(): Promise<void> {
+    this.controller?.abort();
+    const running = this.running;
+    await running;
+    if (this.running === running) {
+      this.running = undefined;
+      this.controller = undefined;
+    }
+  }
+
+  /** Commits a batch in two steps so a checkpoint failure does not resend in this process. */
+  private async run(signal: AbortSignal): Promise<void> {
+    const positions = await this.retry(
+      'read checkpoint',
+      signal,
+      async () => (await readPrivateFile(this.config.checkpointFile, checkpointSchema)) ?? {},
+    );
+    if (!positions) {
+      return;
+    }
+    while (!signal.aborted) {
+      const next = await this.retry('read daily logs', signal, () => this.nextBatch(positions));
+      if (signal.aborted || next === undefined) {
+        return;
+      }
+      if (!next) {
+        await this.wait(this.interval, signal);
+        continue;
+      }
+      const { batch, type, file, files } = next;
+      if (batch.entries.length > 0) {
+        const sent = await this.retry('send logs', signal, async () => {
+          await this.config.send(batch.entries);
+          return true;
+        });
+        if (!sent) {
+          return;
+        }
+      }
+      // Keep offsets for retained files: a Relay or a late audit call can append to yesterday's file.
+      const present = new Set(files.map((item) => item.file));
+      const offsets = Object.fromEntries(Object.entries(positions[type] ?? {}).filter(([name]) => present.has(name)));
+      offsets[file] = batch.offset;
+      const saved = await this.retry('save checkpoint', signal, async () => {
+        await replacePrivateFile(this.config.checkpointFile, { ...positions, [type]: offsets });
+        return true;
+      });
+      if (!saved) {
+        return;
+      }
+      positions[type] = offsets;
+      if (batch.damaged) {
+        diagnostics.warn(
+          { event: 'log_lines_skipped', file, damaged: batch.damaged },
+          'Skipped damaged daily log lines',
+        );
+      }
+    }
+  }
+
+  /** A partial tail blocks only its own type until it is completed or the file is removed. */
+  private async nextBatch(positions: Positions) {
+    const files = (await readdir(this.config.dir, { withFileTypes: true }))
+      .flatMap((file) => {
+        const log = file.isFile() ? parseDailyLogName(file.name) : undefined;
+        return log && this.config.types.includes(log.type) ? [{ ...log, file: file.name }] : [];
+      })
+      .sort((left, right) => left.date.localeCompare(right.date) || left.file.localeCompare(right.file));
+    const partial = new Set<LogType>();
+    for (const { type, file } of files) {
+      if (partial.has(type)) {
+        continue;
+      }
+      const offset = positions[type]?.[file] ?? 0;
+      const batch = await readLogBatch(join(this.config.dir, file), type, offset, this.limits);
+      if (!batch) {
+        continue;
+      }
+      if (batch.offset !== offset) {
+        return { type, file, batch, files };
+      }
+      if (batch.partial) {
+        partial.add(type);
+      }
+    }
+    return null;
+  }
+
+  /** Reports one failure and one recovery per retry sequence, not one message per attempt. */
+  private async retry<T>(operation: string, signal: AbortSignal, work: () => Promise<T>): Promise<T | undefined> {
+    let backoff = this.interval;
+    let failed = false;
+    do {
+      try {
+        const result = await work();
+        if (failed) {
+          diagnostics.info({ event: 'log_follower_recovered', operation }, 'Log follower recovered');
+        }
+        return result;
+      } catch (error) {
+        if (!failed) {
+          diagnostics.error(
+            { event: 'log_follower_failed', operation, error },
+            'Log follower operation failed; will retry',
+          );
+          failed = true;
+        }
+        await this.wait(backoff, signal);
+        backoff = Math.min(backoff * 2, maxBackoffMs);
+      }
+    } while (!signal.aborted);
+    return undefined;
+  }
+
+  /** Cancels only the poll or backoff timer, never an in-flight checkpoint. */
+  private async wait(ms: number, signal: AbortSignal): Promise<void> {
+    try {
+      await delay(ms, undefined, { signal });
+    } catch (error) {
+      if (!(signal.aborted && error instanceof Error && error.name === 'AbortError')) {
+        throw error;
+      }
+    }
+  }
+}

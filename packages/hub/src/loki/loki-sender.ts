@@ -1,0 +1,119 @@
+import type { LogEntry } from '@mcp-platform/shared';
+import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts';
+
+export type { LokiConfig } from './loki-push.ts';
+
+interface EncryptedInputs {
+  time: string;
+  requestId: string;
+  mcp: string;
+  tool: string;
+  inputs: string;
+}
+
+type LokiEntry =
+  { type: 'app' | 'audit' | 'relay'; entry: LogEntry } | { type: 'audit-inputs'; entry: EncryptedInputs };
+
+type Push = ReturnType<typeof createLokiPush>;
+interface Sample {
+  stream: Record<string, string>;
+  value: [string, string];
+}
+
+/** Converts a UTC ISO timestamp without passing its fractional seconds through a number. */
+function timestampNs(time: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?Z$/.exec(time);
+  const milliseconds = match && match[0] === time ? Date.parse(`${match[1]}:${match[2] ?? '00'}Z`) : NaN;
+  if (!Number.isFinite(milliseconds) || !match) {
+    throw new Error('A Loki entry has an invalid UTC timestamp.');
+  }
+  return (BigInt(milliseconds) * 1_000_000n + BigInt((match[3] ?? '').padEnd(9, '0'))).toString();
+}
+
+/** Groups by a fixed label allowlist and retains input order within a stream. */
+function group(samples: readonly Sample[]): LokiStream[] {
+  const streams = new Map<string, LokiStream>();
+  for (const { stream, value } of samples) {
+    const key = JSON.stringify(stream);
+    const existing = streams.get(key);
+    if (existing) {
+      existing.values.push(value);
+    } else {
+      streams.set(key, { stream, values: [value] });
+    }
+  }
+  return [...streams.values()];
+}
+
+/** Isolates expired samples on a 400 so a mixed batch does not lose fresh entries. */
+async function pushSamples(push: Push, samples: readonly Sample[]): Promise<number> {
+  if ((await push(group(samples))) === 'accepted') {
+    return 0;
+  }
+  if (samples.length === 1) {
+    return 1;
+  }
+  // Loki can partially accept a rejected push. Resending the valid half may duplicate lines.
+  const mid = Math.floor(samples.length / 2);
+  const left = await pushSamples(push, samples.slice(0, mid));
+  return left + (await pushSamples(push, samples.slice(mid)));
+}
+
+/** Builds a follower sender; the injected decryptor is used only on audit-inputs. */
+export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (text: string) => Promise<string> }) {
+  const push = createLokiPush(config);
+  return async (entries: readonly LokiEntry[]): Promise<void> => {
+    if (entries.length === 0) {
+      return;
+    }
+    const samples: Sample[] = [];
+    for (const record of entries) {
+      const { type, entry } = record;
+      const timestamp = timestampNs(entry.time);
+      if (record.type === 'audit-inputs') {
+        let inputs: string;
+        try {
+          inputs = await decrypt(record.entry.inputs);
+        } catch {
+          throw new Error('Loki delivery could not decrypt audit inputs. Check the audit encryption configuration.');
+        }
+        const stream = { service: 'hub', type, level: 'info', mcp: record.entry.mcp };
+        samples.push({ stream, value: [timestamp, JSON.stringify({ ...record.entry, inputs })] });
+      } else {
+        const { service, level, mcp } = record.entry;
+        const stream: Record<string, string> = { service, type, level };
+        if (type === 'audit' && mcp !== undefined) {
+          stream.mcp = mcp;
+        }
+        samples.push({ stream, value: [timestamp, JSON.stringify(entry)] });
+      }
+    }
+    const count = await pushSamples(push, samples);
+    if (count > 0) {
+      // Keep delivery diagnostics out of the daily files the follower reads.
+      process.stderr.write(
+        `${JSON.stringify({
+          level: 'warn',
+          event: 'loki_old_entries_skipped',
+          count,
+          message: 'Skipped entries too old for Loki',
+        })}\n`,
+      );
+    }
+  };
+}
+
+/** Checks the endpoint and login by writing one harmless log line to a separate stream. */
+export async function testLoki(config: LokiConfig): Promise<void> {
+  const time = new Date().toISOString();
+  const service = 'loki-check';
+  const level = 'info';
+  const line = { time, service, level, event: 'loki_connection_test', message: 'Loki connection test' };
+  const push = createLokiPush(config);
+  const result = await push([
+    { stream: { service, type: 'app', level }, values: [[timestampNs(time), JSON.stringify(line)]] },
+  ]);
+  if (result === 'too_old') {
+    throw new Error('Loki rejected the current probe timestamp as too old. Check the Hub and Loki clocks.');
+  }
+}

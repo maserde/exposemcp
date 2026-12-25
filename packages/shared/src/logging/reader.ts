@@ -3,10 +3,10 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { z } from 'zod';
+import { logTimestampSchema, parseDailyLogName } from './daily-file.ts';
 
-const dailyFile = /^app-\d{4}-\d{2}-\d{2}\.log$/;
-const logEntrySchema = z.looseObject({
-  time: z.iso.datetime(),
+export const logEntrySchema = z.looseObject({
+  time: logTimestampSchema,
   level: z.string(),
   service: z.string(),
   message: z.string(),
@@ -35,12 +35,13 @@ function parseLine(line: string): LogEntry | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Streams daily app logs and sorts only the entries for the requested ID. */
+/** Streams daily logs except audit inputs, and sorts only the entries for the requested ID. */
 export async function findLogsByRequestId(dir: string, requestId: string): Promise<LogEntry[]> {
   const matches: LogEntry[] = [];
   const files = await readdir(dir, { withFileTypes: true });
   for (const file of files) {
-    if (!file.isFile() || !dailyFile.test(file.name)) {
+    const log = file.isFile() ? parseDailyLogName(file.name) : undefined;
+    if (!log || log.type === 'audit-inputs') {
       continue;
     }
     const input = createReadStream(join(dir, file.name), { encoding: 'utf8' });

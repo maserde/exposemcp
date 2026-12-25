@@ -1,6 +1,5 @@
-import { appendFileSync } from 'node:fs';
-import { join } from 'node:path';
 import pino, { type Logger, type LoggerOptions } from 'pino';
+import { appendLogLine } from './daily-file.ts';
 
 const sensitiveFields = ['token', 'authorization', 'privateKey', 'password', 'secret', 'apiKey'];
 const redact = sensitiveFields.flatMap((field) => [field, `*.${field}`]);
@@ -19,9 +18,8 @@ export function createLogger({ service, dir, level = 'info', now }: LoggerConfig
     write(line: string) {
       process.stdout.write(line);
       try {
-        // Pino provides the JSON timestamp, including its opening quote.
-        const date = this.lastTime.slice(1, 11);
-        appendFileSync(join(dir, `app-${date}.log`), line, { mode: 0o600 });
+        // Pino includes the surrounding JSON quotes in the timestamp metadata.
+        appendLogLine(dir, 'app', this.lastTime.slice(1, -1), line);
       } catch (error) {
         const code = error instanceof Error && 'code' in error ? error.code : 'unknown';
         process.stderr.write(`Could not write app log file (${code}).\n`);

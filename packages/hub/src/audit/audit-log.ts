@@ -1,0 +1,165 @@
+import type { LogEntry } from '@mcp-platform/shared';
+import type { Logger } from 'pino';
+import { formatAuditInputs, redactAuditJson } from './audit-json.ts';
+
+type AuditFile = 'audit' | 'audit-inputs';
+
+export interface AuditLogConfig {
+  dir: string;
+  logger: Pick<Logger, 'error'>;
+  append: (dir: string, type: AuditFile, time: string, line: string) => void;
+  encrypt: (text: string) => Promise<string>;
+}
+
+export interface AuditToolCall extends Pick<LogEntry, 'time' | 'message'> {
+  requestId: string;
+  credentialId: string;
+  credentialName: string;
+  clientId: string | null;
+  relayId: string;
+  mcp: string;
+  tool: string;
+  result: 'success' | 'failed' | 'denied' | 'cancelled';
+  code: string | null;
+  durationMs: number;
+  /** Pass only when the owner has enabled logging inputs for this MCP. */
+  inputs?: Record<string, unknown>;
+}
+
+export interface AuditOwnerChange {
+  time?: string;
+  event: string;
+  actor: 'local_cli' | 'owner';
+  resourceId: string;
+  /** Caller-selected metadata only, never tool results or raw request data. */
+  details?: Record<string, unknown>;
+}
+
+/** Records safe audit facts regardless of the optional input log. */
+export class AuditLog {
+  private readonly config: AuditLogConfig;
+  private inputQueue: Promise<void> = Promise.resolve();
+
+  constructor(config: AuditLogConfig) {
+    this.config = config;
+  }
+
+  /** Writes one tool call and, when supplied, saves its separately encrypted inputs. */
+  async record(entry: AuditToolCall): Promise<void> {
+    const {
+      time,
+      message,
+      requestId,
+      credentialId,
+      credentialName,
+      clientId,
+      relayId,
+      mcp,
+      tool,
+      result,
+      code,
+      durationMs,
+      inputs,
+    } = entry;
+    const saved = this.write(
+      'audit',
+      time,
+      {
+        time,
+        service: 'hub',
+        level: 'info',
+        event: 'tool_called',
+        message,
+        requestId,
+        credentialId,
+        credentialName,
+        clientId: clientId ?? null,
+        relayId,
+        mcp,
+        tool,
+        result,
+        code: code ?? null,
+        durationMs,
+      },
+      { requestId },
+    );
+    if (!saved || inputs === undefined) {
+      return;
+    }
+
+    let text: string;
+    try {
+      text = formatAuditInputs(inputs);
+    } catch {
+      this.config.logger.error(
+        { event: 'audit_inputs_invalid', requestId },
+        'Could not serialize audit inputs as JSON',
+      );
+      return;
+    }
+    // Keep input writes in call order even when encryption crosses midnight.
+    const pending = this.inputQueue.then(async () => {
+      let ciphertext: string;
+      try {
+        ciphertext = await this.config.encrypt(text);
+      } catch {
+        // An encryption adapter's error may contain the plaintext or its key.
+        this.config.logger.error(
+          { event: 'audit_inputs_encryption_failed', requestId },
+          'Could not encrypt audit inputs',
+        );
+        return;
+      }
+      this.write('audit-inputs', time, { time, requestId, mcp, tool, inputs: ciphertext }, { requestId });
+    });
+    this.inputQueue = pending;
+    await pending;
+  }
+
+  /** Records an owner or local CLI change with caller-selected, redacted details. */
+  recordOwnerChange({ time = new Date().toISOString(), event, actor, resourceId, details }: AuditOwnerChange): void {
+    let safeDetails: unknown = null;
+    if (details !== undefined) {
+      try {
+        safeDetails = JSON.parse(redactAuditJson(details));
+      } catch {
+        this.config.logger.error(
+          { event: 'audit_details_invalid', resourceId },
+          'Could not serialize owner audit details as JSON',
+        );
+      }
+    }
+    this.write(
+      'audit',
+      time,
+      {
+        time,
+        service: 'hub',
+        level: 'info',
+        event,
+        message: 'Recorded an owner change',
+        actor,
+        resourceId,
+        details: safeDetails,
+      },
+      { resourceId },
+    );
+  }
+
+  /** Keeps the real storage cause in the app log without logging the failed entry. */
+  private write(
+    type: AuditFile,
+    time: string,
+    data: Record<string, unknown>,
+    context: Record<string, string>,
+  ): boolean {
+    try {
+      this.config.append(this.config.dir, type, time, JSON.stringify(data));
+      return true;
+    } catch (cause) {
+      const error = new Error(`Could not write the ${type} daily log`, { cause });
+      this.config.logger.error({ ...context, event: 'audit_log_write_failed', type, error }, error.message);
+      return false;
+    }
+  }
+}
