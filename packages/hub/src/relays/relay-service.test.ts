@@ -88,5 +88,5 @@ test('keeps its key after a restart, and does not start when the key is lost', a
   const { token: second } = await createToken('second');
   assert.deepEqual((await relay('POST', '/api/v1/pairings', { token: second, publicKey: (await createKeyPair()).publicKey })).body.hubPublicKey, hubPublicKey);
   await rm(paths.identity);
-  await assert.rejects(createHub({ paths, logger, test: { key: undefined, relay: undefined, mcp: undefined } }), /hub keys create/);
+  await assert.rejects(createHub({ paths, logger, test: { key: undefined, relay: undefined, mcp: undefined } }), /hub identity create/);
 });

@@ -12,8 +12,8 @@ const HELP = `Usage: hub <command>
   hub relays pair <name>          Show a new pairing token for an existing Relay, for example after a lost key
   hub relays remove <name>        Unpair and remove a Relay
   hub mcps list                   Show the MCPs of all connected Relays
-  hub keys rotate                 Change the key of the Hub. Paired Relays accept it
-  hub keys create                 Create a new key after the old one was lost. Every Relay must be paired again
+  hub identity rotate             Change the key pair of the Hub. Paired Relays accept it
+  hub identity create             Create a new key pair after the old one was lost. Every Relay must be paired again
   hub logs --request <id>         Show all log lines of one request
 
 Add --json to get the result as JSON.`;
@@ -53,13 +53,13 @@ async function run(): Promise<void> {
       const { items } = await api('GET', '/api/v1/mcps');
       return show(items, () => items.map((mcp: { name: string; status: string; tools: string[] }) => `${mcp.name}\t${mcp.status}\t${mcp.tools.length} tools`).join('\n') || 'No connected Relay has MCPs.');
     }
-    case 'keys rotate':
+    case 'identity rotate':
       await api('POST', '/api/v1/hub-key-changes');
-      return console.log('Changed the key of the Hub. The Relays connect again by themselves.');
-    case 'keys create':
-      if (await HubIdentityStore.load(paths.identity)) throw new Error('The Hub still has its key. Use "hub keys rotate" to change it.');
+      return show({ status: 'changed' }, () => 'Changed the key of the Hub. The Relays connect again by themselves.');
+    case 'identity create':
+      if (await HubIdentityStore.load(paths.identity)) throw new Error('The Hub still has its key. Use "hub identity rotate" to change it.');
       await HubIdentityStore.create(paths.identity);
-      return console.log('Created a new key. Restart the Hub, and then pair every Relay again with "hub relays pair <name>".');
+      return show({ status: 'created' }, () => 'Created a new key. Restart the Hub, and then pair every Relay again with "hub relays pair <name>".');
     case 'logs': {
       if (!values.request) throw new Error('Add the ID of the request: hub logs --request <id>');
       const entries = await findLogsByRequestId(paths.logs, values.request);

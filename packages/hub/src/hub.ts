@@ -66,7 +66,7 @@ async function loadIdentity({ identity: file }: HubPaths, relays: RelayRepositor
   const identity = await HubIdentityStore.load(file);
   if (identity) return identity;
   if ((await relays.list()).some(({ publicKey }) => publicKey)) {
-    throw new Error(`The key of the Hub is missing (${file}). Restore it from a backup. Or run "hub keys create", and then pair every Relay again.`);
+    throw new Error(`The key of the Hub is missing (${file}). Restore it from a backup. Or run "hub identity create", and then pair every Relay again.`);
   }
   return HubIdentityStore.create(file);
 }
