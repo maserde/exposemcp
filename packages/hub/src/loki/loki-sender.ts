@@ -3,6 +3,8 @@ import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts
 
 export type { LokiConfig } from './loki-push.ts';
 
+type SkipEvent = 'loki_old_entries_skipped' | 'loki_unreadable_entries_skipped';
+
 interface EncryptedInputs {
   time: string;
   requestId: string;
@@ -14,6 +16,10 @@ interface EncryptedInputs {
 type LokiEntry = { type: 'app' | 'audit'; entry: LogEntry } | { type: 'audit-inputs'; entry: EncryptedInputs };
 
 type Push = ReturnType<typeof createLokiPush>;
+interface LokiInputReader {
+  decrypt: (text: string) => Promise<string>;
+}
+type LokiSender = (entries: readonly LokiEntry[]) => Promise<void>;
 interface Sample {
   stream: Record<string, string>;
   value: [string, string];
@@ -87,14 +93,22 @@ async function pushSamples(push: Push, samples: readonly Sample[]): Promise<numb
   return left + (await pushSamples(push, samples.slice(mid)));
 }
 
-/** Builds a follower sender; the injected decryptor is used only on audit-inputs. */
-export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (text: string) => Promise<string> }) {
+/** Reports skipped entries outside the daily files the follower reads. */
+function warnSkipped(event: SkipEvent, count: number, message: string): void {
+  if (count > 0) {
+    process.stderr.write(`${JSON.stringify({ level: 'warn', event, count, message })}\n`);
+  }
+}
+
+/** Builds a follower sender that skips unreadable local inputs but propagates delivery failures. */
+export function createLokiSender(config: LokiConfig, { decrypt }: LokiInputReader): LokiSender {
   const push = createLokiPush(config);
   return async (entries: readonly LokiEntry[]): Promise<void> => {
     if (entries.length === 0) {
       return;
     }
     const samples: Sample[] = [];
+    let unreadableCount = 0;
     for (const record of entries) {
       const { type, entry } = record;
       const timestamp = timestampNs(entry.time);
@@ -103,7 +117,8 @@ export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (te
         try {
           inputs = await decrypt(record.entry.inputs);
         } catch {
-          throw new Error('Loki delivery could not decrypt audit inputs. Check the audit encryption configuration.');
+          unreadableCount++;
+          continue;
         }
         const stream = { service: 'hub', type, level: 'info', mcp: record.entry.mcp };
         samples.push({ stream, value: [timestamp, JSON.stringify({ ...record.entry, inputs })] });
@@ -121,17 +136,12 @@ export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (te
     for (const part of parts) {
       count += await pushSamples(push, part);
     }
-    if (count > 0) {
-      // Keep delivery diagnostics out of the daily files the follower reads.
-      process.stderr.write(
-        `${JSON.stringify({
-          level: 'warn',
-          event: 'loki_old_entries_skipped',
-          count,
-          message: 'Skipped entries too old for Loki',
-        })}\n`,
-      );
-    }
+    warnSkipped('loki_old_entries_skipped', count, 'Skipped entries too old for Loki');
+    warnSkipped(
+      'loki_unreadable_entries_skipped',
+      unreadableCount,
+      'Skipped audit inputs that could not be decrypted for Loki',
+    );
   };
 }
 

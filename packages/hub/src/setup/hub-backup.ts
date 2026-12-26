@@ -11,10 +11,16 @@ import {
   restoreFiles,
   writeBackup,
 } from '@exposemcp/shared';
+import Sqlite from 'better-sqlite3';
+import { Kysely, SqliteDialect, sql } from 'kysely';
 import { snapshotDatabase, validateDatabase } from '../db/backup-database.ts';
+import type { Database } from '../db/database.ts';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { HubPaths } from '../paths.ts';
 import { Encryption } from '../settings/encryption.ts';
+import { HubSettingsStore } from '../settings/hub-settings.ts';
+import { Integrations, integrationNames } from '../settings/integrations.ts';
+import { SettingsRepository } from '../settings/settings-repository.ts';
 import { recordChange } from './set-up-hub.ts';
 
 /** Checks whether a local process accepts connections on the Hub owner socket. */
@@ -93,16 +99,51 @@ async function readRestoreSource<T>(format: '.age' | '.sqlite', read: () => Prom
   }
 }
 
-/** Verifies both key files through the same loaders used at Hub startup. */
-async function validateKeys(encryptionKey: string, identity: string): Promise<void> {
-  const encryption = await Encryption.load(encryptionKey).catch(() => null);
+/** Validates both key files and returns the encryption instance for staged settings checks. */
+async function validateKeys(encryptionKey: string, identity: string): Promise<Encryption> {
+  const encryption = await Encryption.load(encryptionKey).catch((): null => null);
   // Loading checks the JWK shape; using it checks the actual key size.
-  const validated = await encryption?.encrypt('backup key validation').catch(() => null);
-  if (!validated) {
+  if (!encryption || !(await encryption.encrypt('backup key validation').catch((): null => null))) {
     throw new Error('A valid encryption-key.json is required. Restore a Hub export if the original key is missing.');
   }
-  if (!(await HubIdentityStore.load(identity).catch(() => null))) {
+  if (!(await HubIdentityStore.load(identity).catch((): null => null))) {
     throw new Error('A valid hub-identity.json is required. Restore a Hub export if the original identity is missing.');
+  }
+  return encryption;
+}
+
+/** Checks all supported encrypted settings with the post-restore key on a read-only staged database. */
+async function validateBackupSettings(file: string, encryption: Encryption): Promise<void> {
+  const db = new Kysely<Database>({
+    dialect: new SqliteDialect({
+      database: async (): Promise<Sqlite.Database> =>
+        new Sqlite(file, {
+          readonly: true,
+          fileMustExist: true,
+        }),
+    }),
+  });
+  try {
+    const { rows } = await sql`SELECT 1 FROM sqlite_schema WHERE type = ${'table'} AND name = ${'settings'}`.execute(
+      db,
+    );
+    if (rows.length === 0) {
+      return;
+    }
+    const settings = new SettingsRepository(db);
+    const integrations = new Integrations(settings, encryption);
+    try {
+      await new HubSettingsStore(settings, encryption).find();
+      for (const name of integrationNames) {
+        await integrations.find(name);
+      }
+    } catch {
+      throw new Error(
+        "Cannot read the backup's encrypted settings. Use the original encryption-key.json or a Hub export containing the matching key.",
+      );
+    }
+  } finally {
+    await db.destroy();
   }
 }
 
@@ -134,17 +175,18 @@ export async function restoreHub(
   try {
     const database = join(stage, 'hub.sqlite');
     const staged = new Map([[paths.database, database]]);
+    let encryption: Encryption;
     if (files) {
       const encryptionKey = join(stage, 'encryption-key.json');
       const identity = join(stage, 'hub-identity.json');
       for (const [name, content] of Object.entries(files)) {
         await writeFile(join(stage, name), Buffer.from(content, 'base64'), { flag: 'wx', mode: 0o600 });
       }
-      await validateKeys(encryptionKey, identity);
+      encryption = await validateKeys(encryptionKey, identity);
       staged.set(paths.encryptionKey, encryptionKey);
       staged.set(paths.identity, identity);
     } else {
-      await validateKeys(paths.encryptionKey, paths.identity);
+      encryption = await validateKeys(paths.encryptionKey, paths.identity);
       try {
         await readRestoreSource(format, () => snapshotDatabase(source, database));
       } catch (error) {
@@ -159,6 +201,7 @@ export async function restoreHub(
       }
     }
     validateDatabase(database);
+    await validateBackupSettings(database, encryption);
     await requireStopped(paths.ownerSocket);
     const saved = await restoreFiles(paths.backups, destinations, staged, replace);
     await auditBackup(paths, 'hub_backup_restored', { format: format.slice(1), replaced: saved !== null });

@@ -7,12 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { readBackup, writeBackup } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { DEFAULT_MIGRATION_TABLE } from 'kysely/migration';
 import pino from 'pino';
 import { CredentialRepository } from '../access/credential-repository.ts';
-import { backUpDaily, validateDatabase } from '../db/backup-database.ts';
+import { backUpDaily, snapshotDatabase, validateDatabase } from '../db/backup-database.ts';
 import { openDatabase } from '../db/database.ts';
 import { createMigrator, migrationNames } from '../db/migrate.ts';
 import { RelayRepository } from '../db/relay-repository.ts';
@@ -20,6 +21,8 @@ import { createHub } from '../hub.ts';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import { type HubPaths, hubPaths } from '../paths.ts';
 import { Encryption } from '../settings/encryption.ts';
+import { HubSettingsStore } from '../settings/hub-settings.ts';
+import { Integrations } from '../settings/integrations.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { startFakeWorkOs } from '../testing/fake-workos.ts';
 import { exportHub, restoreHub } from './hub-backup.ts';
@@ -315,6 +318,93 @@ test('restores an automatic .sqlite backup and keeps the original encryption and
   }
   await rm(paths.encryptionKey);
   await assert.rejects(restoreHub(paths, snapshot, true), /valid encryption-key.json/);
+});
+
+const EXPECTED_KEY_REFUSAL = /cannot read the backup's encrypted settings.*original encryption-key\.json/i;
+const INITIAL_MIGRATION_COUNT = 1;
+
+/** Saves either the Hub or the integration settings using the actual readers' storage contract. */
+async function saveEncryptedSettings(paths: HubPaths, integration: boolean): Promise<void> {
+  const db = openDatabase(paths.database);
+  try {
+    const encryption = await Encryption.load(paths.encryptionKey);
+    assert.ok(encryption);
+    const settings = new SettingsRepository(db);
+    if (integration) {
+      await new Integrations(settings, encryption).save('cloudflare', { apiToken: SECRET });
+    } else {
+      await new HubSettingsStore(settings, encryption).setUp({
+        publicUrl: 'https://hub.example.test',
+        ownerEmail: 'fixture-owner@example.test',
+      });
+    }
+  } finally {
+    await db.destroy();
+  }
+}
+
+/** Captures every existing file in a test data directory without writing any file contents. */
+async function restoreFixtureFiles(dir: string): Promise<Map<string, Buffer>> {
+  const files = new Map<string, Buffer>();
+  for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) {
+      const file = join(entry.parentPath, entry.name);
+      files.set(file, await readFile(file));
+    }
+  }
+  return files;
+}
+
+/** Verifies that refusing the wrong local key does not move or write live files. */
+test('refuses a SQLite backup encrypted with a different Hub key without changing files', async (t: TestContext): Promise<void> => {
+  const { dir, paths } = await setup(t);
+  const { paths: origin } = await setup(t);
+  await (await createHub({ paths, logger })).close();
+  await (await createHub({ paths: origin, logger })).close();
+  await saveEncryptedSettings(origin, false);
+  const source = join(origin.backups, 'configured.sqlite');
+  await snapshotDatabase(origin.database, source);
+  const before = await restoreFixtureFiles(dir);
+  await assert.rejects(restoreHub(paths, source, true), EXPECTED_KEY_REFUSAL);
+  assert.ok(isDeepStrictEqual(await restoreFixtureFiles(dir), before), 'live restore files must be unchanged');
+
+  const saved = await restoreHub(origin, source, true);
+  assert.ok(saved);
+});
+
+/** Verifies that the archive is checked using its own key and not the target Hub's key. */
+test('refuses an age export whose key cannot read its integration settings without changing files', async (t: TestContext): Promise<void> => {
+  const { dir, paths } = await setup(t);
+  const { paths: origin } = await setup(t);
+  await (await createHub({ paths, logger })).close();
+  await (await createHub({ paths: origin, logger })).close();
+  await saveEncryptedSettings(origin, true);
+  const good = await exportHub(origin, PASSWORD);
+  const bad = join(origin.backups, 'wrong-key.age');
+  const files = await readBackup(good, 'hub', PASSWORD);
+  await writeBackup(
+    bad,
+    'hub',
+    {
+      ...files,
+      'encryption-key.json': (await readFile(paths.encryptionKey)).toString('base64'),
+    },
+    PASSWORD,
+  );
+  const before = await restoreFixtureFiles(dir);
+  await assert.rejects(restoreHub(paths, bad, true, password), EXPECTED_KEY_REFUSAL);
+  assert.ok(isDeepStrictEqual(await restoreFixtureFiles(dir), before), 'live restore files must be unchanged');
+  assert.ok(await restoreHub(paths, good, true, password));
+});
+
+/** Checks that a historical schema is restored without running its pending migrations. */
+test('restores an older SQLite backup that predates the settings table without migrating it', async (t: TestContext): Promise<void> => {
+  const { paths } = await setup(t);
+  const { paths: origin } = await setup(t);
+  await (await createHub({ paths, logger })).close();
+  await oldDatabase(origin);
+  assert.ok(await restoreHub(paths, origin.database, true));
+  assert.deepEqual(applied(paths.database), migrationNames().slice(0, INITIAL_MIGRATION_COUNT));
 });
 
 test('the Hub CLI restores with a nonexistent TMPDIR and removes staging after a refusal', async (t) => {

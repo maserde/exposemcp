@@ -201,6 +201,71 @@ test('keeps masked input encrypted on disk and sends only readable, already mask
   });
 });
 
+const UNREADABLE_TEST_TIMEOUT_MS = 4_500;
+
+/** Appends an isolated audit input to the follower fixture. */
+function appendInput(dir: string, inputs: string): void {
+  appendLogLine(
+    dir,
+    'audit-inputs',
+    time,
+    JSON.stringify({ time, requestId: inputs, mcp: 'demo', tool: 'read', inputs }),
+  );
+}
+
+/** Checks that unreadable inputs do not block delivery or cause replay on a normal restart. */
+test('skips an unreadable input and delivers valid inputs once across a restart', {
+  timeout: UNREADABLE_TEST_TIMEOUT_MS,
+}, async (t: TestContext): Promise<void> => {
+  const consumed: string[] = [];
+  const unreadable = 'fixture-unreadable-ciphertext';
+  const before = 'before';
+  const after = 'after';
+  const afterRestart = 'after restart';
+  const stderr = t.mock.method(process.stderr, 'write', (): boolean => true);
+  const { dir, server, follow } = await fixture(t, async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    for (const { values } of await pushBody(req)) {
+      for (const [, line] of values) {
+        const entry: unknown = JSON.parse(line);
+        assert.ok(entry && typeof entry === 'object' && 'inputs' in entry && typeof entry.inputs === 'string');
+        consumed.push(entry.inputs);
+      }
+    }
+    res.writeHead(204).end();
+  });
+  const port = await listen(server);
+  const send = createLokiSender(
+    { url: `http://${host}:${port}` },
+    {
+      decrypt: async (inputs: string): Promise<string> => {
+        if (inputs === unreadable) {
+          throw new Error(inputs);
+        }
+        return inputs;
+      },
+    },
+  );
+  for (const inputs of [before, unreadable, after]) {
+    appendInput(dir, inputs);
+  }
+  const firstRun = follow(send, ['audit-inputs']);
+  await waitFor((): boolean => consumed.includes(after));
+  await firstRun.close();
+  appendInput(dir, afterRestart);
+  const restarted = follow(send, ['audit-inputs']);
+  await waitFor((): boolean => consumed.includes(afterRestart));
+  await restarted.close();
+  assert.deepEqual(consumed, [before, after, afterRestart]);
+  type StderrWriteCall = (typeof stderr.mock.calls)[number];
+  const diagnostics = stderr.mock.calls.map((call: StderrWriteCall): string => String(call.arguments[0]));
+  const warnings = diagnostics.filter((line: string): boolean => line.includes('loki_unreadable_entries_skipped'));
+  assert.deepEqual(
+    warnings.map((line: string): unknown => JSON.parse(line).count),
+    [1],
+  );
+  assert.equal(diagnostics.join('').includes(unreadable), false);
+});
+
 test('isolates 400 too-old samples in a mixed batch and advances the follower', { timeout: 4500 }, async (t) => {
   const kept: string[] = [];
   const stderr = t.mock.method(process.stderr, 'write', () => true);
