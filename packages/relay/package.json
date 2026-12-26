@@ -1,6 +1,6 @@
 {
   "name": "@exposemcp/relay",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Connect private MCP servers to an ExposeMCP Hub.",
   "license": "MIT",
   "type": "module",
@@ -35,7 +35,7 @@
     "prepack": "npm run build"
   },
   "devDependencies": {
-    "@exposemcp/shared": "0.1.1",
+    "@exposemcp/shared": "0.2.0",
     "@modelcontextprotocol/client": "2.6.0",
     "pino": "10.4.0",
     "undici": "8.14.1",
