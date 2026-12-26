@@ -109,9 +109,9 @@ export const mcpCommands: Record<string, Command> = {
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
       const tools = await input.api.list<Tool>(`${MCPS_PATH}/${(await findMcp(input)).id}/tools`);
       const wanted = input.options.tool?.map((name) => findOne(tools, 'tool', name)) ?? tools;
-      const data = wanted.filter(({ review }) => review !== 'reviewed');
-      for (const { id } of data) {
-        await input.api.call('PATCH', `${TOOLS_PATH}/${id}`, { review: 'reviewed' });
+      const data: Tool[] = [];
+      for (const { id } of wanted.filter(({ review }) => review !== 'reviewed')) {
+        data.push(await input.api.call<Tool>('PATCH', `${TOOLS_PATH}/${id}`, { review: 'reviewed' }));
       }
       return { data, text: `Marked ${data.length} tools as reviewed.` };
     },

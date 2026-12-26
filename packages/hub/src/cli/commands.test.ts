@@ -75,6 +75,14 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   relay.report([online('files', ['read', 'write', 'erase'])]);
   await waitFor(async () => (await cli('tools pending')).stdout.startsWith('files\terase\tnew'));
   assert.match((await cli('tools review files')).stdout, /Marked 1 tools/);
+
+  relay.report([online('files', ['read', 'write', 'erase', 'rename'])]);
+  await waitFor(async () => (await cli('tools pending')).stdout.startsWith('files\trename\tnew'));
+  const reviewed = JSON.parse((await cli('tools review files --json')).stdout);
+  assert.deepEqual(
+    reviewed.map(({ name, review }: { name: string; review: string }) => ({ name, review })),
+    [{ name: 'rename', review: 'reviewed' }],
+  );
   assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
 });
 
