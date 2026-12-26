@@ -1,0 +1,79 @@
+# Code audit and refactoring plan
+
+- **Date:** 2026-12-26 19:06 WIB
+- **Status:** Accepted
+- **Scope:** All code at revision `3701af7`: Hub, Relay, shared code and dummy MCP
+- **Based on:** ENG-01 to ENG-10, and ENG-12 and ENG-13 in [2026-12-26-1909-engineering-code-quality.md](../requirements/2026-12-26-1909-engineering-code-quality.md)
+
+## Result of the audit
+
+The structure is good and no folder needs to move. There are real bugs, mostly in rare situations such as a restore, a failure or two changes at the same time. They are fixed first.
+
+The audit read the code in four parts. "Reproduced" means that a small program with fake data showed the problem. "Read" means that the code clearly allows it.
+
+## Phases
+
+Each phase is finished, tested, inspected (ENG-09) and committed before the next one starts. Every bug gets a test that fails without the fix. Phases R3 to R5 do not change what the user sees.
+
+### R1: secrets, restore and log delivery
+
+| ID | Problem | Checked | Fix |
+|---|---|---|---|
+| D-BUG-01 | The Relay can write secrets to its logs: configured values with fewer than 8 characters, and the complete error response of an MCP after a failed tool call | Reproduced | Log only safe fields of an error. Mask values that come from a variable, such as `${TOKEN}`, from 4 characters |
+| C-BUG-01 | The restore of a `.sqlite` backup accepts a wrong encryption key. After it, the login and the integrations do not work | Reproduced | Read the saved settings with the key before any file is moved |
+| B-BUG-02 | One tool input that cannot be decrypted stops all log delivery to Loki, for example after a restore with another key | Reproduced | Skip this entry, and log a warning without its content |
+| B-BUG-03 | Two changes of the Loki settings at the same time leave a second sender running, also after the settings are deleted | Reproduced | Run the changes one after the other |
+
+### R2: other bugs
+
+| ID | Problem | Checked | Fix |
+|---|---|---|---|
+| A-BUG-03 | Tool names with more than 200 characters are cut, so the wrong tool can be called | Read | Use the full name for the call, and the short one only for logs |
+| A-BUG-01 | A revoked API key can become active again when two changes overlap | Read | Check the rule while saving |
+| A-BUG-02 | An older key change of a Relay can overwrite a newer one | Read | Save only if the checked key is still the current one |
+| C-BUG-02 | Two `access-groups allow` commands at the same time can lose one change | Read | The Hub refuses a change that is based on old data |
+| C-BUG-03 | If the setup fails between two saves, old and new settings are mixed | Read | Save both together |
+| C-BUG-05 | The CLI ignores options that a command does not use, and still reports success | Read | Each command names its options, and others are refused |
+| C-BUG-06, B-BUG-05 | Missing in the audit log: a new Hub key made offline, a key change of a Relay, and a saved Cloudflare token when a later step fails (BE-11, BE-27) | Read | Record each saved change once |
+| C-P1-04 | Two Relays created with the same name at the same time give an internal error | Read | Answer `relay_name_taken` |
+| B-BUG-04, B-BUG-06 | The wrong Cloudflare zone is possible for a subdomain with its own zone. Checking the addresses can save a tunnel name | Read | Remember the zone per hostname. A check only reads |
+| D-BUG-02 | A running Relay can read a restore that is only half finished | Read | The Relay waits for the end of the restore |
+| D-BUG-03 | Each lost connection to the Hub leaves a small object in the memory of the Relay | Read | Remove it after each attempt |
+| D-BUG-04 | After more than 100 key changes of the Hub, no Relay can connect | Reproduced | Refuse the change at the limit, and explain the way with a new pairing |
+
+### R3: simpler and faster
+
+- The check of an API key reads only what it needs: 3 instead of 6 to 8 database reads.
+- The check of public addresses finds one resource directly, instead of reading the full list each time.
+- `hub users show` and a key change of the Hub stop searching the same lists again and again.
+- The database code of access groups moves to its own repository file, as for users and credentials (BE-29).
+- One place each for: the address of an MCP, the path and messages between Hub and Relay, the name rule, and the errors of a tool call.
+- The dummy MCP gets an official export for tests.
+- GitHub also runs the database tests on PostgreSQL (BE-31). Today they run only by hand.
+
+### R4: types and names
+
+- 127 of 603 named functions have no written return type, and 44 parameters have no written type.
+- 25 inline shapes get a name, such as `CreateApiKeyInput`.
+- The CLI gets the correct types for the answers of the API.
+- Unclear internal names change, for example `configured` to `hasCredentialMcpGrant`. API, database and log names stay the same.
+
+### R5: named values and descriptions
+
+- 333 of 603 named functions get a description in one sentence.
+- Limits, times, sizes and file rights get names with their unit, next to the code that owns them.
+- The rules of ENG-12 go into `AGENTS.md`. If Biome can check a rule, it is turned on.
+
+### R6: final check
+
+Count again, repeat the speed measurements of phases 7 and 8, test an update from 0.2.0 in the Docker image, and write the result. Phase 9 starts after this.
+
+## Not changed
+
+| Finding | Reason |
+|---|---|
+| B-BUG-01: after a lost answer, the Hub takes over a DNS record or WorkOS address that has exactly the wanted name and values | Chosen in phase 3, so that a retry works. Such an entry already does what the Hub needs. Risk: it is deleted later with the MCP |
+| A-BUG-04: an approved client keeps its access when its person is added with a new email | The Hub cannot know this without asking WorkOS at each call. It goes into the release notes |
+| C-BUG-04: a restore during the start of the Hub | The Hub is checked twice already. A lock file adds its own problems after a crash |
+| Faster lists, larger inserts for access groups, fewer reports from the Relay | No measurement shows a need at the size of this project |
+| Moving folders | The current structure is clear |

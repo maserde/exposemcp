@@ -1,0 +1,38 @@
+# Engineering: code quality rules
+
+- **Date:** 2026-12-26 19:09 WIB
+- **Scope:** All code in this project. The existing code follows in the phases of the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md)
+- **Supersedes:** none. Extends ENG-01, ENG-04 and ENG-05
+- **Superseded by:** none
+
+## Decisions
+
+### ENG-12. Named values, written types and descriptions
+
+**Status:** Accepted
+
+**Decision:**
+- **Named values:** a text or number with a business, technical or protocol meaning has a name, with its unit when it has one. The name is next to the code that owns the value. There is no global file with constants. Values in the API, the database and the logs do not change.
+- **Written types:** parameters and return values have a written type. Structured data has a named type that says what it is, such as `CreateApiKeyInput`. Unknown input from outside is checked before it is used.
+- **Descriptions:** each named function and method has one short sentence that says what it does, also private ones. Comments inside a function only explain a reason that the code cannot show.
+
+**Why:** A developer can understand and change a rule without reading all code around it.
+
+**Exceptions (Proposed, to be confirmed before phase R4):**
+
+| Exception | Why |
+|---|---|
+| Small inline callbacks, such as `users.map((user) => user.id)`, need no written types | It concerns 568 places. TypeScript already knows and checks these types, and the code becomes longer |
+| Fixed text that TypeScript checks against a named type, such as `status === 'active'`, and standard HTTP numbers such as 404 | A typing mistake already fails the check. A constant would only repeat the word |
+| Tests need no descriptions, and keep expected values as plain values | A test that uses the constant of the code cannot find a wrong constant |
+
+### ENG-13. A refactoring needs a reason in the code
+
+**Status:** Accepted
+
+**Decision:** A refactoring solves a problem that can be shown in the code. It is the smallest change that solves it, and it does not change what users, clients and stored data see.
+
+- **KISS, DRY and YAGNI:** first remove work, then think about a cache or a new layer. One rule has one owner. Similar code with different reasons to change stays separate.
+- **SOLID and separation of concerns:** split code only when it has different reasons to change, or when a detail of storage or a vendor decides a business rule.
+- **Performance:** compare the cost before and after with the same data. Without a measurement, nobody claims that something is faster.
+- **When two principles conflict:** correct and compatible behavior comes first. If both ways are equally good, the current code stays.
