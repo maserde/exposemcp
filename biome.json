@@ -7,7 +7,7 @@
   "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "always", "trailingCommas": "all" } },
   "linter": {
     "rules": {
-      "nursery": { "noFloatingPromises": "error" },
+      "nursery": { "noFloatingPromises": "error", "useExplicitReturnType": "error" },
       "style": {
         "noNonNullAssertion": "off",
         "useBlockStatements": "error",
@@ -19,7 +19,12 @@
   "overrides": [
     {
       "includes": ["**/*.test.ts", "**/testing/**"],
-      "linter": { "rules": { "suspicious": { "noExplicitAny": "off", "noTemplateCurlyInString": "off" } } }
+      "linter": {
+        "rules": {
+          "nursery": { "useExplicitReturnType": "off" },
+          "suspicious": { "noExplicitAny": "off", "noTemplateCurlyInString": "off" }
+        }
+      }
     }
   ]
 }

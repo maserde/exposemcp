@@ -78,8 +78,8 @@ export class McpSession {
       this.refreshNeeded = true;
       this.refreshTools();
     });
-    this.client.onclose = () => this.end(http ? mcpErrors.transportClosed() : mcpErrors.processStopped());
-    this.client.onerror = (error) => {
+    this.client.onclose = (): void => this.end(http ? mcpErrors.transportClosed() : mcpErrors.processStopped());
+    this.client.onerror = (error: Error): void => {
       if (error instanceof SseError) {
         this.end(error);
       } else if (!http) {
