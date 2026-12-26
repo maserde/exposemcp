@@ -57,7 +57,7 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 - Adding a person saves them first, and then sends the invitation. The answer has `invitation` with `sent`, or with `failed` and the reason.
 - `hub users invite <email>` sends it again. It is refused when the person has already used their account, because they need no invitation.
 - Changing the access of a person sends nothing.
-- The setup checklist asks the owner to set the default redirect URI and the sign-in endpoint in WorkOS. WorkOS uses them for logins that do not start in the Hub, such as an invitation link.
+- The setup checklist asks the owner to set the "Initiate login URI" in WorkOS to `/auth/login` of the Hub, and the default redirect URI to `/auth/callback`. An invitation link does not start in the Hub. Without the first setting, WorkOS sends the person to `/auth/callback` without a login code, and the login fails.
 
 **Why:** access must not depend on an email. A person who already has a WorkOS account can log in without an invitation.
 
@@ -73,6 +73,6 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 
 ## References
 
-- [WorkOS: logins that do not start in the app](https://workos.com/docs/user-management/integrating-with-authkit)
+- [WorkOS: Initiate login URI](https://workos.com/docs/authkit/vanilla/nodejs)
 - [WorkOS: sign in again](https://workos.com/docs/authkit/reauthentication)
 - [WorkOS: end of an authorization](https://workos.com/docs/reference/workos-connect/revocation)

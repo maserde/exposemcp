@@ -68,8 +68,8 @@ function checklist(publicUrl: string, ownerEmail: string): string {
 
   1. Authentication: turn on Google
   2. Connect, Configuration: turn on "Client ID Metadata Document" and "Dynamic Client Registration"
-  3. Redirects: set the default redirect URI to ${publicUrl}/auth/callback and the sign-in endpoint to ${publicUrl}/auth/login.
-     Invitation links and old login pages need them. Remove addresses that you do not use anymore
+  3. Applications, your application, Redirects: set "Initiate login URI" to ${publicUrl}/auth/login
+     and the default redirect URI to ${publicUrl}/auth/callback. Without the first one, invitation links do not work
 
 Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addresses itself:
 
