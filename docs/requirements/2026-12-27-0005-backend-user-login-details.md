@@ -11,7 +11,7 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 
 ### BE-74. A login must be newer than the entry in the users list
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:**
 - Every console login asks for a new sign-in at WorkOS (`maxAge: 0`), also when the browser still has a session there.
@@ -23,7 +23,7 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 
 ### BE-75. Disconnecting a client works at WorkOS first, then in the Hub
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:**
 1. The Hub deletes the authorization of the app at WorkOS, for all registrations of this client. The app can then not renew its login.
@@ -43,7 +43,7 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 
 ### BE-76. "My access" is only for users, not for the owner
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:** the routes under `/api/v1/me` answer the owner with 403 `user_required`. All management routes answer a user with 403 `owner_required`.
 
@@ -51,7 +51,7 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 
 ### BE-77. The invitation never decides if a person is saved
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:**
 - Adding a person saves them first, and then sends the invitation. The answer has `invitation` with `sent`, or with `failed` and the reason.
@@ -65,7 +65,7 @@ BE-65 says what users can do. This document adds the rules that were needed to b
 
 ### BE-78. Errors of WorkOS are logged only with selected fields
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:** the Hub logs the name, status, code, message and request ID of a WorkOS error, and never the complete error.
 
