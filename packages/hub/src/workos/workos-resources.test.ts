@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { WorkOS } from '@workos-inc/node';
+import type { FakeWorkOs } from '../testing/fake-workos.ts';
 import { startFakeWorkOs } from '../testing/fake-workos.ts';
 import { oauthResources, redirectUris } from './workos-resources.ts';
 
+interface WorkOsFixture {
+  state: FakeWorkOs['state'];
+  sdk: () => Promise<WorkOS>;
+}
+
 /** Uses the installed SDK against the local WorkOS fake. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<WorkOsFixture> {
   const { api, settings, state } = await startFakeWorkOs(t);
   const client = new WorkOS({ apiKey: settings.apiKey, ...api });
   return { state, sdk: async () => client };

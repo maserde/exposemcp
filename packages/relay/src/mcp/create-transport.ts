@@ -8,12 +8,13 @@ import type { McpCommandEntry, McpEntry, McpUrlEntry } from '../config/parse-mcp
 import { mcpErrors } from './mcp-errors.ts';
 import { type McpHttp, mcpHttp } from './mcp-http.ts';
 
+interface McpTransport {
+  transport: Transport;
+  http?: McpHttp;
+}
+
 /** Creates a transport and only allocates HTTP resources for a URL entry. */
-export function createTransport(
-  entry: McpEntry,
-  signal: AbortSignal,
-  onLog: (line: string) => void,
-): { transport: Transport; http?: McpHttp } {
+export function createTransport(entry: McpEntry, signal: AbortSignal, onLog: (line: string) => void): McpTransport {
   if ('command' in entry) {
     return { transport: createStdioTransport(entry, onLog) };
   }

@@ -221,7 +221,7 @@ export class HubConnection {
     try {
       const result = await this.options.callTool({
         ...call,
-        onProgress: (progress) => this.send(socket, { type: 'progress', id, progress }),
+        onProgress: (progress: Progress): void => this.send(socket, { type: 'progress', id, progress }),
       });
       this.send(socket, { type: 'result', id, result });
       this.logger.info(

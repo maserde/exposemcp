@@ -16,7 +16,7 @@ function watchToolStream(
 ): Response {
   const reader = stream.getReader();
   const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
+    async pull(controller: ReadableStreamDefaultController<Uint8Array>): Promise<void> {
       try {
         const result = await reader.read();
         if (result.done) {
@@ -29,7 +29,7 @@ function watchToolStream(
         controller.error(error);
       }
     },
-    cancel(reason) {
+    cancel(reason: unknown): Promise<void> {
       return reader.cancel(reason);
     },
   });
@@ -42,7 +42,7 @@ export function mcpHttp(connectionSignal: AbortSignal): McpHttp {
   const agent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
   const toolScope = new AsyncLocalStorage<(error: unknown) => void>();
   return {
-    async fetch(input, init) {
+    async fetch(input: URL | string, init?: globalThis.RequestInit): Promise<Response> {
       const signal = init?.signal ? AbortSignal.any([init.signal, connectionSignal]) : connectionSignal;
       const raw = await fetch(input, { ...init, signal, dispatcher: agent } as RequestInit);
       // The SDK uses Fetch methods common to both Response types, not the Node iterator disposal type.
@@ -53,10 +53,10 @@ export function mcpHttp(connectionSignal: AbortSignal): McpHttp {
       }
       return response;
     },
-    runTool(onStreamError, run) {
+    runTool<T>(onStreamError: (error: unknown) => void, run: () => Promise<T>): Promise<T> {
       return toolScope.run(onStreamError, run);
     },
-    async close() {
+    async close(): Promise<void> {
       await agent.destroy();
     },
   };

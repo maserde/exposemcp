@@ -6,7 +6,7 @@ const tools = ['env', 'exit', 'hold', ...(longName ? [longName] : [])].map((name
   name,
   inputSchema: { type: 'object' },
 }));
-const send = (message: object) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+const send = (message: object): void => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
 
 console.log('Text on stdout that is not a message');
 console.log('{"level":"info"}');

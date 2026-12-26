@@ -9,8 +9,18 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import pino, { type Logger } from 'pino';
 import { McpConnection } from './mcp-connection.ts';
 
+interface CapturedEvent {
+  event: string;
+  level: number;
+}
+
+interface CapturedEvents {
+  logger: Logger;
+  events: CapturedEvent[];
+}
+
 const quiet = pino({ level: 'silent' });
-const noProgress = () => {};
+const noProgress = (): void => {};
 
 /** Poll local state with a bounded deadline. */
 async function waitFor(check: () => boolean | undefined): Promise<void> {
@@ -36,12 +46,12 @@ async function vacantPort(): Promise<number> {
 }
 
 /** Capture connection events without capturing tool requests or responses. */
-function captureEvents(): { logger: Logger; events: { event: string; level: number }[] } {
+function captureEvents(): CapturedEvents {
   const events: { event: string; level: number }[] = [];
   const logger = pino(
     { level: 'debug' },
     {
-      write(line: string) {
+      write(line: string): void {
         events.push(JSON.parse(line));
       },
     },
@@ -172,7 +182,7 @@ test('reports a stopped MCP, fails an in-flight tool once, and reconnects when i
       { steps: 100, delayMs: 20 },
       {
         signal: new AbortController().signal,
-        onProgress() {
+        onProgress(): void {
           void dummy.close().then(stopped.resolve, stopped.reject);
         },
       },

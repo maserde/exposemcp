@@ -3,6 +3,7 @@ import { getEventListeners, once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { ToolResult } from '@exposemcp/shared';
 import {
   CallError,
   createKeyPair,
@@ -21,9 +22,25 @@ import type { HubIdentity } from '../../../hub/src/identity/hub-identity-store.t
 import { type RelayCall, RelayConnections } from '../../../hub/src/relays/relay-connections.ts';
 import { HubConnection, type ToolCall } from './hub-connection.ts';
 
+interface HubConnectionFixture {
+  identity: HubIdentity;
+  savedHubKeys: PublicKey[];
+  relays: RelayConnections;
+  relay: HubConnection;
+  sockets: WebSocket[];
+  events: Record<string, unknown>[];
+  call: (change?: Partial<RelayCall>) => Promise<ToolResult>;
+  connect: () => HubConnection;
+  unpair: () => void;
+  has: (event: string) => boolean;
+}
+
 const mcps: McpSummary[] = [{ name: 'dummy', status: 'online', protocolVersion: '2026-07-28', tools: [] }];
-const text = (value: string) => ({ content: [{ type: 'text', text: value }] });
-const code = (expected: string) => (error: unknown) => error instanceof CallError && error.code === expected;
+const text = (value: string): ToolResult => ({ content: [{ type: 'text', text: value }] });
+const code =
+  (expected: string): ((error: unknown) => boolean) =>
+  (error: unknown) =>
+    error instanceof CallError && error.code === expected;
 
 async function waitFor(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 300; i++) {
@@ -46,7 +63,7 @@ interface Setup {
 async function setup(
   t: TestContext,
   { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool }: Setup = {},
-) {
+): Promise<HubConnectionFixture> {
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
   const events: Record<string, unknown>[] = [];
   const logger = pino(
@@ -81,7 +98,7 @@ async function setup(
     heartbeatIntervalMs,
     callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))),
   };
-  const connect = () => {
+  const connect = (): HubConnection => {
     const connection = new HubConnection(options);
     connection.start();
     t.after(() => connection.close());
@@ -92,7 +109,7 @@ async function setup(
     relays.close();
     server.close();
   });
-  const call = (change: Partial<RelayCall> = {}) =>
+  const call = (change: Partial<RelayCall> = {}): Promise<ToolResult> =>
     relays.callTool({
       requestId: 'req_1',
       relayId: 'rly_1',

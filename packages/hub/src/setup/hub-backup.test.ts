@@ -12,10 +12,12 @@ import { readBackup, writeBackup } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { DEFAULT_MIGRATION_TABLE } from 'kysely/migration';
 import pino from 'pino';
+import type { Credential } from '../access/credential-repository.ts';
 import { CredentialRepository } from '../access/credential-repository.ts';
 import { backUpDaily, snapshotDatabase, validateDatabase } from '../db/backup-database.ts';
 import { openDatabase } from '../db/database.ts';
 import { createMigrator, migrationNames } from '../db/migrate.ts';
+import type { Relay } from '../db/relay-repository.ts';
 import { RelayRepository } from '../db/relay-repository.ts';
 import { createHub } from '../hub.ts';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
@@ -28,20 +30,34 @@ import { startFakeWorkOs } from '../testing/fake-workos.ts';
 import { exportHub, restoreHub } from './hub-backup.ts';
 import { setUpHub } from './set-up-hub.ts';
 
+interface BackupFixture {
+  dir: string;
+  paths: HubPaths;
+}
+interface BackupContents {
+  relay: Relay;
+  credential: Credential;
+}
+interface BackupCliResult {
+  status: any;
+  stdout: string;
+  stderr: string;
+}
+
 const PASSWORD = 'fake backup password for tests';
 const SECRET = 'FAKE_SECRET_DO_NOT_PRINT';
 const logger = pino({ level: 'silent' });
-const password = async () => PASSWORD;
+const password = async (): Promise<string> => PASSWORD;
 
 /** Makes a private sandbox, with a short path for Unix sockets on macOS. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<BackupFixture> {
   const dir = await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'hub-backup-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return { dir, paths: hubPaths(dir) };
 }
 
 /** Creates application rows with actual encryption and credential storage. */
-async function populate(paths: HubPaths) {
+async function populate(paths: HubPaths): Promise<BackupContents> {
   const db = openDatabase(paths.database);
   try {
     const relay = await new RelayRepository(db).create({ id: 'fixture-relay', name: 'office' });
@@ -84,7 +100,12 @@ function applied(file: string): unknown[] {
 }
 
 /** Runs the Hub backup CLI against only the isolated fixture. */
-async function hubCli(paths: HubPaths, args: string[], input = PASSWORD, environment: NodeJS.ProcessEnv = {}) {
+async function hubCli(
+  paths: HubPaths,
+  args: string[],
+  input: string = PASSWORD,
+  environment: NodeJS.ProcessEnv = {},
+): Promise<BackupCliResult> {
   const child = spawn(process.execPath, [fileURLToPath(new URL('../cli/main.ts', import.meta.url)), ...args], {
     env: { ...process.env, ...environment, DATA_DIR: join(paths.database, '..') },
     stdio: 'pipe',

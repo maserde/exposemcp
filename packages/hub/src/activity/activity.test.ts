@@ -16,11 +16,21 @@ import { online, startTestHub } from '../testing/start-test-hub.ts';
 import type { ActivityItem } from './activity-schema.ts';
 import { ActivityStore, openActivity } from './activity-store.ts';
 
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
+
+interface ActivityFixture extends TestHub {
+  files: ExposedMcp;
+  key: any;
+  call: (name: string, token?: string) => Promise<TestResponse>;
+}
+
 const path = '/api/v1/activity';
 const old = '2000-01-01T00:00:00.000Z';
 const logger = pino({ level: 'silent' });
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<ActivityFixture> {
   const h = await startTestHub(t);
   await h.connectRelay('test', [online('files', ['read', 'fail', 'stop', 'write'])], async ({ tool }) => {
     if (tool === 'stop') {
@@ -38,7 +48,7 @@ async function setup(t: TestContext) {
       },
     })
   ).body;
-  const call = (name: string, token = key.key) =>
+  const call = (name: string, token: string = key.key): Promise<TestResponse> =>
     h.mcp(files.hostname, token, 'tools/call', { name, arguments: { text: 'fixture-input-72' } });
   return { ...h, files, key, call };
 }
@@ -133,7 +143,7 @@ test('activity and last-use write failures log the real cause and preserve the a
 
 test('last use is throttled atomically without changing updatedAt or counting refused requests', async (t) => {
   const h = await setup(t);
-  const get = async () => (await h.owner('GET', `/api/v1/api-keys/${h.key.id}`)).body;
+  const get = async (): Promise<any> => (await h.owner('GET', `/api/v1/api-keys/${h.key.id}`)).body;
   assert.equal((await get()).lastUsedAt, null);
   await h.mcp(h.files.hostname, await h.workos.mcpToken(h.files.hostname), 'tools/list');
   assert.equal((await h.owner('GET', '/api/v1/clients')).body.items[0].lastUsedAt, null);
@@ -212,7 +222,7 @@ test('activity prefers user and credential indexes over MCP, and all three over 
   await openActivity(file, logger)!.close();
   let query = '';
   const db = new Sqlite(file, {
-    verbose(sql) {
+    verbose(sql: unknown): void {
       if (typeof sql === 'string' && sql.startsWith('SELECT')) {
         query = sql;
       }

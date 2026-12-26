@@ -21,12 +21,12 @@ export function parseMessage<T>(schema: z.ZodType<T>, data: RawData): T {
 export function receiveMessage<T>(socket: WebSocket, schema: z.ZodType<T>, timeoutMs: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => finish(() => reject(connectionErrors.messageTimedOut(timeoutMs))), timeoutMs);
-    const finish = (settle: () => void) => {
+    const finish = (settle: () => void): void => {
       clearTimeout(timer);
       socket.off('message', onMessage).off('close', onClose);
       settle();
     };
-    const onMessage = (data: RawData) =>
+    const onMessage = (data: RawData): void =>
       finish(() => {
         try {
           resolve(parseMessage(schema, data));
@@ -34,14 +34,14 @@ export function receiveMessage<T>(socket: WebSocket, schema: z.ZodType<T>, timeo
           reject(connectionErrors.invalidMessage(cause));
         }
       });
-    const onClose = (code: number, reason: Buffer) =>
+    const onClose = (code: number, reason: Buffer): void =>
       finish(() => reject(connectionErrors.closedBeforeMessage(code, reason.toString())));
     socket.on('message', onMessage).on('close', onClose);
   });
 }
 
 /** Keeps the connection open through Cloudflare, and ends it when the other side no longer answers. */
-export function startHeartbeat(socket: WebSocket, intervalMs = HEARTBEAT_INTERVAL_MS): void {
+export function startHeartbeat(socket: WebSocket, intervalMs: number = HEARTBEAT_INTERVAL_MS): void {
   let alive = true;
   socket.on('pong', () => (alive = true));
   const timer = setInterval(() => {

@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import type { ToolResult } from '@exposemcp/shared';
 import { CallError } from '@exposemcp/shared';
 import { Client } from '@modelcontextprotocol/client';
 import pino from 'pino';
@@ -10,6 +11,20 @@ import { parseMcpConfig } from './config/parse-mcp-config.ts';
 import { McpConnection } from './mcp/mcp-connection.ts';
 import { McpSession } from './mcp/mcp-session.ts';
 import { McpRegistry } from './mcp-registry.ts';
+
+interface RegistryEvent {
+  event: string;
+  level: number;
+  line?: string;
+  lastOutput?: string[];
+  error?: Pick<Error, 'message'>;
+}
+interface RegistryFixture {
+  lines: RegistryEvent[];
+  registry: McpRegistry;
+  online: () => boolean;
+  call: (tool: string, args?: Record<string, unknown>, signal?: AbortSignal) => Promise<ToolResult>;
+}
 
 const server = fileURLToPath(new URL('./testing/stdio-mcp.ts', import.meta.url));
 const secret = 'fixture-secret-do-not-log';
@@ -24,7 +39,7 @@ async function waitFor(check: () => boolean): Promise<void> {
   }
 }
 
-function setup() {
+function setup(): RegistryFixture {
   const lines: {
     event: string;
     level: number;
@@ -39,7 +54,7 @@ function setup() {
     registry,
     online: () => registry.mcps()[0]?.status === 'online',
     /** Calls the MCP through the same entry point as the Hub. */
-    call: (tool: string, args = {}, signal = new AbortController().signal) =>
+    call: (tool: string, args: Record<string, unknown> = {}, signal = new AbortController().signal) =>
       registry.callTool({ requestId: 'test', mcp: 'stdio', tool, arguments: args, signal, onProgress: () => {} }),
   };
 }
@@ -51,7 +66,7 @@ test('starts a command MCP as a normal program and stops it with the Relay', asy
   t.after(() => delete process.env.SECRET_OF_THE_RELAY);
   registry.apply([entry]);
   await waitFor(online);
-  const env = async (name: string) => (await call('env', { name })).content;
+  const env = async (name: string): Promise<ToolResult['content']> => (await call('env', { name })).content;
   assert.deepEqual(await env('TOKEN'), [{ type: 'text', text: secret }]);
   assert.deepEqual(await env('HOME'), [{ type: 'text', text: homedir() }]);
   assert.deepEqual(await env('SECRET_OF_THE_RELAY'), [{ type: 'text', text: 'not set' }]);

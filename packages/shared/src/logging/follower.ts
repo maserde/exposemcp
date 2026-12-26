@@ -4,8 +4,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pino from 'pino';
 import { z } from 'zod';
 import { readPrivateFile, replacePrivateFile } from '../private-file.ts';
-import { type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
-import { type LogBatchLimits, type LogFollowerEntry, readLogBatch } from './follower-batch.ts';
+import { type DailyLogName, type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
+import { type LogBatch, type LogBatchLimits, type LogFollowerEntry, readLogBatch } from './follower-batch.ts';
 import { LOG_FOLLOWER_ABORT_ERROR_NAME, loggingLimits, loggingLogEvents } from './logging-constants.ts';
 import { loggingErrors } from './logging-errors.ts';
 
@@ -38,6 +38,17 @@ const diagnostics = pino(
   },
   process.stderr,
 );
+
+interface DailyLogFile extends DailyLogName {
+  file: string;
+}
+
+interface FollowerBatch {
+  type: LogType;
+  file: string;
+  batch: LogBatch;
+  files: DailyLogFile[];
+}
 
 /** Follows append-only logs in UTC date order and checkpoints acknowledged batches. */
 export class LogFollower {
@@ -141,7 +152,7 @@ export class LogFollower {
   }
 
   /** A partial tail blocks only its own type until it is completed or the file is removed. */
-  private async nextBatch(positions: Positions) {
+  private async nextBatch(positions: Positions): Promise<FollowerBatch | null> {
     const files = (await readdir(this.config.dir, { withFileTypes: true }))
       .flatMap((file) => {
         const log = file.isFile() ? parseDailyLogName(file.name) : undefined;

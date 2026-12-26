@@ -3,12 +3,28 @@ import { type TestContext, test } from 'node:test';
 import pino from 'pino';
 import { openDatabase } from '../db/database.ts';
 import { migrateToLatest } from '../db/migrate.ts';
-import type { ExternalResourceType, FoundResource } from './external-resource.ts';
+import type { ExternalResources, ExternalResourceType, FoundResource } from './external-resource.ts';
 import { ExternalResourceRepository } from './external-resource-repository.ts';
+import type { WantedResource } from './resource-keeper.ts';
 import { ResourceKeeper } from './resource-keeper.ts';
 
+interface VendorState {
+  items: FoundResource[];
+  creates: number;
+  failure: null | 'refused' | 'lost_before' | 'lost_after';
+}
+interface ResourceKeeperFixture {
+  keeper: ResourceKeeper;
+  saved: ExternalResourceRepository;
+  service: VendorState;
+  wanted: FixtureResource;
+}
+interface FixtureResource extends WantedResource {
+  api: Pick<ExternalResources, 'find' | 'create' | 'delete'>;
+}
+
 /** A service that can lose its answer after it created something. */
-async function setup(t: TestContext, type: ExternalResourceType = 'dns_record') {
+async function setup(t: TestContext, type: ExternalResourceType = 'dns_record'): Promise<ResourceKeeperFixture> {
   const db = openDatabase(':memory:');
   t.after(() => db.destroy());
   await migrateToLatest(db);
@@ -18,7 +34,7 @@ async function setup(t: TestContext, type: ExternalResourceType = 'dns_record') 
     creates: 0,
     failure: null as null | 'refused' | 'lost_before' | 'lost_after',
   };
-  const fail = (when: string) => {
+  const fail = (when: string): void => {
     if (service.failure === when) {
       service.failure = null;
       throw Object.assign(new Error(when), when === 'refused' ? { status: 403 } : {});

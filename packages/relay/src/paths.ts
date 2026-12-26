@@ -1,8 +1,21 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+export interface RelayPaths {
+  config: string;
+  backups: string;
+  restoreMarker: string;
+  restoreInProgress: string;
+  restoreFinished: string;
+  env: string;
+  pairing: string;
+  logs: string;
+  serviceErrors: string;
+  program: string;
+}
+
 /** Where the Relay keeps its files. The service and the CLI use the same paths. */
-export function relayPaths(dataDir: string) {
+export function relayPaths(dataDir: string): RelayPaths {
   return {
     config: join(dataDir, 'mcp.json'),
     backups: join(dataDir, 'backups'),
@@ -21,6 +34,5 @@ export function relayPaths(dataDir: string) {
     program: join(dataDir, 'relay.mjs'),
   };
 }
-export type RelayPaths = ReturnType<typeof relayPaths>;
 
 export const DATA_DIR = process.env.DATA_DIR ?? join(homedir(), '.exposemcp');

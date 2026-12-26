@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
+import type { LogEntry } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { CloudflareApi } from '../cloudflare/cloudflare-api.ts';
 import { HubSettingsStore } from '../settings/hub-settings.ts';
@@ -8,11 +9,24 @@ import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '../testing/fake-cl
 import { readTestAudit } from '../testing/read-test-audit.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+
+interface PublicAddressFixture extends TestHub {
+  relay: Awaited<ReturnType<TestHub['connectRelay']>>;
+  cloudflare: Awaited<ReturnType<typeof startFakeCloudflare>>['state'];
+  connect: (apiToken?: string) => Promise<TestResponse>;
+  statuses: () => Promise<string[][]>;
+  setMcp: (name: string, change: object) => Promise<TestResponse>;
+  records: () => string[];
+  uris: () => string[];
+}
+
 const PATH = '/api/v1/public-addresses';
 const ZONE = { id: 'zone_1', name: 'example.com', account: { id: 'account_1' } };
 const FOREIGN = { id: 'foreign', name: 'mcp-db.example.com', type: 'A', content: '192.0.2.1' };
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<PublicAddressFixture> {
   const cloudflare = await startFakeCloudflare(t);
   cloudflare.state.zones.push(ZONE);
   const hub = await startTestHub(t, { cloudflareUrl: cloudflare.baseUrl });
@@ -23,18 +37,19 @@ async function setup(t: TestContext) {
     const settings = await find.call(this);
     return settings && { ...settings, publicUrl: 'https://hub.example.com' };
   });
-  const connect = (apiToken = API_TOKEN) => hub.owner('PUT', '/api/v1/integrations/cloudflare', { body: { apiToken } });
-  const statuses = async () => {
+  const connect = (apiToken: string = API_TOKEN): Promise<TestResponse> =>
+    hub.owner('PUT', '/api/v1/integrations/cloudflare', { body: { apiToken } });
+  const statuses = async (): Promise<string[][]> => {
     const { items } = (await hub.owner('GET', PATH)).body as { items: { name: string; status: string }[] };
     return items.filter(({ status }) => status !== 'ok').map(({ name, status }) => [name, status]);
   };
-  const setMcp = async (name: string, change: object) => {
+  const setMcp = async (name: string, change: object): Promise<TestResponse> => {
     const { items } = (await hub.owner('GET', '/api/v1/mcps')).body;
     const { id } = items.find((mcp: { name: string }) => mcp.name === name);
     return hub.owner('PATCH', `/api/v1/mcps/${id}`, { body: change });
   };
-  const records = () => cloudflare.state.records.map(({ name }) => name).sort();
-  const uris = () => hub.workos.state.oauthResources.map(({ uri }) => uri);
+  const records = (): string[] => cloudflare.state.records.map(({ name }) => name).sort();
+  const uris = (): string[] => hub.workos.state.oauthResources.map(({ uri }) => uri);
   return { ...hub, relay, cloudflare: cloudflare.state, connect, statuses, setMcp, records, uris };
 }
 
@@ -213,7 +228,8 @@ test('GET does not allocate a tunnel name; repair persists it before creation an
 
 test('owner audit records every committed change once even when public addresses fail afterwards', async (t) => {
   const { cloudflare, connect, setMcp, owner, paths, relay, workos } = await setup(t);
-  const changes = async () => (await readTestAudit(paths.logs)).filter(({ event }) => event === 'owner_change');
+  const changes = async (): Promise<LogEntry[]> =>
+    (await readTestAudit(paths.logs)).filter(({ event }) => event === 'owner_change');
   const before = (await changes()).length;
   assert.equal((await connect('rejected-fixture')).status, 422);
   assert.equal((await changes()).length, before);

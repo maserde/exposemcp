@@ -4,6 +4,10 @@ import { identityConstants } from './identity-constants.ts';
 import { identityErrors } from './identity-errors.ts';
 import type { KeyPair, PublicKey } from './key-pair.ts';
 
+interface ProofOptions {
+  permanent?: boolean | undefined;
+}
+
 export interface ProofSubject {
   issuer: string;
   audience: string;
@@ -21,7 +25,7 @@ export function createNonce(): string {
 export async function signProof(
   keyPair: KeyPair,
   { issuer, audience, ...claims }: ProofSubject,
-  { permanent = false } = {},
+  { permanent = false }: ProofOptions = {},
 ): Promise<string> {
   const token = new SignJWT(claims)
     .setProtectedHeader({ alg: identityConstants.proofAlgorithm })
@@ -39,7 +43,7 @@ export async function verifyProof(
   proof: string,
   publicKey: PublicKey,
   { issuer, audience, ...claims }: ProofSubject,
-  { permanent = false } = {},
+  { permanent = false }: ProofOptions = {},
 ): Promise<void> {
   const { payload } = await jwtVerify(proof, await importJWK(publicKey, identityConstants.proofAlgorithm), {
     algorithms: [identityConstants.proofAlgorithm],

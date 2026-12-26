@@ -23,7 +23,7 @@ export interface LogBatchLimits {
   maxBytes: number;
 }
 
-interface LogBatch {
+export interface LogBatch {
   entries: LogFollowerEntry[];
   offset: number;
   partial: boolean;

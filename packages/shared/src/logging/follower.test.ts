@@ -2,22 +2,33 @@ import assert from 'node:assert/strict';
 import { appendFile, mkdtemp, open, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Mock } from 'node:test';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { appendLogLine } from './daily-file.ts';
 import { LogFollower, type LogFollowerConfig } from './follower.ts';
+import type { LogFollowerEntry } from './follower-batch.ts';
+
+interface FollowerFixture {
+  dir: string;
+  checkpointFile: string;
+  messages: string[];
+  stderr: Mock<typeof process.stderr.write>;
+  config: LogFollowerConfig;
+  start: (overrides?: Partial<LogFollowerConfig>) => LogFollower;
+}
 
 const beforeMidnight = '2026-12-25T23:59:59.999Z';
 const midnight = '2026-12-26T00:00:00.000Z';
 const firstFile = 'app-2026-12-25.log';
 
 /** Builds a fixture in the same format as a real app log. */
-function line(message: string, time = beforeMidnight): string {
+function line(message: string, time: string = beforeMidnight): string {
   return JSON.stringify({ time, level: 'info', service: 'hub', event: 'fixture', message });
 }
 
 /** Gives each test its own directory and captures only follower diagnostics. */
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext): Promise<FollowerFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'mcp-follower-'));
   const messages: string[] = [];
   const stderr = t.mock.method(process.stderr, 'write', () => true);
@@ -28,7 +39,7 @@ async function fixture(t: TestContext) {
     types: ['app'],
     maxLines: 2,
     pollIntervalMs: 5,
-    async send(entries) {
+    async send(entries: readonly LogFollowerEntry[]): Promise<void> {
       for (const { entry } of entries) {
         messages.push(String('message' in entry ? entry.message : 'unexpected input'));
       }
@@ -45,7 +56,7 @@ async function fixture(t: TestContext) {
     messages,
     stderr,
     config,
-    start(overrides: Partial<LogFollowerConfig> = {}) {
+    start(overrides: Partial<LogFollowerConfig> = {}): LogFollower {
       const follower = new LogFollower({ ...config, ...overrides });
       followers.push(follower);
       follower.start();
@@ -73,7 +84,7 @@ test('checkpoints a successful in-flight send during close and resumes at its by
   const finish = Promise.withResolvers<void>();
   t.signal.addEventListener('abort', () => finish.resolve(), { once: true });
   const follower = start({
-    async send() {
+    async send(): Promise<void> {
       messages.push('first 🌙');
       started.resolve();
       await finish.promise;
@@ -127,7 +138,7 @@ test('skips a damaged line once and preserves an emoji across read chunks and ba
   const follower = start({
     maxLines: 10,
     maxBytes: Buffer.byteLength(first) + 1,
-    async send(entries) {
+    async send(entries: readonly LogFollowerEntry[]): Promise<void> {
       batches.push(entries.length);
       await config.send(entries);
     },

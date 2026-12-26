@@ -8,12 +8,27 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
+import type { LogFollowerEntry } from '@exposemcp/shared';
 import { appendLogLine, LogFollower } from '@exposemcp/shared';
 import { CompactEncrypt, compactDecrypt } from 'jose';
 import pino from 'pino';
 import { AuditLog } from '../audit/audit-log.ts';
 import type { LokiStream } from './loki-push.ts';
 import { createLokiSender, testLoki } from './loki-sender.ts';
+
+interface LokiFixture {
+  dir: string;
+  server: Server;
+  follow: (send: FollowerSend, types: FollowerTypes) => LogFollower;
+}
+type FollowerConfig = ConstructorParameters<typeof LogFollower>[0];
+type FollowerSend = FollowerConfig['send'];
+type FollowerTypes = FollowerConfig['types'];
+interface WindowedLoki {
+  send: FollowerSend;
+  accepted: string[];
+  pushes: LokiStream[][];
+}
 
 const host = '127.0.0.1';
 const time = '2026-12-25T00:00:00.123456789Z';
@@ -30,7 +45,7 @@ async function pushBody(req: IncomingMessage): Promise<LokiStream[]> {
 }
 
 /** Starts a loopback fixture; ephemeral ports let the test file run in parallel. */
-async function listen(server: Server, port = 0): Promise<number> {
+async function listen(server: Server, port: number = 0): Promise<number> {
   server.listen(port, host);
   await once(server, 'listening');
   const address = server.address();
@@ -59,7 +74,10 @@ async function waitFor(predicate: () => boolean): Promise<void> {
 }
 
 /** Returns a disposable log directory and owns the fixture server and follower shutdown. */
-async function fixture(t: TestContext, handle: (req: IncomingMessage, res: ServerResponse) => Promise<void> | void) {
+async function fixture(
+  t: TestContext,
+  handle: (req: IncomingMessage, res: ServerResponse) => Promise<void> | void,
+): Promise<LokiFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'mcp-loki-'));
   const server = createServer((req, res) => {
     void Promise.resolve()
@@ -84,7 +102,7 @@ async function fixture(t: TestContext, handle: (req: IncomingMessage, res: Serve
     follow(
       send: ConstructorParameters<typeof LogFollower>[0]['send'],
       types: ConstructorParameters<typeof LogFollower>[0]['types'],
-    ) {
+    ): LogFollower {
       follower = new LogFollower({
         dir,
         types,
@@ -358,7 +376,7 @@ const nowMs = Date.parse('2026-12-25T12:00:00.000Z');
 const nowNs = BigInt(nowMs) * 1_000_000n;
 
 /** Accepts valid lines even on a 400 and keeps the newest timestamp per stream across pushes. */
-async function windowedLoki(t: TestContext) {
+async function windowedLoki(t: TestContext): Promise<WindowedLoki> {
   const newest = new Map<string, bigint>();
   const accepted: string[] = [];
   const pushes: LokiStream[][] = [];
@@ -396,7 +414,7 @@ async function windowedLoki(t: TestContext) {
 }
 
 /** Builds a log entry relative to the fixture clock. */
-function agedEntry(message: string, minutes: number, type: 'app' | 'audit' = 'app', mcp?: string) {
+function agedEntry(message: string, minutes: number, type: 'app' | 'audit' = 'app', mcp?: string): LogFollowerEntry {
   return {
     type,
     entry: {

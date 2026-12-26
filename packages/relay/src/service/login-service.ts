@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type PromiseWithChild } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -9,6 +9,22 @@ import { serviceErrors } from './service-errors.ts';
 
 const exec = promisify(execFile);
 
+interface ServiceOutput {
+  stdout: string;
+  stderr: string;
+}
+
+type ServiceCommand = PromiseWithChild<ServiceOutput>;
+
+interface LoginService {
+  file: string;
+  definition: (settings: LoginServiceSettings) => string;
+  start: () => ServiceCommand | Promise<void>;
+  stop: () => ServiceCommand;
+  state: () => ServiceCommand;
+  readState: (output: string) => LoginServiceState;
+}
+
 export interface LoginServiceSettings {
   command: string[];
   /** A login service starts with a very short PATH, so programs such as npx would not be found. */
@@ -17,10 +33,10 @@ export interface LoginServiceSettings {
   errorFile: string;
 }
 
-const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+const xml = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 export function launchAgent({ command, env, errorFile }: LoginServiceSettings): string {
-  const string = (text: string) => `<string>${xml(text)}</string>`;
+  const string = (text: string): string => `<string>${xml(text)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -39,7 +55,8 @@ export function launchAgent({ command, env, errorFile }: LoginServiceSettings): 
 }
 
 export function systemdUnit({ command, env }: LoginServiceSettings): string {
-  const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
+  const quote = (text: string): string =>
+    `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
   return `[Unit]
 Description=ExposeMCP Relay
 
@@ -108,26 +125,26 @@ export function readSystemdState(output: string): LoginServiceState {
   return state === 'inactive' || state === 'failed' ? 'stopped' : 'restarting';
 }
 
-function loginService() {
+function loginService(): LoginService {
   if (process.platform === 'darwin') {
     const domain = `gui/${userInfo().uid}`;
     const file = join(homedir(), 'Library/LaunchAgents', `${serviceIdentifiers.macLabel}.plist`);
-    const launchctl = (...args: string[]) => exec('/bin/launchctl', args);
+    const launchctl = (...args: string[]): ServiceCommand => exec('/bin/launchctl', args);
     return {
       file,
       definition: launchAgent,
-      start: () => launchctl('bootstrap', domain, file),
-      stop: () => launchctl('bootout', `${domain}/${serviceIdentifiers.macLabel}`),
-      state: () => launchctl('print', `${domain}/${serviceIdentifiers.macLabel}`),
+      start: (): ServiceCommand => launchctl('bootstrap', domain, file),
+      stop: (): ServiceCommand => launchctl('bootout', `${domain}/${serviceIdentifiers.macLabel}`),
+      state: (): ServiceCommand => launchctl('print', `${domain}/${serviceIdentifiers.macLabel}`),
       readState: readLaunchdState,
     };
   }
   if (process.platform === 'linux') {
-    const systemctl = (...args: string[]) => exec('systemctl', ['--user', ...args]);
+    const systemctl = (...args: string[]): ServiceCommand => exec('systemctl', ['--user', ...args]);
     return {
       file: join(homedir(), '.config/systemd/user', serviceIdentifiers.linuxUnit),
       definition: systemdUnit,
-      start: async () => {
+      start: async (): Promise<void> => {
         await systemctl('daemon-reload');
         await systemctl('enable', '--now', serviceIdentifiers.linuxUnit);
         // Without this, systemd starts user services only at login, and stops them at logout (BE-55).
@@ -136,8 +153,8 @@ function loginService() {
           throw serviceErrors.lingerEnableFailed(username, cause);
         });
       },
-      stop: () => systemctl('disable', '--now', serviceIdentifiers.linuxUnit),
-      state: () => systemctl('show', '--property=ActiveState', '--value', serviceIdentifiers.linuxUnit),
+      stop: (): ServiceCommand => systemctl('disable', '--now', serviceIdentifiers.linuxUnit),
+      state: (): ServiceCommand => systemctl('show', '--property=ActiveState', '--value', serviceIdentifiers.linuxUnit),
       readState: readSystemdState,
     };
   }

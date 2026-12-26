@@ -3,6 +3,50 @@ import { type TestContext, test } from 'node:test';
 import { openDatabase } from '../db/database.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
+
+interface ClientRow {
+  id: string;
+  clientId: string;
+  status: string;
+  listedUserId: string | null;
+  access: unknown[];
+}
+interface NamedTool {
+  name: string;
+}
+interface ToolListBody {
+  result: { tools: NamedTool[] };
+}
+interface ToolListResponse {
+  body: ToolListBody;
+}
+interface AccessGroupFixture extends TestHub {
+  relay: Awaited<ReturnType<TestHub['connectRelay']>>;
+  files: ExposedMcp;
+  empty: ExposedMcp;
+  person: ListedPerson;
+  read: any;
+  write: any;
+  groupsPost: (name: string, access?: object[]) => Promise<TestResponse>;
+  addUser: (change?: object, email?: string) => Promise<TestResponse>;
+  token: (clientId: string, sub?: string) => Promise<string>;
+  list: (value: string) => Promise<TestResponse>;
+  call: (value: string, name: string) => Promise<TestResponse>;
+  clientRows: () => Promise<ClientRow[]>;
+  profileReads: () => number;
+}
+interface ListedPerson {
+  id: string;
+  email: string;
+  email_verified: boolean;
+  first_name: string;
+  last_name: string;
+  profile_picture_url: string;
+}
+
 const groups = '/api/v1/access-groups';
 const users = '/api/v1/users';
 const keys = '/api/v1/api-keys';
@@ -10,7 +54,7 @@ const clients = '/api/v1/clients';
 const expiresAt = '2099-01-01T00:00:00.000Z';
 
 /** Starts an isolated Hub with a real Relay connection and two known tools. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<AccessGroupFixture> {
   const hub = await startTestHub(t);
   const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('empty', [])]);
   const files = await hub.expose('files');
@@ -29,14 +73,16 @@ async function setup(t: TestContext) {
       items: [read, write],
     },
   } = await hub.owner('GET', `/api/v1/mcps/${files.id}/tools`);
-  const groupsPost = (name: string, access?: object[]) => hub.owner('POST', groups, { body: { name, access } });
-  const addUser = (change: object = {}, email = person.email) =>
+  const groupsPost = (name: string, access?: object[]): Promise<TestResponse> =>
+    hub.owner('POST', groups, { body: { name, access } });
+  const addUser = (change: object = {}, email: string = person.email): Promise<TestResponse> =>
     hub.owner('POST', users, { body: { email, ...change } });
-  const token = (clientId: string, sub = person.id) =>
+  const token = (clientId: string, sub: string = person.id): Promise<string> =>
     hub.workos.mcpToken(files.hostname, { sub, client_id: clientId });
-  const list = (value: string) => hub.mcp(files.hostname, value, 'tools/list');
-  const call = (value: string, name: string) => hub.mcp(files.hostname, value, 'tools/call', { name, arguments: {} });
-  const clientRows = async () =>
+  const list = (value: string): Promise<TestResponse> => hub.mcp(files.hostname, value, 'tools/list');
+  const call = (value: string, name: string): Promise<TestResponse> =>
+    hub.mcp(files.hostname, value, 'tools/call', { name, arguments: {} });
+  const clientRows = async (): Promise<ClientRow[]> =>
     (await hub.owner('GET', clients)).body.items as {
       id: string;
       clientId: string;
@@ -44,7 +90,7 @@ async function setup(t: TestContext) {
       listedUserId: string | null;
       access: unknown[];
     }[];
-  const profileReads = () =>
+  const profileReads = (): number =>
     hub.workos.state.requests.filter(({ path }) => path === `GET /user_management/users/${person.id}`).length;
   return {
     ...hub,
@@ -65,7 +111,7 @@ async function setup(t: TestContext) {
 }
 
 /** Extracts the visible names from an MCP response. */
-function names(response: { body: { result: { tools: { name: string }[] } } }): string[] {
+function names(response: ToolListResponse): string[] {
   return response.body.result.tools.map(({ name }) => name).sort();
 }
 
@@ -296,7 +342,7 @@ test('newly reported tools go only to opted-in user and group grants', async (t)
 });
 
 /** Recreates the saved copies and unlinked identity left by an upgrade from 005. */
-async function seedLegacyUser(h: Awaited<ReturnType<typeof setup>>) {
+async function seedLegacyUser(h: Awaited<ReturnType<typeof setup>>): Promise<void> {
   const db = openDatabase(h.paths.database);
   const times = { created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
   try {

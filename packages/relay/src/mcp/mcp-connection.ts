@@ -92,7 +92,7 @@ export class McpConnection {
           lastOutput.shift();
         }
       },
-      onToolsChanged: (tools) => {
+      onToolsChanged: (tools: McpSummary['tools']): void => {
         logger.info({ event: mcpLogEvents.toolsChanged.event, mcp: this.name }, mcpLogEvents.toolsChanged.message);
         this.update({ ...this.currentSummary, tools });
       },

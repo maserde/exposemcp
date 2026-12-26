@@ -7,7 +7,13 @@ import {
   toolResultSchema,
   toolSchema,
 } from '@exposemcp/shared';
-import { Client, SdkHttpError, SseError, type Tool as ToolDefinition } from '@modelcontextprotocol/client';
+import {
+  type CallToolResult,
+  Client,
+  SdkHttpError,
+  SseError,
+  type Tool as ToolDefinition,
+} from '@modelcontextprotocol/client';
 import type { McpEntry } from '../config/parse-mcp-config.ts';
 import { createTransport } from './create-transport.ts';
 import { HealthCheck } from './health-check.ts';
@@ -61,8 +67,8 @@ export class McpSession {
       timeout: http ? mcpLimits.urlConnectTimeoutMs : mcpLimits.stdioConnectTimeoutMs,
     };
     this.health = new HealthCheck({
-      probe: () => this.probe(),
-      onDead: (error) => this.end(error),
+      probe: (): Promise<unknown> => this.probe(),
+      onDead: (error: unknown): void => this.end(error),
       intervalMs: options.healthCheckIntervalMs,
     });
     this.client.setNotificationHandler('notifications/tools/list_changed', () => {
@@ -113,7 +119,7 @@ export class McpSession {
   ): Promise<ToolResult> {
     const stream = this.http ? new AbortController() : undefined;
     const callSignal = stream ? AbortSignal.any([signal, stream.signal]) : signal;
-    const call = () =>
+    const call = (): Promise<CallToolResult> =>
       this.client.callTool(
         { name: tool, arguments: args },
         {
@@ -121,7 +127,8 @@ export class McpSession {
           timeout: mcpLimits.toolTimeoutMs,
           // With a definition, the SDK does not send the call a second time after a HEADER_MISMATCH.
           toolDefinition: this.definitions.get(tool) ?? { name: tool, inputSchema: { type: 'object' } },
-          onprogress: (progress) => void (callSignal.aborted || onProgress(progressSchema.parse(progress))),
+          onprogress: (progress: Progress): undefined =>
+            void (callSignal.aborted || onProgress(progressSchema.parse(progress))),
         },
       );
     let connectionFailed = false;
@@ -213,7 +220,7 @@ export class McpSession {
   /** Some SDK requests do not stop by themselves when the session ends. */
   private async untilEnd<T>(work: Promise<T>): Promise<T> {
     const { promise: ended, reject } = Promise.withResolvers<never>();
-    const onEnd = () => reject(this.ended.reason);
+    const onEnd = (): void => reject(this.ended.reason);
     if (this.ended.aborted) {
       onEnd();
     }

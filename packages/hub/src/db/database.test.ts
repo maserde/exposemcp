@@ -6,10 +6,18 @@ import { join } from 'node:path';
 import { after, before, describe, type TestContext, test } from 'node:test';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
+import type {
+  PluginTransformQueryArgs,
+  PluginTransformResultArgs,
+  QueryResult,
+  RootOperationNode,
+  UnknownRow,
+} from 'kysely';
 import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import pino from 'pino';
 import { AccessGroupService } from '../access/access-group-service.ts';
+import type { Credential, CredentialMetadata } from '../access/credential-repository.ts';
 import { CredentialRepository } from '../access/credential-repository.ts';
 import { CredentialService, type CredentialServiceOptions } from '../access/credential-service.ts';
 import { McpRepository } from '../access/mcp-repository.ts';
@@ -23,6 +31,16 @@ import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
 import { PairingTokenRepository } from './pairing-token-repository.ts';
 import { RelayRepository } from './relay-repository.ts';
+
+interface ReportedToolDefinition {
+  [key: string]: unknown;
+  name: string;
+  inputSchema: ReportedToolInput;
+}
+interface ReportedToolInput {
+  type: 'object';
+  [key: string]: unknown;
+}
 
 const postgresUrl = process.env.TEST_POSTGRES_URL;
 const publicKey: PublicKey = { kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(43) };
@@ -252,11 +270,11 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     test('saves reported tools, and gives new ones only to credentials with future tools', async () => {
       await relays.create({ id: 'relay-5', name: 'tools' });
-      const tool = (name: string) => ({ name, inputSchema: { type: 'object' as const } });
+      const tool = (name: string): ReportedToolDefinition => ({ name, inputSchema: { type: 'object' as const } });
       assert.deepEqual(await mcps.saveReported('relay-5', 'files', [tool('read'), tool('write')]), []);
       const [mcp] = await mcps.list();
       const [read, write] = await mcps.listTools(mcp!.id);
-      const key = (name: string, includeFutureTools: boolean) =>
+      const key = (name: string, includeFutureTools: boolean): Promise<Credential> =>
         credentials.createApiKey({
           name,
           keyHash: name,
@@ -267,7 +285,8 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const [normal, future] = [await key('normal', false), await key('future', true)];
       const [erase] = await mcps.saveReported('relay-5', 'files', [tool('read'), tool('erase')]);
       assert.deepEqual([erase!.name, erase!.review], ['erase', 'new']);
-      const toolIds = async (id: string) => (await credentials.findById(id))!.access[0]!.toolIds.sort();
+      const toolIds = async (id: string): Promise<string[]> =>
+        (await credentials.findById(id))!.access[0]!.toolIds.sort();
       assert.deepEqual(await toolIds(normal.id), [read!.id]);
       assert.deepEqual(await toolIds(future.id), [read!.id, erase!.id].sort());
       assert.deepEqual(await mcps.saveReported('relay-5', 'files', []), []);
@@ -513,7 +532,8 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await credentials.update(client.id, { status: 'active' });
       assert.equal(await credentials.countPending(), 0);
 
-      const admit = () => credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true });
+      const admit = (): Promise<CredentialMetadata | null> =>
+        credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true });
       await Promise.all([admit(), admit()]);
       const [remembered] = await credentials.listRemembered('user_1');
       assert.deepEqual([remembered!.id, (await credentials.findById(remembered!.id))!.access.length], [client.id, 1]);
@@ -612,13 +632,13 @@ async function assertAccessLock(
   let firstRead: Parameters<KyselyPlugin['transformQuery']>[0]['queryId'] | undefined;
   const first = write(
     db.withPlugin({
-      transformQuery({ node, queryId }) {
+      transformQuery({ node, queryId }: PluginTransformQueryArgs): RootOperationNode {
         if (node.kind === 'SelectQueryNode') {
           firstRead ??= queryId;
         }
         return node;
       },
-      async transformResult({ result, queryId }) {
+      async transformResult({ result, queryId }: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> {
         if (queryId === firstRead) {
           compared.resolve();
           await release.promise;
@@ -638,7 +658,7 @@ async function assertAccessLock(
     second = assert.rejects(
       write(
         db.withPlugin({
-          transformQuery({ node }) {
+          transformQuery({ node }: PluginTransformQueryArgs): RootOperationNode {
             attempted.resolve();
             return node;
           },

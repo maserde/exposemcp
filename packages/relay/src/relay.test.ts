@@ -11,17 +11,43 @@ import { after, type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startDummyMcp } from '@exposemcp/dummy-mcp';
 import { writeBackup } from '@exposemcp/shared';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
+import type { McpResponse } from '../../hub/src/access/mcp-routes.ts';
+import type { Hub } from '../../hub/src/hub.ts';
 import { createHub } from '../../hub/src/hub.ts';
 import { hubPaths } from '../../hub/src/paths.ts';
 import { restoreRelay } from './cli/backup.ts';
 import { HubConnection } from './hub-connection/hub-connection.ts';
 import { McpRegistry } from './mcp-registry.ts';
+import type { Pairing } from './pairing/pairing.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from './pairing/pairing.ts';
 import { relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
+
+type FixtureOwner = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => Promise<any>;
+type TestTool = Pick<McpResponse, 'id' | 'name'> & { status: string };
+type EchoContent = CallToolResult['content'];
+interface RelayFixture {
+  hub: Hub;
+  hubUrl: string;
+  relay: Relay;
+  owner: FixtureOwner;
+  id: any;
+  dataDir: string;
+  pairingFile: string;
+  events: Record<string, any>[];
+  online: () => Promise<boolean>;
+  tools: () => Promise<TestTool[]>;
+  connectClient: () => Promise<Client>;
+  writeConfig: (mcpServers: object) => Promise<void>;
+  writeSecrets: (text: string) => Promise<void>;
+  writeBroken: () => Promise<void>;
+  pair: () => Promise<Pairing>;
+  echo: () => Promise<EchoContent>;
+}
 
 /** Connects every hostname to this computer, as the tunnel does it for the Hub. */
 const dispatcher = new Agent({
@@ -43,7 +69,7 @@ async function waitFor(condition: () => boolean | Promise<boolean>): Promise<voi
   throw new Error('The condition was not true within 8 seconds');
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<RelayFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'relay-'));
   const events: Record<string, any>[] = [];
   const logger = pino(
@@ -55,7 +81,7 @@ async function setup(t: TestContext) {
   const hub = await createHub({ paths, logger });
   await hub.publicServer.listen({ port: 0, host: '127.0.0.1' });
   const hubUrl = `http://127.0.0.1:${(hub.publicServer.server.address() as AddressInfo).port}`;
-  const owner = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => {
+  const owner = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object): Promise<any> => {
     const { body } = await hub.ownerServer.inject({ method, url, ...(payload && { payload }) });
     return body ? JSON.parse(body) : undefined;
   };
@@ -69,10 +95,10 @@ async function setup(t: TestContext) {
     await hub.close();
     await rm(dir, { recursive: true });
   });
-  const online = async () => (await owner('GET', '/api/v1/relays')).items[0]?.status === 'online';
-  const tools = async () =>
+  const online = async (): Promise<boolean> => (await owner('GET', '/api/v1/relays')).items[0]?.status === 'online';
+  const tools = async (): Promise<TestTool[]> =>
     (await owner('GET', '/api/v1/mcps')).items as { id: string; name: string; status: string }[];
-  const connectClient = async () => {
+  const connectClient = async (): Promise<Client> => {
     const mcp = (await tools()).find(({ name }) => name === 'dummy');
     assert.ok(mcp);
     const hostname = 'mcp-dummy.example.com';
@@ -142,12 +168,13 @@ test('follows changes of mcp.json, and a broken file changes nothing', async (t)
   await writeConfig({ dummy: { url: first.url } });
   await pair();
   await relay.start();
-  const online = async () =>
+  const online = async (): Promise<string[]> =>
     (await tools())
       .filter(({ status }) => status === 'online')
       .map(({ name }) => name)
       .sort();
-  const connections = () => events.filter(({ event, mcp }) => event === 'mcp_connected' && mcp === 'dummy').length;
+  const connections = (): number =>
+    events.filter(({ event, mcp }) => event === 'mcp_connected' && mcp === 'dummy').length;
   await waitFor(async () => (await online()).length === 1);
   await writeConfig({
     dummy: { url: first.url },
@@ -170,7 +197,7 @@ test('changes the Relay key and the Hub key without pairing again', async (t) =>
   const before = await pair();
   await relay.start();
   await waitFor(online);
-  const connected = () => events.filter(({ event }) => event === 'relay_connected').length;
+  const connected = (): number => events.filter(({ event }) => event === 'relay_connected').length;
   await rotateRelayKey(pairingFile);
   await waitFor(async () => connected() === 2 && (await online()));
   const rotated = await readPairing(pairingFile);
@@ -240,8 +267,8 @@ test('starts a command MCP with a secret from .env, and restarts it when the sec
   await pair();
   await relay.start();
   assert.ok(events.some(({ event, msg }) => event === 'mcp_config_invalid' && /MY_TOKEN/.test(msg)));
-  const online = async () => (await tools())[0]?.status === 'online';
-  const token = async () => {
+  const online = async (): Promise<boolean> => (await tools())[0]?.status === 'online';
+  const token = async (): Promise<EchoContent> => {
     const client = await connectClient();
     const { content } = await client.callTool({ name: 'env', arguments: { name: 'TOKEN' } });
     await client.close();
@@ -250,7 +277,7 @@ test('starts a command MCP with a secret from .env, and restarts it when the sec
   await writeSecrets('MY_TOKEN=first-secret-value');
   await waitFor(online);
   assert.deepEqual(await token(), [{ type: 'text', text: 'first-secret-value' }]);
-  const connections = () => events.filter(({ event }) => event === 'mcp_connected').length;
+  const connections = (): number => events.filter(({ event }) => event === 'mcp_connected').length;
   await writeSecrets('MY_TOKEN=second-secret-value');
   await waitFor(async () => connections() === 2 && (await online()));
   assert.doesNotMatch(JSON.stringify(events), /(first|second)-secret-value/);

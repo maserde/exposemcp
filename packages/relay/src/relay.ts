@@ -2,11 +2,17 @@ import { unwatchFile, watchFile } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
-import { fileSystemErrorCodes, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
+import {
+  fileSystemErrorCodes,
+  type McpSummary,
+  type PublicKey,
+  RELAY_CONNECTION_PATH,
+  type ToolResult,
+} from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { configLogEvents } from './config/config-constants.ts';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
-import { HubConnection } from './hub-connection/hub-connection.ts';
+import { HubConnection, type ToolCall } from './hub-connection/hub-connection.ts';
 import { McpRegistry } from './mcp-registry.ts';
 import { type Pairing, readPairing, saveHubKey } from './pairing/pairing.ts';
 import { pairingLogEvents } from './pairing/pairing-constants.ts';
@@ -252,9 +258,9 @@ export class Relay {
       this.hub = new HubConnection({
         ...pairing,
         url: url.href,
-        mcps: () => this.registry.mcps(),
-        callTool: (call) => this.registry.callTool(call),
-        onHubKeyChange: (publicKey) => saveHubKey(paths.pairing, publicKey),
+        mcps: (): McpSummary[] => this.registry.mcps(),
+        callTool: (call: ToolCall): Promise<ToolResult> => this.registry.callTool(call),
+        onHubKeyChange: (publicKey: PublicKey): Promise<void> => saveHubKey(paths.pairing, publicKey),
         logger,
       });
       this.hub.start();

@@ -11,13 +11,36 @@ import { promisify } from 'node:util';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import pino from 'pino';
 import { createHub } from '../hub.ts';
+import type { HubPaths } from '../paths.ts';
 import { hubPaths } from '../paths.ts';
 import { readTestAudit } from '../testing/read-test-audit.ts';
 import { waitFor } from '../testing/start-test-hub.ts';
 
+interface RelayApiResponse {
+  status: number;
+  body: any;
+}
+type RelayRequest = (
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  url: string,
+  payload?: object,
+) => Promise<RelayApiResponse>;
+interface PairingTokenFixture {
+  id: string;
+  token: string;
+}
+interface RelayServiceFixture {
+  owner: RelayRequest;
+  relay: RelayRequest;
+  paths: HubPaths;
+  restart: () => Promise<void>;
+  createToken: (name?: string) => Promise<PairingTokenFixture>;
+  changeKey: (id: string, signer: KeyPair, publicKey: PublicKey) => Promise<RelayApiResponse>;
+}
+
 const logger = pino({ level: 'silent' });
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<RelayServiceFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
   await mkdir(paths.logs);
@@ -31,7 +54,7 @@ async function setup(t: TestContext) {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     payload?: object,
-  ) => {
+  ): Promise<RelayApiResponse> => {
     const response = await hub[server].inject({ method, url, ...(payload && { payload }) });
     return { status: response.statusCode, body: response.body ? response.json() : undefined };
   };

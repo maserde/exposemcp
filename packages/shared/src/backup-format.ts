@@ -28,12 +28,12 @@ export const BACKUP_SECRET_WARNING =
 export const BACKUP_IDENTITY_WARNING = 'Do not run two copies with the same identity at the same time.';
 
 /** Uses filename-safe UTC timestamps that sort in creation order. */
-export function backupTimestamp(now = new Date()): string {
+export function backupTimestamp(now: Date = new Date()): string {
   return now.toISOString().replaceAll(':', '-');
 }
 
 /** Prompts without echo and asks for confirmation only on a terminal. */
-export async function readBackupPassword(confirm = false): Promise<string> {
+export async function readBackupPassword(confirm: boolean = false): Promise<string> {
   const password = await readSecret('Backup password (hidden): ');
   requirePassword(password);
   if (confirm && process.stdin.isTTY && password !== (await readSecret('Confirm backup password (hidden): '))) {

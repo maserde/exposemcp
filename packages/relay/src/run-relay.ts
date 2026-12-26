@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises';
+import type { LogType } from '@exposemcp/shared';
 import { closeOnStop, createLogger, startLogCleanup } from '@exposemcp/shared';
 import { DATA_DIR, relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
@@ -14,7 +15,7 @@ export async function runRelay(): Promise<void> {
   // The logs of a Relay stay on its own machine (BE-45).
   const stopCleanup = startLogCleanup({
     dir: paths.logs,
-    retention: async () => ({ app: 7, audit: 7, 'audit-inputs': 7 }),
+    retention: async (): Promise<Record<LogType, number>> => ({ app: 7, audit: 7, 'audit-inputs': 7 }),
     logger,
   });
   closeOnStop(logger, async () => {

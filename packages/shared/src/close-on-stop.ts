@@ -3,7 +3,7 @@ import { closeOnStopLogEvents } from './close-on-stop-constants.ts';
 
 /** Closes everything cleanly when Docker or the owner stops the process, and logs an unexpected end. */
 export function closeOnStop(logger: Logger, close: () => Promise<void>): void {
-  const stop = (reason: string, exitCode: number) => {
+  const stop = (reason: string, exitCode: number): void => {
     logger.info({ event: closeOnStopLogEvents.stopping.event, reason }, closeOnStopLogEvents.stopping.message);
     close().then(
       () => process.exit(exitCode),

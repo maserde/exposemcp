@@ -113,7 +113,7 @@ async function run(): Promise<void> {
   if (values.replace && !(positionals[0] === 'backup' && positionals[1] === 'restore')) {
     throw cliErrors.unexpectedReplaceOption();
   }
-  const show = (data: object, text: string) => console.log(values.json ? JSON.stringify(data, null, 2) : text);
+  const show = (data: object, text: string): void => console.log(values.json ? JSON.stringify(data, null, 2) : text);
   if (command === 'backup' && argument === 'export' && extra.length === 0) {
     const exported = await exportRelay(paths, file);
     return show(

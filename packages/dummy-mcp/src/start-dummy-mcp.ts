@@ -7,6 +7,11 @@ import { z } from 'zod';
 
 export const DUMMY_FAILURE_MESSAGE = 'Dummy MCP tool failed on purpose.';
 
+interface DummyMcpOptions {
+  port: number;
+  host?: string;
+}
+
 interface DummyMcp {
   url: string;
   close(): Promise<void>;
@@ -77,7 +82,7 @@ function createDummyServer(onCancel: () => void): McpServer {
 }
 
 /** Listen on a local port and return an idempotent cleanup function. */
-export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number; host?: string }): Promise<DummyMcp> {
+export async function startDummyMcp({ port, host = '127.0.0.1' }: DummyMcpOptions): Promise<DummyMcp> {
   let cancelled = false;
   const sdk = createMcpHandler(
     () =>
@@ -117,7 +122,7 @@ export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number
   let closing: Promise<void> | undefined;
   return {
     url: `http://${urlHost}:${address.port}/mcp`,
-    close() {
+    close(): Promise<void> {
       if (!closing) {
         const closed = new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));
@@ -127,7 +132,7 @@ export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number
       }
       return closing;
     },
-    wasCancelled() {
+    wasCancelled(): boolean {
       return cancelled;
     },
   };

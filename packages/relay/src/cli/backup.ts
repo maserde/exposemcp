@@ -17,8 +17,19 @@ import { validatePairingBackup } from '../pairing/pairing.ts';
 import type { RelayPaths } from '../paths.ts';
 import { cliErrors } from './cli-errors.ts';
 
+interface RelayBackupPaths {
+  '.env': string;
+  'mcp.json': string;
+  'relay.json': string;
+}
+
+export interface RelayRestoreResult {
+  saved: string | null;
+  warnings: McpConfig['errors'];
+}
+
 /** Maps only the three backed-up files, in installation order. */
-function backupPaths(paths: RelayPaths) {
+function backupPaths(paths: RelayPaths): RelayBackupPaths {
   return { '.env': paths.env, 'mcp.json': paths.config, 'relay.json': paths.pairing };
 }
 
@@ -38,7 +49,7 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
 export async function exportRelay(
   paths: RelayPaths,
   output: string | undefined,
-  getPassword = () => readBackupPassword(true),
+  getPassword: () => Promise<string> = () => readBackupPassword(true),
 ): Promise<string> {
   const files = {
     '.env': await readOptionalFile(paths.env),
@@ -89,8 +100,8 @@ export async function restoreRelay(
   paths: RelayPaths,
   file: string,
   replace: boolean,
-  getPassword = readBackupPassword,
-): Promise<{ saved: string | null; warnings: McpConfig['errors'] }> {
+  getPassword: (confirm?: boolean) => Promise<string> = readBackupPassword,
+): Promise<RelayRestoreResult> {
   const archive = await readBackup(file, 'relay', await getPassword());
   const filesByName = backupPaths(paths);
   const config = archive['mcp.json'] === undefined ? undefined : Buffer.from(archive['mcp.json'], 'base64');

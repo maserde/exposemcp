@@ -22,6 +22,13 @@ export async function createKeyPair(): Promise<KeyPair> {
   });
 }
 
-function pickKey({ kty, crv, x, d }: JWK) {
+interface SelectedJwk {
+  kty: JWK['kty'];
+  crv: string | undefined;
+  x: string | undefined;
+  d?: string | undefined;
+}
+
+function pickKey({ kty, crv, x, d }: JWK): SelectedJwk {
   return { kty, crv, x, ...(d !== undefined && { d }) };
 }

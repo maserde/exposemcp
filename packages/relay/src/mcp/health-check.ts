@@ -5,6 +5,10 @@ export interface HealthCheckOptions {
   intervalMs: number;
 }
 
+interface CallOutcome {
+  connectionFailed: boolean;
+}
+
 /**
  * Checks from time to time if an MCP still answers.
  * A busy MCP can be too slow to answer, so a check never ends the session while a tool call is open.
@@ -42,7 +46,7 @@ export class HealthCheck {
     }
   }
 
-  callEnded({ connectionFailed }: { connectionFailed: boolean }): void {
+  callEnded({ connectionFailed }: CallOutcome): void {
     this.openCalls -= 1;
     if (connectionFailed || (this.openCalls === 0 && this.repeatWhenIdle)) {
       this.check();

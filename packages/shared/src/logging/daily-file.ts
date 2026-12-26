@@ -11,8 +11,13 @@ const dateSchema = z.iso.date();
 export const logTimestampSchema = z.iso.datetime().refine((time) => !/\.\d{10}/.test(time));
 const dailyName = /^(app|audit-inputs|audit)-(\d{4}-\d{2}-\d{2})\.log$/;
 
+export interface DailyLogName {
+  type: LogType;
+  date: string;
+}
+
 /** Recognizes only exact daily log names with valid calendar dates. */
-export function parseDailyLogName(name: string): { type: LogType; date: string } | undefined {
+export function parseDailyLogName(name: string): DailyLogName | undefined {
   const match = dailyName.exec(name);
   if (!match || match[0] !== name) {
     return undefined;

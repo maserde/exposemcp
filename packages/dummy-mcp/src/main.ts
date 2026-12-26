@@ -6,7 +6,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65_535) {
 }
 
 const mcp = await startDummyMcp({ port, host: '0.0.0.0' });
-const shutdown = () => {
+const shutdown = (): void => {
   void mcp.close().catch((cause: unknown) => {
     throw new Error('Dummy MCP failed to shut down.', { cause });
   });

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, mkdtemp, rm } from 'node:fs/promises';
@@ -8,14 +9,29 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { readTestAudit } from '../testing/read-test-audit.ts';
 
-const file = (path: string) => new URL(path, import.meta.url).pathname;
+interface StartedHub {
+  child: ChildProcessWithoutNullStreams;
+  output: string;
+}
+interface CliResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+interface CliFixture {
+  dir: string;
+  start: (port: number) => Promise<StartedHub>;
+  hub: (...args: string[]) => Promise<CliResult>;
+}
 
-async function setup(t: TestContext) {
+const file = (path: string): string => new URL(path, import.meta.url).pathname;
+
+async function setup(t: TestContext): Promise<CliFixture> {
   // A short path, because the address of a local socket is limited to about 100 characters.
   const dir = await mkdtemp(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'hub-'));
   t.after(() => rm(dir, { recursive: true }));
   const env = { ...process.env, DATA_DIR: dir };
-  const start = async (port: number) => {
+  const start = async (port: number): Promise<StartedHub> => {
     const child = spawn(process.execPath, [file('../main.ts')], { env: { ...env, PORT: String(port) } });
     t.after(() => child.kill('SIGKILL'));
     const output = await new Promise<string>((resolve) => {
@@ -29,7 +45,7 @@ async function setup(t: TestContext) {
     });
     return { child, output };
   };
-  const hub = (...args: string[]) =>
+  const hub = (...args: string[]): Promise<CliResult> =>
     new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
       execFile(process.execPath, [file('./main.ts'), ...args], { env }, (error, stdout, stderr) =>
         resolve({ code: error ? 1 : 0, stdout, stderr }),

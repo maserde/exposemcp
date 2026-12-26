@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { SpawnSyncReturns } from 'node:child_process';
 import { spawnSync } from 'node:child_process';
 import { access, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,14 +7,19 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+interface RelayCliFixture {
+  dir: string;
+  relay: (...args: string[]) => SpawnSyncReturns<string>;
+}
+
 const cliPath = fileURLToPath(new URL('./main.ts', import.meta.url));
 
 /** Runs the CLI with its own data folder. The real Relay of this machine is never touched. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<RelayCliFixture> {
   const parent = await mkdtemp(join(tmpdir(), 'relay-cli-'));
   t.after(() => rm(parent, { recursive: true, force: true }));
   const dir = join(parent, 'data');
-  const relay = (...args: string[]) =>
+  const relay = (...args: string[]): SpawnSyncReturns<string> =>
     spawnSync(process.execPath, [cliPath, ...args], {
       encoding: 'utf8',
       env: { ...process.env, DATA_DIR: dir },

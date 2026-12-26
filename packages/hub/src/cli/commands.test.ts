@@ -9,10 +9,25 @@ import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
 import { OwnerApi } from './owner-api.ts';
 
-async function setup(t: TestContext) {
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+interface CliResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+interface CommandFixture extends TestHub {
+  cli: (command: string, input?: string) => Promise<CliResult>;
+}
+interface GroupCommandFixture extends CommandFixture {
+  run: (command: string) => Promise<string>;
+  list: (key?: string) => Promise<TestResponse>;
+}
+
+async function setup(t: TestContext): Promise<CommandFixture> {
   const hub = await startTestHub(t);
   await hub.hub.ownerServer.listen({ path: hub.paths.ownerSocket });
-  const cli = (command: string, input = '') =>
+  const cli = (command: string, input: string = ''): Promise<CliResult> =>
     new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
       const child = execFile(
         process.execPath,
@@ -68,7 +83,7 @@ test('shows when a client waits for an MCP without known tools', async (t) => {
   await connectRelay('home', [{ ...online('ide', []), status: 'offline' }]);
   const { hostname } = await expose('ide');
   await mcp(hostname, await workos.mcpToken(hostname), 'tools/list');
-  const list = async () => (await cli('clients list')).stdout.trim().split('\t');
+  const list = async (): Promise<string[]> => (await cli('clients list')).stdout.trim().split('\t');
   const id = (await list())[6];
   assert.deepEqual((await list()).slice(1, 3), ['pending', 'ide (no tools)']);
   assert.match((await cli(`clients approve ${id}`)).stderr, /"ide" has no known tools yet/);
@@ -136,11 +151,11 @@ test('explains wrong input, and never takes a secret as an argument', async (t) 
 });
 
 /** Keeps setup on the fake Hub while exercising every access change through the executable. */
-async function setupGroups(t: TestContext) {
+async function setupGroups(t: TestContext): Promise<GroupCommandFixture> {
   const hub = await setup(t);
   await hub.connectRelay('home', [online('files', ['read', 'write']), online('reports', ['view'])]);
   const hostname = 'mcp-files.example.com';
-  const run = async (command: string) => {
+  const run = async (command: string): Promise<string> => {
     const { code, stdout, stderr } = await hub.cli(command);
     assert.equal(code, 0, `${command}: ${stderr}`);
     return stdout.trim();
@@ -155,7 +170,7 @@ async function setupGroups(t: TestContext) {
   };
   hub.workos.state.users.push(reader);
   const token = await hub.workos.mcpToken(hostname, { sub: 'user_reader' });
-  const list = (key = token) => hub.mcp(hostname, key, 'tools/list');
+  const list = (key: string = token): Promise<TestResponse> => hub.mcp(hostname, key, 'tools/list');
   return { ...hub, run, list };
 }
 
@@ -393,7 +408,7 @@ test('activity CLI filters history by name or ID and keeps unsafe characters out
   const {
     items: [client],
   } = (await h.owner('GET', '/api/v1/clients')).body;
-  const cli = async (args: string) => {
+  const cli = async (args: string): Promise<string> => {
     const result = await h.cli(args);
     assert.equal(result.code, 0, result.stderr);
     return result.stdout.trim();

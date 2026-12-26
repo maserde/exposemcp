@@ -6,19 +6,40 @@ import { openDatabase } from '../db/database.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { canRemember } from './client-app.ts';
 
-const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
-const names = (response: { body: { result: { tools: { name: string }[] } } }) =>
-  response.body.result.tools.map(({ name }) => name);
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
 
-async function setup(t: TestContext) {
+interface ToolListBody {
+  result: { tools: NamedTool[] };
+}
+interface NamedTool {
+  name: string;
+}
+interface ToolListResponse {
+  body: ToolListBody;
+}
+interface AccessFixture extends TestHub {
+  relay: Awaited<ReturnType<TestHub['connectRelay']>>;
+  files: ExposedMcp;
+  db: ExposedMcp;
+  createKey: (access: object[], expiresAt?: string) => Promise<TestResponse>;
+  toolId: (mcpId: string, name: string) => Promise<string>;
+  readLogs: (type: string) => Promise<any[]>;
+}
+
+const inAnHour = (): string => new Date(Date.now() + 3_600_000).toISOString();
+const names = (response: ToolListResponse): string[] => response.body.result.tools.map(({ name }) => name);
+
+async function setup(t: TestContext): Promise<AccessFixture> {
   const hub = await startTestHub(t);
   const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('db', ['query'])]);
   const [files, db] = [await hub.expose('files'), await hub.expose('db')];
-  const createKey = async (access: object[], expiresAt = inAnHour()) =>
+  const createKey = async (access: object[], expiresAt: string = inAnHour()): Promise<TestResponse> =>
     hub.owner('POST', '/api/v1/api-keys', { body: { name: 'script', expiresAt, access } });
   const toolId = async (mcpId: string, name: string): Promise<string> =>
     (await hub.owner('GET', `/api/v1/mcps/${mcpId}/tools`)).body.items.find((tool: any) => tool.name === name)?.id;
-  const readLogs = async (type: string) => {
+  const readLogs = async (type: string): Promise<any[]> => {
     const files = (await readdir(hub.paths.logs)).filter((file) => file.startsWith(`${type}-2`));
     const texts = await Promise.all(files.map((file) => readFile(join(hub.paths.logs, file), 'utf8')));
     return texts
@@ -42,7 +63,7 @@ test('an API key works only for its MCP, and only for its tools', async (t) => {
   const blocked = (await mcp(files.hostname, key, 'tools/call', { name: 'write' })).body.error;
   const unknown = (await mcp(files.hostname, key, 'tools/call', { name: 'nothing' })).body.error;
   assert.equal(blocked.code, unknown.code);
-  const neutral = (error: { message: string }) =>
+  const neutral = (error: Pick<Error, 'message'>): string =>
     error.message.replace(/"(write|nothing)"/, 'X').replace(/requestId [\w-]+/, '');
   assert.equal(neutral(blocked), neutral(unknown), 'a blocked tool looks like an unknown one');
 
@@ -92,7 +113,7 @@ test('new tools stay blocked by default, and a removed tool stays blocked with f
   assert.deepEqual(names(await mcp(files.hostname, normal, 'tools/list')), ['read', 'write']);
   assert.deepEqual(names(await mcp(files.hostname, future, 'tools/list')), ['read', 'erase']);
 
-  const pending = async () =>
+  const pending = async (): Promise<any> =>
     (await owner('GET', '/api/v1/tools')).body.items
       .filter((tool: any) => tool.review !== 'reviewed')
       .map((tool: any) => [tool.name, tool.review]);
@@ -144,14 +165,14 @@ test('an OAuth client must be approved, and its token works for one MCP only', a
 test('a remembered app keeps its access when it registers again, and other apps do not get it', async (t) => {
   const { files, db, mcp, owner, workos, events } = await setup(t);
   const google = ['https://oauth.example.com/r/1', 'https://oauth.example.com/a/1'];
-  const register = (id: string, uris: string[]) =>
+  const register = (id: string, uris: string[]): number =>
     workos.state.apps.push({ client_id: id, name: 'Google', redirect_uris: uris.map((uri) => ({ uri })) });
-  const list = async (id: string, { hostname } = files) =>
+  const list = async (id: string, { hostname }: ExposedMcp = files): Promise<TestResponse> =>
     mcp(hostname, await workos.mcpToken(hostname, { client_id: id }), 'tools/list');
   register('first', google);
   await list('first');
   const [client] = (await owner('GET', '/api/v1/clients')).body.items;
-  const change = (body: object) => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
+  const change = (body: object): Promise<TestResponse> => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
   await change({ status: 'active', access: [{ mcpId: files.id }] });
   register('second', google);
   assert.equal((await list('second')).body.code, 'client_not_approved', 'nothing is remembered by default');
@@ -234,7 +255,7 @@ test('says that WorkOS is not reachable, instead of asking for a new login', asy
 
 test('each hostname offers only what belongs to it', async (t) => {
   const { files, visitor, mcp, owner, createKey, workos } = await setup(t);
-  const on = (host: string, path: string) => visitor('GET', path, { headers: { host } });
+  const on = (host: string, path: string): Promise<TestResponse> => visitor('GET', path, { headers: { host } });
   const metadata = await on(files.hostname, '/.well-known/oauth-protected-resource/mcp');
   assert.equal(metadata.body.resource, 'https://mcp-files.example.com/mcp');
   assert.deepEqual(metadata.body.authorization_servers, [workos.settings.authkitUrl]);
@@ -267,7 +288,8 @@ test('a hostname belongs to one MCP, and removing a Relay removes its MCPs and a
 test('writes inputs only when it is turned on, and encrypted', async (t) => {
   const { files, mcp, owner, createKey, readLogs } = await setup(t);
   const { key } = (await createKey([{ mcpId: files.id }])).body;
-  const call = (path: string) => mcp(files.hostname, key, 'tools/call', { name: 'read', arguments: { path } });
+  const call = (path: string): Promise<TestResponse> =>
+    mcp(files.hostname, key, 'tools/call', { name: 'read', arguments: { path } });
   await call('/first');
   assert.deepEqual(await readLogs('audit-inputs'), []);
   await owner('PATCH', `/api/v1/mcps/${files.id}`, { body: { logInputs: true } });

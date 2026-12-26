@@ -21,10 +21,15 @@ import { parseMcpConfig } from '../config/parse-mcp-config.ts';
 import { McpConnection } from './mcp-connection.ts';
 import { mcpErrorForLog } from './mcp-error-diagnostics.ts';
 
+interface ListeningFixture {
+  url: string;
+  close: () => Promise<void>;
+}
+
 const logger = pino({ level: 'silent' });
 
 /** Run an isolated HTTP fixture on an ephemeral loopback port. */
-async function listen(handle: RequestListener): Promise<{ url: string; close: () => Promise<void> }> {
+async function listen(handle: RequestListener): Promise<ListeningFixture> {
   const server = createServer(handle);
   const listening = once(server, 'listening');
   server.listen(0, '127.0.0.1');
@@ -33,7 +38,7 @@ async function listen(handle: RequestListener): Promise<{ url: string; close: ()
   assert.ok(address && typeof address !== 'string');
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
-    async close() {
+    async close(): Promise<void> {
       const closed = once(server, 'close');
       server.close();
       server.closeAllConnections();
@@ -43,7 +48,7 @@ async function listen(handle: RequestListener): Promise<{ url: string; close: ()
 }
 
 /** Wait for an observed snapshot without leaving a timer after the test ends. */
-async function waitFor(check: () => boolean, timeoutMs = 3_000): Promise<void> {
+async function waitFor(check: () => boolean, timeoutMs: number = 3_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!check()) {
     assert.ok(Date.now() < deadline, 'Expected MCP snapshot did not arrive.');
@@ -142,7 +147,7 @@ test('uses legacy SSE with headers and keeps connecting after an offline call', 
     if (!isJSONRPCRequest(message)) {
       return;
     }
-    const send = (payload: object) =>
+    const send = (payload: object): boolean | undefined =>
       stream?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, ...payload })}\n\n`);
     switch (message.method) {
       case 'initialize':
@@ -242,7 +247,7 @@ test('detects an idle HTTP outage without logging the upstream response body', {
   const capture = pino(
     {},
     {
-      write(line: string) {
+      write(line: string): void {
         lines.push(line);
       },
     },

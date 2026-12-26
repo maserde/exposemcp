@@ -18,7 +18,46 @@ import { HttpProblem, sendProblem } from '../http/problem.ts';
 import { RelayConnections } from '../relays/relay-connections.ts';
 import { registerMcpEndpoint } from './mcp-endpoint.ts';
 
-const tool = (name: string) => ({
+interface FixtureTool {
+  [key: string]: unknown;
+  name: string;
+  inputSchema: FixtureInputSchema;
+  annotations: FixtureToolAnnotations;
+}
+interface FixtureInputSchema {
+  type: 'object';
+  [key: string]: unknown;
+}
+interface FixtureToolAnnotations {
+  readOnlyHint: boolean;
+}
+interface FixtureTarget {
+  relayId: string;
+  mcp: string;
+}
+interface RunningTools {
+  running: number;
+  stopped: unknown[];
+}
+type ListToolsResult = Awaited<ReturnType<Client['listTools']>> | Awaited<ReturnType<OldClient['listTools']>>;
+type CallToolResult = Awaited<ReturnType<Client['callTool']>> | Awaited<ReturnType<OldClient['callTool']>>;
+interface FixtureClient {
+  list: () => Promise<ListToolsResult>;
+  call: (name: string, args?: Record<string, unknown>, options?: object) => Promise<CallToolResult>;
+  sessionId: string | undefined;
+}
+interface McpEndpointFixture {
+  relay: HubConnection;
+  relays: RelayConnections;
+  target: FixtureTarget;
+  events: Record<string, any>[];
+  state: RunningTools;
+  url: URL;
+  connect: (version: 'old' | 'new', key?: string) => Promise<FixtureClient>;
+  recorded: AuditToolCall[];
+}
+
+const tool = (name: string): FixtureTool => ({
   name,
   inputSchema: { type: 'object' as const },
   annotations: { readOnlyHint: true },
@@ -39,7 +78,7 @@ interface McpTestOptions {
 }
 
 /** Starts a real Hub-to-Relay connection, with optional tools for targeted regressions. */
-async function setup(t: TestContext, options: McpTestOptions = {}) {
+async function setup(t: TestContext, options: McpTestOptions = {}): Promise<McpEndpointFixture> {
   const events: Record<string, any>[] = [];
   const logger = pino(
     { level: 'debug', serializers: { error: pino.stdSerializers.err } },
@@ -83,7 +122,7 @@ async function setup(t: TestContext, options: McpTestOptions = {}) {
   await app.listen({ port: 0, host: '127.0.0.1' });
   const port = (app.server.address() as AddressInfo).port;
   const state = { running: 0, stopped: [] as unknown[] };
-  const callTool = async ({ tool: name, arguments: args, signal, onProgress }: ToolCall) => {
+  const callTool = async ({ tool: name, arguments: args, signal, onProgress }: ToolCall): Promise<ToolResult> => {
     if (name === 'fail') {
       return { isError: true, content: [{ type: 'text', text: 'real cause 42' }] };
     }
@@ -123,7 +162,7 @@ async function setup(t: TestContext, options: McpTestOptions = {}) {
     await sleep(10);
   }
   const url = new URL(`http://127.0.0.1:${port}/mcp`);
-  const connect = async (version: 'old' | 'new', key = 'a') => {
+  const connect = async (version: 'old' | 'new', key: string = 'a'): Promise<FixtureClient> => {
     const requestInit = { headers: { authorization: `Bearer key_${key}` } };
     if (version === 'new') {
       const client = new Client(
@@ -193,7 +232,7 @@ for (const version of ['old', 'new'] as const) {
   test(`${version} client: platform errors have a code and a requestId that is in the logs`, async (t) => {
     const { connect, target, relays, relay, events } = await setup(t);
     const client = await connect(version);
-    const expectCode = async (code: string, run: () => Promise<unknown>) => {
+    const expectCode = async (code: string, run: () => Promise<unknown>): Promise<Record<string, any>[]> => {
       const error = await run().then(
         () => assert.fail('no error'),
         (cause: Error) => cause,
@@ -247,7 +286,7 @@ test('another credential cannot cancel a call, even with the right session and c
 
 test('an old or unknown session ID is accepted, and a missing credential is refused', async (t) => {
   const { url } = await setup(t);
-  const post = (headers: Record<string, string>) =>
+  const post = (headers: Record<string, string>): Promise<Response> =>
     fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers },

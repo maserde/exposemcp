@@ -5,6 +5,10 @@ import { loggingDiagnosticMessages } from './logging-constants.ts';
 const sensitiveFields = ['token', 'authorization', 'privateKey', 'password', 'secret', 'apiKey'];
 const redact = sensitiveFields.flatMap((field) => [field, `*.${field}`]);
 
+interface LogLevelField {
+  level: string;
+}
+
 export interface LoggerConfig {
   service: string;
   dir: string;
@@ -22,7 +26,7 @@ export function createLogger({ service, dir, level = 'info', now, toStdout = tru
   const destination = {
     [pino.symbols.needsMetadataGsym]: true,
     lastTime: '',
-    write(line: string) {
+    write(line: string): void {
       if (toStdout) {
         process.stdout.write(line);
       }
@@ -43,7 +47,7 @@ export function createLogger({ service, dir, level = 'info', now, toStdout = tru
       timestamp: now ? () => `,"time":"${now().toISOString()}"` : pino.stdTimeFunctions.isoTime,
       messageKey: 'message',
       errorKey: 'error',
-      formatters: { level: (label) => ({ level: label }) },
+      formatters: { level: (label: string): LogLevelField => ({ level: label }) },
       serializers: { error: serializeError },
       redact,
     },
