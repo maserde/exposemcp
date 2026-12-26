@@ -1,9 +1,14 @@
 import type { LogEvent } from '@exposemcp/shared';
 
 const workosFailedEvent = 'workos_failed';
+const tokenRefusedEvent = 'token_refused';
 
 export const workosLogEvents = {
-  tokenRefused: { event: 'token_refused', message: 'Refused a token that is not valid' },
+  tokenRefused: { event: tokenRefusedEvent, message: 'Refused a token that is not valid' },
+  tokenIdentityClaimsInvalid: {
+    event: tokenRefusedEvent,
+    message: 'Refused a token with an invalid sub or client_id claim',
+  },
   tokenCheckFailed: { event: workosFailedEvent, message: 'Could not check a token' },
   metadataReadFailed: { event: workosFailedEvent, message: 'Could not read the AuthKit metadata' },
   clientAppsReadFailed: { event: workosFailedEvent, message: 'Could not read the client apps' },

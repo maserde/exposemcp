@@ -65,7 +65,7 @@ export class WorkOsConnection {
   }
 
   /** Checks a token that AuthKit issued for exactly one MCP. Returns null if the token is not valid. */
-  async verifyMcpToken(token: string, audience: string): Promise<McpUser | null> {
+  async verifyMcpToken(token: string, audience: string, requestId: string): Promise<McpUser | null> {
     const { settings, keys } = await this.#connect();
     try {
       const { payload } = await jwtVerify(token, keys, {
@@ -79,7 +79,15 @@ export class WorkOsConnection {
       if (payload.sub_profile === 'ai_agent') {
         return null;
       }
-      return { userId: payload.sub!, clientId: String(payload.client_id) };
+      const { sub: userId, client_id: clientId } = payload;
+      if (typeof userId !== 'string' || !userId || typeof clientId !== 'string' || !clientId) {
+        this.#logger.info(
+          { event: workosLogEvents.tokenIdentityClaimsInvalid.event, audience, requestId },
+          workosLogEvents.tokenIdentityClaimsInvalid.message,
+        );
+        return null;
+      }
+      return { userId, clientId };
     } catch (error) {
       if (!isInvalidToken(error)) {
         throw this.#unavailable(workosLogEvents.tokenCheckFailed, error);

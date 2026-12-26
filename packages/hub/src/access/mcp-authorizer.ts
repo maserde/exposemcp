@@ -128,7 +128,7 @@ export class McpAuthorizer {
     if (isApiKey(token)) {
       return { credential: await this.#findApiKey(token, mcp), isOwner: false, listedId: null, isNew: false };
     }
-    const user = await this.#options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!));
+    const user = await this.#options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!), id);
     if (!user) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }
@@ -169,10 +169,11 @@ export class McpAuthorizer {
     return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null };
   }
 
-  /** Reads API-key metadata without loading grants unrelated to the current MCP. */
+  /** Reads API-key metadata and rejects keys without a valid future expiry. */
   async #findApiKey(key: string, mcp: Mcp): Promise<CredentialMetadata> {
     const credential = await this.#options.credentials.findKeyMetadata(hashApiKey(key));
-    if (!credential || credential.status === 'revoked' || Date.parse(credential.expiresAt!) <= Date.now()) {
+    const expiresAt = Date.parse(credential?.expiresAt ?? '');
+    if (!credential || credential.status === 'revoked' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }
     return credential;

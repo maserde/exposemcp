@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { openDatabase } from '../db/database.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { canRemember } from './client-app.ts';
 
@@ -285,4 +286,41 @@ test('unknown addresses, broken JSON and wrong input give a problem response', a
   assert.deepEqual([wrong.status, wrong.body.errors.map(({ field }: any) => field)], [422, ['name', 'expiresAt']]);
   const { body } = await owner('GET', '/api/v1/openapi.json');
   assert.ok(body.paths['/api/v1/api-keys'].post.requestBody);
+});
+
+/** Verifies that invalid stored expiries have the same response as an expired key. */
+test('refuses an API key with a missing or invalid saved expiry', async (t: TestContext): Promise<void> => {
+  const { files, createKey, mcp, paths } = await setup(t);
+  const created = await createKey([{ mcpId: files.id }]);
+  assert.equal(created.status, 201);
+  const { id, key } = created.body;
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  assert.equal((await mcp(files.hostname, key, 'tools/list')).status, 200);
+  for (const expiresAt of [new Date(0).toISOString(), null, 'not a date']) {
+    await db.updateTable('credentials').set({ expires_at: expiresAt }).where('id', '=', id).executeTakeFirstOrThrow();
+    const response = await mcp(files.hostname, key, 'tools/list');
+    assert.deepEqual([response.status, response.body.code], [401, 'unauthenticated'], String(expiresAt));
+  }
+});
+
+/** Verifies that signed tokens with malformed identity claims are rejected and logged without token material. */
+test('refuses malformed WorkOS identity claims without logging the token', async (t: TestContext): Promise<void> => {
+  const { files, mcp, workos, events } = await setup(t);
+  for (const claims of [{ sub: '' }, { client_id: '' }, { client_id: 42 }, { client_id: null }]) {
+    const token = await workos.mcpToken(files.hostname, claims);
+    const offset = events.length;
+    const response = await mcp(files.hostname, token, 'tools/list');
+    assert.equal(response.status, 401);
+    const entries = events.slice(offset);
+    assert.ok(
+      entries.some(
+        ({ event, msg, message, requestId }) =>
+          event === 'token_refused' &&
+          typeof requestId === 'string' &&
+          (msg ?? message) === 'Refused a token with an invalid sub or client_id claim',
+      ),
+    );
+    assert.equal(JSON.stringify(entries).includes(token), false, 'logs must not contain the signed token');
+  }
 });

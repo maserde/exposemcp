@@ -183,3 +183,44 @@ test('uses a composite lookup and only rechecks ownership when repair may change
     Array.from({ length: 3 }, () => `find ${wanted.name}`),
   );
 });
+
+/** Verifies that repair stops without mutating anything if its ownership record disappears. */
+test('does not restore, delete, or create a vendor resource after losing its saved ownership', async (t: TestContext): Promise<void> => {
+  const { keeper, saved, wanted } = await setup(t);
+  for (const found of [{ id: 'owned', name: wanted.name, matches: false }, null]) {
+    await saved.save({ type: wanted.type, name: wanted.name, externalId: 'owned' });
+    const writes: string[] = [];
+    let lookups = 0;
+    const resource = {
+      ...wanted,
+      api: {
+        /** Simulates the saved row disappearing during the vendor lookup. */
+        async find(): Promise<FoundResource | null> {
+          lookups++;
+          await saved.delete(wanted);
+          return found;
+        },
+        /** Records an unexpected vendor create. */
+        async create(): Promise<string> {
+          writes.push('create');
+          return 'new';
+        },
+        /** Records an unexpected vendor restore. */
+        async restore(): Promise<void> {
+          writes.push('restore');
+        },
+        /** Records an unexpected vendor delete. */
+        async delete(): Promise<void> {
+          writes.push('delete');
+        },
+      },
+    };
+    assert.deepEqual(
+      await keeper.ensure(resource, repair),
+      found ? { status: 'conflict', id: 'owned' } : { status: 'not_created', id: null },
+    );
+    assert.deepEqual(writes, []);
+    assert.equal(lookups, 1);
+    assert.equal(await saved.find(wanted), undefined);
+  }
+});

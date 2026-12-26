@@ -69,9 +69,12 @@ export class ResourceKeeper {
     if (!repair || (current.status !== 'missing' && current.status !== 'changed')) {
       return current;
     }
-    // Our own one still exists, but with other values. Everything else with this name belongs to somebody else.
-    // Recheck ownership after the provider lookup before restoring or deleting its resource.
-    if (current.id && current.id === (await this.#saved.find(wanted))!.externalId) {
+    // If ownership vanished during the provider lookup, stop before any vendor mutation or retry.
+    const saved = await this.#saved.find(wanted);
+    if (!saved) {
+      return { status: current.id === null ? 'not_created' : 'conflict', id: current.id };
+    }
+    if (current.id && current.id === saved.externalId) {
       if (api.restore) {
         await api.restore(current.id);
         return { status: 'ok', id: current.id };
