@@ -1,6 +1,6 @@
 import type { Logger } from 'pino';
 import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
-import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
+import type { ExternalResourceRepository } from './external-resource-repository.ts';
 import { externalResourcesLogEvents } from './external-resources-constants.ts';
 
 /**
@@ -36,7 +36,7 @@ export class ResourceKeeper {
   /** Only reads. */
   async check(wanted: WantedResource): Promise<{ status: ResourceStatus; id: string | null }> {
     const { type, name, api } = wanted;
-    const [saved, found] = [await this.#find(type, name), await api.find(name)];
+    const [saved, found] = [await this.#saved.find(wanted), await api.find(name)];
     if (!saved?.externalId) {
       if (!found) {
         return { status: 'not_created', id: null };
@@ -57,9 +57,8 @@ export class ResourceKeeper {
     wanted: WantedResource,
     { repair }: { repair: boolean },
   ): Promise<{ status: ResourceStatus; id: string | null }> {
-    const { type, name, api } = wanted;
+    const { api } = wanted;
     const current = await this.check(wanted);
-    const saved = await this.#find(type, name);
     if (current.status === 'not_created') {
       if (!current.id) {
         return this.#create(wanted);
@@ -71,7 +70,8 @@ export class ResourceKeeper {
       return current;
     }
     // Our own one still exists, but with other values. Everything else with this name belongs to somebody else.
-    if (current.id && current.id === saved!.externalId) {
+    // Recheck ownership after the provider lookup before restoring or deleting its resource.
+    if (current.id && current.id === (await this.#saved.find(wanted))!.externalId) {
       if (api.restore) {
         await api.restore(current.id);
         return { status: 'ok', id: current.id };
@@ -83,7 +83,7 @@ export class ResourceKeeper {
   }
 
   async remove({ type, name, api }: WantedResource): Promise<void> {
-    const saved = await this.#find(type, name);
+    const saved = await this.#saved.find({ type, name });
     if (!saved) {
       return;
     }
@@ -124,10 +124,6 @@ export class ResourceKeeper {
       externalResourcesLogEvents.externalResourceCreated.message,
     );
     return { status: 'ok' as const, id };
-  }
-
-  async #find(type: ExternalResourceType, name: string): Promise<SavedResource | undefined> {
-    return (await this.#saved.list()).find((saved) => saved.type === type && saved.name === name);
   }
 }
 

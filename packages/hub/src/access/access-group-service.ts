@@ -7,7 +7,8 @@ import type { AccessGroupTable, Database } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
-import { type AccessInput, type McpAccess, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
+import { type AccessGroup, AccessGroupRepository } from './access-group-repository.ts';
+import type { AccessInput, McpAccess } from './mcp-access.ts';
 
 interface GroupInput {
   name?: string | undefined;
@@ -24,37 +25,37 @@ function orderedAccess(access: McpAccess[]): McpAccess[] {
 
 /** Manages the named, reusable sets of grants in BE-62. */
 export class AccessGroupService {
-  readonly #db: Kysely<Database>;
+  readonly #groups: AccessGroupRepository;
   readonly #logger: Logger;
 
   constructor(db: Kysely<Database>, logger: Logger) {
-    this.#db = db;
+    this.#groups = new AccessGroupRepository(db);
     this.#logger = logger;
   }
 
-  async list() {
-    return this.#read(this.#db);
+  async list(): Promise<AccessGroup[]> {
+    return this.#groups.list();
   }
 
-  async get(id: string) {
-    const [group] = await this.#read(this.#db, id);
+  async get(id: string): Promise<AccessGroup> {
+    const [group] = await this.#groups.list(id);
     if (!group) {
       throw accessGroupErrors.accessGroupNotFound(id);
     }
     return group;
   }
 
-  async create({ name, access }: GroupInput & { name: string }, requestId: string) {
+  async create({ name, access }: GroupInput & { name: string }, requestId: string): Promise<AccessGroup> {
     return this.#save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
   }
 
-  async update(id: string, input: GroupInput, requestId: string) {
+  async update(id: string, input: GroupInput, requestId: string): Promise<AccessGroup> {
     return this.#save(input, accessLogEvents.accessGroupChanged, requestId, id);
   }
 
   /** Removes the group and its assignments via cascading foreign keys. */
   async delete(id: string, requestId: string): Promise<void> {
-    const removed = await this.#db.deleteFrom('access_groups').where('id', '=', id).returningAll().executeTakeFirst();
+    const removed = await this.#groups.delete(id);
     if (!removed) {
       throw accessGroupErrors.accessGroupNotFound(id);
     }
@@ -62,37 +63,24 @@ export class AccessGroupService {
   }
 
   /** Saves metadata and grants in the same transaction. */
-  async #save({ name, access, expectedAccess }: GroupInput, logEvent: LogEvent, requestId: string, id?: string) {
+  async #save(
+    { name, access, expectedAccess }: GroupInput,
+    logEvent: LogEvent,
+    requestId: string,
+    existingId?: string,
+  ): Promise<AccessGroup> {
     const now = new Date().toISOString();
-    const groupId = id ?? `agr_${randomUUID()}`;
-    const group = await this.#db
-      .transaction()
-      .execute(async (db) => {
-        const row = await (id === undefined
-          ? db.insertInto('access_groups').values({ id: groupId, name: name!, created_at: now, updated_at: now })
-          : db
-              .updateTable('access_groups')
-              .set({ ...(name !== undefined && { name }), updated_at: now })
-              .where('id', '=', id)
-        )
-          .returningAll()
-          .executeTakeFirst();
-        if (!row) {
-          throw accessGroupErrors.accessGroupNotFound(groupId);
-        }
-        if (expectedAccess !== undefined) {
-          // The row update above serializes PATCHes before they read their grants.
-          const saved = (await readAccess(db, 'group', [groupId])).get(groupId) ?? [];
-          if (!isDeepStrictEqual(orderedAccess(saved), orderedAccess(expectedAccess))) {
-            throw mcpAccessErrors.resourceChanged();
-          }
-        }
-        if (access !== undefined) {
-          await replaceAccess(db, 'group', groupId, await resolveAccess(db, access));
-        }
-        const [result] = await this.#read(db, groupId);
-        return result!;
-      })
+    const id = existingId ?? `agr_${randomUUID()}`;
+    const checkAccess =
+      expectedAccess === undefined
+        ? undefined
+        : (saved: McpAccess[]): void => {
+            if (!isDeepStrictEqual(orderedAccess(saved), orderedAccess(expectedAccess))) {
+              throw mcpAccessErrors.resourceChanged();
+            }
+          };
+    const group = await this.#groups
+      .save({ id, isNew: existingId === undefined, name, now, access, checkAccess })
       .catch((error: unknown) => {
         const code = (error as { code?: string }).code;
         if (code === databaseErrorCodes.postgresUniqueViolation || code === databaseErrorCodes.sqliteUniqueViolation) {
@@ -100,6 +88,9 @@ export class AccessGroupService {
         }
         throw error;
       });
+    if (!group) {
+      throw accessGroupErrors.accessGroupNotFound(id);
+    }
     this.#log(
       logEvent,
       group,
@@ -109,51 +100,13 @@ export class AccessGroupService {
     return group;
   }
 
-  /** Counts assignments without multiplying user and key rows. */
-  async #read(db: Kysely<Database>, id?: string) {
-    const query = db
-      .selectFrom('access_groups as groups')
-      .selectAll('groups')
-      .select((eb) => [
-        eb
-          .selectFrom('user_access_groups')
-          .select((sub) => sub.fn.countAll().as('count'))
-          .whereRef('access_group_id', '=', 'groups.id')
-          .as('userCount'),
-        eb
-          .selectFrom('credential_access_groups')
-          .innerJoin('credentials', 'credentials.id', 'credential_access_groups.credential_id')
-          .select((sub) => sub.fn.countAll().as('count'))
-          .where('credentials.type', '=', 'api_key')
-          .whereRef('access_group_id', '=', 'groups.id')
-          .as('apiKeyCount'),
-      ])
-      .orderBy('name')
-      .orderBy('id');
-    const rows = await (id === undefined ? query : query.where('groups.id', '=', id)).execute();
-    const access = await readAccess(
-      db,
-      'group',
-      rows.map((row) => row.id),
-    );
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      userCount: Number(row.userCount),
-      apiKeyCount: Number(row.apiKeyCount),
-      access: access.get(row.id) ?? [],
-    }));
-  }
-
   /** Logs owner changes without credentials or tool payloads. */
   #log(
     logEvent: LogEvent,
     { id, name }: Pick<Selectable<AccessGroupTable>, 'id' | 'name'>,
     mcpIds: string[],
     requestId: string,
-  ) {
+  ): void {
     this.#logger.warn({ event: logEvent.event, requestId, accessGroupId: id, name, mcpIds }, logEvent.message);
   }
 }

@@ -92,7 +92,9 @@ export class RelayConnections {
         { event: relaysLogEvents.relayRefused.event, relayId, error },
         relaysLogEvents.relayRefused.message,
       );
-      socket.close(CLOSE_CODES.refused, 'refused');
+      if (socket.readyState < socket.CLOSING) {
+        socket.close(CLOSE_CODES.refused, 'refused');
+      }
     }
   }
 
@@ -115,8 +117,8 @@ export class RelayConnections {
 
   /** Closes all connections, so every Relay connects again. Used after a change of the Hub key. */
   disconnectAll(): void {
-    for (const relayId of new Set(this.#sockets.values())) {
-      this.disconnect(relayId);
+    for (const [socket, relayId] of this.#sockets) {
+      this.#end(socket, relayId, CLOSE_CODES.unpaired, relayCloseReasons.unpaired);
     }
   }
 

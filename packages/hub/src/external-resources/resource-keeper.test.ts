@@ -145,3 +145,41 @@ test('finishes and repairs a tunnel without a new one', async (t) => {
   assert.deepEqual(await keeper.ensure(restorable, repair), { status: 'ok', id: 'id_1' });
   assert.deepEqual([service.creates, tunnel!.matches], [1, true]);
 });
+
+test('uses a composite lookup and only rechecks ownership when repair may change a vendor resource', async (t: TestContext): Promise<void> => {
+  const { keeper, saved, wanted } = await setup(t);
+  await saved.save({ type: 'redirect_uri', name: wanted.name, externalId: 'other-type' });
+  await saved.save({ type: wanted.type, name: wanted.name, externalId: 'owned' });
+  assert.equal((await saved.find(wanted))?.externalId, 'owned');
+  assert.equal((await saved.find({ type: 'redirect_uri', name: wanted.name }))?.externalId, 'other-type');
+  assert.equal(await saved.find({ type: wanted.type, name: 'untracked.example.com' }), undefined);
+  const list = t.mock.method(saved, 'list');
+  const find = t.mock.method(saved, 'find');
+  const events: string[] = [];
+  const resource = {
+    ...wanted,
+    api: {
+      ...wanted.api,
+      /** Simulates an ownership change while the provider lookup is in progress. */
+      async find(name: string): Promise<FoundResource> {
+        events.push(`find ${name}`);
+        await saved.save({ type: wanted.type, name, externalId: 'now-owned' });
+        return { id: 'owned', name, matches: false };
+      },
+      /** Records an unexpected write to the provider. */
+      async delete(id: string): Promise<void> {
+        events.push(`delete ${id}`);
+      },
+    },
+  };
+  assert.deepEqual(await keeper.ensure(resource, once), { status: 'changed', id: 'owned' });
+  assert.equal(find.mock.callCount(), 1);
+  await saved.save({ type: wanted.type, name: wanted.name, externalId: 'owned' });
+  assert.deepEqual(await keeper.ensure(resource, repair), { status: 'conflict', id: 'owned' });
+  assert.equal(find.mock.callCount(), 4);
+  assert.equal(list.mock.callCount(), 0);
+  assert.deepEqual(
+    events,
+    Array.from({ length: 3 }, () => `find ${wanted.name}`),
+  );
+});

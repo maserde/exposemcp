@@ -121,6 +121,7 @@ export class CredentialRepository {
     return row ? (await hydrate(this.#db, [row]))[0]! : null;
   }
 
+  /** Finds a key without hydrating its direct grants or group assignments. */
   async findKeyMetadata(keyHash: string): Promise<CredentialMetadata | null> {
     const row = await this.#findWhere({ key_hash: keyHash });
     return row ? toMetadata(row) : null;

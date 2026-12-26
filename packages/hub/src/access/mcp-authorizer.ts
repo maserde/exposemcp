@@ -168,8 +168,9 @@ export class McpAuthorizer {
     return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null };
   }
 
+  /** Reads API-key metadata without loading grants unrelated to the current MCP. */
   async #findApiKey(key: string, mcp: Mcp): Promise<CredentialMetadata> {
-    const credential = await this.#options.credentials.findByKeyHash(hashApiKey(key));
+    const credential = await this.#options.credentials.findKeyMetadata(hashApiKey(key));
     if (!credential || credential.status === 'revoked' || Date.parse(credential.expiresAt!) <= Date.now()) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }

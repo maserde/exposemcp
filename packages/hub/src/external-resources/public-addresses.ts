@@ -12,7 +12,7 @@ import { setupErrors } from '../setup/setup-errors.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { oauthResources, redirectUris } from '../workos/workos-resources.ts';
 import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
-import type { ExternalResourceRepository } from './external-resource-repository.ts';
+import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
 import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
 import { externalResourceErrors } from './external-resources-errors.ts';
 import { ResourceKeeper, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
@@ -207,9 +207,11 @@ export class PublicAddresses {
     ];
   }
 
-  async #notNeeded(wanted: Resource[]) {
+  /** Finds unneeded resources in saved inventory order, without including the shared tunnel. */
+  async #notNeeded(wanted: Resource[]): Promise<SavedResource[]> {
+    const wantedKeys = new Set(wanted.map(({ type, name }) => `${type}:${name}`));
     return (await this.#options.saved.list()).filter(
-      ({ type, name }) => type !== 'tunnel' && !wanted.some((other) => other.type === type && other.name === name),
+      ({ type, name }) => type !== 'tunnel' && !wantedKeys.has(`${type}:${name}`),
     );
   }
 

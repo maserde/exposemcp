@@ -9,6 +9,8 @@ export interface SavedResource {
   externalId: string | null;
 }
 
+export type ResourceKey = Pick<SavedResource, 'type' | 'name'>;
+
 /** What the Hub created at Cloudflare and WorkOS. The Hub never deletes anything that is not in here (BE-18). */
 export class ExternalResourceRepository {
   readonly #db: Kysely<Database>;
@@ -22,6 +24,17 @@ export class ExternalResourceRepository {
     return rows.map(({ type, name, external_id }) => ({ type, name, externalId: external_id }));
   }
 
+  /** Finds the saved resource for one type and name. */
+  async find({ type, name }: ResourceKey): Promise<SavedResource | undefined> {
+    const row = await this.#db
+      .selectFrom('external_resources')
+      .select('external_id')
+      .where('type', '=', type)
+      .where('name', '=', name)
+      .executeTakeFirst();
+    return row && { type, name, externalId: row.external_id };
+  }
+
   async save({ type, name, externalId }: SavedResource): Promise<void> {
     await this.#db
       .insertInto('external_resources')
@@ -30,7 +43,7 @@ export class ExternalResourceRepository {
       .execute();
   }
 
-  async delete({ type, name }: Pick<SavedResource, 'type' | 'name'>): Promise<void> {
+  async delete({ type, name }: ResourceKey): Promise<void> {
     await this.#db.deleteFrom('external_resources').where('type', '=', type).where('name', '=', name).execute();
   }
 }

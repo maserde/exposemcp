@@ -12,6 +12,10 @@ import { type Command, type CommandInput, findOne, required, table, terminalText
 import type { Credential } from './credential-commands.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
+const REMOVED_MCP = 'removed MCP';
+const NO_LABELS = 'none';
+const DIRECT_LABEL = 'direct';
+
 export interface User {
   id: string;
   email: string;
@@ -52,7 +56,7 @@ async function replacedWarning(input: CommandInput, lost: NonNullable<User['repl
   return `\n${lost
     .map(({ clientId, mcpId, toolIds }) => {
       const client = clients.find(({ id }) => id === clientId)?.name ?? 'removed client';
-      const mcp = mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP';
+      const mcp = mcps.find(({ id }) => id === mcpId)?.name ?? REMOVED_MCP;
       const names = toolIds.map((toolId) => tools.find(({ id }) => id === toolId)?.name ?? 'removed tool');
       return `Warning: client "${terminalText(client)}" lost tools on MCP "${terminalText(mcp)}": ${names.map(terminalText).join(', ')}.`;
     })
@@ -70,7 +74,7 @@ export const userCommands: Record<string, Command> = {
       const groups = data.some((user) => user.accessGroupIds.length) ? await listGroups(input) : [];
       const rows = data.map(({ id, email, mcpIds, createdAt, accessGroupIds }) => [
         email,
-        mcpIds.map((mcpId) => names.get(mcpId) ?? 'removed MCP').join(',') ||
+        mcpIds.map((mcpId) => names.get(mcpId) ?? REMOVED_MCP).join(',') ||
           (accessGroupIds.length ? 'no direct MCP' : 'no MCP'),
         createdAt,
         id,
@@ -97,10 +101,10 @@ export const userCommands: Record<string, Command> = {
         : await input.api.call<User>('POST', USERS, { email, ...change });
       const mcps = data.mcpIds.length ? await listMcps(input) : [];
       const groups = data.accessGroupIds.length ? await listGroups(input) : [];
-      const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? 'removed MCP');
+      const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? REMOVED_MCP);
       return {
         data,
-        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || 'none'}.\nAccess groups: ${groupLabels(groups, data.accessGroupIds) || 'none'}.\nClients that already wait must connect again. Blocked clients stay blocked.${await replacedWarning(input, data.replacedAccess ?? [])}`,
+        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nAccess groups: ${groupLabels(groups, data.accessGroupIds) || NO_LABELS}.\nClients that already wait must connect again. Blocked clients stay blocked.${await replacedWarning(input, data.replacedAccess ?? [])}`,
       };
     },
   },
@@ -116,7 +120,15 @@ export const userCommands: Record<string, Command> = {
         input.api.list<Credential>(CLIENTS),
         input.api.list<UserTool>(`${USERS}/${user.id}/tools`),
       ]);
-      const accessGroups = groups.filter(({ id }) => user.accessGroupIds.includes(id));
+      const membership = new Set(user.accessGroupIds);
+      const accessGroups = groups.filter(({ id }) => membership.has(id));
+      // Reversing the input keeps the first match for each ID, as the former searches did.
+      const groupNames = new Map(groups.toReversed().map(({ id, name }) => [id, name]));
+      const mcpNames = new Map(mcps.toReversed().map(({ id, name }) => [id, name]));
+      /** Resolves an MCP label, including references to removed MCPs. */
+      const mcpName = (id: string): string => mcpNames.get(id) ?? REMOVED_MCP;
+      /** Resolves a group label, including references to removed groups. */
+      const groupName = (id: string): string => groupNames.get(id) ?? 'removed access group';
       const linkedAccounts = new Set(
         allClients.filter(({ listedUserId }) => listedUserId === user.id).map(({ userId }) => userId),
       );
@@ -125,9 +137,8 @@ export const userCommands: Record<string, Command> = {
           ? listedUserId === user.id
           : (userId !== null && linkedAccounts.has(userId)) || userEmail?.toLowerCase() === user.email,
       );
-      const mcpName = (id: string) => mcps.find((mcp) => mcp.id === id)?.name ?? 'removed MCP';
       const future = [
-        { label: 'direct', access: user.access },
+        { label: DIRECT_LABEL, access: user.access },
         ...accessGroups.map(({ name, access }) => ({ label: `group ${name}`, access })),
       ].flatMap(({ label, access }) =>
         access.filter(({ includeFutureTools }) => includeFutureTools).map(({ mcpId }) => [mcpName(mcpId), label]),
@@ -136,9 +147,7 @@ export const userCommands: Record<string, Command> = {
         mcpName(mcpId),
         name,
         sources
-          .map((source) =>
-            source.type === 'direct' ? 'direct' : `group ${groupLabels(groups, [source.accessGroupId])}`,
-          )
+          .map((source) => (source.type === 'direct' ? DIRECT_LABEL : `group ${groupName(source.accessGroupId)}`))
           .join(', '),
       ]);
       return {
@@ -146,7 +155,7 @@ export const userCommands: Record<string, Command> = {
         text: [
           `User: ${user.email}`,
           `Name: ${terminalText(user.name ?? 'not available')}`,
-          `Access groups: ${groupLabels(groups, user.accessGroupIds) || 'none'}`,
+          `Access groups: ${user.accessGroupIds.map(groupName).join(', ') || NO_LABELS}`,
           `Clients:\n${table(
             clients.map(({ name, status, id }) => [name, status, id]),
             'No clients.',
