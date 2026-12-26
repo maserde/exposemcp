@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { CallError, callErrorCodes, type McpSummary, type ToolResult, toolCallLogEvents } from '@exposemcp/shared';
+import {
+  CallError,
+  callErrorCodes,
+  MAX_LOG_TOOL_NAME_CHARS,
+  type McpSummary,
+  type ToolResult,
+  toolCallLogEvents,
+} from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, isLegacyRequest, Server } from '@modelcontextprotocol/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -10,7 +17,7 @@ import { auditFileLogEvents } from '../audit/audit-constants.ts';
 import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import { relayErrors } from '../relays/relays-errors.ts';
-import { MAX_TOOL_NAME_CHARS, mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
+import { mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
 import { mcpEndpointErrors } from './mcp-endpoint-errors.ts';
 import { OpenCalls } from './open-calls.ts';
 
@@ -130,8 +137,7 @@ export function registerMcpEndpoint(
       return withProblem(context, () =>
         callTool(
           context,
-          // A longer name cannot be a real tool, and would only fill the logs.
-          params.name.slice(0, MAX_TOOL_NAME_CHARS),
+          params.name,
           params.arguments ?? {},
           open ? AbortSignal.any([mcpReq.signal, open.signal]) : mcpReq.signal,
           (progress) => {
@@ -183,7 +189,7 @@ export function registerMcpEndpoint(
     onProgress: Parameters<RelayConnections['callTool']>[0]['onProgress'],
   ): Promise<ToolResult> {
     const { requestId, relayId, mcp, credentialId, credentialName, clientId, logInputs } = context;
-    const log = { requestId, relayId, mcp, tool, credentialId };
+    const log = { requestId, relayId, mcp, tool: tool.slice(0, MAX_LOG_TOOL_NAME_CHARS), credentialId };
     const started = performance.now();
     const durationMs = () => Math.round(performance.now() - started);
     const time = new Date().toISOString();
@@ -198,7 +204,7 @@ export function registerMcpEndpoint(
           credentialType: context.credentialType,
           mcpId: context.mcpId,
           mcp,
-          tool,
+          tool: log.tool,
           result,
           code,
           durationMs: duration,
@@ -242,7 +248,13 @@ export function registerMcpEndpoint(
     } catch (error) {
       const code = error instanceof CallError ? error.code : callErrorCodes.internalError;
       logger[code === callErrorCodes.cancelled ? 'info' : 'error'](
-        { event: toolCallLogEvents.failed.event, ...log, code, error, durationMs: durationMs() },
+        {
+          event: toolCallLogEvents.failed.event,
+          ...log,
+          code,
+          error: tool.length === log.tool.length ? error : longToolErrorForLog(error, tool, log.tool),
+          durationMs: durationMs(),
+        },
         toolCallLogEvents.failed.message,
       );
       const denied = code === callErrorCodes.toolNotFound && !context.allows(tool);
@@ -250,6 +262,26 @@ export function registerMcpEndpoint(
       throw error;
     }
   }
+}
+
+interface ToolErrorLog {
+  type: string;
+  message: string;
+  stack: string | undefined;
+  code?: string;
+}
+
+/** Keeps the exact error on the wire but never logs a long tool name from its message or stack. */
+function longToolErrorForLog(error: unknown, tool: string, shortName: string): ToolErrorLog | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  return {
+    type: error.constructor.name,
+    message: error.message.replaceAll(tool, () => shortName),
+    stack: error.stack?.replaceAll(tool, () => shortName),
+    ...(error instanceof CallError && { code: error.code }),
+  };
 }
 
 /** Gives the client a stable code and the `requestId`, because many clients show only the message. */

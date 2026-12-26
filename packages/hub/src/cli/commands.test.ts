@@ -4,7 +4,10 @@ import { dirname } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { appendLogLine } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
+import { hubPaths } from '../paths.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+import { accessGroupCommands } from './access-group-commands.ts';
+import { OwnerApi } from './owner-api.ts';
 
 async function setup(t: TestContext) {
   const hub = await startTestHub(t);
@@ -541,4 +544,59 @@ test('hub logs cleans every terminal field but leaves JSON intact', async (t) =>
   const rows = JSON.parse(json.stdout);
   assert.ok(rows.some((entry: { tool?: string }) => entry.tool === tool));
   assert.ok(rows.some((entry: { message?: string }) => entry.message === 'one\nline'));
+});
+
+test('access group commands send the snapshot they read and do not retry conflicts', async (t) => {
+  const api = new OwnerApi('unused');
+  const access = [{ mcpId: 'mcp_files', toolIds: ['tool_read'], includeFutureTools: false }];
+  const group = { id: 'agr_editing', name: 'editing', access };
+  const user = { id: 'usr_editing', email: 'reader@example.com', accessGroupIds: ['agr_first'] };
+  const key = { id: 'crd_editing', name: 'script', accessGroupIds: ['agr_first', group.id] };
+  const lists: Record<string, object[]> = {
+    '/api/v1/access-groups': [group],
+    '/api/v1/users': [user],
+    '/api/v1/api-keys': [key],
+    '/api/v1/mcps': [{ id: 'mcp_files', name: 'files' }],
+  };
+  t.mock.method(api, 'list', async (path: string): Promise<object[]> => lists[path] ?? []);
+  const conflict = new Error('Access changed since it was read. Read it again and try again.');
+  const call = t.mock.method(api, 'call', async (method: string, _path: string, _body?: object): Promise<object> => {
+    if (method === 'GET') {
+      return group;
+    }
+    throw conflict;
+  });
+  for (const [action, options] of [
+    ['allow', { mcp: ['files'] }],
+    ['disallow', { mcp: ['files'] }],
+    ['assign', { user: user.email }],
+    ['unassign', { key: key.name }],
+  ] as const) {
+    const inputOptions = 'mcp' in options ? { mcp: [...options.mcp] } : options;
+    await assert.rejects(
+      accessGroupCommands[`access-groups ${action}`]!.run({
+        api,
+        args: [group.name],
+        options: inputOptions,
+        paths: hubPaths('unused'),
+      }),
+      (error) => error === conflict,
+    );
+  }
+  const patches = call.mock.calls.filter(({ arguments: [method] }) => method === 'PATCH');
+  assert.deepEqual(
+    patches.map(({ arguments: [, path, body] }) => [path, body]),
+    [
+      [
+        `/api/v1/access-groups/${group.id}`,
+        { access: [{ mcpId: 'mcp_files', includeFutureTools: false }], expectedAccess: access },
+      ],
+      [`/api/v1/access-groups/${group.id}`, { access: [], expectedAccess: access }],
+      [
+        `/api/v1/users/${user.id}`,
+        { accessGroupIds: ['agr_first', group.id], expectedAccessGroupIds: user.accessGroupIds },
+      ],
+      [`/api/v1/api-keys/${key.id}`, { accessGroupIds: ['agr_first'], expectedAccessGroupIds: key.accessGroupIds }],
+    ],
+  );
 });

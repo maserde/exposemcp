@@ -20,6 +20,9 @@ export const accessGroupErrors = {
 };
 
 export const mcpAccessErrors = {
+  /** The access list no longer matches the snapshot on which the change is based. */
+  resourceChanged: (): HttpProblem =>
+    new HttpProblem(409, 'resource_changed', 'Access changed since it was read. Read it again and try again.'),
   /** Old and new access options cannot be combined. */
   conflictingAccessOptions: (): HttpProblem =>
     httpErrors.invalidFields([{ field: 'access', message: 'Use either mcpIds or access, not both.' }]),

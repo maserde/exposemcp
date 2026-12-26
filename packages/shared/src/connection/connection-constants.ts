@@ -27,6 +27,9 @@ export const callErrorCodes = {
   internalError: 'internal_error',
 } as const;
 
+/** Maximum tool name length for logging only, never for authorization or dispatch. */
+export const MAX_LOG_TOOL_NAME_CHARS = 200;
+
 export const toolCallLogEvents = {
   started: { event: 'tool_call_started', message: 'Started a tool call' },
   finished: { event: 'tool_call_finished', message: 'Finished a tool call' },

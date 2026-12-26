@@ -19,6 +19,7 @@ interface UserInput {
   mcpIds?: string[] | undefined;
   access?: AccessInput[] | undefined;
   accessGroupIds?: string[] | undefined;
+  expectedAccessGroupIds?: string[] | undefined;
 }
 
 /** The people whose clients get access without waiting, and to which MCPs (BE-60). */
@@ -90,7 +91,7 @@ export class UserService {
   }
 
   /** Translates the released MCP shorthand into direct snapshot access. */
-  async #resolve({ mcpIds, access, accessGroupIds }: UserInput) {
+  async #resolve({ mcpIds, access, accessGroupIds, expectedAccessGroupIds }: UserInput) {
     if (mcpIds !== undefined && access !== undefined) {
       throw mcpAccessErrors.conflictingAccessOptions();
     }
@@ -98,6 +99,7 @@ export class UserService {
       mcpIds === undefined ? access : [...new Set(mcpIds)].map((mcpId) => ({ mcpId, includeFutureTools: false }));
     return {
       accessGroupIds,
+      expectedAccessGroupIds,
       access: input && (await resolveAccess(this.#options.db, input, mcpIds === undefined ? 'access' : 'mcpIds')),
     };
   }

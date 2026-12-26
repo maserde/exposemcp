@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../db/database.ts';
 import { mcpAccessErrors } from './access-errors.ts';
@@ -213,6 +214,19 @@ export async function readGroups(
     groups.set(ownerId, list);
   }
   return groups;
+}
+
+/** Refuses a stale membership edit after the caller has locked the parent row. */
+export async function checkExpectedGroups(
+  db: Kysely<Database>,
+  owner: 'user' | 'credential',
+  id: string,
+  expected: string[],
+): Promise<void> {
+  const saved = (await readGroups(db, owner, [id])).get(id) ?? [];
+  if (!isDeepStrictEqual(saved.toSorted(), expected.toSorted())) {
+    throw mcpAccessErrors.resourceChanged();
+  }
 }
 
 /** Merges direct and group access without a deny rule (BE-62). */

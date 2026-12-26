@@ -71,7 +71,12 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
     `${path}/:userId`,
     {
       preHandler: requireFreshLogin,
-      schema: { tags, params, body: z.strictObject(change), response: { 200: userSchema } },
+      schema: {
+        tags,
+        params,
+        body: z.strictObject({ ...change, expectedAccessGroupIds: accessGroupIds.optional() }),
+        response: { 200: userSchema },
+      },
     },
     async (request) => service.update(request.params.userId, request.body),
   );

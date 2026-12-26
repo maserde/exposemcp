@@ -457,3 +457,48 @@ test('legacy sibling with an older email gets denied when it calls first and Wor
   assert.deepEqual([call.status, call.body.code], [403, 'access_denied']);
   assert.equal((await h.clientRows()).find(({ clientId }) => clientId === 'legacy-two')?.listedUserId, null);
 });
+
+test('compares saved access without regard to order and rejects stale group or membership snapshots', async (t) => {
+  const h = await setup(t);
+  const pathA = `${groups}/${(await h.groupsPost('snapshot-a')).body.id}`;
+  const a = pathA.split('/').at(-1)!;
+  const b = (await h.groupsPost('snapshot-b')).body.id;
+  const c = (await h.groupsPost('snapshot-c')).body.id;
+  const access = [
+    { mcpId: h.files.id, toolIds: [h.read.id, h.write.id], includeFutureTools: false },
+    { mcpId: h.empty.id, toolIds: [], includeFutureTools: true },
+  ];
+  const ordered = await h.owner('PATCH', pathA, { body: { access } });
+  assert.equal(ordered.status, 200);
+  const expectedAccess = access.toReversed().map((entry) => ({ ...entry, toolIds: entry.toolIds.toReversed() }));
+  assert.equal((await h.owner('PATCH', pathA, { body: { expectedAccess, access: [] } })).status, 200);
+  const stale = await h.owner('PATCH', pathA, { body: { expectedAccess, access, name: 'not-saved' } });
+  assert.deepEqual(
+    [stale.status, stale.body.code, stale.body.detail],
+    [409, 'resource_changed', 'Access changed since it was read. Read it again and try again.'],
+  );
+  const after = await h.owner('GET', pathA);
+  assert.deepEqual([after.body.name, after.body.access], ['snapshot-a', []]);
+
+  const user = await h.addUser({ accessGroupIds: [a, b] });
+  const key = await h.owner('POST', keys, { body: { name: 'snapshot', expiresAt, accessGroupIds: [a, b] } });
+  assert.equal(user.status, 201);
+  assert.equal(key.status, 201);
+  const paths = [`${users}/${user.body.id}`, `${keys}/${key.body.id}`];
+  for (const path of paths) {
+    const winner = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [b, a], accessGroupIds: [a, c] } });
+    assert.equal(winner.status, 200);
+    const loser = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [a, b], accessGroupIds: [b] } });
+    assert.deepEqual([loser.status, loser.body.code], [409, 'resource_changed']);
+    const legacy = await h.owner('PATCH', path, { body: { accessGroupIds: [a, c] } });
+    assert.equal(legacy.status, 200);
+  }
+  assert.equal((await h.owner('DELETE', pathA)).status, 204);
+  for (const path of paths) {
+    const removed = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [a, c], accessGroupIds: [] } });
+    assert.deepEqual([removed.status, removed.body.code], [409, 'resource_changed']);
+    assert.deepEqual((await h.owner('GET', path)).body.accessGroupIds, [c]);
+  }
+  const missing = await h.owner('PATCH', pathA, { body: { expectedAccess, access: [] } });
+  assert.deepEqual([missing.status, missing.body.code], [404, 'access_group_not_found']);
+});

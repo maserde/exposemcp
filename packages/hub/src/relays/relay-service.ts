@@ -1,12 +1,13 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { HUB_IDENTITY, type PublicKey, verifyProof } from '@exposemcp/shared';
 import type { Logger } from 'pino';
+import { databaseErrorCodes } from '../db/db-constants.ts';
 import type { PairingTokenRepository } from '../db/pairing-token-repository.ts';
 import type { Relay, RelayRepository } from '../db/relay-repository.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import type { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { RelayConnections } from './relay-connections.ts';
-import { PAIRING_TOKEN_MINUTES, relaysLogEvents } from './relays-constants.ts';
+import { PAIRING_TOKEN_MINUTES, relayNameConflict, relaysLogEvents } from './relays-constants.ts';
 import { relayErrors } from './relays-errors.ts';
 
 export interface RelayServiceOptions {
@@ -36,10 +37,20 @@ export class RelayService {
 
   async create(name: string) {
     const { relays, logger } = this.#options;
-    if ((await relays.list()).some((relay) => relay.name === name)) {
-      throw relayErrors.nameTaken(name);
-    }
-    const relay = await relays.create({ id: `rly_${randomUUID()}`, name });
+    const relay = await relays.create({ id: `rly_${randomUUID()}`, name }).catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        ((error.code === databaseErrorCodes.postgresUniqueViolation &&
+          'constraint' in error &&
+          error.constraint === relayNameConflict.postgresConstraint) ||
+          (error.code === databaseErrorCodes.sqliteUniqueViolation &&
+            error.message === relayNameConflict.sqliteMessage))
+      ) {
+        throw relayErrors.nameTaken(name);
+      }
+      throw error;
+    });
     logger.info(
       { event: relaysLogEvents.relayCreated.event, relayId: relay.id, name },
       relaysLogEvents.relayCreated.message,
@@ -74,7 +85,7 @@ export class RelayService {
 
   /** A planned key change: the current key of the Relay signs the new one. */
   async changePublicKey(relayId: string, publicKey: PublicKey, proof: string): Promise<void> {
-    const { logger } = this.#options;
+    const { connections, logger, relays } = this.#options;
     const current = (await this.#find(relayId)).publicKey;
     // The Relay repeats the request if it did not get the first answer. Then the change is already done.
     if (current?.x === publicKey.x) {
@@ -98,7 +109,13 @@ export class RelayService {
       );
       throw refused;
     }
-    await this.#setPublicKey(relayId, publicKey);
+    if (!(await relays.setPublicKey(relayId, publicKey, current))) {
+      if ((await this.#find(relayId)).publicKey?.x === publicKey.x) {
+        return;
+      }
+      throw refused;
+    }
+    connections.disconnect(relayId);
     logger.info({ event: relaysLogEvents.relayKeyChanged.event, relayId }, relaysLogEvents.relayKeyChanged.message);
   }
 

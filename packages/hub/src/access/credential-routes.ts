@@ -95,7 +95,13 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       schema: {
         tags,
         params,
-        body: type === 'api_key' ? patch.extend({ accessGroupIds: accessGroupIds.optional() }) : patch,
+        body:
+          type === 'api_key'
+            ? patch.extend({
+                accessGroupIds: accessGroupIds.optional(),
+                expectedAccessGroupIds: accessGroupIds.optional(),
+              })
+            : patch,
         response: { 200: schema },
       },
     },

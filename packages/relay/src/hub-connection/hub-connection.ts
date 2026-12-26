@@ -10,6 +10,7 @@ import {
   type HubMessage,
   hubMessageSchema,
   type KeyPair,
+  MAX_LOG_TOOL_NAME_CHARS,
   MAX_MESSAGE_BYTES,
   type McpSummary,
   type Progress,
@@ -206,7 +207,7 @@ export class HubConnection {
   /** Runs one tool call and sends its result or platform error to the Hub. */
   async #run(socket: WebSocket, id: string, call: Omit<ToolCall, 'onProgress'>): Promise<void> {
     const started = performance.now();
-    const log = { requestId: call.requestId, mcp: call.mcp, tool: call.tool };
+    const log = { requestId: call.requestId, mcp: call.mcp, tool: call.tool.slice(0, MAX_LOG_TOOL_NAME_CHARS) };
     this.#logger.info({ event: toolCallLogEvents.started.event, ...log }, toolCallLogEvents.started.message);
     try {
       const result = await this.#options.callTool({
@@ -233,7 +234,11 @@ export class HubConnection {
           event: toolCallLogEvents.failed.event,
           ...log,
           code,
-          error: { message, diagnostic, stack },
+          error: {
+            message: message.replaceAll(call.tool, () => log.tool),
+            diagnostic,
+            stack: stack?.replaceAll(call.tool, () => log.tool),
+          },
           durationMs: duration(started),
         },
         toolCallLogEvents.failed.message,

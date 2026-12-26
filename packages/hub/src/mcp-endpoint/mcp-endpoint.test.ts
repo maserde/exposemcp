@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { CallError, createKeyPair, type McpSummary } from '@exposemcp/shared';
+import { fileURLToPath } from 'node:url';
+import { CallError, createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Client as OldClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport as OldTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -11,6 +12,7 @@ import fastify from 'fastify';
 import pino from 'pino';
 import { WebSocketServer } from 'ws';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
+import { McpRegistry } from '../../../relay/src/mcp-registry.ts';
 import type { AuditToolCall } from '../audit/audit-log.ts';
 import { HttpProblem, sendProblem } from '../http/problem.ts';
 import { RelayConnections } from '../relays/relay-connections.ts';
@@ -31,7 +33,13 @@ const mcps: McpSummary[] = [
   { name: 'stopped', status: 'offline', protocolVersion: null, tools: [] },
 ];
 
-async function setup(t: TestContext) {
+interface McpTestOptions {
+  reported?: McpSummary[];
+  callTool?: (call: ToolCall) => Promise<ToolResult>;
+}
+
+/** Starts a real Hub-to-Relay connection, with optional tools for targeted regressions. */
+async function setup(t: TestContext, options: McpTestOptions = {}) {
   const events: Record<string, any>[] = [];
   const logger = pino(
     { level: 'debug', serializers: { error: pino.stdSerializers.err } },
@@ -101,8 +109,8 @@ async function setup(t: TestContext) {
     keyPair: relayKeys,
     hubPublicKey: hubKeys.publicKey,
     onHubKeyChange: async () => {},
-    mcps: () => mcps,
-    callTool,
+    mcps: () => options.reported ?? mcps,
+    callTool: options.callTool ?? callTool,
     logger,
   });
   relay.start();
@@ -140,7 +148,7 @@ async function setup(t: TestContext) {
       sessionId: transport.sessionId,
     };
   };
-  return { relay, relays, target, events, state, url, connect };
+  return { relay, relays, target, events, state, url, connect, recorded };
 }
 
 for (const version of ['old', 'new'] as const) {
@@ -253,4 +261,78 @@ test('an old or unknown session ID is accepted, and a missing credential is refu
   const problem = (await refused.json()) as Record<string, unknown>;
   assert.deepEqual([refused.status, problem.code, problem.status], [401, 'unauthenticated', 401]);
   assert.equal(typeof problem.requestId, 'string');
+});
+
+for (const version of ['old', 'new'] as const) {
+  test(`${version} client: long names stay exact on the wire and are short in logs`, async (t) => {
+    const prefix = 'a'.repeat(200);
+    const known = `${prefix}-known`;
+    const unknown = `${prefix}-unknown`;
+    const calls: string[] = [];
+    const { connect, events, recorded } = await setup(t, {
+      reported: [{ ...mcps[0]!, tools: [tool(prefix), tool(known)] }],
+      callTool: async ({ tool: name, arguments: args }: ToolCall): Promise<ToolResult> => {
+        calls.push(name);
+        if (args.fail) {
+          throw new CallError('internal_error', `Could not run ${name}.`);
+        }
+        return { content: [{ type: 'text', text: name }] };
+      },
+    });
+    const client = await connect(version);
+    assert.deepEqual((await client.call(known)).content, [{ type: 'text', text: known }]);
+    await assert.rejects(client.call(unknown), { message: new RegExp(`${unknown}.*tool_not_found`) });
+    await assert.rejects(client.call(known, { fail: true }), { message: new RegExp(`${known}.*internal_error`) });
+    assert.deepEqual(calls, [known, known]);
+    assert.deepEqual(
+      recorded.map(({ tool }) => tool),
+      [prefix, prefix, prefix],
+    );
+    const logs = events.filter(({ event }) =>
+      ['tool_call_started', 'tool_call_finished', 'tool_call_failed'].includes(event),
+    );
+    assert.ok(logs.every(({ tool }) => tool === prefix));
+    assert.ok(!JSON.stringify(events).includes(known));
+    assert.ok(!JSON.stringify(events).includes(unknown));
+  });
+}
+
+test('the Relay sends the exact long name to a real stdio MCP without logging its protocol error', async (t) => {
+  const name = `${'a'.repeat(200)}-stdio`;
+  const relayLogs: string[] = [];
+  const registry = new McpRegistry(
+    pino(
+      {},
+      {
+        write: (line: string): void => {
+          relayLogs.push(line);
+        },
+      },
+    ),
+    () => {},
+  );
+  t.after(() => registry.close());
+  registry.apply([
+    {
+      name: 'dummy',
+      command: process.execPath,
+      args: [fileURLToPath(new URL('../../../relay/src/testing/stdio-mcp.ts', import.meta.url)), '--long-tool'],
+    },
+  ]);
+  const deadline = Date.now() + 5_000;
+  while (registry.mcps()[0]?.status !== 'online') {
+    assert.ok(Date.now() < deadline, 'The stdio MCP did not come online.');
+    await sleep(10);
+  }
+  const { connect, events } = await setup(t, {
+    reported: registry.mcps(),
+    callTool: (call) => registry.callTool(call),
+  });
+  const client = await connect('new');
+  assert.deepEqual((await client.call(name)).content, [{ type: 'text', text: name }]);
+  await assert.rejects(client.call(name, { fail: true }), {
+    message: /MCP tool call failed at the protocol level.*internal_error/,
+  });
+  assert.ok(!JSON.stringify(events).includes(name));
+  assert.ok(!relayLogs.join('').includes(name));
 });

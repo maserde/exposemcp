@@ -22,3 +22,8 @@ export const relayCloseReasons = {
   invalidMessage: 'invalid message',
   replaced: 'replaced by a new connection',
 } as const;
+
+export const relayNameConflict = {
+  postgresConstraint: 'relays_name_key',
+  sqliteMessage: 'UNIQUE constraint failed: relays.name',
+} as const;

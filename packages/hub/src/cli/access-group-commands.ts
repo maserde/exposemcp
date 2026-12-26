@@ -45,6 +45,7 @@ async function changeMembership(input: CommandInput, assign: boolean) {
     assign === before.includes(group.id)
       ? await input.api.call<User | Credential>('GET', itemPath)
       : await input.api.call<User | Credential>('PATCH', itemPath, {
+          expectedAccessGroupIds: before,
           accessGroupIds: assign ? [...before, group.id] : before.filter((id) => id !== group.id),
         });
   const label = user === undefined ? `API key "${target.name}"` : `user ${target.name}`;
@@ -111,7 +112,10 @@ export const accessGroupCommands: Record<string, Command> = {
       const next = await readAccess(input);
       const changed = new Set(next.map(({ mcpId }) => mcpId));
       const access = [...group.access.filter(({ mcpId }) => !changed.has(mcpId)), ...next];
-      const data = await input.api.call<AccessGroup>('PATCH', `${GROUPS}/${group.id}`, { access });
+      const data = await input.api.call<AccessGroup>('PATCH', `${GROUPS}/${group.id}`, {
+        access,
+        expectedAccess: group.access,
+      });
       return { data, text: `Changed the access group "${data.name}".` };
     },
   },
@@ -134,7 +138,10 @@ export const accessGroupCommands: Record<string, Command> = {
         }
       }
       const access = group.access.filter(({ mcpId }) => !removed.some(({ id }) => id === mcpId));
-      const data = await input.api.call<AccessGroup>('PATCH', `${GROUPS}/${group.id}`, { access });
+      const data = await input.api.call<AccessGroup>('PATCH', `${GROUPS}/${group.id}`, {
+        access,
+        expectedAccess: group.access,
+      });
       return {
         data,
         text: `Removed ${removed.map(({ name }) => name).join(', ')} from the access group "${data.name}".`,

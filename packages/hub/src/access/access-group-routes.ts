@@ -18,6 +18,7 @@ const group = z.object({
   updatedAt: timestamp,
 });
 const input = z.strictObject({ name: resourceName, access: accessInput.optional() });
+const patch = input.partial().extend({ expectedAccess: accessSchema.optional() });
 
 export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupService): void {
   app.get(path, { schema: { tags, querystring: pageQuery, response: { 200: listOf(group) } } }, async ({ query }) =>
@@ -36,7 +37,7 @@ export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupServ
   );
   app.patch(
     `${path}/:accessGroupId`,
-    { preHandler: requireFreshLogin, schema: { tags, params, body: input.partial(), response: { 200: group } } },
+    { preHandler: requireFreshLogin, schema: { tags, params, body: patch, response: { 200: group } } },
     async ({ params, body, id }) => service.update(params.accessGroupId, body, id),
   );
   app.delete(

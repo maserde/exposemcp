@@ -56,16 +56,21 @@ export class RelayRepository {
     return rows.map(toRelay);
   }
 
-  async setPublicKey(id: string, publicKey: PublicKey): Promise<Relay | null> {
+  /** A planned change can only replace the key that authorized it. */
+  async setPublicKey(id: string, publicKey: PublicKey, expected?: PublicKey): Promise<Relay | null> {
     const now = new Date().toISOString();
-    const row = await this.#db
+    const update = this.#db
       .updateTable('relays')
       .set({
         public_key: JSON.stringify(publicKeySchema.parse(publicKey)),
         paired_at: now,
         updated_at: now,
       })
-      .where('id', '=', id)
+      .where('id', '=', id);
+    const row = await (expected === undefined
+      ? update
+      : update.where('public_key', '=', JSON.stringify(publicKeySchema.parse(expected)))
+    )
       .returningAll()
       .executeTakeFirst();
     return row ? toRelay(row) : null;

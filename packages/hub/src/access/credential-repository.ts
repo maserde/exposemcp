@@ -5,6 +5,7 @@ import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
 
 import {
   addAccess,
+  checkExpectedGroups,
   type McpAccess,
   readAccess,
   readGroups,
@@ -65,6 +66,7 @@ export interface NewClient {
 }
 
 export interface CredentialChange {
+  expectedAccessGroupIds?: string[] | undefined;
   name?: string | undefined;
   status?: CredentialStatus | undefined;
   rememberApp?: boolean | undefined;
@@ -228,11 +230,11 @@ export class CredentialRepository {
 
   async update(
     id: string,
-    { name, status, rememberApp, access, accessGroupIds }: CredentialChange,
+    { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds }: CredentialChange,
     ownerId: string | null = null,
   ): Promise<Credential | null> {
     return this.#db.transaction().execute(async (db) => {
-      const row = await db
+      let update = db
         .updateTable('credentials')
         .set({
           ...(name !== undefined && { name }),
@@ -240,11 +242,23 @@ export class CredentialRepository {
           ...(rememberApp !== undefined && { remember_app: Number(rememberApp) }),
           updated_at: new Date().toISOString(),
         })
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirst();
+        .where('id', '=', id);
+      // A revoke that commits after the service read must still win against activation.
+      if (status === 'active') {
+        update = update.where((eb) => eb.or([eb('type', '!=', 'api_key'), eb('status', '!=', 'revoked')]));
+      }
+      const row = await update.returningAll().executeTakeFirst();
       if (!row) {
+        if (
+          status === 'active' &&
+          (await db.selectFrom('credentials').select('id').where('id', '=', id).executeTakeFirst())
+        ) {
+          throw credentialErrors.apiKeyRevoked();
+        }
         return null;
+      }
+      if (expectedAccessGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'credential', id, expectedAccessGroupIds);
       }
       if (access !== undefined) {
         if (

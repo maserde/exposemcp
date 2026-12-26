@@ -2,7 +2,15 @@ import { randomUUID } from 'node:crypto';
 import { type Expression, type Kysely, type Selectable, sql } from 'kysely';
 import type { Database, UserTable } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
-import { type McpAccess, readAccess, readGroups, replaceAccess, replaceGroups, unionAccess } from './mcp-access.ts';
+import {
+  checkExpectedGroups,
+  type McpAccess,
+  readAccess,
+  readGroups,
+  replaceAccess,
+  replaceGroups,
+  unionAccess,
+} from './mcp-access.ts';
 
 export interface User {
   id: string;
@@ -19,6 +27,7 @@ export interface User {
 interface UserChange {
   access?: McpAccess[] | undefined;
   accessGroupIds?: string[] | undefined;
+  expectedAccessGroupIds?: string[] | undefined;
 }
 
 interface ReplacedAccess {
@@ -157,6 +166,9 @@ export class UserRepository {
         .executeTakeFirst();
       if (!row) {
         return null;
+      }
+      if (change.expectedAccessGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'user', id, change.expectedAccessGroupIds);
       }
       await saveUserAccess(db, id, change);
       return (await toUsers(db, [row]))[0]!;

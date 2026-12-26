@@ -3,15 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, describe, test } from 'node:test';
-import type { PublicKey } from '@exposemcp/shared';
+import { after, before, describe, type TestContext, test } from 'node:test';
+import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
-import { Kysely, PostgresDialect, sql } from 'kysely';
+import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
+import pino from 'pino';
+import { AccessGroupService } from '../access/access-group-service.ts';
 import { CredentialRepository } from '../access/credential-repository.ts';
+import { CredentialService, type CredentialServiceOptions } from '../access/credential-service.ts';
 import { McpRepository } from '../access/mcp-repository.ts';
 import { UserRepository } from '../access/user-repository.ts';
 import { ExternalResourceRepository } from '../external-resources/external-resource-repository.ts';
+import { HubIdentityStore } from '../identity/hub-identity-store.ts';
+import { RelayConnections } from '../relays/relay-connections.ts';
+import { RelayService, type RelayServiceOptions } from '../relays/relay-service.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
@@ -279,6 +285,206 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       assert.deepEqual(await mcps.listTools(), []);
     });
 
+    test('an activation already in flight cannot undo an API key revocation', async (t) => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const repo = new CredentialRepository(scoped);
+      const key = await repo.createApiKey({
+        name: 'revocation-race',
+        keyHash: 'revocation-fixture',
+        keyHint: 'fixture',
+        access: [],
+        expiresAt: later.toISOString(),
+      });
+      const service = new CredentialService({
+        credentials: repo,
+        db: scoped,
+        logger: pino({ level: 'silent' }),
+        hubSettings: {} as CredentialServiceOptions['hubSettings'],
+      });
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const update = repo.update.bind(repo);
+      t.mock.method(
+        repo,
+        'update',
+        async (...args: Parameters<CredentialRepository['update']>): ReturnType<CredentialRepository['update']> => {
+          if (args[1].status === 'active') {
+            entered.resolve();
+            await release.promise;
+          }
+          return update(...args);
+        },
+      );
+      const activation = service.update('api_key', key.id, { status: 'active' });
+      const rejected = assert.rejects(activation, {
+        status: 409,
+        code: 'api_key_revoked',
+        message: 'A revoked API key cannot be used again. Create a new one.',
+      });
+      try {
+        await Promise.race([entered.promise, rejected.then(() => assert.fail('Activation never reached the save.'))]);
+        assert.equal((await service.update('api_key', key.id, { status: 'revoked' })).status, 'revoked');
+      } finally {
+        release.resolve();
+      }
+      await rejected;
+      assert.equal((await repo.findById(key.id))?.status, 'revoked');
+    });
+
+    test('a planned rotation cannot overwrite the winner, and repeating the winner is harmless', async (t) => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const { service, repo, connections } = await relayRaceService(t, scoped);
+      const { id } = await service.create('rotation-race');
+      const [initial, winner, stale, paired] = await Promise.all([
+        createKeyPair(),
+        createKeyPair(),
+        createKeyPair(),
+        createKeyPair(),
+      ]);
+      await repo.setPublicKey(id, initial.publicKey);
+      const disconnect = t.mock.method(connections, 'disconnect');
+      const save = repo.setPublicKey.bind(repo);
+      let pause: ((key: PublicKey) => Promise<void>) | undefined;
+      t.mock.method(
+        repo,
+        'setPublicKey',
+        async (...args: Parameters<RelayRepository['setPublicKey']>): ReturnType<RelayRepository['setPublicKey']> => {
+          await pause?.(args[1]);
+          return save(...args);
+        },
+      );
+      const change = async (signer: KeyPair, key: PublicKey): Promise<void> =>
+        service.changePublicKey(
+          id,
+          key,
+          await signProof(signer, {
+            issuer: id,
+            audience: HUB_IDENTITY,
+            purpose: 'change_key',
+            newKey: key.x,
+          }),
+        );
+      const refused = {
+        status: 403,
+        code: 'key_change_refused',
+        message: 'The current key of the Relay did not sign this change.',
+      };
+      for (const mode of ['distinct', 'repeat', 'pairing'] as const) {
+        await save(id, initial.publicKey);
+        const before = disconnect.mock.callCount();
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const slowKey = mode === 'repeat' ? winner.publicKey : stale.publicKey;
+        pause = async (key: PublicKey): Promise<void> => {
+          if (key.x === slowKey.x) {
+            pause = undefined;
+            entered.resolve();
+            await release.promise;
+          }
+        };
+        const slow = change(initial, slowKey);
+        const completed = mode === 'repeat' ? slow : assert.rejects(slow, refused);
+        try {
+          await Promise.race([entered.promise, completed.then(() => assert.fail('Rotation never reached the save.'))]);
+          if (mode === 'pairing') {
+            const { token } = await service.createPairingToken(id);
+            await service.pair(token, paired.publicKey);
+          } else {
+            await change(initial, winner.publicKey);
+          }
+        } finally {
+          release.resolve();
+        }
+        await completed;
+        assert.deepEqual(
+          (await repo.findById(id))?.publicKey,
+          mode === 'pairing' ? paired.publicKey : winner.publicKey,
+        );
+        assert.equal(disconnect.mock.callCount(), before + 1);
+      }
+    });
+
+    test('overlapping Relay creates report a name conflict and log only the winner', async (t) => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const { service, repo, events } = await relayRaceService(t, scoped);
+      const entered = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const create = repo.create.bind(repo);
+      let arrivals = 0;
+      t.mock.method(
+        repo,
+        'create',
+        async (...args: Parameters<RelayRepository['create']>): ReturnType<RelayRepository['create']> => {
+          if (++arrivals === 2) {
+            entered.resolve();
+          }
+          await release.promise;
+          return create(...args);
+        },
+      );
+      const attempted = Promise.allSettled([service.create('name-race'), service.create('name-race')]);
+      await entered.promise;
+      release.resolve();
+      const results = await attempted;
+      const rejected = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+      assert.equal(results.filter(({ status }) => status === 'fulfilled').length, 1);
+      assert.deepEqual(
+        [rejected?.reason.status, rejected?.reason.code, rejected?.reason.message],
+        [409, 'relay_name_taken', 'A Relay named "name-race" already exists.'],
+      );
+      assert.equal(events.filter(({ event }) => event === 'relay_created').length, 1);
+      const failed = new Error('database unavailable');
+      t.mock.method(repo, 'create', () => Promise.reject(failed));
+      await assert.rejects(service.create('other-name'), (error) => error === failed);
+      assert.equal(events.filter(({ event }) => event === 'relay_created').length, 1);
+    });
+
+    test('PostgreSQL holds each parent lock before comparing access, then refuses the overlapping write', {
+      skip: !schema,
+    }, async () => {
+      const scoped = db.withSchema(schema!);
+      const logger = pino({ level: 'silent' });
+      const groups = new AccessGroupService(scoped, logger);
+      const users = new UserRepository(scoped);
+      const snapshot = await groups.create({ name: 'lock-snapshot' }, 'setup');
+      const target = await groups.create({ name: 'lock-target' }, 'setup');
+      await relays.create({ id: 'lock-relay', name: 'lock-relay' });
+      await mcps.saveReported('lock-relay', 'lock-files', [{ name: 'read', inputSchema: { type: 'object' } }]);
+      const mcp = (await mcps.list()).find(({ name }) => name === 'lock-files')!;
+      const grant = [{ mcpId: mcp.id, includeFutureTools: true, toolIds: [] }];
+      const user = (await users.create('lock@example.com', { accessGroupIds: [snapshot.id] }, null))!;
+      const key = await credentials.createApiKey({
+        name: 'lock-key',
+        keyHash: 'lock-fixture',
+        keyHint: 'fixture',
+        expiresAt: later.toISOString(),
+        access: [],
+        accessGroupIds: [snapshot.id],
+      });
+      await assertAccessLock(scoped, 'access_groups', target.id, (connection, winner) =>
+        new AccessGroupService(connection, logger).update(
+          target.id,
+          { expectedAccess: [], access: winner ? grant : [] },
+          'test',
+        ),
+      );
+      assert.deepEqual((await groups.get(target.id)).access, grant);
+      await assertAccessLock(scoped, 'users', user.id, (connection, winner) =>
+        new UserRepository(connection).update(user.id, {
+          expectedAccessGroupIds: [snapshot.id],
+          accessGroupIds: winner ? [target.id] : [],
+        }),
+      );
+      assert.deepEqual((await users.findById(user.id))?.accessGroupIds, [target.id]);
+      await assertAccessLock(scoped, 'credentials', key.id, (connection, winner) =>
+        new CredentialRepository(connection).update(key.id, {
+          expectedAccessGroupIds: [snapshot.id],
+          accessGroupIds: winner ? [target.id] : [],
+        }),
+      );
+      assert.deepEqual((await credentials.findById(key.id))?.accessGroupIds, [target.id]);
+    });
+
     test('saves what the Hub created outside', async () => {
       const record = { type: 'dns_record', name: 'mcp-files.example.com' } as const;
       await external.save({ ...record, externalId: null });
@@ -347,3 +553,107 @@ test('rethrows the original SQLite error if a migration fails', async (t) => {
       error instanceof Sqlite.SqliteError && error.code === 'SQLITE_ERROR' && /already exists/.test(error.message),
   );
 });
+
+interface RelayRaceFixtures {
+  service: RelayService;
+  repo: RelayRepository;
+  connections: RelayConnections;
+  events: { event: string }[];
+}
+
+/** Uses real Relay storage and signing with an isolated identity for overlap tests. */
+async function relayRaceService(t: TestContext, db: Kysely<Database>): Promise<RelayRaceFixtures> {
+  const dir = await mkdtemp(join(tmpdir(), 'hub-relay-race-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const identity = await HubIdentityStore.create(join(dir, 'identity.json'));
+  const events: { event: string }[] = [];
+  const logger = pino(
+    {},
+    {
+      write: (line: string): void => {
+        events.push(JSON.parse(line));
+      },
+    },
+  );
+  const repo = new RelayRepository(db);
+  const connections = new RelayConnections({
+    identity: () => identity.current,
+    findPublicKey: async () => null,
+    logger,
+  });
+  return {
+    repo,
+    connections,
+    events,
+    service: new RelayService({
+      relays: repo,
+      pairingTokens: new PairingTokenRepository(db),
+      connections,
+      identity,
+      logger,
+      addresses: {} as RelayServiceOptions['addresses'],
+    }),
+  };
+}
+
+type AccessParentTable = 'access_groups' | 'users' | 'credentials';
+type AccessWrite = (db: Kysely<Database>, winner: boolean) => Promise<unknown>;
+
+/** Pauses the first writer at its first read and uses NOWAIT to prove it already owns the parent lock. */
+async function assertAccessLock(
+  db: Kysely<Database>,
+  table: AccessParentTable,
+  id: string,
+  write: AccessWrite,
+): Promise<void> {
+  const compared = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const attempted = Promise.withResolvers<void>();
+  let firstRead: Parameters<KyselyPlugin['transformQuery']>[0]['queryId'] | undefined;
+  const first = write(
+    db.withPlugin({
+      transformQuery({ node, queryId }) {
+        if (node.kind === 'SelectQueryNode') {
+          firstRead ??= queryId;
+        }
+        return node;
+      },
+      async transformResult({ result, queryId }) {
+        if (queryId === firstRead) {
+          compared.resolve();
+          await release.promise;
+        }
+        return result;
+      },
+    }),
+    true,
+  );
+  let second: Promise<void> | undefined;
+  try {
+    await Promise.race([compared.promise, first.then(() => assert.fail('The first write never read its access.'))]);
+    await assert.rejects(
+      db.selectFrom(table).select('id').where('id', '=', id).forUpdate().noWait().executeTakeFirst(),
+      { code: '55P03' },
+    );
+    second = assert.rejects(
+      write(
+        db.withPlugin({
+          transformQuery({ node }) {
+            attempted.resolve();
+            return node;
+          },
+          transformResult: async ({ result }) => result,
+        }),
+        false,
+      ),
+      { status: 409, code: 'resource_changed' },
+    );
+    await Promise.race([
+      attempted.promise,
+      second.then(() => assert.fail('The second write never reached the database.')),
+    ]);
+  } finally {
+    release.resolve();
+    await Promise.all([first, second]);
+  }
+}

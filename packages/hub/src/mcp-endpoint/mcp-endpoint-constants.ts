@@ -8,5 +8,3 @@ export const mcpEndpointLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const SESSION_HEADER = 'mcp-session-id';
-
-export const MAX_TOOL_NAME_CHARS = 200;

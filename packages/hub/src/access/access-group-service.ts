@@ -1,17 +1,26 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Logger } from 'pino';
 import type { AccessGroupTable, Database } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
 import { accessLogEvents } from './access-constants.ts';
-import { accessGroupErrors } from './access-errors.ts';
+import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
 
-import { type AccessInput, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
+import { type AccessInput, type McpAccess, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
 
 interface GroupInput {
   name?: string | undefined;
   access?: AccessInput[] | undefined;
+  expectedAccess?: McpAccess[] | undefined;
+}
+
+/** Compares snapshots in a stable order without changing the inputs. */
+function orderedAccess(access: McpAccess[]): McpAccess[] {
+  return access
+    .map(({ mcpId, includeFutureTools, toolIds }) => ({ mcpId, includeFutureTools, toolIds: toolIds.toSorted() }))
+    .sort((a, b) => (a.mcpId < b.mcpId ? -1 : Number(a.mcpId > b.mcpId)));
 }
 
 /** Manages the named, reusable sets of grants in BE-62. */
@@ -54,7 +63,7 @@ export class AccessGroupService {
   }
 
   /** Saves metadata and grants in the same transaction. */
-  async #save({ name, access }: GroupInput, logEvent: LogEvent, requestId: string, id?: string) {
+  async #save({ name, access, expectedAccess }: GroupInput, logEvent: LogEvent, requestId: string, id?: string) {
     const now = new Date().toISOString();
     const groupId = id ?? `agr_${randomUUID()}`;
     const group = await this.#db
@@ -71,6 +80,13 @@ export class AccessGroupService {
           .executeTakeFirst();
         if (!row) {
           throw accessGroupErrors.accessGroupNotFound(groupId);
+        }
+        if (expectedAccess !== undefined) {
+          // The row update above serializes PATCHes before they read their grants.
+          const saved = (await readAccess(db, 'group', [groupId])).get(groupId) ?? [];
+          if (!isDeepStrictEqual(orderedAccess(saved), orderedAccess(expectedAccess))) {
+            throw mcpAccessErrors.resourceChanged();
+          }
         }
         if (access !== undefined) {
           await replaceAccess(db, 'group', groupId, await resolveAccess(db, access));
