@@ -101,6 +101,8 @@ Now `hub clients list` works from every folder. The alias needs a running Hub, s
 
 ## Back up and restore
 
+The Hub backs up its database every day and keeps the last 7 copies. These copies are on the same disk and do not contain the encryption key. Make an export to protect against a lost disk, or to move the Hub to another machine. Export again after big changes, such as a new integration or Relay.
+
 An export or restore briefly needs about 400 MB of memory. The `age` format uses this memory on purpose to make password guessing more expensive. At 256 MB, the process was killed in testing.
 
 Run the Hub export on the Hub host and the Relay export on the Relay host. Follow the Hub command's printed `docker compose cp` instruction. Keep both encrypted files and their passwords somewhere off the hosts.
@@ -123,13 +125,19 @@ On the Relay host, run `npx @exposemcp/relay backup restore relay-backup.age`. A
 
 ## Update
 
-Export a backup first. Replace `compose.yml` with the asset from the release you want, using that release's version in the download URL above. Then update the Hub and the Relay on their respective hosts. The Hub image uses an exact version tag; only the npm update command uses `latest`.
+Your settings, integrations, users, clients and keys stay when you update. They are in a Docker volume, and an update replaces only the program. You do not need to export or restore anything.
+
+Replace `compose.yml` with the asset from the release you want, using that release's version in the download URL above. Then update the Hub and the Relay on their respective hosts. The Hub image uses an exact version tag; only the npm update command uses `latest`.
 
 ```sh
 docker compose pull
 docker compose up -d --no-build
 npx @exposemcp/relay@latest start
 ```
+
+When a new version changes the database, the Hub first saves a copy as `before-update-<time>.sqlite` in `/data/backups`. If this copy fails, the update stops and the data stays unchanged. To go back to the old version after such an update, use the old `compose.yml` and restore this copy with `--replace`.
+
+**Never run `docker compose down -v`.** The `-v` deletes the volume with all data, keys and automatic backups.
 
 ## Find a problem
 
