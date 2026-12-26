@@ -12,6 +12,18 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      # The database tests run on SQLite and PostgreSQL (BE-31).
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ['127.0.0.1:5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -23,6 +35,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run check
       - run: npm test
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:test@127.0.0.1:5432/postgres
       - run: npm run build -w @exposemcp/relay
 
   image:
