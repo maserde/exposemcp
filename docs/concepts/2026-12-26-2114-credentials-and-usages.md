@@ -17,7 +17,7 @@ flowchart LR
     Hub -- "6. integration secrets" --> Ext[WorkOS, Cloudflare, Loki]
 ```
 
-A credential works only on its own arrow. For example, an API key cannot open the dashboard API, and the Hub key cannot call a tool as a client.
+A credential works only on its own arrow. For example, an API key cannot open the console API, and the Hub key cannot call a tool as a client.
 
 In this document, `hub …` means `docker compose exec hub hub …`, and `relay …` means `npx @exposemcp/relay …`.
 

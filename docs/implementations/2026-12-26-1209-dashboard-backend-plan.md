@@ -119,7 +119,7 @@ All of them also support `--json`, as the released commands do.
 - A test finds all owner routes automatically, calls each one as a `user`, and gets 403. A new route without the check makes the test fail.
 - A user cannot read or change the client of another user, also with its correct ID.
 - A person who is not on the list, or has an email that is not verified, cannot log in.
-- After the removal of a user, their open dashboard session stops at the next request.
+- After the removal of a user, their open console session stops at the next request.
 - A disconnected app cannot come back with its old login.
 
 **Test with the owner:** a real second account accepts an invitation, logs in, connects an app and disconnects it. The owner login still works on the AuthKit page, also the "log in again" check before a secret is changed.
