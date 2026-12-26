@@ -12,7 +12,7 @@ import { type IntegrationSettings, Integrations } from '../settings/integrations
 import { loadEncryption } from '../settings/load-encryption.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type WorkOsApi, WorkOsConnection } from '../workos/workos-connection.ts';
-import { setupAuditEvents } from './setup-constants.ts';
+import { setupAuditEvents, setupDiagnosticMessages } from './setup-constants.ts';
 import { setupErrors } from './setup-errors.ts';
 
 export interface SetupInput {
@@ -31,8 +31,10 @@ export async function setUpHub(paths: HubPaths, input: SetupInput, workosApi?: W
     const encryption = await loadEncryption(paths.encryptionKey, settings);
     const integrations = new Integrations(settings, encryption);
     await new WorkOsConnection(integrations, logger, workosApi).test(input.workos);
-    await integrations.save('workos', input.workos);
-    await new HubSettingsStore(settings, encryption).setUp(input);
+    await settings.transaction(async (saved) => {
+      await new Integrations(saved, encryption).save('workos', input.workos);
+      await new HubSettingsStore(saved, encryption).setUp(input);
+    });
     recordChange(paths, setupAuditEvents.hubSetUp, { publicUrl: input.publicUrl, ownerEmail: input.ownerEmail });
   });
 }
@@ -73,4 +75,18 @@ export function recordChange(
 ): void {
   const audit = new AuditLog({ dir, logger: auditLogger, append: appendLogLine, encrypt: async (text) => text });
   audit.recordOwnerChange({ event, actor: auditActors.localCli, resourceId: 'hub', details });
+}
+
+/** Records an offline change without undoing it if the audit directory cannot be created. */
+export async function recordOfflineChange(
+  paths: HubPaths,
+  event: string,
+  details: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await mkdir(paths.logs, { recursive: true, mode: 0o700 });
+    recordChange(paths, event, details, createLogger({ service: 'hub', dir: paths.logs, toStdout: false }));
+  } catch {
+    process.stderr.write(setupDiagnosticMessages.auditDirectoryFailed);
+  }
 }

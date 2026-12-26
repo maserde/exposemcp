@@ -9,6 +9,11 @@ export class SettingsRepository {
     this.#db = db;
   }
 
+  /** Commits related settings together while reusing the normal repository operations. */
+  transaction(run: (settings: SettingsRepository) => Promise<void>): Promise<void> {
+    return this.#db.transaction().execute((db) => run(new SettingsRepository(db)));
+  }
+
   async find(name: string): Promise<unknown> {
     const row = await this.#db.selectFrom('settings').select('value').where('name', '=', name).executeTakeFirst();
     return row ? JSON.parse(row.value) : null;

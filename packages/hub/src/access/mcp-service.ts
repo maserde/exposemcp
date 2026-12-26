@@ -35,7 +35,7 @@ export class McpService {
   }
 
   /** Exposing an MCP gives it a hostname. Without one from the owner, it is `mcp-<name>` next to the Hub (BE-39). */
-  async update(id: string, change: McpChange) {
+  async update(id: string, change: McpChange, onSaved?: () => void) {
     const mcp = await this.#find(id);
     const hostname =
       change.hostname ?? mcp.hostname ?? (change.exposed ? await this.#defaultHostname(mcp.name) : undefined);
@@ -49,6 +49,7 @@ export class McpService {
     if (!updated) {
       throw mcpAccessErrors.mcpNotFound(id);
     }
+    onSaved?.();
     const { name, relayId, exposed, logInputs } = updated;
     this.#options.logger.info(
       { event: accessLogEvents.mcpChanged.event, relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
@@ -60,12 +61,14 @@ export class McpService {
     return this.#toResponse(updated);
   }
 
-  async delete(id: string): Promise<void> {
+  async delete(id: string, onSaved?: () => void): Promise<void> {
     const mcp = await this.#find(id);
     if (this.#summary(mcp)) {
       throw mcpAccessErrors.mcpInUse();
     }
-    await this.#options.mcps.delete(id);
+    if (await this.#options.mcps.delete(id)) {
+      onSaved?.();
+    }
     this.#options.logger.info(
       { event: accessLogEvents.mcpDeleted.event, relayId: mcp.relayId, mcp: mcp.name },
       accessLogEvents.mcpDeleted.message,

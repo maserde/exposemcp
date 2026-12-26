@@ -1,3 +1,5 @@
+import type { CommandOption } from './command.ts';
+
 interface NamedMatch {
   id: string;
 }
@@ -18,6 +20,12 @@ export const cliErrors = {
     new Error('The Hub is not running. Look at its logs with "docker compose logs hub".', { cause }),
   /** The MCP exposure action is missing or invalid. */
   mcpExposureActionRequired: (): Error => new Error('Add "on" or "off" after the name of the MCP.'),
+  /** The command does not consume this option. */
+  unexpectedOption: (name: string): Error => new Error(`Unknown option '--${name}' for this command`),
+  /** A single-value option must not silently discard an earlier value. */
+  duplicateOption: (name: string): Error => new Error(`Use '--${name}' only once.`),
+  /** The command does not consume this positional argument. */
+  unexpectedArgument: (argument: string): Error => new Error(`Unexpected argument '${argument}' for this command`),
   /** The command does not accept the replace option. */
   unexpectedReplaceOption: (): Error => new Error("Unknown option '--replace'"),
   /** The command does not accept the access group option. */
@@ -79,3 +87,29 @@ export const cliErrors = {
   mcpNotInGroup: (mcpName: string, groupName: string): Error =>
     new Error(`The MCP "${mcpName}" is not in the access group "${groupName}".`),
 };
+
+/** Preserves the existing messages for options that already had dedicated checks. */
+export function unusedOption(action: string, name: CommandOption): Error {
+  switch (name) {
+    case 'replace':
+      return cliErrors.unexpectedReplaceOption();
+    case 'access-group':
+      return cliErrors.unexpectedAccessGroupOption();
+    case 'user':
+    case 'key':
+      return cliErrors.unexpectedUserOrKeyOption();
+    case 'client':
+    case 'result':
+    case 'since':
+    case 'until':
+    case 'limit':
+      return cliErrors.unexpectedActivityOption();
+    case 'tool':
+    case 'future-tools':
+      if (action === 'access-groups disallow') {
+        return cliErrors.removeGroupMcpOnly();
+      }
+      break;
+  }
+  return cliErrors.unexpectedOption(name);
+}

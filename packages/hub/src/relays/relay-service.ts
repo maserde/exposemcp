@@ -84,7 +84,7 @@ export class RelayService {
   }
 
   /** A planned key change: the current key of the Relay signs the new one. */
-  async changePublicKey(relayId: string, publicKey: PublicKey, proof: string): Promise<void> {
+  async changePublicKey(relayId: string, publicKey: PublicKey, proof: string, onSaved?: () => void): Promise<void> {
     const { connections, logger, relays } = this.#options;
     const current = (await this.#find(relayId)).publicKey;
     // The Relay repeats the request if it did not get the first answer. Then the change is already done.
@@ -115,16 +115,18 @@ export class RelayService {
       }
       throw refused;
     }
+    onSaved?.();
     connections.disconnect(relayId);
     logger.info({ event: relaysLogEvents.relayKeyChanged.event, relayId }, relaysLogEvents.relayKeyChanged.message);
   }
 
   /** Removes a Relay. Its open connection closes at once. */
-  async unpair(relayId: string): Promise<void> {
+  async unpair(relayId: string, onSaved?: () => void): Promise<void> {
     const { relays, connections, logger } = this.#options;
     if (!(await relays.delete(relayId))) {
       throw relayErrors.relayNotFound(relayId);
     }
+    onSaved?.();
     connections.disconnect(relayId);
     logger.info({ event: relaysLogEvents.relayUnpaired.event, relayId }, relaysLogEvents.relayUnpaired.message);
     await this.#options.addresses.updateOrFail(null);

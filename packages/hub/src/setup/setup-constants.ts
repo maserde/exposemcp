@@ -1,5 +1,6 @@
 export const setupAuditEvents = {
   hubSetUp: 'hub_set_up',
+  hubIdentityCreated: 'hub_identity_created',
   encryptionKeyReplaced: 'encryption_key_replaced',
   backupExported: 'hub_backup_exported',
   backupRestored: 'hub_backup_restored',

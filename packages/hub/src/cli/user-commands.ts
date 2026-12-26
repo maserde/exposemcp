@@ -61,6 +61,7 @@ async function replacedWarning(input: CommandInput, lost: NonNullable<User['repl
 
 export const userCommands: Record<string, Command> = {
   'users list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show users with their direct MCPs and access groups',
     run: async (input) => {
@@ -79,6 +80,7 @@ export const userCommands: Record<string, Command> = {
     },
   },
   'users allow': {
+    input: { maxArgs: 1, options: ['access-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<email> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
     help: '--mcp replaces all direct access and keeps the groups. --access-group adds groups and keeps direct access',
     run: async (input) => {
@@ -103,6 +105,7 @@ export const userCommands: Record<string, Command> = {
     },
   },
   'users show': {
+    input: { maxArgs: 1, options: [] },
     usage: '<email>',
     help: 'Show a user, their clients, and where each tool grant comes from',
     run: async (input) => {
@@ -155,6 +158,7 @@ export const userCommands: Record<string, Command> = {
     },
   },
   'users remove': {
+    input: { maxArgs: 1, options: [] },
     usage: '<email>',
     help: 'Remove this person and block all their clients at once, also clients that you approved yourself',
     run: async (input) => {

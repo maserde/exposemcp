@@ -29,6 +29,7 @@ async function updateMcp(input: CommandInput, change: object, describe: (mcp: Mc
 
 export const mcpCommands: Record<string, Command> = {
   'mcps list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the MCPs of all Relays',
     run: async (input) => {
@@ -38,6 +39,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps expose': {
+    input: { maxArgs: 1, options: ['hostname'] },
     usage: '<mcp> [--hostname <name>]',
     help: 'Make an MCP reachable for approved clients',
     run: (input) => {
@@ -50,11 +52,13 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps hide': {
+    input: { maxArgs: 1, options: [] },
     usage: '<mcp>',
     help: 'Make an MCP unreachable. Its address and the access of clients stay saved, but clients may have to log in again',
     run: (input) => updateMcp(input, { exposed: false }, ({ name }) => `"${name}" is no longer reachable.`),
   },
   'mcps log-inputs': {
+    input: { maxArgs: 2, options: [] },
     usage: '<mcp> on|off',
     help: 'Write the inputs of tool calls to the audit log, or stop it',
     run: (input) => {
@@ -70,6 +74,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps remove': {
+    input: { maxArgs: 1, options: [] },
     usage: '<mcp>',
     help: 'Forget an MCP that its Relay no longer offers, with all access to it',
     run: async (input) => {
@@ -79,6 +84,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'tools list': {
+    input: { maxArgs: 1, options: [] },
     usage: '<mcp>',
     help: 'Show the tools of an MCP',
     run: async (input) => {
@@ -93,6 +99,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'tools pending': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show new and changed tools that nobody has looked at yet',
     run: async (input) => {
@@ -103,6 +110,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'tools review': {
+    input: { maxArgs: 1, options: ['tool'] },
     usage: '<mcp> [--tool <name>]...',
     help: 'Mark new and changed tools as reviewed. It does not give access to them',
     run: async (input) => {

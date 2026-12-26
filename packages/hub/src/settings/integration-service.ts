@@ -32,7 +32,7 @@ export class IntegrationService {
     return this.#options.integrations.describe(name);
   }
 
-  async save<Name extends IntegrationName>(name: Name, settings: IntegrationSettings<Name>) {
+  async save<Name extends IntegrationName>(name: Name, settings: IntegrationSettings<Name>, onSaved?: () => void) {
     const { integrations, workos, addresses, logger } = this.#options;
     if (name === 'workos') {
       await workos.test(settings as IntegrationSettings<'workos'>);
@@ -42,6 +42,7 @@ export class IntegrationService {
       await this.#testLoki(settings as IntegrationSettings<'loki'>);
     }
     await integrations.save(name, settings);
+    onSaved?.();
     await this.#apply(name);
     logger.info(
       { event: settingsLogEvents.integrationSaved.event, integration: name },
@@ -53,11 +54,12 @@ export class IntegrationService {
     return this.get(name);
   }
 
-  async delete(name: IntegrationName): Promise<void> {
+  async delete(name: IntegrationName, onSaved?: () => void): Promise<void> {
     const { integrations, logger } = this.#options;
     if (!(await integrations.delete(name))) {
       throw integrationErrors.notConfigured(name);
     }
+    onSaved?.();
     await this.#apply(name);
     logger.info(
       { event: settingsLogEvents.integrationDeleted.event, integration: name },

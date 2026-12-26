@@ -78,6 +78,7 @@ const addressTable = (addresses: PublicAddress[]) =>
 
 export const setupCommands: Record<string, Command> = {
   setup: {
+    input: { maxArgs: 0, options: ['url', 'email', 'client-id', 'authkit-url'] },
     usage: '--url <hub address> --email <owner> --client-id <id> --authkit-url <address>',
     help: 'First setup, or repair a login that does not work. It asks for the API key of WorkOS',
     run: async ({ options, paths }) => {
@@ -96,6 +97,7 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'encryption create': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Create a new encryption key after the old one was lost. It removes all saved secrets, so run "hub setup" again',
     run: async ({ paths }) => {
@@ -104,6 +106,7 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'integrations list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the integration settings, without secrets',
     run: async ({ api }) => {
@@ -119,6 +122,11 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'integrations set': {
+    input: {
+      maxArgs: 1,
+      options: ([name]) =>
+        name === 'workos' ? ['client-id', 'authkit-url'] : name === 'loki' ? ['url', 'username', 'tenant'] : [],
+    },
     usage:
       'workos --client-id <id> --authkit-url <address> | cloudflare | loki --url <address> [--username <name>] [--tenant <id>]',
     help: 'Test and save an integration. It asks for its secret',
@@ -131,6 +139,7 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'addresses list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Compare the tunnel, DNS records and WorkOS addresses with what the Hub needs',
     run: async ({ api }) => {
@@ -139,6 +148,7 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'addresses repair': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Finish failed steps, and restore what was changed or deleted outside of the Hub',
     run: async ({ api }) => {
@@ -147,6 +157,7 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'integrations remove': {
+    input: { maxArgs: 1, options: [] },
     usage: 'workos|cloudflare|loki',
     help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS addresses stay',
     run: async ({ args: [name], api }) => {

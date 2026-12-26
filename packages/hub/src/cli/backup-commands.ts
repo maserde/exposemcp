@@ -8,6 +8,7 @@ const RESTORED_ACCESS_WARNING =
 
 export const backupCommands: Record<string, Command> = {
   'backup export': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Export the database and keys to one encrypted file',
     run: async ({ args, paths }) => {
@@ -24,6 +25,7 @@ export const backupCommands: Record<string, Command> = {
     },
   },
   'backup restore': {
+    input: { maxArgs: 1, options: ['replace'] },
     usage: '<file> [--replace]',
     help: 'Restore a Hub export or database backup while the Hub is stopped',
     run: async ({ args, options, paths }) => {

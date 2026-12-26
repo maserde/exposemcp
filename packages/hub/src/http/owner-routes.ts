@@ -48,7 +48,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());
 
   app.addHook('onResponse', async (request, reply) => {
-    if (request.method === 'GET' || reply.statusCode >= 400 || !request.actor) {
+    if (request.method === 'GET' || (reply.statusCode >= 400 && !request.ownerChangeSaved) || !request.actor) {
       return;
     }
     const route = request.routeOptions.url ?? request.url;

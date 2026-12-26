@@ -6,6 +6,7 @@ import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { readTestAudit } from '../testing/read-test-audit.ts';
 
 const file = (path: string) => new URL(path, import.meta.url).pathname;
 
@@ -70,4 +71,49 @@ test('exits with an error when the port is already in use', async (t) => {
     await once(child, 'exit');
   }
   assert.equal(child.exitCode, 1);
+});
+
+test('CLI rejects unused options and extra operands before contacting the Hub', async (t) => {
+  const { dir, hub } = await setup(t);
+  let calls = 0;
+  const server = createServer((socket) => {
+    calls++;
+    socket.destroy();
+  }).listen(join(dir, 'hub.sock'));
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const cases = [
+    [['tools', 'review', 'files', '--mcp', 'reports'], "Unknown option '--mcp' for this command"],
+    [['users', 'remove', 'reader@example.com', 'extra'], "Unexpected argument 'extra' for this command"],
+    [['integrations', 'set', 'cloudflare', '--username', 'unused'], "Unknown option '--username' for this command"],
+    [
+      ['integrations', 'set', 'workos', '--url', 'https://unused.example.com'],
+      "Unknown option '--url' for this command",
+    ],
+    [
+      ['mcps', 'expose', 'files', '--hostname', 'one.example.com', '--hostname', 'two.example.com'],
+      "Use '--hostname' only once.",
+    ],
+  ] as const;
+  for (const [args, message] of cases) {
+    const result = await hub(...args);
+    assert.deepEqual([result.code, result.stderr.trim()], [1, message]);
+  }
+  const help = await hub('users', 'remove', 'ignored-with-help', '--help', '--json');
+  assert.equal(help.code, 0);
+  assert.match(help.stdout, /hub users remove/);
+  assert.equal(calls, 0);
+});
+
+test('offline identity creation audits exactly one completed change without key material', async (t) => {
+  const { dir, hub } = await setup(t);
+  assert.deepEqual(JSON.parse((await hub('identity', 'create', '--json')).stdout), { status: 'created' });
+  assert.equal((await hub('identity', 'create')).code, 1);
+  const lines = await readTestAudit(join(dir, 'logs'));
+  assert.equal(lines.length, 1);
+  const [entry] = lines;
+  assert.deepEqual(
+    [entry?.event, entry?.actor, entry?.resourceId, entry?.details],
+    ['hub_identity_created', 'local_cli', 'hub', {}],
+  );
 });

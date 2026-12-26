@@ -5,9 +5,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import Sqlite from 'better-sqlite3';
 import pino from 'pino';
 import { createHub } from '../hub.ts';
+import { readTestAudit } from '../testing/read-test-audit.ts';
 import { startTestHub, waitFor } from '../testing/start-test-hub.ts';
+import { WorkOsConnection } from '../workos/workos-connection.ts';
 import { replaceEncryptionKey, setUpHub } from './set-up-hub.ts';
 
 const logger = pino({ level: 'silent' });
@@ -81,4 +84,41 @@ test('sends the audit log to Loki as soon as Loki is set up', async (t) => {
   await owner('POST', '/api/v1/relays', { body: { name: 'home' } });
   await waitFor(() => lines.some(({ event, actor }) => event === 'owner_change' && actor === 'local_cli'));
   await owner('DELETE', '/api/v1/integrations/loki');
+});
+
+test('setup rolls back the WorkOS write if the Hub settings write fails', async (t) => {
+  const { paths, url, workos, visitor } = await startTestHub(t);
+  const db = new Sqlite(paths.database);
+  t.after(() => db.close());
+  const rows = db.prepare("SELECT name, value, updated_at FROM settings WHERE name IN ('hub', 'workos') ORDER BY name");
+  const previous = JSON.stringify(rows.all());
+  const before = (await readTestAudit(paths.logs)).filter(({ event }) => event === 'hub_set_up').length;
+  const validate = WorkOsConnection.prototype.test;
+  const checked = t.mock.method(
+    WorkOsConnection.prototype,
+    'test',
+    async function (this: WorkOsConnection): Promise<void> {
+      await validate.call(this, workos.settings);
+    },
+  );
+  db.exec(
+    "CREATE TRIGGER test_refuse_hub BEFORE UPDATE ON settings WHEN NEW.name = 'hub' BEGIN SELECT RAISE(ABORT, 'fixture Hub save failed'); END",
+  );
+  await assert.rejects(
+    setUpHub(
+      paths,
+      {
+        publicUrl: 'https://new.example.com',
+        ownerEmail: 'new@example.com',
+        workos: { ...workos.settings, clientId: 'client_replacement' },
+      },
+      workos.api,
+    ),
+    { message: 'fixture Hub save failed' },
+  );
+  assert.equal(checked.mock.callCount(), 1);
+  assert.ok(JSON.stringify(rows.all()) === previous, 'both settings rows must stay byte-for-byte unchanged');
+  assert.equal((await readTestAudit(paths.logs)).filter(({ event }) => event === 'hub_set_up').length, before);
+  const { headers } = await visitor('GET', '/auth/login');
+  assert.ok(String(headers.location).includes(encodeURIComponent(url)), 'the old login still works');
 });

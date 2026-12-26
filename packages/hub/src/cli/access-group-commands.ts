@@ -59,6 +59,7 @@ async function changeMembership(input: CommandInput, assign: boolean) {
 
 export const accessGroupCommands: Record<string, Command> = {
   'access-groups list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the MCPs, user count and API key count for each access group',
     run: async (input) => {
@@ -74,6 +75,7 @@ export const accessGroupCommands: Record<string, Command> = {
     },
   },
   'access-groups show': {
+    input: { maxArgs: 1, options: [] },
     usage: '<group>',
     help: 'Show the MCPs, tools, users and API keys of an access group',
     run: async (input) => {
@@ -95,6 +97,7 @@ export const accessGroupCommands: Record<string, Command> = {
     },
   },
   'access-groups create': {
+    input: { maxArgs: 1, options: [] },
     usage: '<name>',
     help: 'Create an empty access group',
     run: async ({ args, api }) => {
@@ -105,6 +108,7 @@ export const accessGroupCommands: Record<string, Command> = {
     },
   },
   'access-groups allow': {
+    input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools'] },
     usage: `<group> ${ACCESS_USAGE}`,
     help: 'Set the tools of these MCPs and keep the other MCPs in the access group',
     run: async (input) => {
@@ -120,12 +124,10 @@ export const accessGroupCommands: Record<string, Command> = {
     },
   },
   'access-groups disallow': {
+    input: { maxArgs: 1, options: ['mcp'] },
     usage: '<group> --mcp <mcp>...',
     help: 'Take these MCPs out of the access group',
     run: async (input) => {
-      if (input.options.tool || input.options['future-tools']) {
-        throw cliErrors.removeGroupMcpOnly();
-      }
       const group = await findGroup(input);
       if (!input.options.mcp?.length) {
         throw cliErrors.mcpOptionRequired();
@@ -149,16 +151,19 @@ export const accessGroupCommands: Record<string, Command> = {
     },
   },
   'access-groups assign': {
+    input: { maxArgs: 1, options: ['user', 'key'] },
     usage: '<group> (--user <email> | --key <key>)',
     help: 'Give the access group to a user or an API key',
     run: (input) => changeMembership(input, true),
   },
   'access-groups unassign': {
+    input: { maxArgs: 1, options: ['user', 'key'] },
     usage: '<group> (--user <email> | --key <key>)',
     help: 'Take the access group away from a user or an API key',
     run: (input) => changeMembership(input, false),
   },
   'access-groups remove': {
+    input: { maxArgs: 1, options: [] },
     usage: '<group>',
     help: 'Delete the access group and show who loses this access',
     run: async (input) => {

@@ -7,7 +7,6 @@ import type { AccessGroupTable, Database } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
-
 import { type AccessInput, type McpAccess, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
 
 interface GroupInput {

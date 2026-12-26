@@ -1,10 +1,9 @@
-import { access, constants, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, constants, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { extname, join } from 'node:path';
 import {
   backupTimestamp,
   checkRestoreTargets,
-  createLogger,
   fileSystemErrorCodes,
   makeBackupDirectory,
   readBackup,
@@ -24,8 +23,8 @@ import { Encryption } from '../settings/encryption.ts';
 import { HubSettingsStore } from '../settings/hub-settings.ts';
 import { Integrations, integrationNames } from '../settings/integrations.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
-import { recordChange } from './set-up-hub.ts';
-import { OWNER_SOCKET_CONNECTION_REFUSED, setupAuditEvents, setupDiagnosticMessages } from './setup-constants.ts';
+import { recordOfflineChange } from './set-up-hub.ts';
+import { OWNER_SOCKET_CONNECTION_REFUSED, setupAuditEvents } from './setup-constants.ts';
 import { setupErrors } from './setup-errors.ts';
 
 /** Checks whether a local process accepts connections on the Hub owner socket. */
@@ -68,7 +67,7 @@ export async function exportHub(paths: HubPaths, password: string): Promise<stri
       },
       password,
     );
-    await auditBackup(paths, setupAuditEvents.backupExported, { format: 'age' });
+    await recordOfflineChange(paths, setupAuditEvents.backupExported, { format: 'age' });
     return file;
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -199,19 +198,12 @@ export async function restoreHub(
     await validateBackupSettings(database, encryption);
     await requireStopped(paths.ownerSocket);
     const saved = await restoreFiles(paths.backups, destinations, staged, replace);
-    await auditBackup(paths, setupAuditEvents.backupRestored, { format: format.slice(1), replaced: saved !== null });
+    await recordOfflineChange(paths, setupAuditEvents.backupRestored, {
+      format: format.slice(1),
+      replaced: saved !== null,
+    });
     return saved;
   } finally {
     await rm(stage, { recursive: true, force: true });
-  }
-}
-
-/** Audit logging follows offline setup and must not undo a completed backup operation. */
-async function auditBackup(paths: HubPaths, event: string, details: Record<string, unknown>): Promise<void> {
-  try {
-    await mkdir(paths.logs, { recursive: true, mode: 0o700 });
-    recordChange(paths, event, details, createLogger({ service: 'hub', dir: paths.logs, toStdout: false }));
-  } catch {
-    process.stderr.write(setupDiagnosticMessages.auditDirectoryFailed);
   }
 }

@@ -1,8 +1,11 @@
 import { publicKeySchema } from '@exposemcp/shared';
 import { z } from 'zod';
-import type { RestApp } from '../http/rest-app.ts';
+import { auditActors } from '../audit/audit-constants.ts';
+import type { AuditLog } from '../audit/audit-log.ts';
+import { markOwnerChangeSaved, type RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../http/schemas.ts';
 import type { RelayService } from './relay-service.ts';
+import { relaysLogEvents } from './relays-constants.ts';
 
 const relaySchema = z.object({
   id: z.string(),
@@ -15,7 +18,11 @@ const relaySchema = z.object({
 const relayParams = z.object({ relayId: z.string() });
 
 /** The routes that a Relay itself uses. They are reachable from the internet. */
-export function registerRelayPublicRoutes(app: RestApp, service: RelayService): void {
+export function registerRelayPublicRoutes(
+  app: RestApp,
+  service: RelayService,
+  audit: Pick<AuditLog, 'recordOwnerChange'>,
+): void {
   app.post(
     '/api/v1/pairings',
     {
@@ -37,8 +44,15 @@ export function registerRelayPublicRoutes(app: RestApp, service: RelayService): 
         response: { 204: noContent },
       },
     },
-    async ({ params, body }, reply) => {
-      await service.changePublicKey(params.relayId, body.publicKey, body.proof);
+    async ({ params, body, id }, reply) => {
+      await service.changePublicKey(params.relayId, body.publicKey, body.proof, (): void => {
+        audit.recordOwnerChange({
+          event: relaysLogEvents.relayKeyChanged.event,
+          actor: auditActors.relay,
+          requestId: id,
+          resourceId: params.relayId,
+        });
+      });
       return reply.code(204).send(null);
     },
   );
@@ -67,8 +81,8 @@ export function registerRelayOwnerRoutes(app: RestApp, service: RelayService): v
   app.delete(
     '/api/v1/relays/:relayId',
     { schema: { tags: ['relays'], params: relayParams, response: { 204: noContent } } },
-    async ({ params }, reply) => {
-      await service.unpair(params.relayId);
+    async (request, reply) => {
+      await service.unpair(request.params.relayId, markOwnerChangeSaved(request));
       return reply.code(204).send(null);
     },
   );

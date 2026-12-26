@@ -31,6 +31,8 @@ export const OPTIONS = {
   tenant: { type: 'string' },
 } as const;
 
+export type CommandOption = keyof typeof OPTIONS;
+
 type Values = {
   [Name in keyof typeof OPTIONS]?:
     | ((typeof OPTIONS)[Name] extends { multiple: true }
@@ -51,6 +53,10 @@ export interface CommandInput {
 
 export interface Command {
   usage: string;
+  input: {
+    maxArgs: number;
+    options: CommandOption[] | ((args: string[]) => CommandOption[]);
+  };
   help: string;
   /** Returns the result as data for `--json`, and as text for people. */
   run: (input: CommandInput) => Promise<{ data: unknown; text: string }>;

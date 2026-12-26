@@ -79,6 +79,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
   });
   return {
     [`${subject} access`]: {
+      input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools'] },
       usage: `<name> ${ACCESS_USAGE}`,
       help:
         subject === 'keys'
@@ -94,6 +95,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       },
     },
     [`${subject} revoke`]: {
+      input: { maxArgs: 1, options: [] },
       usage: '<name>',
       help: `Block this ${kind} at once`,
       run: async (input) => {
@@ -102,6 +104,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       },
     },
     [`${subject} remove`]: {
+      input: { maxArgs: 1, options: [] },
       usage: '<name>',
       help: `Delete this ${kind}`,
       run: async (input) => {
@@ -115,6 +118,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
 
 export const credentialCommands: Record<string, Command> = {
   'keys list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the API keys',
     run: async (input) => {
@@ -133,6 +137,7 @@ export const credentialCommands: Record<string, Command> = {
     },
   },
   'keys create': {
+    input: { maxArgs: 1, options: ['days', 'access-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<name> --days <n> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
     help: 'Create an API key for a script. It is shown only once',
     run: async (input) => {
@@ -155,6 +160,7 @@ export const credentialCommands: Record<string, Command> = {
   },
   ...commonCommands('keys', KEYS, 'API key'),
   'clients list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
     run: async (input) => {
@@ -163,6 +169,7 @@ export const credentialCommands: Record<string, Command> = {
     },
   },
   'clients auto-approve': {
+    input: { maxArgs: 1, options: ['mcp'] },
     usage: '[on [--mcp <mcp>]... | off]',
     help: 'Give apps that you log in to access at once, until you turn it off. Without --mcp, this works for every exposed MCP. Without on or off, it shows the current state',
     run: async (input) => {
@@ -193,6 +200,7 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
     },
   },
   'clients approve': {
+    input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools', 'remember-app'] },
     usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')} [--remember-app]`,
     help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
     run: async (input) => {

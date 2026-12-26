@@ -9,7 +9,13 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from '@fastify/type-provider-zod';
-import fastify, { type FastifyBaseLogger, type FastifyInstance, LogController, type RawServerDefault } from 'fastify';
+import fastify, {
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type FastifyRequest,
+  LogController,
+  type RawServerDefault,
+} from 'fastify';
 import type { Logger } from 'pino';
 import { MAX_BODY_BYTES } from './http-constants.ts';
 import { httpErrors } from './http-errors.ts';
@@ -37,6 +43,7 @@ export function createRestApp(logger: Logger): RestApp {
   app.setErrorHandler(sendProblem);
   app.setNotFoundHandler((request, reply) => sendProblem(httpErrors.addressNotFound(), request, reply));
   app.decorateRequest('actor', null);
+  app.decorateRequest('ownerChangeSaved', false);
   app.decorateRequest('ownerSession', null);
   app.register(cookie);
   app.register(swagger, {
@@ -45,4 +52,17 @@ export function createRestApp(logger: Logger): RestApp {
     transformObject: jsonSchemaTransformObject,
   });
   return app;
+}
+
+/** Lets the owner audit hook distinguish a committed change from a failure before persistence. */
+export function markOwnerChangeSaved(request: FastifyRequest): () => void {
+  return (): void => {
+    request.ownerChangeSaved = true;
+  };
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    ownerChangeSaved: boolean;
+  }
 }

@@ -9,7 +9,12 @@ export const auditAppLogEvents = {
   writeFailed: LogEventName;
 };
 
-export const auditActors = { localCli: 'local_cli', owner: 'owner', autoApproval: 'auto_approval' } as const;
+export const auditActors = {
+  localCli: 'local_cli',
+  owner: 'owner',
+  autoApproval: 'auto_approval',
+  relay: 'relay',
+} as const;
 export type AuditActor = (typeof auditActors)[keyof typeof auditActors];
 
 export const auditFileLogEvents = {

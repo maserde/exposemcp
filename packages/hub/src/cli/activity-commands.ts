@@ -81,6 +81,7 @@ async function activityFilters(input: CommandInput): Promise<{ limit: number; qu
 
 export const activityCommands: Record<string, Command> = {
   'activity list': {
+    input: { maxArgs: 0, options: ['mcp', 'user', 'key', 'client', 'result', 'since', 'until', 'limit'] },
     usage:
       '[--user <email>] [--client <client>] [--key <key>] [--mcp <mcp>] [--result <result>] [--since <time>] [--until <time>] [--limit <number>]',
     help: 'Show tool calls. Dates use UTC. --until is exclusive. Use a period like 30m or a date or ISO time',

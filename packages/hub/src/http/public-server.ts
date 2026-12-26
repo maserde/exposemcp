@@ -55,7 +55,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
         throw httpErrors.addressNotFound();
       }
     });
-    registerRelayPublicRoutes(hub, options.relayService);
+    registerRelayPublicRoutes(hub, options.relayService, audit);
     registerLoginRoutes(hub, login);
     hub.register(async (owner) => {
       owner.addHook('onRequest', requireOwner(login, hubSettings));

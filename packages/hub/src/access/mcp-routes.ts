@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RestApp } from '../http/rest-app.ts';
+import { markOwnerChangeSaved, type RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
 import type { McpService } from './mcp-service.ts';
 
@@ -52,13 +52,13 @@ export function registerMcpRoutes(app: RestApp, service: McpService): void {
         response: { 200: mcpSchema },
       },
     },
-    async ({ params, body }) => service.update(params.mcpId, body),
+    async (request) => service.update(request.params.mcpId, request.body, markOwnerChangeSaved(request)),
   );
   app.delete(
     '/api/v1/mcps/:mcpId',
     { schema: { tags: ['mcps'], params: mcpParams, response: { 204: noContent } } },
-    async ({ params }, reply) => {
-      await service.delete(params.mcpId);
+    async (request, reply) => {
+      await service.delete(request.params.mcpId, markOwnerChangeSaved(request));
       return reply.code(204).send(null);
     },
   );

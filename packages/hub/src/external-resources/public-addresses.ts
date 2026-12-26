@@ -40,6 +40,11 @@ export interface PublicAddressesOptions {
 
 type Resource = Pick<WantedResource, 'type' | 'name'>;
 
+interface TunnelVisit {
+  current: Tunnel | null;
+  states: PublicAddressState[];
+}
+
 interface Tunnel {
   name: string;
   id: string | null;
@@ -87,7 +92,7 @@ export class PublicAddresses {
   /** Compares everything with Cloudflare and WorkOS. Changes nothing. */
   check(): Promise<PublicAddressState[]> {
     return this.#inOrder(async () => {
-      const tunnel = await this.#visitTunnel((wanted) => this.#keeper.check(wanted));
+      const tunnel = await this.#visitTunnel(false, (wanted) => this.#keeper.check(wanted));
       const wanted = await this.#wanted();
       const states = [...tunnel.states];
       for (const resource of wanted) {
@@ -105,7 +110,7 @@ export class PublicAddresses {
    */
   update({ hostname, repair = false }: { hostname?: string | null; repair?: boolean } = {}) {
     return this.#inOrder(async (): Promise<PublicAddressState[]> => {
-      const tunnel = await this.#visitTunnel(async (wanted, { api, accountId }) => {
+      const tunnel = await this.#visitTunnel(true, async (wanted, { api, accountId }) => {
         const result = await this.#keeper.ensure(wanted, { repair });
         if (result.status === 'ok') {
           await this.#saveToken(await api.tunnelToken(accountId, result.id!));
@@ -150,10 +155,14 @@ export class PublicAddresses {
     }
   }
 
-  async #visitTunnel(run: (wanted: WantedResource, tunnel: Tunnel) => ReturnType<ResourceKeeper['check']>) {
+  /** Runs the tunnel step before DNS, which needs the resulting tunnel ID. */
+  async #visitTunnel(
+    saveMissingName: boolean,
+    run: (wanted: WantedResource, tunnel: Tunnel) => ReturnType<ResourceKeeper['check']>,
+  ): Promise<TunnelVisit> {
     let name = 'Cloudflare';
     try {
-      const current = await this.#findTunnel();
+      const current = await this.#findTunnel(saveMissingName);
       if (!current) {
         return { current, states: [] };
       }
@@ -219,8 +228,8 @@ export class PublicAddresses {
     return tunnel.api.dnsRecords(await tunnel.zoneOf(name), tunnel.id ?? 'no-tunnel');
   }
 
-  /** The random part of the name proves that a tunnel with this name belongs to this Hub. */
-  async #findTunnel(): Promise<Tunnel | null> {
+  /** A read can show a prospective tunnel, but only a mutation saves its name as durable intent. */
+  async #findTunnel(saveMissingName: boolean): Promise<Tunnel | null> {
     const { integrations, hubSettings, settings } = this.#options;
     const cloudflare = await integrations.find('cloudflare');
     const hub = await hubSettings.find();
@@ -230,17 +239,18 @@ export class PublicAddresses {
     const { hostname } = new URL(hub.publicUrl);
     const api = this.#cloudflare(cloudflare.apiToken);
     const zones = new Map<string, Zone>();
-    const zoneOf = async (name: string) => {
-      const domain = name.split('.').slice(1).join('.');
-      const zone = zones.get(domain) ?? (await findZone(api, name));
-      zones.set(domain, zone);
+    const zoneOf = async (name: string): Promise<Zone> => {
+      const zone = zones.get(name) ?? (await findZone(api, name));
+      zones.set(name, zone);
       return zone;
     };
     const { accountId } = await zoneOf(hostname);
     let saved = (await settings.find(TUNNEL_SETTING)) as { name: string } | null;
     if (!saved) {
       saved = { name: `exposemcp-${crypto.randomUUID()}` };
-      await settings.save(TUNNEL_SETTING, saved);
+      if (saveMissingName) {
+        await settings.save(TUNNEL_SETTING, saved);
+      }
     }
     return { name: saved.name, id: null, zoneOf, api, accountId };
   }

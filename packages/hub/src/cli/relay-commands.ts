@@ -1,4 +1,6 @@
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
+import { recordOfflineChange } from '../setup/set-up-hub.ts';
+import { setupAuditEvents } from '../setup/setup-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, findOne, required, table } from './command.ts';
 
@@ -19,6 +21,7 @@ async function createToken({ api }: CommandInput, { id, name }: Relay) {
 
 export const relayCommands: Record<string, Command> = {
   'relays list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show all Relays',
     run: async (input) => {
@@ -28,6 +31,7 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'relays create': {
+    input: { maxArgs: 1, options: [] },
     usage: '<name>',
     help: 'Add a Relay and show its one-time pairing token',
     run: async (input) => {
@@ -36,11 +40,13 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'relays pair': {
+    input: { maxArgs: 1, options: [] },
     usage: '<name>',
     help: 'Show a new pairing token for an existing Relay, for example after a lost key',
     run: async (input) => createToken(input, await findRelay(input)),
   },
   'relays remove': {
+    input: { maxArgs: 1, options: [] },
     usage: '<name>',
     help: 'Unpair and remove a Relay, with its MCPs and all access to them',
     run: async (input) => {
@@ -50,6 +56,7 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'identity rotate': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Change the key pair of the Hub. Paired Relays accept it',
     run: async ({ api }) => {
@@ -61,6 +68,7 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'identity create': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Create a new key pair after the old one was lost. Every Relay must be paired again',
     run: async ({ paths }) => {
@@ -68,6 +76,7 @@ export const relayCommands: Record<string, Command> = {
         throw cliErrors.hubIdentityAlreadyExists();
       }
       await HubIdentityStore.create(paths.identity);
+      await recordOfflineChange(paths, setupAuditEvents.hubIdentityCreated, {});
       return {
         data: { status: 'created' },
         text: 'Created a new key. Restart the Hub, and then pair every Relay again with "hub relays pair <name>".',
