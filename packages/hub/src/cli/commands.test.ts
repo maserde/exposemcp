@@ -88,6 +88,23 @@ test('turns auto-approval on and off, and shows its state', async (t) => {
   assert.match((await cli('clients auto-approve off')).stdout, /is off/);
 });
 
+test('lets the clients of a user on the list in, and blocks them after the removal', async (t) => {
+  const { cli, connectRelay, expose, mcp, workos } = await setup(t);
+  await connectRelay('home', [online('files', ['read'])]);
+  const { hostname } = await expose('files');
+  workos.state.users.push({ id: 'user_other', email: 'Other@example.com', email_verified: true });
+  const token = await workos.mcpToken(hostname, { sub: 'user_other' });
+  assert.match((await cli('users list')).stdout, /no users on the list/);
+  assert.match((await cli('users allow other@example.com')).stderr, /at least one MCP/);
+  assert.match((await cli('users allow Other@example.com --mcp files')).stdout, /other@example\.com .* files\./);
+  assert.match((await cli('users allow other@example.com --mcp files')).stdout, /files\./, 'twice is fine');
+  assert.match((await cli('users list')).stdout, /^other@example\.com\tfiles\t/);
+  assert.equal((await mcp(hostname, token, 'tools/list')).status, 200);
+  assert.match((await cli('users remove Other@example.com')).stdout, /clients are blocked/);
+  assert.equal((await mcp(hostname, token, 'tools/list')).body.code, 'access_denied');
+  assert.match((await cli('users remove other@example.com')).stderr, /no user named/);
+});
+
 test('explains wrong input, and never takes a secret as an argument', async (t) => {
   const { cli } = await setup(t);
   for (const [command, message] of [

@@ -3,13 +3,13 @@
 - **Date:** 2026-12-26 02:30 WIB
 - **Scope:** Approval of client apps, MVP
 - **Supersedes:** BE-47 in [2026-12-25-2143-backend-approval-window.md](2026-12-25-2143-backend-approval-window.md), BE-56 in [2026-12-26-0200-backend-approve-all-command.md](2026-12-26-0200-backend-approve-all-command.md), and part of BE-09 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** one rule by BE-59 in [2026-12-26-0449-backend-access-without-tools.md](2026-12-26-0449-backend-access-without-tools.md)
+- **Superseded by:** one rule by BE-59 in [2026-12-26-0449-backend-access-without-tools.md](2026-12-26-0449-backend-access-without-tools.md), and one rule by BE-60 in [2026-12-26-1044-backend-users.md](2026-12-26-1044-backend-users.md)
 
 ## Decision
 
 ### BE-57. The owner can turn auto-approval on and off
 
-**Status:** Accepted, partly superseded by BE-59
+**Status:** Accepted, partly superseded by BE-59 and BE-60
 
 **Decision:** A switch replaces the approval window of 10 minutes. While it is on, new apps of the owner get access at once. It has no time limit. It is off by default.
 
@@ -29,6 +29,7 @@ The API is `GET`, `PUT` and `DELETE` on `/api/v1/auto-approval`.
 
 **Rules that stay from BE-47:**
 - It works only for the account of the owner. The owner must have logged in to the Hub once.
+  > **Superseded by BE-60 (2026-12-26):** The switch is still only for the owner, but clients of the users on the list (`hub users`) also get access without waiting.
 - An app gets only the MCP that it asks for, with the tools that the MCP has at that time.
   > **Superseded by BE-59 (2026-12-26):** When the Hub knows no tools of the MCP, the app waits instead of getting access to nothing.
 - An app that has access to another MCP keeps it and gets the new MCP too.

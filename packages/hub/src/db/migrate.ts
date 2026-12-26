@@ -141,11 +141,35 @@ const externalResources: Migration = {
   },
 };
 
+const users: Migration = {
+  async up(db) {
+    await db.schema
+      .createTable('users')
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('email', 'text', (column) => column.unique().notNull())
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .execute();
+    await db.schema
+      .createTable('user_mcps')
+      .addColumn('user_id', 'text', (column) => column.notNull().references('users.id').onDelete('cascade'))
+      .addColumn('mcp_id', 'text', (column) => column.notNull().references('mcps.id').onDelete('cascade'))
+      .addPrimaryKeyConstraint('user_mcps_primary', ['user_id', 'mcp_id'])
+      .execute();
+  },
+
+  async down(db) {
+    await db.schema.dropTable('user_mcps').execute();
+    await db.schema.dropTable('users').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
   '003_remembered_apps': rememberedApps,
   '004_external_resources': externalResources,
+  '005_users': users,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

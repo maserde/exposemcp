@@ -113,8 +113,11 @@ export class WorkOsConnection {
     });
   }
 
-  async findUserEmail(userId: string): Promise<string> {
-    return this.#ask('Could not read a user', async ({ sdk }) => (await sdk.userManagement.getUser(userId)).email);
+  async findUser(userId: string): Promise<{ email: string; emailVerified: boolean }> {
+    return this.#ask('Could not read a user', async ({ sdk }) => {
+      const { email, emailVerified } = await sdk.userManagement.getUser(userId);
+      return { email, emailVerified };
+    });
   }
 
   /** Tests new settings before they are saved (BE-11). */

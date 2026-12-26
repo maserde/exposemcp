@@ -4,9 +4,11 @@ import type { AuditLog } from '../audit/audit-log.ts';
 import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
+import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { canRemember } from './client-app.ts';
 import type { Credential, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
+import type { UserRepository } from './user-repository.ts';
 
 const NAME = 'auto_approval';
 
@@ -27,11 +29,13 @@ export interface AutoApprovalOptions {
   mcps: McpRepository;
   credentials: CredentialRepository;
   hubSettings: HubSettingsStore;
+  users: UserRepository;
+  workos: WorkOsConnection;
   audit: AuditLog;
   logger: Logger;
 }
 
-/** While this is on, client apps of the owner get access without waiting (BE-57). It stays on after a restart. */
+/** Lets client apps in without waiting: those of the owner while the switch is on (BE-57), and those of the users on the list (BE-60). */
 export class AutoApproval {
   readonly #options: AutoApprovalOptions;
 
@@ -70,46 +74,69 @@ export class AutoApproval {
   }
 
   /** Gives the app access to the MCP that it asks for, and to nothing else. A blocked app stays blocked. */
-  async admit(grant: Credential, mcp: Mcp, requestId: string): Promise<Credential> {
-    const isNew = grant.status === 'pending' || !grant.access.some(({ mcpId }) => mcpId === mcp.id);
-    if (grant.status === 'revoked' || !isNew) {
-      return grant;
+  async admit(client: Credential, mcp: Mcp, requestId: string): Promise<Credential> {
+    const isNew = client.status === 'pending' || !client.access.some(({ mcpId }) => mcpId === mcp.id);
+    if (client.status === 'revoked' || !isNew) {
+      return client;
     }
     const { credentials, mcps, audit, logger } = this.#options;
-    if (grant.userId !== (await this.#ownerUserId())) {
-      return grant;
+    const isOwner = client.userId === (await this.#ownerUserId());
+    const allowedEmail = isOwner ? null : await this.#findAllowedEmail(client, mcp);
+    if (!isOwner && allowedEmail === null) {
+      return client;
     }
     const toolIds = (await mcps.listTools(mcp.id)).map(({ id }) => id);
     // Checked last, because the owner can turn it off while the lines above wait for the database.
-    const { enabled, mcpIds } = await this.get();
-    if (!enabled || (mcpIds && !mcpIds.includes(mcp.id))) {
-      return grant;
+    if (isOwner && !(await this.#isOnFor(mcp))) {
+      return client;
     }
-    const { id, name, clientId, redirectUris } = grant;
+    const { id, name, clientId, redirectUris } = client;
     // Only tools that are known now would be allowed, so the app would get access to nothing (BE-59).
     if (toolIds.length === 0) {
       logger.warn(
         { event: 'client_not_admitted', requestId, credentialId: id, clientId, clientName: name, mcp: mcp.name },
         'A client app must wait, because the MCP has no known tools yet',
       );
-      return grant;
+      return client;
     }
-    const admitted = await credentials.admit(id, { mcpId: mcp.id, toolIds, rememberApp: canRemember(redirectUris) });
+    const admitted = await credentials.admit(id, {
+      mcpId: mcp.id,
+      toolIds,
+      rememberApp: canRemember(redirectUris),
+      allowedEmail,
+    });
     if (!admitted) {
-      return grant;
+      return client;
     }
     audit.recordOwnerChange({
       event: 'client_admitted',
       requestId,
       actor: 'auto_approval',
       resourceId: id,
-      details: { name, clientId, redirectUris, mcp: mcp.name },
+      details: { name, clientId, redirectUris, mcp: mcp.name, userEmail: admitted.userEmail },
     });
     logger.warn(
       { event: 'client_admitted', requestId, credentialId: id, clientId, clientName: name, mcp: mcp.name },
       'A client app got access through auto-approval',
     );
     return admitted;
+  }
+
+  async #isOnFor({ id }: Mcp): Promise<boolean> {
+    const { enabled, mcpIds } = await this.get();
+    return enabled && (mcpIds === null || mcpIds.includes(id));
+  }
+
+  /** Returns the email only when WorkOS says that it is verified, and it is on the list for this MCP. */
+  async #findAllowedEmail({ userId }: Credential, mcp: Mcp): Promise<string | null> {
+    const { users, workos } = this.#options;
+    // Most MCPs have no users, and then WorkOS does not need to be asked.
+    if (!userId || !(await users.hasMcp(mcp.id))) {
+      return null;
+    }
+    const user = await workos.findUser(userId);
+    const email = user.email.toLowerCase();
+    return user.emailVerified && (await users.isAllowed(email, mcp.id)) ? email : null;
   }
 
   async #ownerUserId(): Promise<string | null> {

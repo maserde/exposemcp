@@ -8,6 +8,8 @@ import { CredentialService } from './access/credential-service.ts';
 import { McpAuthorizer } from './access/mcp-authorizer.ts';
 import { McpRepository } from './access/mcp-repository.ts';
 import { McpService } from './access/mcp-service.ts';
+import { UserRepository } from './access/user-repository.ts';
+import { UserService } from './access/user-service.ts';
 import { AuditLog } from './audit/audit-log.ts';
 import { backUpDaily, migrateHubDatabase, scheduleDailyBackups } from './db/backup-database.ts';
 import { PairingTokenRepository } from './db/pairing-token-repository.ts';
@@ -99,7 +101,17 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     integrations,
     encryption,
   });
-  const autoApproval = new AutoApproval({ settings, mcps, credentials, hubSettings, audit, logger });
+  const users = new UserRepository(db);
+  const autoApproval = new AutoApproval({
+    settings,
+    mcps,
+    credentials,
+    hubSettings,
+    users,
+    workos,
+    audit,
+    logger,
+  });
   const services = {
     relayService: new RelayService({
       relays,
@@ -112,6 +124,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     mcpService,
     credentialService: new CredentialService({ credentials, mcps, logger }),
     autoApproval,
+    userService: new UserService({ users, mcps, hubSettings, logger }),
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,
     audit,

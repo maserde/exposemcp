@@ -196,7 +196,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       assert.deepEqual(await external.list(), []);
     });
 
-    test('keeps one grant for each user and client app', async () => {
+    test('keeps one client for each user and client app', async () => {
       await relays.create({ id: 'relay-6', name: 'grants' });
       await mcps.saveReported('relay-6', 'db', []);
       const [mcp] = await mcps.list();
@@ -208,25 +208,26 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         redirectUris: ['https://claude.ai/callback'],
         requestedMcpId: mcp!.id,
       };
-      const grant = await credentials.createPendingGrant(input);
-      await assert.rejects(credentials.createPendingGrant(input));
+      const client = await credentials.createPendingClient(input);
+      await assert.rejects(credentials.createPendingClient(input));
       assert.equal(await credentials.countPending(), 1);
-      assert.deepEqual(await credentials.findGrant('user_1', 'client_1'), grant);
-      await credentials.update(grant.id, { status: 'active' });
+      assert.deepEqual(await credentials.findClient('user_1', 'client_1'), client);
+      await credentials.update(client.id, { status: 'active' });
       assert.equal(await credentials.countPending(), 0);
 
-      const admit = () => credentials.admit(grant.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true });
+      const admit = () =>
+        credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true, allowedEmail: null });
       await Promise.all([admit(), admit()]);
       const [remembered] = await credentials.listRemembered('user_1');
-      assert.deepEqual([remembered!.id, remembered!.access.length], [grant.id, 1]);
-      await credentials.addRegistration(grant.id, 'user_1', 'client_2');
-      await credentials.addRegistration(grant.id, 'user_1', 'client_2');
-      assert.equal((await credentials.findGrant('user_1', 'client_2'))!.id, grant.id);
-      assert.equal(await credentials.findGrant('user_2', 'client_2'), null);
-      await credentials.update(grant.id, { status: 'revoked' });
+      assert.deepEqual([remembered!.id, remembered!.access.length], [client.id, 1]);
+      await credentials.addRegistration(client.id, 'user_1', 'client_2');
+      await credentials.addRegistration(client.id, 'user_1', 'client_2');
+      assert.equal((await credentials.findClient('user_1', 'client_2'))!.id, client.id);
+      assert.equal(await credentials.findClient('user_2', 'client_2'), null);
+      await credentials.update(client.id, { status: 'revoked' });
       assert.equal(await admit(), null);
       await relays.delete('relay-6');
-      assert.equal((await credentials.findById(grant.id))!.requestedMcpId, null);
+      assert.equal((await credentials.findById(client.id))!.requestedMcpId, null);
     });
   });
 }
