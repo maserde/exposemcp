@@ -2,15 +2,10 @@ import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 import type { Transport } from '@modelcontextprotocol/client';
-import {
-  type FetchLike,
-  SdkErrorCode,
-  SdkHttpError,
-  SSEClientTransport,
-  StreamableHTTPClientTransport,
-} from '@modelcontextprotocol/client';
+import { type FetchLike, SSEClientTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import type { McpCommandEntry, McpEntry, McpUrlEntry } from '../config/parse-mcp-config.ts';
+import { mcpErrors } from './mcp-errors.ts';
 import { type McpHttp, mcpHttp } from './mcp-http.ts';
 
 /** Creates a transport and only allocates HTTP resources for a URL entry. */
@@ -55,8 +50,6 @@ function withoutErrorBody(fetch: FetchLike): FetchLike {
       return response;
     }
     await response.body?.cancel();
-    throw new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, `MCP endpoint returned HTTP ${response.status}.`, {
-      status: response.status,
-    });
+    throw mcpErrors.endpointRejectedRequest(response.status);
   };
 }

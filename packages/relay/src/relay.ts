@@ -1,14 +1,16 @@
 import { unwatchFile, watchFile } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
+import { fileSystemErrorCodes } from '@exposemcp/shared';
 import type { Logger } from 'pino';
+import { configLogEvents } from './config/config-constants.ts';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
 import { HubConnection } from './hub-connection/hub-connection.ts';
 import { McpRegistry } from './mcp-registry.ts';
 import { type Pairing, readPairing, saveHubKey } from './pairing/pairing.ts';
+import { pairingLogEvents } from './pairing/pairing-constants.ts';
 import type { RelayPaths } from './paths.ts';
-
-const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
+import { relayConstants } from './relay-constants.ts';
 
 export interface RelayOptions {
   paths: RelayPaths;
@@ -38,8 +40,8 @@ export class Relay {
     await this.#loadPairing();
     if (!this.#hub) {
       this.#logger.info(
-        { event: 'waiting_for_pairing' },
-        'Waiting for setup. Pair this Relay with "npx @exposemcp/relay pair <hub address>"',
+        { event: pairingLogEvents.waitingForPairing.event },
+        pairingLogEvents.waitingForPairing.message,
       );
     }
     watchFile(paths.config, { interval }, () => void this.#loadConfig());
@@ -79,22 +81,28 @@ export class Relay {
           return;
         }
         this.#logger.warn(
-          { event: 'mcp_config_missing', configFile: paths.config },
-          'There is no mcp.json. Add it, and the Relay reads it by itself',
+          { event: configLogEvents.missing.event, configFile: paths.config },
+          configLogEvents.missing.message,
         );
         return;
       }
       const secrets = parseEnv((await readOptional(paths.env)) ?? '');
       const { entries, errors } = parseMcpConfig(text, { ...secrets, ...env });
       for (const { name, message } of errors) {
-        this.#logger.error({ event: 'mcp_config_invalid', mcp: name }, message);
+        this.#logger.error(
+          { event: configLogEvents.invalidMcp.event, mcp: name },
+          configLogEvents.invalidMcp.message(message),
+        );
       }
       this.#registry.apply(entries);
-      this.#logger.info({ event: 'mcp_config_loaded', mcps: entries.map(({ name }) => name) }, 'Loaded mcp.json');
+      this.#logger.info(
+        { event: configLogEvents.loaded.event, mcps: entries.map(({ name }) => name) },
+        configLogEvents.loaded.message,
+      );
     } catch (error) {
       this.#logger.error(
-        { event: 'mcp_config_failed', configFile: paths.config, error },
-        'Could not read mcp.json or its .env file. Nothing was changed',
+        { event: configLogEvents.loadFailed.event, configFile: paths.config, error },
+        configLogEvents.loadFailed.message,
       );
     }
   }
@@ -121,7 +129,7 @@ export class Relay {
       }
       this.#pairing = pairing;
       this.#hub?.close();
-      const url = new URL(RELAY_CONNECTION_PATH, pairing.hubUrl);
+      const url = new URL(relayConstants.connectionPath, pairing.hubUrl);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       this.#hub = new HubConnection({
         ...pairing,
@@ -133,10 +141,7 @@ export class Relay {
       });
       this.#hub.start();
     } catch (error) {
-      this.#logger.error(
-        { event: 'pairing_failed', error },
-        'Could not read the pairing. Pair this Relay again with "npx @exposemcp/relay pair"',
-      );
+      this.#logger.error({ event: pairingLogEvents.readFailed.event, error }, pairingLogEvents.readFailed.message);
     }
   }
 }
@@ -150,7 +155,7 @@ async function readOptional(file: string): Promise<string | null> {
   try {
     return await readFile(file, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code === fileSystemErrorCodes.notFound) {
       return null;
     }
     throw error;

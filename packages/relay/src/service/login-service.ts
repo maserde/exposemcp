@@ -4,11 +4,10 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { serviceIdentifiers } from './service-constants.ts';
+import { serviceErrors } from './service-errors.ts';
 
 const exec = promisify(execFile);
-
-const MAC_LABEL = 'dev.exposemcp.relay';
-export const LINUX_UNIT = 'exposemcp-relay.service';
 
 export interface LoginServiceSettings {
   command: string[];
@@ -26,7 +25,7 @@ export function launchAgent({ command, env, errorFile }: LoginServiceSettings): 
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key>${string(MAC_LABEL)}
+  <key>Label</key>${string(serviceIdentifiers.macLabel)}
   <key>ProgramArguments</key><array>${command.map(string).join('')}</array>
   <key>EnvironmentVariables</key><dict>${Object.entries(env)
     .map(([name, value]) => `<key>${xml(name)}</key>${string(value)}`)
@@ -78,7 +77,7 @@ export async function stopLoginService(): Promise<void> {
     await sleep(500);
   }
   if ((await loginServiceState()) !== 'stopped') {
-    throw new Error('The Relay did not stop. Try again in a minute.', { cause: failure });
+    throw serviceErrors.relayDidNotStop(failure);
   }
   await rm(service.file, { force: true });
 }
@@ -112,38 +111,35 @@ export function readSystemdState(output: string): LoginServiceState {
 function loginService() {
   if (process.platform === 'darwin') {
     const domain = `gui/${userInfo().uid}`;
-    const file = join(homedir(), 'Library/LaunchAgents', `${MAC_LABEL}.plist`);
+    const file = join(homedir(), 'Library/LaunchAgents', `${serviceIdentifiers.macLabel}.plist`);
     const launchctl = (...args: string[]) => exec('/bin/launchctl', args);
     return {
       file,
       definition: launchAgent,
       start: () => launchctl('bootstrap', domain, file),
-      stop: () => launchctl('bootout', `${domain}/${MAC_LABEL}`),
-      state: () => launchctl('print', `${domain}/${MAC_LABEL}`),
+      stop: () => launchctl('bootout', `${domain}/${serviceIdentifiers.macLabel}`),
+      state: () => launchctl('print', `${domain}/${serviceIdentifiers.macLabel}`),
       readState: readLaunchdState,
     };
   }
   if (process.platform === 'linux') {
     const systemctl = (...args: string[]) => exec('systemctl', ['--user', ...args]);
     return {
-      file: join(homedir(), '.config/systemd/user', LINUX_UNIT),
+      file: join(homedir(), '.config/systemd/user', serviceIdentifiers.linuxUnit),
       definition: systemdUnit,
       start: async () => {
         await systemctl('daemon-reload');
-        await systemctl('enable', '--now', LINUX_UNIT);
+        await systemctl('enable', '--now', serviceIdentifiers.linuxUnit);
         // Without this, systemd starts user services only at login, and stops them at logout (BE-55).
         await exec('loginctl', ['enable-linger']).catch((cause: unknown) => {
           const { username } = userInfo();
-          throw new Error(
-            `The Relay runs, but only while you are logged in. To change this: sudo loginctl enable-linger ${username}`,
-            { cause },
-          );
+          throw serviceErrors.lingerEnableFailed(username, cause);
         });
       },
-      stop: () => systemctl('disable', '--now', LINUX_UNIT),
-      state: () => systemctl('show', '--property=ActiveState', '--value', LINUX_UNIT),
+      stop: () => systemctl('disable', '--now', serviceIdentifiers.linuxUnit),
+      state: () => systemctl('show', '--property=ActiveState', '--value', serviceIdentifiers.linuxUnit),
       readState: readSystemdState,
     };
   }
-  throw new Error('"start" supports macOS and Linux. Use "run" on this system.');
+  throw serviceErrors.unsupportedStartPlatform();
 }

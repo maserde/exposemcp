@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { configErrors } from './config-errors.ts';
 
 /** The Hub uses the same rule, because the name can become part of a hostname. */
 const mcpNameSchema = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
@@ -37,7 +38,7 @@ function resolveValue(value: string, env: Environment, name: string, variableVal
   return value.replace(VARIABLE_REFERENCE, (_match: string, variable: string): string => {
     const resolved = Object.hasOwn(env, variable) ? env[variable] : undefined;
     if (resolved === undefined) {
-      throw new Error(`Missing environment variable ${variable} for MCP ${name}.`);
+      throw configErrors.missingEnvironmentVariable(variable, name);
     }
     variableValues.add(resolved);
     return resolved;
@@ -52,32 +53,30 @@ function resolveMap(values: Record<string, string>, resolve: (value: string) => 
 /** Validate one entry, then expand its values. */
 function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   if (!mcpNameSchema.safeParse(name).success) {
-    throw new Error(
-      'MCP name must be 1 to 40 lowercase letters, digits or hyphens, and start and end with a letter or digit.',
-    );
+    throw configErrors.invalidMcpName();
   }
   const isUrl = typeof value === 'object' && value !== null && 'url' in value;
   const isCommand = typeof value === 'object' && value !== null && 'command' in value;
   if (isUrl === isCommand) {
-    throw new Error('An MCP entry must be an object with exactly one of url or command.');
+    throw configErrors.invalidMcpEntry();
   }
   const variableValues = new Set<string>();
   const resolve = (text: string): string => resolveValue(text, env, name, variableValues);
   if (isUrl) {
     const parsed = urlEntrySchema.safeParse(value);
     if (!parsed.success) {
-      throw new Error('A URL entry accepts only url (string), type (http or sse) and headers (string values).');
+      throw configErrors.invalidUrlEntry();
     }
     const url = resolve(parsed.data.url);
     if (!httpUrlSchema.safeParse(url).success) {
-      throw new Error('MCP URL must be a valid HTTP or HTTPS URL.');
+      throw configErrors.invalidMcpUrl();
     }
     const headers = parsed.data.headers && resolveMap(parsed.data.headers, resolve);
     if (headers) {
       try {
         new Headers(headers);
       } catch (cause) {
-        throw new Error('MCP headers contain an invalid name or value.', { cause });
+        throw configErrors.invalidMcpHeaders(cause);
       }
     }
     return {
@@ -90,7 +89,7 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   }
   const parsed = commandEntrySchema.safeParse(value);
   if (!parsed.success) {
-    throw new Error('A command entry accepts only command (string), args (strings) and env (string values).');
+    throw configErrors.invalidCommandEntry();
   }
   const { command, args, env: values } = parsed.data;
   return {
@@ -110,11 +109,11 @@ export function parseMcpConfig(text: string, env: Environment): McpConfig {
   } catch (error) {
     const position = error instanceof SyntaxError ? JSON_ERROR_POSITION.exec(error.message) : null;
     const location = position ? ` (line ${position[1]}, column ${position[2]})` : '';
-    throw new Error(`mcp.json is not valid JSON${location}.`);
+    throw configErrors.invalidConfigJson(location);
   }
   const config = configSchema.safeParse(value);
   if (!config.success) {
-    throw new Error('mcpServers must be an object.');
+    throw configErrors.invalidServerMap();
   }
   const result: McpConfig = { entries: [], errors: [] };
   for (const [name, entry] of Object.entries(config.data.mcpServers)) {

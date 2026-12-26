@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { HUB_IDENTITY } from './identity-constants.ts';
 import { type KeyPair, type PublicKey, publicKeySchema } from './key-pair.ts';
-import { HUB_IDENTITY, type ProofSubject, signProof, verifyProof } from './proof.ts';
+import { type ProofSubject, signProof, verifyProof } from './proof.ts';
 
 /** A planned change of the Hub key: the new key, signed with the old key (BE-27). */
 export const hubKeyChangeSchema = z.object({ publicKey: publicKeySchema, proof: z.string().max(2000) });

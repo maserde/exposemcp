@@ -9,13 +9,14 @@ import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts'
 import { DATA_DIR, relayPaths } from '../paths.ts';
 import { runRelay } from '../run-relay.ts';
 import {
-  LINUX_UNIT,
   type LoginServiceState,
   loginServiceState,
   startLoginService,
   stopLoginService,
 } from '../service/login-service.ts';
+import { serviceIdentifiers } from '../service/service-constants.ts';
 import { exportRelay, restoreRelay } from './backup.ts';
+import { cliErrors } from './cli-errors.ts';
 
 const paths = relayPaths(DATA_DIR);
 
@@ -54,13 +55,13 @@ async function acceptRisks(accepted: boolean): Promise<void> {
   }
   console.error(RISKS);
   if (!process.stdin.isTTY) {
-    throw new Error('Nothing was changed. Add --accept-risks if you accept this.');
+    throw cliErrors.riskFlagRequired();
   }
   const terminal = createInterface({ input: process.stdin, output: process.stderr });
   const answer = await terminal.question('Type "yes" if you accept this: ');
   terminal.close();
   if (answer.trim().toLowerCase() !== 'yes') {
-    throw new Error('Nothing was changed.');
+    throw cliErrors.risksNotAccepted();
   }
 }
 
@@ -89,7 +90,8 @@ function describeService(state: LoginServiceState): string {
   if (state !== 'restarting') {
     return `Service: ${state}.`;
   }
-  const errors = process.platform === 'linux' ? `journalctl --user -u ${LINUX_UNIT}` : paths.serviceErrors;
+  const errors =
+    process.platform === 'linux' ? `journalctl --user -u ${serviceIdentifiers.linuxUnit}` : paths.serviceErrors;
   return `Service: restarting, because the Relay stopped by itself. If this does not end, look for the reason here:
   ${errors}
   ${paths.logs}`;
@@ -109,7 +111,7 @@ async function run(): Promise<void> {
   });
   const [command, argument, file, ...extra] = values.help ? [] : positionals;
   if (values.replace && !(positionals[0] === 'backup' && positionals[1] === 'restore')) {
-    throw new Error("Unknown option '--replace'");
+    throw cliErrors.unexpectedReplaceOption();
   }
   const show = (data: object, text: string) => console.log(values.json ? JSON.stringify(data, null, 2) : text);
   if (command === 'backup' && argument === 'export' && extra.length === 0) {

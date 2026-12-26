@@ -1,5 +1,6 @@
 import pino, { type Logger, type LoggerOptions } from 'pino';
 import { appendLogLine } from './daily-file.ts';
+import { loggingDiagnosticMessages } from './logging-constants.ts';
 
 const sensitiveFields = ['token', 'authorization', 'privateKey', 'password', 'secret', 'apiKey'];
 const redact = sensitiveFields.flatMap((field) => [field, `*.${field}`]);
@@ -30,7 +31,7 @@ export function createLogger({ service, dir, level = 'info', now, toStdout = tru
         appendLogLine(dir, 'app', this.lastTime.slice(1, -1), line);
       } catch (error) {
         const code = error instanceof Error && 'code' in error ? error.code : 'unknown';
-        process.stderr.write(`Could not write app log file (${code}).\n`);
+        process.stderr.write(loggingDiagnosticMessages.appLogWriteFailed(code));
       }
     },
   };

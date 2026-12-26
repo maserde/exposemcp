@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import { closeOnStop, createLogger, startLogCleanup } from '@exposemcp/shared';
 import { DATA_DIR, relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
+import { relayLogEvents } from './relay-constants.ts';
 
 /** Runs the Relay until the process is stopped. */
 export async function runRelay(): Promise<void> {
@@ -21,5 +22,5 @@ export async function runRelay(): Promise<void> {
     await relay.close();
   });
   await relay.start();
-  logger.info({ event: 'relay_started' }, 'The Relay started');
+  logger.info({ event: relayLogEvents.started.event }, relayLogEvents.started.message);
 }

@@ -1,6 +1,7 @@
 import {
   authenticatedSchema,
   CallError,
+  callErrorCodes,
   challengeSchema,
   createNonce,
   followHubKeyChanges,
@@ -21,14 +22,14 @@ import {
   signProof,
   startHeartbeat,
   type ToolResult,
+  toolCallLogEvents,
   verifyProof,
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
-import { errorStackFrames, mcpErrorForLog } from '../mcp/mcp-errors.ts';
-
-const FIRST_RETRY_MS = 500;
-const MAX_RETRY_MS = 30_000;
+import { errorStackFrames, mcpErrorForLog } from '../mcp/mcp-error-diagnostics.ts';
+import { hubConnectionLimits, hubConnectionLogEvents } from './hub-connection-constants.ts';
+import { hubConnectionErrors } from './hub-connection-errors.ts';
 
 export interface ToolCall {
   requestId: string;
@@ -61,7 +62,7 @@ export class HubConnection {
   #socket: WebSocket | undefined;
   #ready = false;
   #hubPublicKey: PublicKey;
-  #retryMs = FIRST_RETRY_MS;
+  #retryMs: number = hubConnectionLimits.firstRetryMs;
 
   constructor(options: HubConnectionOptions) {
     this.#options = options;
@@ -80,7 +81,10 @@ export class HubConnection {
     this.#socket = socket;
     startHeartbeat(socket, this.#options.heartbeatIntervalMs);
     socket.on('error', (error) =>
-      this.#logger.warn({ event: 'hub_connection_error', error }, 'The Hub connection had an error'),
+      this.#logger.warn(
+        { event: hubConnectionLogEvents.connectionError.event, error },
+        hubConnectionLogEvents.connectionError.message,
+      ),
     );
     socket.once('close', (closeCode, reason) => {
       this.#ready = false;
@@ -88,10 +92,10 @@ export class HubConnection {
         return;
       }
       const delayMs = Math.round(this.#retryMs * (0.5 + Math.random() / 2));
-      this.#retryMs = Math.min(this.#retryMs * 2, MAX_RETRY_MS);
+      this.#retryMs = Math.min(this.#retryMs * 2, hubConnectionLimits.maxRetryMs);
       this.#logger.warn(
-        { event: 'hub_disconnected', closeCode, reason: reason.toString(), delayMs },
-        'The Hub connection closed. Trying again',
+        { event: hubConnectionLogEvents.disconnected.event, closeCode, reason: reason.toString(), delayMs },
+        hubConnectionLogEvents.disconnected.message,
       );
       const timer = setTimeout(() => this.start(), delayMs);
       this.#stop.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
@@ -103,7 +107,10 @@ export class HubConnection {
     this.#authenticate(socket).catch((error: unknown) => {
       // Without a connection, the real reason is already in `hub_connection_error`.
       if (reached) {
-        this.#logger.error({ event: 'hub_authentication_failed', error }, 'Could not connect to the Hub safely');
+        this.#logger.error(
+          { event: hubConnectionLogEvents.authenticationFailed.event, error },
+          hubConnectionLogEvents.authenticationFailed.message,
+        );
       }
       socket.terminate();
     });
@@ -129,9 +136,7 @@ export class HubConnection {
       HANDSHAKE_TIMEOUT_MS * 2,
     );
     if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
-      throw new Error(
-        `The Hub uses protocol version ${protocolVersion}. This Relay needs version ${RELAY_PROTOCOL_VERSION}.`,
-      );
+      throw hubConnectionErrors.unsupportedProtocolVersion(protocolVersion);
     }
     const relayNonce = createNonce();
     const proof = await signProof(keyPair, {
@@ -161,13 +166,13 @@ export class HubConnection {
     if (hubPublicKey.x !== this.#hubPublicKey.x) {
       await onHubKeyChange(hubPublicKey);
       this.#hubPublicKey = hubPublicKey;
-      this.#logger.info({ event: 'hub_key_changed' }, 'The Hub has a new key, signed with the old one');
+      this.#logger.info({ event: hubConnectionLogEvents.keyChanged.event }, hubConnectionLogEvents.keyChanged.message);
     }
     this.#listen(socket);
     this.#ready = true;
-    this.#retryMs = FIRST_RETRY_MS;
+    this.#retryMs = hubConnectionLimits.firstRetryMs;
     this.sendMcps();
-    this.#logger.info({ event: 'hub_connected' }, 'Connected to the Hub');
+    this.#logger.info({ event: hubConnectionLogEvents.connected.event }, hubConnectionLogEvents.connected.message);
   }
 
   #listen(socket: WebSocket): void {
@@ -182,7 +187,10 @@ export class HubConnection {
       try {
         message = parseMessage(hubMessageSchema, data);
       } catch (error) {
-        this.#logger.error({ event: 'hub_message_invalid', error }, 'The Hub sent a message that is not valid');
+        this.#logger.error(
+          { event: hubConnectionLogEvents.invalidMessage.event, error },
+          hubConnectionLogEvents.invalidMessage.message,
+        );
         return socket.terminate();
       }
       if (message.type === 'cancel') {
@@ -199,7 +207,7 @@ export class HubConnection {
   async #run(socket: WebSocket, id: string, call: Omit<ToolCall, 'onProgress'>): Promise<void> {
     const started = performance.now();
     const log = { requestId: call.requestId, mcp: call.mcp, tool: call.tool };
-    this.#logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
+    this.#logger.info({ event: toolCallLogEvents.started.event, ...log }, toolCallLogEvents.started.message);
     try {
       const result = await this.#options.callTool({
         ...call,
@@ -207,25 +215,28 @@ export class HubConnection {
       });
       this.#send(socket, { type: 'result', id, result });
       this.#logger.info(
-        { event: 'tool_call_finished', ...log, failed: result.isError ?? false, durationMs: duration(started) },
-        'Finished a tool call',
+        {
+          event: toolCallLogEvents.finished.event,
+          ...log,
+          failed: result.isError ?? false,
+          durationMs: duration(started),
+        },
+        toolCallLogEvents.finished.message,
       );
     } catch (error) {
       const isCallError = error instanceof CallError;
-      const { code, message } = isCallError
-        ? error
-        : new CallError('internal_error', 'The Relay could not run the call.');
+      const { code, message } = isCallError ? error : hubConnectionErrors.unexpectedCallFailure();
       const diagnostic = mcpErrorForLog(isCallError ? error.cause : error);
       const stack = isCallError ? undefined : errorStackFrames(error);
-      this.#logger[code === 'cancelled' ? 'info' : 'error'](
+      this.#logger[code === callErrorCodes.cancelled ? 'info' : 'error'](
         {
-          event: 'tool_call_failed',
+          event: toolCallLogEvents.failed.event,
           ...log,
           code,
           error: { message, diagnostic, stack },
           durationMs: duration(started),
         },
-        'A tool call failed',
+        toolCallLogEvents.failed.message,
       );
       this.#send(socket, { type: 'error', id, error: { code, message } });
     }

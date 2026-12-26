@@ -1,6 +1,8 @@
 import { chmod, lstat, mkdir, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { backupErrors } from './backup-errors.ts';
 import { backupTimestamp } from './backup-format.ts';
+import { fileSystemErrorCodes } from './file-system-constants.ts';
 
 /** Checks for an entry without following dangling symlinks. */
 export async function fileExists(path: string): Promise<boolean> {
@@ -8,7 +10,7 @@ export async function fileExists(path: string): Promise<boolean> {
     await lstat(path);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code === fileSystemErrorCodes.notFound) {
       return false;
     }
     throw error;
@@ -20,7 +22,7 @@ export async function makeBackupDirectory(path: string): Promise<void> {
   await mkdir(path, { recursive: true, mode: 0o700 });
   const stat = await lstat(path);
   if (!stat.isDirectory()) {
-    throw new Error('The backup directory is not a directory.');
+    throw backupErrors.backupPathNotDirectory();
   }
   await chmod(path, 0o700);
 }
@@ -34,12 +36,12 @@ export async function checkRestoreTargets(destinations: readonly string[], repla
     }
     const stat = await lstat(path);
     if (!stat.isFile() && !stat.isSymbolicLink()) {
-      throw new Error(`Cannot replace ${basename(path)} because it is not a file.`);
+      throw backupErrors.restoreTargetNotFile(basename(path));
     }
     existing.push(path);
   }
   if (existing.length > 0 && !replace) {
-    throw new Error('Data already exists. Add --replace to save the old files and restore this backup.');
+    throw backupErrors.replaceRequired();
   }
   return existing;
 }
@@ -82,10 +84,7 @@ export async function restoreFiles(
       }
     }
     if (failures.length) {
-      throw new AggregateError(
-        [error, ...failures],
-        `Restore rollback failed. Check the old files in ${saved ?? backupDir}.`,
-      );
+      throw backupErrors.rollbackFailed([error, ...failures], saved ?? backupDir);
     }
     if (saved) {
       await rm(saved, { recursive: true, force: true });

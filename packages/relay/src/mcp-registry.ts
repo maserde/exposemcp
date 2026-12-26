@@ -1,10 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
-import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
+import type { McpSummary, ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { McpEntry } from './config/parse-mcp-config.ts';
 import type { ToolCall } from './hub-connection/hub-connection.ts';
 import { McpConnection } from './mcp/mcp-connection.ts';
-import { errorStackFrames, mcpErrorForLog } from './mcp/mcp-errors.ts';
+import { mcpLogEvents } from './mcp/mcp-constants.ts';
+import { errorStackFrames, mcpErrorForLog } from './mcp/mcp-error-diagnostics.ts';
+import { mcpErrors } from './mcp/mcp-errors.ts';
 
 interface RegisteredMcp {
   entry: McpEntry;
@@ -51,7 +53,7 @@ export class McpRegistry {
   async callTool({ mcp, tool, arguments: args, signal, onProgress }: ToolCall): Promise<ToolResult> {
     const registered = this.#mcps.get(mcp);
     if (!registered) {
-      throw new CallError('mcp_not_found', `This Relay has no MCP named "${mcp}".`);
+      throw mcpErrors.mcpNotFound(mcp);
     }
     return registered.connection.callTool(tool, args, { signal, onProgress });
   }
@@ -84,8 +86,12 @@ export class McpRegistry {
       .close()
       .catch((error: unknown): void => {
         this.#logger.warn(
-          { event: 'mcp_stop_failed', mcp, error: { ...mcpErrorForLog(error), stack: errorStackFrames(error) } },
-          'Could not stop an MCP cleanly',
+          {
+            event: mcpLogEvents.stopFailed.event,
+            mcp,
+            error: { ...mcpErrorForLog(error), stack: errorStackFrames(error) },
+          },
+          mcpLogEvents.stopFailed.message,
         );
       })
       .finally((): void => {

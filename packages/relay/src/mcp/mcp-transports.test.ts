@@ -19,7 +19,7 @@ import {
 import pino from 'pino';
 import { parseMcpConfig } from '../config/parse-mcp-config.ts';
 import { McpConnection } from './mcp-connection.ts';
-import { mcpErrorForLog } from './mcp-errors.ts';
+import { mcpErrorForLog } from './mcp-error-diagnostics.ts';
 
 const logger = pino({ level: 'silent' });
 

@@ -5,6 +5,7 @@ import { parseEnv } from 'node:util';
 import {
   backupTimestamp,
   checkRestoreTargets,
+  fileSystemErrorCodes,
   makeBackupDirectory,
   readBackup,
   readBackupPassword,
@@ -14,6 +15,7 @@ import {
 import { type McpConfig, parseMcpConfig } from '../config/parse-mcp-config.ts';
 import { validatePairingBackup } from '../pairing/pairing.ts';
 import type { RelayPaths } from '../paths.ts';
+import { cliErrors } from './cli-errors.ts';
 
 /** Maps only the three backed-up files, in installation order. */
 function backupPaths(paths: RelayPaths) {
@@ -25,7 +27,7 @@ async function readOptionalFile(path: string): Promise<string | undefined> {
   try {
     return (await readFile(path)).toString('base64');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code === fileSystemErrorCodes.notFound) {
       return undefined;
     }
     throw error;
@@ -44,7 +46,7 @@ export async function exportRelay(
     'relay.json': await readOptionalFile(paths.pairing),
   };
   if (Object.values(files).every((value) => value === undefined)) {
-    throw new Error('There is no Relay data to export.');
+    throw cliErrors.noRelayDataToExport();
   }
   const file = resolve(output ?? `exposemcp-relay-${backupTimestamp()}.age`);
   await writeBackup(file, 'relay', files, await getPassword());
@@ -57,10 +59,10 @@ function decodeText(bytes: Buffer, name: string): string {
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    throw new Error(`The export has an invalid ${name} file.`);
+    throw cliErrors.invalidExportFile(name);
   }
   if (text.includes('\0')) {
-    throw new Error(`The export has an invalid ${name} file.`);
+    throw cliErrors.invalidExportFile(name);
   }
   return text;
 }
@@ -73,7 +75,7 @@ function configWarnings(config: Buffer | undefined, env: Buffer | undefined): Mc
     try {
       secrets = parseEnv(text);
     } catch {
-      throw new Error('The export contains an invalid .env file.');
+      throw cliErrors.invalidExportEnv();
     }
   }
   if (!config) {

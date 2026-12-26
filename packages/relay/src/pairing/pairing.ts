@@ -9,6 +9,7 @@ import {
   signProof,
 } from '@exposemcp/shared';
 import { z } from 'zod';
+import { pairingErrors } from './pairing-errors.ts';
 
 const pairingSchema = z.object({
   hubUrl: z.string(),
@@ -30,7 +31,7 @@ export function readPairing(file: string): Promise<Pairing | null> {
 export function validatePairingBackup(text: string): void {
   const parsed = pairingSchema.safeParse(parseJson(text));
   if (!parsed.success) {
-    throw new Error('The export has an invalid relay.json file.');
+    throw pairingErrors.invalidExportPairing();
   }
   parseHubUrl(parsed.data.hubUrl);
 }
@@ -51,7 +52,7 @@ export async function pairWithHub(file: string, hubUrl: string, token: string): 
 export async function rotateRelayKey(file: string): Promise<void> {
   const pairing = await readPairing(file);
   if (!pairing) {
-    throw new Error('This Relay is not paired.');
+    throw pairingErrors.relayNotPaired();
   }
   const { relayId, hubUrl, keyPair } = pairing;
   const nextKeyPair = pairing.nextKeyPair ?? (await createKeyPair());
@@ -80,7 +81,7 @@ function parseHubUrl(text: string): URL {
   const url = URL.parse(text);
   const local = url?.hostname === 'localhost' || url?.hostname === '127.0.0.1';
   if (!url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
-    throw new Error('The address of the Hub must start with https://');
+    throw pairingErrors.invalidHubUrl();
   }
   return url;
 }
@@ -96,18 +97,18 @@ async function send(hub: URL, method: string, path: string, body: object): Promi
       signal: AbortSignal.timeout(30_000),
     });
   } catch (cause) {
-    throw new Error(`Could not reach the Hub at ${hub.origin}.`, { cause });
+    throw pairingErrors.hubUnreachable(hub.origin, cause);
   }
   const text = await response.text();
   if (response.ok) {
     return text ? JSON.parse(text) : undefined;
   }
   const problem = z.object({ detail: z.string(), code: z.string(), requestId: z.string() }).safeParse(parseJson(text));
-  throw new Error(
-    problem.success
-      ? `${problem.data.detail} (${problem.data.code}, requestId ${problem.data.requestId})`
-      : `The Hub at ${hub.origin} answered with status ${response.status}.`,
-  );
+  if (problem.success) {
+    const { detail, code, requestId } = problem.data;
+    throw pairingErrors.hubReportedProblem(detail, code, requestId);
+  }
+  throw pairingErrors.hubRejectedRequest(hub.origin, response.status);
 }
 
 function parseJson(text: string): unknown {

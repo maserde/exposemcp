@@ -1,14 +1,14 @@
 import type { RawData, WebSocket } from 'ws';
 import type { z } from 'zod';
-import { CallError } from '../call-error.ts';
-import { HEARTBEAT_INTERVAL_MS, MAX_MESSAGE_BYTES } from '../protocol.ts';
+import { HEARTBEAT_INTERVAL_MS, MAX_MESSAGE_BYTES } from './connection-constants.ts';
+import { connectionErrors } from './connection-errors.ts';
 
 /** Sends a message, or throws if it is too large. Both sides use the same limit. */
 export function sendMessage(socket: WebSocket, message: object): void {
   const text = JSON.stringify(message);
   const bytes = Buffer.byteLength(text);
   if (bytes > MAX_MESSAGE_BYTES) {
-    throw new CallError('message_too_large', `The message has ${bytes} bytes. The limit is ${MAX_MESSAGE_BYTES}.`);
+    throw connectionErrors.messageTooLarge(bytes);
   }
   socket.send(text);
 }
@@ -20,7 +20,7 @@ export function parseMessage<T>(schema: z.ZodType<T>, data: RawData): T {
 /** Waits for one message. It fails if the connection closes or the time is over. */
 export function receiveMessage<T>(socket: WebSocket, schema: z.ZodType<T>, timeoutMs: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(() => reject(new Error(`No message within ${timeoutMs} ms`))), timeoutMs);
+    const timer = setTimeout(() => finish(() => reject(connectionErrors.messageTimedOut(timeoutMs))), timeoutMs);
     const finish = (settle: () => void) => {
       clearTimeout(timer);
       socket.off('message', onMessage).off('close', onClose);
@@ -31,11 +31,11 @@ export function receiveMessage<T>(socket: WebSocket, schema: z.ZodType<T>, timeo
         try {
           resolve(parseMessage(schema, data));
         } catch (cause) {
-          reject(new Error('Received a message that is not valid', { cause }));
+          reject(connectionErrors.invalidMessage(cause));
         }
       });
     const onClose = (code: number, reason: Buffer) =>
-      finish(() => reject(new Error(`The connection closed with code ${code} ${reason.toString()}`.trim())));
+      finish(() => reject(connectionErrors.closedBeforeMessage(code, reason.toString())));
     socket.on('message', onMessage).on('close', onClose);
   });
 }

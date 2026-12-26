@@ -2,9 +2,21 @@ export * from './backup-format.ts';
 export * from './call-error.ts';
 export * from './cli/read-secret.ts';
 export * from './close-on-stop.ts';
+export {
+  CLOSE_CODES,
+  callErrorCodes,
+  HANDSHAKE_TIMEOUT_MS,
+  HEARTBEAT_INTERVAL_MS,
+  MAX_MESSAGE_BYTES,
+  MAX_OPEN_CALLS,
+  RELAY_PROTOCOL_VERSION,
+  toolCallLogEvents,
+} from './connection/connection-constants.ts';
 export * from './connection/handshake.ts';
 export * from './connection/socket.ts';
+export { fileSystemErrorCodes } from './file-system-constants.ts';
 export * from './identity/hub-key-change.ts';
+export { HUB_IDENTITY } from './identity/identity-constants.ts';
 export * from './identity/key-pair.ts';
 export * from './identity/proof.ts';
 export { appendLogLine } from './logging/daily-file.ts';

@@ -23,8 +23,3 @@ export const authenticatedSchema = z.object({
   /** Every planned change of the Hub key, oldest first, so a Relay that was offline can follow them (BE-27). */
   keyChanges: z.array(hubKeyChangeSchema).max(100),
 });
-
-export const HANDSHAKE_TIMEOUT_MS = 10_000;
-
-/** WebSocket close codes from 4000 are free for applications. */
-export const CLOSE_CODES = { replaced: 4000, refused: 4001, unpaired: 4003, protocolError: 4400 } as const;

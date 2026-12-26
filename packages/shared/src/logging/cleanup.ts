@@ -1,6 +1,7 @@
 import { readdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isMissingFile, type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
+import { loggingErrors } from './logging-errors.ts';
 
 export type LogRetention = Readonly<Record<LogType, number>>;
 
@@ -12,11 +13,11 @@ export async function deleteOldLogs(dir: string, retention: LogRetention, now: D
     (dates, type) => {
       const days = retention[type];
       if (!Number.isSafeInteger(days) || days < 0) {
-        throw new Error(`Invalid retention days for ${type}.`);
+        throw loggingErrors.invalidRetentionDays(type);
       }
       const cutoff = new Date(today).setUTCDate(today.getUTCDate() - days);
       if (!Number.isFinite(cutoff)) {
-        throw new Error(`Invalid retention cutoff for ${type}.`);
+        throw loggingErrors.invalidRetentionCutoff(type);
       }
       dates[type] = cutoff;
       return dates;

@@ -1,7 +1,6 @@
 import type { Logger } from 'pino';
 import { deleteOldLogs, type LogRetention } from './cleanup.ts';
-
-const INTERVAL_MS = 60 * 60_000;
+import { loggingLimits, loggingLogEvents } from './logging-constants.ts';
 
 export interface LogCleanupOptions {
   dir: string;
@@ -16,13 +15,13 @@ export function startLogCleanup({ dir, retention, logger }: LogCleanupOptions): 
     try {
       const files = await deleteOldLogs(dir, await retention(), new Date());
       if (files.length > 0) {
-        logger.info({ event: 'old_logs_deleted', files }, 'Deleted old log files');
+        logger.info({ event: loggingLogEvents.oldLogsDeleted.event, files }, loggingLogEvents.oldLogsDeleted.message);
       }
     } catch (error) {
-      logger.error({ event: 'log_cleanup_failed', error }, 'Could not delete old log files');
+      logger.error({ event: loggingLogEvents.cleanupFailed.event, error }, loggingLogEvents.cleanupFailed.message);
     }
   };
   void run();
-  const timer = setInterval(() => void run(), INTERVAL_MS);
+  const timer = setInterval(() => void run(), loggingLimits.cleanupIntervalMs);
   return () => clearInterval(timer);
 }
