@@ -55,6 +55,8 @@ Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messag
 
 ### R3: simpler and faster
 
+**Finished on 2026-12-26** in `90b5441`, `e1f144c` and `96e8d33`. The errors of a tool call already had one place after R1b. A Hub and a Relay of version 0.2.0 work with the new code, in both directions. The PostgreSQL tests in GitHub run for the first time after the next push.
+
 - The check of an API key reads only what it needs: 3 instead of 6 to 8 database reads.
 - The check of public addresses finds one resource directly, instead of reading the full list each time.
 - `hub users show` and a key change of the Hub stop searching the same lists again and again.
