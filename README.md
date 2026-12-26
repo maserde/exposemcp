@@ -19,7 +19,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
 1. **Start the Hub.** In an empty folder on the Hub host, download only `compose.yml` from the release. No clone is needed. Run later Compose commands from this folder.
 
    ```sh
-   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.2.0/compose.yml
+   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.3.0/compose.yml
    docker compose up -d --no-build
    ```
 
@@ -80,12 +80,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose exec hub hub clients auto-approve off
    ```
 
-   To share an MCP with another person, add their email. Their apps then get access to this MCP without waiting. Removing the person blocks all their apps.
-
-   ```sh
-   docker compose exec hub hub users allow person@example.com --mcp time
-   docker compose exec hub hub users remove person@example.com
-   ```
+   To share an MCP with another person, see [Share MCPs with other people](#share-mcps-with-other-people).
 
    Ask the app to use the `time` MCP to report the current time in UTC.
 
@@ -98,6 +93,33 @@ alias hub='docker compose -f /path/to/compose.yml exec hub hub'
 ```
 
 Now `hub clients list` works from every folder. The alias needs a running Hub, so use the full `docker compose run` commands to restore a backup.
+
+## Share MCPs with other people
+
+Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
+
+```sh
+docker compose exec hub hub users allow person@example.com --mcp time
+docker compose exec hub hub users show person@example.com
+docker compose exec hub hub users remove person@example.com
+```
+
+Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` for each one.
+
+If several people or API keys need the same access, use an access group. A person has the access of all their groups, plus their direct access.
+
+```sh
+docker compose exec hub hub access-groups create family
+docker compose exec hub hub access-groups allow family --mcp time
+docker compose exec hub hub access-groups assign family --user person@example.com
+docker compose exec hub hub access-groups show family
+```
+
+To see who called which tool and if it worked, use `hub activity list`. It can filter by user, client, key, MCP, result and time. The Hub keeps this list for 30 days. To change this, set `ACTIVITY_DAYS` in a `.env` file next to `compose.yml`.
+
+```sh
+docker compose exec hub hub activity list --user person@example.com --since 2026-12-01
+```
 
 ## Back up and restore
 

@@ -57,7 +57,7 @@ export class McpSession {
     const { http, transport } = createTransport(entry, this.endController.signal, (line) => options.onLog?.(line));
     this.http = http;
     this.client = new Client(
-      { name: 'relay', version: '0.2.0' },
+      { name: 'relay', version: '0.3.0' },
       {
         versionNegotiation: { mode: 'auto', ...(!http && { probe: { timeoutMs: mcpLimits.stdioProbeTimeoutMs } }) },
         inputRequired: { autoFulfill: false },

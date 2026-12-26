@@ -99,6 +99,8 @@ All of them also support `--json`, as the released commands do.
 
 ## Phase 9: login of users
 
+> **Order changed by the owner (2026-12-26):** Version 0.3.0 is released before this phase, with phases 7 and 8 and the fixes of the [code audit](2026-12-26-1906-code-audit-and-refactoring-plan.md). The login of users comes with the next version.
+
 **Result:** an invited person logs in with AuthKit, and the API gives them only their own data. Until the pages exist, they see no page after the login. This phase is therefore after the data, which is useful in the CLI at once.
 
 | # | Task | Main files in `packages/hub/src` |
@@ -123,6 +125,8 @@ All of them also support `--json`, as the released commands do.
 **Test with the owner:** a real second account accepts an invitation, logs in, connects an app and disconnects it. The owner login still works on the AuthKit page, also the "log in again" check before a secret is changed.
 
 ## Phase 10: release 0.3.0
+
+> **Changed by the owner (2026-12-26):** This phase comes before phase 9. The login of users and its settings in WorkOS are not part of 0.3.0. The `start`, `status` and `stop` of the Relay were tested on macOS and Linux (INF-08), and the update from 0.2.0 and the way back in temporary containers.
 
 | # | Task |
 |---|---|
