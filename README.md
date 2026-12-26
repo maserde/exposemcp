@@ -23,7 +23,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose up -d --no-build
    ```
 
-2. **Set up login and the tunnel.** Replace the example URLs, email, and client ID. Enter the WorkOS API key when asked. Follow the printed checklist to enable Google, Client ID Metadata Documents, and Dynamic Client Registration in WorkOS, then create the scoped Cloudflare API token. Enter that token in the second command. The Hub creates the tunnel and DNS records.
+2. **Set up login and the tunnel.** Replace the example URLs, email, and client ID. Enter the WorkOS API key when asked. Follow the printed checklist to enable Google, Client ID Metadata Documents, and Dynamic Client Registration in WorkOS, and to set its two redirect addresses. Then create the scoped Cloudflare API token. Enter that token in the second command. The Hub creates the tunnel and DNS records.
 
    ```sh
    docker compose exec hub hub setup --url https://hub.example.com \
@@ -98,7 +98,7 @@ Now `hub clients list` works from every folder. The alias needs a running Hub, s
 
 Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
 
-**Adding a person sends them an invitation email from WorkOS.** If it cannot be sent, the person stays on the list and you see the reason. `users invite` sends it again. The person must log in with exactly this email.
+**Adding a person sends them an invitation email from WorkOS.** Check first that the two redirect addresses from the setup checklist are set, so that the link leads to your Hub. If it cannot be sent, the person stays on the list and you see the reason. `users invite` sends it again. The person must log in with exactly this email.
 
 ```sh
 docker compose exec hub hub users allow person@example.com --mcp time
