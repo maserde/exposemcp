@@ -77,7 +77,7 @@ Added on 2026-12-26 at the owner's request. It comes before R4, because its rule
 2. **Rules:** the owner confirms the conventions. They are recorded as an engineering decision and checked by the compiler or Biome where possible.
 3. **Changes:** fix the findings. Types and names that R4 changes anyway are fixed there, so no line changes twice.
 
-**Steps 1 and 2 finished on 2026-12-26.** The rules are ENG-16. The audit found no logged object of a class. It led to these changes:
+**Finished on 2026-12-26** in `f2cf03f`, `9c6815c` and `d2b92f6`. The rules are ENG-16. The audit found no logged object of a class. It led to these changes:
 - An API key without a valid expiry date is refused.
 - A repair of a public address does not fail if its saved row disappears during the check.
 - A login token is refused if its user or client is not a text.
