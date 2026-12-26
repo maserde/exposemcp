@@ -7,7 +7,7 @@ import {
   readGroupIds,
   requireAccessChoice,
 } from './access-options.ts';
-import { type Command, type CommandInput, findOne, required, table } from './command.ts';
+import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
 import { CLIENTS, type Credential } from './credential-commands.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
@@ -55,7 +55,7 @@ async function replacedWarning(input: CommandInput, lost: NonNullable<User['repl
       const client = clients.find(({ id }) => id === clientId)?.name ?? 'removed client';
       const mcp = mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP';
       const names = toolIds.map((toolId) => tools.find(({ id }) => id === toolId)?.name ?? 'removed tool');
-      return `Warning: client "${client}" lost tools on MCP "${mcp}": ${names.join(', ')}.`;
+      return `Warning: client "${terminalText(client)}" lost tools on MCP "${terminalText(mcp)}": ${names.map(terminalText).join(', ')}.`;
     })
     .join('\n')}`;
 }
@@ -143,7 +143,7 @@ export const userCommands: Record<string, Command> = {
         data: { user, accessGroups, clients, tools },
         text: [
           `User: ${user.email}`,
-          `Name: ${user.name ?? 'not available'}`,
+          `Name: ${terminalText(user.name ?? 'not available')}`,
           `Access groups: ${groupLabels(groups, user.accessGroupIds) || 'none'}`,
           `Clients:\n${table(
             clients.map(({ name, status, id }) => [name, status, id]),

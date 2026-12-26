@@ -3,8 +3,9 @@ import { parseArgs } from 'node:util';
 import { findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
 import { DATA_DIR, hubPaths } from '../paths.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
+import { activityCommands } from './activity-commands.ts';
 import { backupCommands } from './backup-commands.ts';
-import { type Command, OPTIONS, required } from './command.ts';
+import { type Command, OPTIONS, required, terminalText } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
 import { mcpCommands } from './mcp-commands.ts';
 import { OwnerApi } from './owner-api.ts';
@@ -20,6 +21,7 @@ const commands: Record<string, Command> = {
   ...credentialCommands,
   ...userCommands,
   ...accessGroupCommands,
+  ...activityCommands,
   logs: {
     usage: '--request <id>',
     help: 'Show all log lines of one request in the Hub. For the other side, run "npx @exposemcp/relay logs" on the machine of the Relay',
@@ -49,9 +51,16 @@ async function run(): Promise<void> {
   if (
     (values.user !== undefined || values.key !== undefined) &&
     action !== 'access-groups assign' &&
-    action !== 'access-groups unassign'
+    action !== 'access-groups unassign' &&
+    action !== 'activity list'
   ) {
-    throw new Error('Use --user or --key only with access-groups assign or unassign.');
+    throw new Error('Use --user or --key only with access-groups assign or unassign, or with activity list.');
+  }
+  if (
+    action !== 'activity list' &&
+    (['client', 'result', 'since', 'until', 'limit'] as const).some((name) => values[name] !== undefined)
+  ) {
+    throw new Error('Use --client, --result, --since, --until or --limit only with activity list.');
   }
   // Files that a command creates contain keys and logs, so only the owner may read them.
   process.umask(0o077);
@@ -83,7 +92,9 @@ function formatLogEntry({ time, level, service, event, message, requestId: _requ
     ...Object.entries(details).map(
       ([name, value]) => `${name}=${typeof value === 'object' ? JSON.stringify(value) : value}`,
     ),
-  ].join('  ');
+  ]
+    .map((part) => terminalText(String(part ?? '')))
+    .join('  ');
 }
 
 run().catch((error: unknown) => {

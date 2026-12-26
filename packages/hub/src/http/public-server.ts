@@ -39,6 +39,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
     relays,
     authorize: (request) => authorizer.authorize(request),
     audit,
+    activity: options.activity,
     logger,
   });
   registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, workos);

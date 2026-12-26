@@ -37,6 +37,8 @@ All of them also support `--json`, as the released commands do.
 | 8 | `hub clients list`, `hub keys list` | Released commands, now with "last used" |
 | 9 | `hub users invite <email>` | Sends the invitation again |
 
+> **Superseded by BE-69 (2026-12-26):** There is no `hub mcps describe`. The CLI is for administration and inspection. See [the decision](../requirements/2026-12-26-1829-backend-cli-scope.md).
+
 `hub users allow --mcp` still replaces the whole direct access of the user, as released. It does not change their groups, and `--access-group` does not change the direct access. `--tool` works with one `--mcp`. A user who needs different tools of several MCPs gets an access group.
 
 ## Phase 7: access groups
@@ -81,6 +83,8 @@ All of them also support `--json`, as the released commands do.
 | 8.4 | Hourly cleanup in groups of 1,000: older than 30 days, and more than 500,000 rows | `activity/` |
 | 8.5 | `GET /api/v1/activity` with filters for user, client or key, MCP, result and time. The page is cut in the database, not in memory | `activity/activity-routes.ts` (new) |
 | 8.6 | CLI: all commands of phase 8 above | `cli/activity-commands.ts` (new), `cli/mcp-commands.ts`, `cli/credential-commands.ts` |
+
+> **Superseded by BE-69 (2026-12-26):** Task 8.2 moves to the pages of the dashboard.
 
 **Reliability of the activity:**
 - A row that cannot be saved never stops or slows a tool call with an error. The Hub logs the cause.

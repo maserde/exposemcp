@@ -1,0 +1,118 @@
+import { z } from 'zod';
+import { type ActivityItem, activityResult } from '../activity/activity-schema.ts';
+import { type Command, type CommandInput, findOne, table } from './command.ts';
+import { CLIENTS, type Credential, KEYS } from './credential-commands.ts';
+import { listMcps } from './mcp-commands.ts';
+
+const units = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
+const utcDate = z.iso.date();
+const isoTime = z.iso.datetime({ offset: true });
+
+/** Both relative filters use the same clock; a date alone is midnight UTC. */
+function timeFilter(value: string | undefined, now: number, option: string): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const duration = /^(\d+)([mhd])$/.exec(value);
+  const time = duration
+    ? now - Number(duration[1]) * units[duration[2] as keyof typeof units]
+    : utcDate.safeParse(value).success || isoTime.safeParse(value).success
+      ? Date.parse(value)
+      : NaN;
+  if (!Number.isFinite(time) || time < -8.64e15 || time > 8.64e15 || new Date(time).getUTCFullYear() < 0) {
+    throw new Error(`Use a period like 30m, a UTC date, or an ISO time with --${option}.`);
+  }
+  return new Date(time).toISOString();
+}
+
+async function activityFilters(input: CommandInput): Promise<{ limit: number; query: URLSearchParams }> {
+  const { client, key, mcp, result, since, until, user } = input.options;
+  if (client !== undefined && key !== undefined) {
+    throw new Error('Use either --client or --key, not both.');
+  }
+  if (mcp && mcp.length > 1) {
+    throw new Error('Use at most one --mcp for activity.');
+  }
+  const rawLimit = input.options.limit ?? '50';
+  const limit = Number(rawLimit);
+  if (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 1000) {
+    throw new Error('--limit must be a whole number from 1 to 1000.');
+  }
+  if (result !== undefined && !activityResult.safeParse(result).success) {
+    throw new Error('--result must be success, failed, denied, or cancelled.');
+  }
+  const now = Date.now();
+  const from = timeFilter(since, now, 'since');
+  const to = timeFilter(until, now, 'until');
+  const query = new URLSearchParams();
+  const target = client ?? key;
+  if (target !== undefined) {
+    query.set(
+      'credentialId',
+      target.startsWith('crd_')
+        ? target
+        : findOne(
+            await input.api.list<Credential>(client === undefined ? KEYS : CLIENTS),
+            client === undefined ? 'API key' : 'client',
+            target,
+          ).id,
+    );
+  }
+  const mcpName = mcp?.[0];
+  if (mcpName !== undefined) {
+    query.set('mcpId', mcpName.startsWith('mcp_') ? mcpName : findOne(await listMcps(input), 'MCP', mcpName).id);
+  }
+  if (user !== undefined) {
+    query.set('userEmail', user);
+  }
+  if (result !== undefined) {
+    query.set('result', result);
+  }
+  if (from !== undefined) {
+    query.set('from', from);
+  }
+  if (to !== undefined) {
+    query.set('to', to);
+  }
+  return { limit, query };
+}
+
+export const activityCommands: Record<string, Command> = {
+  'activity list': {
+    usage:
+      '[--user <email>] [--client <client>] [--key <key>] [--mcp <mcp>] [--result <result>] [--since <time>] [--until <time>] [--limit <number>]',
+    help: 'Show tool calls. Dates use UTC. --until is exclusive. Use a period like 30m or a date or ISO time',
+    run: async (input) => {
+      const { limit, query } = await activityFilters(input);
+      const data: ActivityItem[] = [];
+      do {
+        query.set('limit', String(Math.min(100, limit - data.length)));
+        const page = await input.api.call<{ items: ActivityItem[]; nextCursor: string | null }>(
+          'GET',
+          `/api/v1/activity?${query}`,
+        );
+        data.push(...page.items);
+        if (!page.nextCursor) {
+          break;
+        }
+        query.set('cursor', page.nextCursor);
+      } while (data.length < limit);
+      return {
+        data,
+        text: table(
+          data.map(({ time, userEmail, credentialName, mcp, tool, result, code, durationMs, requestId }) => [
+            time,
+            userEmail,
+            credentialName,
+            mcp,
+            tool,
+            code === null ? result : `${result} (${code})`,
+            `${durationMs} ms`,
+            requestId,
+          ]),
+          'There is no activity.',
+        ),
+      };
+    },
+  },
+};

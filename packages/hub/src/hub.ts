@@ -11,6 +11,7 @@ import { McpRepository } from './access/mcp-repository.ts';
 import { McpService } from './access/mcp-service.ts';
 import { UserRepository } from './access/user-repository.ts';
 import { UserService } from './access/user-service.ts';
+import { openActivity } from './activity/activity-store.ts';
 import { AuditLog } from './audit/audit-log.ts';
 import { backUpDaily, migrateHubDatabase, scheduleDailyBackups } from './db/backup-database.ts';
 import { PairingTokenRepository } from './db/pairing-token-repository.ts';
@@ -39,6 +40,7 @@ export interface AuditRetention {
   auditInputsDays: number;
 }
 export const DEFAULT_RETENTION: AuditRetention = { auditDays: 90, auditInputsDays: 30 };
+export const DEFAULT_ACTIVITY_DAYS = 30;
 const WITH_LOKI_DAYS = 7;
 const APP_LOG_DAYS = 7;
 
@@ -46,6 +48,7 @@ export interface HubOptions {
   paths: HubPaths;
   logger: Logger;
   retention?: AuditRetention;
+  activityDays?: number;
   /** Another address of the WorkOS API. Only used in tests. */
   workosApi?: WorkOsApi;
   /** Another address of the Cloudflare API. Only used in tests. */
@@ -61,6 +64,10 @@ export interface Hub {
 
 export async function createHub(options: HubOptions): Promise<Hub> {
   const { paths, logger, retention = DEFAULT_RETENTION, workosApi, cloudflareUrl } = options;
+  const activityDays = options.activityDays ?? DEFAULT_ACTIVITY_DAYS;
+  if (!Number.isSafeInteger(activityDays) || activityDays < 1) {
+    throw new Error('ACTIVITY_DAYS must be a whole number of at least 1.');
+  }
   const db = await migrateHubDatabase(paths, logger);
   const relays = new RelayRepository(db);
   const mcps = new McpRepository(db);
@@ -111,7 +118,9 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     audit,
     logger,
   });
+  const activity = openActivity(paths.activity, logger);
   const services = {
+    activity,
     relayService: new RelayService({
       relays,
       pairingTokens: new PairingTokenRepository(db),
@@ -158,6 +167,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   await backUpDaily(paths, logger);
   const stopBackups = scheduleDailyBackups(paths, logger);
+  activity?.startCleanup(activityDays, logger);
 
   return {
     publicServer,
@@ -167,6 +177,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
       await Promise.all([publicServer.close(), ownerServer.close()]);
       await Promise.all([logDelivery.close(), mcpService.close()]);
       await stopBackups();
+      await activity?.close();
       await db.destroy();
       await rm(paths.ownerSocket, { force: true });
     },

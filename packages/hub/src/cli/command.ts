@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import type { HubPaths } from '../paths.ts';
 import type { OwnerApi } from './owner-api.ts';
 
@@ -7,6 +8,11 @@ export const OPTIONS = {
   replace: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   request: { type: 'string' },
+  client: { type: 'string' },
+  result: { type: 'string' },
+  since: { type: 'string' },
+  until: { type: 'string' },
+  limit: { type: 'string' },
   mcp: { type: 'string', multiple: true },
   'access-group': { type: 'string', multiple: true },
   user: { type: 'string' },
@@ -49,8 +55,13 @@ export interface Command {
   run: (input: CommandInput) => Promise<{ data: unknown; text: string }>;
 }
 
+/** Prevents untrusted text from changing terminal state or breaking onto another row. */
+export function terminalText(value: string): string {
+  return stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
+}
+
 export function table(rows: (string | number | null)[][], empty: string): string {
-  return rows.map((row) => row.map((cell) => cell ?? '-').join('\t')).join('\n') || empty;
+  return rows.map((row) => row.map((cell) => terminalText(String(cell ?? '-'))).join('\t')).join('\n') || empty;
 }
 
 export function required(value: string | undefined, name: string): string {

@@ -148,6 +148,9 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
       try {
         await migrateToLatest(db, schema);
+        for (const id of ['crd_legacy_key', 'crd_legacy_client']) {
+          assert.equal((await credentials.findById(id))?.lastUsedAt, null);
+        }
         const users = new UserRepository(scoped);
         const expected = [{ mcpId: 'mcp_legacy', includeFutureTools: false, toolIds: ['tol_legacy'] }];
         assert.deepEqual((await users.findById('usr_legacy'))?.access, expected);

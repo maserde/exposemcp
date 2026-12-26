@@ -89,10 +89,28 @@ export class McpAuthorizer {
     if (access.requiresLink || (access.listedId === null ? !access.configured : !access.names.length)) {
       throw denied();
     }
+    const now = Date.now();
+    const cutoff = new Date(now - 5 * 60_000).toISOString();
+    if (credential.lastUsedAt === null || credential.lastUsedAt <= cutoff) {
+      try {
+        await credentials.markUsed(credential.id, new Date(now).toISOString(), cutoff);
+      } catch (error) {
+        this.#options.logger.error(
+          { event: 'credential_last_used_failed', requestId: request.id, credentialId: credential.id, error },
+          'Could not save when the credential was last used',
+        );
+      }
+    }
     const allowed = new Set(access.names);
     return {
       relayId: mcp.relayId,
       mcp: mcp.name,
+      mcpId: mcp.id,
+      userEmail:
+        credential.type === 'oauth_grant'
+          ? ((access.listedEmail ?? credential.userEmail)?.toLowerCase() ?? null)
+          : null,
+      credentialType: credential.type,
       credentialId: credential.id,
       credentialName: credential.name,
       clientId: credential.clientId,

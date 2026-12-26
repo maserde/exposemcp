@@ -3,15 +3,17 @@
 - **Date:** 2026-12-26 12:06 WIB
 - **Scope:** More data for the first version of the dashboard, and where the activity is stored
 - **Supersedes:** part of BE-23 in [2026-12-25-1820-backend-logging.md](2026-12-25-1820-backend-logging.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-1829-backend-cli-scope.md](2026-12-26-1829-backend-cli-scope.md) (part of BE-66)
 
 **Not built yet.** Version 0.2.0 has none of this data in its API.
+
+> **Update (2026-12-26):** Built in phase 8, for the release after 0.2.0, without the title and description of an MCP (BE-69). 500,000 rows need about 200 MB, not 350 MB. See the [result](../implementations/2026-12-26-1852-phase-8-result.md).
 
 ## Decisions
 
 ### BE-66. Extra data in the first version
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-69
 
 | Data | Source |
 |---|---|
@@ -19,6 +21,8 @@
 | Last used, for each client and API key | The Hub saves the time on the client or key, at most every few minutes |
 | Title and description of each MCP | The owner enters them. The technical name stays the identifier |
 | Activity: who called which tool | BE-67 |
+
+> **Superseded by BE-69 (2026-12-26):** The title and description of an MCP are built with the pages of the dashboard, not before.
 
 ### BE-67. The activity is stored in a database table for 30 days
 

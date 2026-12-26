@@ -24,6 +24,7 @@ const credentialSchema = z.object({
   access: accessSchema,
   createdAt: timestamp,
   updatedAt: timestamp,
+  lastUsedAt: timestamp.nullable(),
 });
 
 const apiKeySchema = credentialSchema.extend({ accessGroupIds });

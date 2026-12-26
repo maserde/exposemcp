@@ -9,7 +9,7 @@ import {
   readGroupIds,
   requireAccessChoice,
 } from './access-options.ts';
-import { type Command, type CommandInput, findOne, required, table } from './command.ts';
+import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
 export interface Credential {
@@ -20,6 +20,7 @@ export interface Credential {
   userId: string | null;
   listedUserId?: string | null;
   accessGroupIds?: string[];
+  lastUsedAt?: string | null;
   redirectUris: string[];
   keyHint: string | null;
   expiresAt: string | null;
@@ -42,7 +43,7 @@ async function clientTable(input: CommandInput, clients: Credential[], empty: st
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
   const withTools = new Set((await input.api.list<Tool>('/api/v1/tools')).map(({ mcpId }) => mcpId));
   const rows = clients.map(
-    ({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt, listedUserId }) => {
+    ({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt, listedUserId, lastUsedAt }) => {
       const wanted =
         status === 'pending'
           ? [{ mcpId: requestedMcpId ?? '', hasTools: withTools.has(requestedMcpId ?? '') }]
@@ -64,6 +65,7 @@ async function clientTable(input: CommandInput, clients: Credential[], empty: st
         redirectUris.join(' ') || 'unknown address',
         id,
         listedUserId ? 'follows the user' : '-',
+        lastUsedAt ?? 'never used',
       ];
     },
   );
@@ -92,7 +94,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
           throw new Error(followsUser);
         }
         const access = await readAccess(input);
-        return update(input, credential, { access }, `Changed the access of "${credential.name}".`);
+        return update(input, credential, { access }, `Changed the access of "${terminalText(credential.name)}".`);
       },
     },
     [`${subject} revoke`]: {
@@ -100,7 +102,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       help: `Block this ${kind} at once`,
       run: async (input) => {
         const credential = await find(input);
-        return update(input, credential, { status: 'revoked' }, `"${credential.name}" is blocked now.`);
+        return update(input, credential, { status: 'revoked' }, `"${terminalText(credential.name)}" is blocked now.`);
       },
     },
     [`${subject} remove`]: {
@@ -109,7 +111,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       run: async (input) => {
         const data = await find(input);
         await input.api.call('DELETE', `${path}/${data.id}`);
-        return { data, text: `Removed "${data.name}".` };
+        return { data, text: `Removed "${terminalText(data.name)}".` };
       },
     },
   };
@@ -129,6 +131,7 @@ export const credentialCommands: Record<string, Command> = {
         `until ${key.expiresAt}`,
         key.id,
         groupLabels(groups, key.accessGroupIds ?? []) || 'no access group',
+        key.lastUsedAt ?? 'never used',
       ]);
       return { data, text: table(rows, 'There are no API keys yet.') };
     },
@@ -210,7 +213,7 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
       });
       return {
         data,
-        text: `Approved "${client.name}" for ${client.userEmail}.${client.listedUserId ? ' This client uses the access of the user.' : ''}`,
+        text: `Approved "${terminalText(client.name)}" for ${terminalText(String(client.userEmail))}.${client.listedUserId ? ' This client uses the access of the user.' : ''}`,
       };
     },
   },
