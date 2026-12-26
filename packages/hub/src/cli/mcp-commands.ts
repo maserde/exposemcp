@@ -1,3 +1,4 @@
+import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, findOne, table } from './command.ts';
 
 export interface Mcp {
@@ -59,7 +60,7 @@ export const mcpCommands: Record<string, Command> = {
     run: (input) => {
       const state = input.args[1];
       if (state !== 'on' && state !== 'off') {
-        throw new Error('Add "on" or "off" after the name of the MCP.');
+        throw cliErrors.mcpExposureActionRequired();
       }
       return updateMcp(input, { logInputs: state === 'on' }, ({ name }) =>
         state === 'off'

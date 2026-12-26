@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Expression, type Kysely, type Selectable, sql } from 'kysely';
 import type { Database, UserTable } from '../db/database.ts';
+import { databaseErrorCodes } from '../db/db-constants.ts';
 import { type McpAccess, readAccess, readGroups, replaceAccess, replaceGroups, unionAccess } from './mcp-access.ts';
 
 export interface User {
@@ -100,8 +101,8 @@ export class UserRepository {
     } catch (error) {
       // Another candidate can only win if it has already linked this exact WorkOS account.
       if (
-        (error as { code?: string }).code === '23505' ||
-        (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
+        (error as { code?: string }).code === databaseErrorCodes.postgresUniqueViolation ||
+        (error as { code?: string }).code === databaseErrorCodes.sqliteUniqueViolation
       ) {
         if (await this.findLinked(workosId)) {
           return undefined;

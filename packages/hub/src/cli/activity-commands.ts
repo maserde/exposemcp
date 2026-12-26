@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { type ActivityItem, activityResult } from '../activity/activity-schema.ts';
+import { CLIENTS, KEYS } from './cli-constants.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, findOne, table } from './command.ts';
-import { CLIENTS, type Credential, KEYS } from './credential-commands.ts';
+import type { Credential } from './credential-commands.ts';
 import { listMcps } from './mcp-commands.ts';
 
 const units = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
@@ -20,7 +22,7 @@ function timeFilter(value: string | undefined, now: number, option: string): str
       ? Date.parse(value)
       : NaN;
   if (!Number.isFinite(time) || time < -8.64e15 || time > 8.64e15 || new Date(time).getUTCFullYear() < 0) {
-    throw new Error(`Use a period like 30m, a UTC date, or an ISO time with --${option}.`);
+    throw cliErrors.invalidActivityTime(option);
   }
   return new Date(time).toISOString();
 }
@@ -28,18 +30,18 @@ function timeFilter(value: string | undefined, now: number, option: string): str
 async function activityFilters(input: CommandInput): Promise<{ limit: number; query: URLSearchParams }> {
   const { client, key, mcp, result, since, until, user } = input.options;
   if (client !== undefined && key !== undefined) {
-    throw new Error('Use either --client or --key, not both.');
+    throw cliErrors.clientAndKeyConflict();
   }
   if (mcp && mcp.length > 1) {
-    throw new Error('Use at most one --mcp for activity.');
+    throw cliErrors.tooManyActivityMcps();
   }
   const rawLimit = input.options.limit ?? '50';
   const limit = Number(rawLimit);
   if (!/^\d+$/.test(rawLimit) || limit < 1 || limit > 1000) {
-    throw new Error('--limit must be a whole number from 1 to 1000.');
+    throw cliErrors.invalidActivityLimit();
   }
   if (result !== undefined && !activityResult.safeParse(result).success) {
-    throw new Error('--result must be success, failed, denied, or cancelled.');
+    throw cliErrors.invalidActivityResult();
   }
   const now = Date.now();
   const from = timeFilter(since, now, 'since');

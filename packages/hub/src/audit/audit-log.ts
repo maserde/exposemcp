@@ -1,5 +1,7 @@
 import type { LogEntry } from '@exposemcp/shared';
 import type { Logger } from 'pino';
+import { type AuditActor, auditAppLogEvents, auditFileLogEvents } from './audit-constants.ts';
+import { auditErrors } from './audit-errors.ts';
 import { formatAuditInputs, redactAuditJson } from './audit-json.ts';
 
 type AuditFile = 'audit' | 'audit-inputs';
@@ -31,7 +33,7 @@ export interface AuditOwnerChange {
   /** Missing for commands that work without a running Hub. */
   requestId?: string;
   event: string;
-  actor: 'local_cli' | 'owner' | 'auto_approval';
+  actor: AuditActor;
   resourceId: string;
   /** Caller-selected metadata only, never tool results or raw request data. */
   details?: Record<string, unknown>;
@@ -70,7 +72,7 @@ export class AuditLog {
         time,
         service: 'hub',
         level: 'info',
-        event: 'tool_called',
+        event: auditFileLogEvents.toolCalled.event,
         message,
         requestId,
         credentialId,
@@ -94,8 +96,8 @@ export class AuditLog {
       text = formatAuditInputs(inputs);
     } catch {
       this.config.logger.error(
-        { event: 'audit_inputs_invalid', requestId },
-        'Could not serialize audit inputs as JSON',
+        { event: auditAppLogEvents.auditInputsInvalid.event, requestId },
+        auditAppLogEvents.auditInputsInvalid.message,
       );
       return;
     }
@@ -107,8 +109,8 @@ export class AuditLog {
       } catch {
         // An encryption adapter's error may contain the plaintext or its key.
         this.config.logger.error(
-          { event: 'audit_inputs_encryption_failed', requestId },
-          'Could not encrypt audit inputs',
+          { event: auditAppLogEvents.auditInputsEncryptionFailed.event, requestId },
+          auditAppLogEvents.auditInputsEncryptionFailed.message,
         );
         return;
       }
@@ -133,8 +135,8 @@ export class AuditLog {
         safeDetails = JSON.parse(redactAuditJson(details));
       } catch {
         this.config.logger.error(
-          { event: 'audit_details_invalid', resourceId },
-          'Could not serialize owner audit details as JSON',
+          { event: auditAppLogEvents.auditDetailsInvalid.event, resourceId },
+          auditAppLogEvents.auditDetailsInvalid.message,
         );
       }
     }
@@ -146,7 +148,7 @@ export class AuditLog {
         service: 'hub',
         level: 'info',
         event,
-        message: 'Recorded an owner change',
+        message: auditFileLogEvents.ownerChangeMessage,
         requestId,
         actor,
         resourceId,
@@ -167,8 +169,8 @@ export class AuditLog {
       this.config.append(this.config.dir, type, time, JSON.stringify(data));
       return true;
     } catch (cause) {
-      const error = new Error(`Could not write the ${type} daily log`, { cause });
-      this.config.logger.error({ ...context, event: 'audit_log_write_failed', type, error }, error.message);
+      const error = auditErrors.dailyLogWriteFailed(type, cause);
+      this.config.logger.error({ ...context, event: auditAppLogEvents.writeFailed.event, type, error }, error.message);
       return false;
     }
   }

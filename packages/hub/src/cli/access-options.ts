@@ -1,3 +1,5 @@
+import { GROUPS } from './cli-constants.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
@@ -15,9 +17,7 @@ export interface AccessGroup {
   apiKeyCount: number;
 }
 
-export const GROUPS = '/api/v1/access-groups';
 export const GROUP_USAGE = '[--access-group <group>]...';
-export const ACCESS_OPTIONS = ['mcp', 'tool', 'future-tools'] as const;
 
 export const listGroups = ({ api }: CommandInput) => api.list<AccessGroup>(GROUPS);
 
@@ -33,13 +33,13 @@ export async function readGroupIds(input: CommandInput): Promise<string[]> {
 export function requireAccessChoice({ options }: CommandInput): void {
   if (!options.mcp?.length) {
     if (options.tool) {
-      throw new Error('--tool needs --mcp.');
+      throw cliErrors.toolNeedsMcp();
     }
     if (options['future-tools']) {
-      throw new Error('--future-tools needs --mcp.');
+      throw cliErrors.futureToolsNeedMcp();
     }
     if (!options['access-group']?.length) {
-      throw new Error('Add at least one MCP with --mcp <mcp> or one access group with --access-group <group>.');
+      throw cliErrors.mcpOrGroupRequired();
     }
   }
 }
@@ -50,10 +50,10 @@ export const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]'
 export async function readAccess(input: CommandInput, defaultMcpId: string | null = null) {
   const { mcp = defaultMcpId ? [defaultMcpId] : [], tool, 'future-tools': includeFutureTools = false } = input.options;
   if (mcp.length === 0) {
-    throw new Error('Add at least one MCP with --mcp <mcp>.');
+    throw cliErrors.mcpOptionRequired();
   }
   if (tool && mcp.length > 1) {
-    throw new Error('--tool works only with one --mcp.');
+    throw cliErrors.toolNeedsOneMcp();
   }
   const known = await listMcps(input);
   return Promise.all(

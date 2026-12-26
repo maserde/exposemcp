@@ -1,18 +1,17 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { z } from 'zod';
-import { fileSystemErrorCodes } from './file-system-constants.ts';
-import { privateFileLimits } from './private-file-constants.ts';
+import { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 import { privateFileErrors } from './private-file-errors.ts';
 
 /** Creates a file that only the owner can read. It fails if the file exists, so a key is never replaced by accident (BE-27). */
 export async function createPrivateFile(file: string, data: unknown): Promise<void> {
-  await writeFile(file, JSON.stringify(data), { mode: privateFileLimits.ownerOnlyFileMode, flag: 'wx' });
+  await writeFile(file, JSON.stringify(data), { mode: fileSystemModes.ownerOnlyFileMode, flag: 'wx' });
 }
 
 /** Replaces the whole content in one step, so a crash never leaves a damaged or half-changed file. */
 export async function replacePrivateFile(file: string, data: unknown): Promise<void> {
   const next = `${file}.next`;
-  await writeFile(next, JSON.stringify(data), { mode: privateFileLimits.ownerOnlyFileMode });
+  await writeFile(next, JSON.stringify(data), { mode: fileSystemModes.ownerOnlyFileMode });
   await rename(next, file);
 }
 

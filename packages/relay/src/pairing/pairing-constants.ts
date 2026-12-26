@@ -1,3 +1,5 @@
+import type { LogEvent } from '@exposemcp/shared';
+
 export const pairingLogEvents = {
   waitingForPairing: {
     event: 'waiting_for_pairing',
@@ -7,4 +9,4 @@ export const pairingLogEvents = {
     event: 'pairing_failed',
     message: 'Could not read the pairing. Pair this Relay again with "npx @exposemcp/relay pair"',
   },
-} as const;
+} as const satisfies Record<string, LogEvent>;

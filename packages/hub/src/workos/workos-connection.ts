@@ -1,12 +1,15 @@
+import type { LogEvent } from '@exposemcp/shared';
 import { WorkOS } from '@workos-inc/node';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { HttpProblem } from '../http/problem.ts';
+import type { HttpProblem } from '../http/problem.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
-
-const TIMEOUT_MS = 10_000;
-const MAX_CLIENT_PAGES = 10;
+import { settingsLogEvents } from '../settings/settings-constants.ts';
+import { integrationErrors } from '../settings/settings-errors.ts';
+import { setupErrors } from '../setup/setup-errors.ts';
+import { MAX_CLIENT_PAGES, WORKOS_TIMEOUT_MS, workosLogEvents } from './workos-constants.ts';
+import { workosErrors } from './workos-errors.ts';
 
 /** Another address of the WorkOS API. Only used in tests. */
 export interface WorkOsApi {
@@ -79,20 +82,23 @@ export class WorkOsConnection {
       return { userId: payload.sub!, clientId: String(payload.client_id) };
     } catch (error) {
       if (!isInvalidToken(error)) {
-        throw this.#unavailable('Could not check a token', error);
+        throw this.#unavailable(workosLogEvents.tokenCheckFailed, error);
       }
-      this.#logger.info({ event: 'token_refused', audience, error }, 'Refused a token that is not valid');
+      this.#logger.info(
+        { event: workosLogEvents.tokenRefused.event, audience, error },
+        workosLogEvents.tokenRefused.message,
+      );
       return null;
     }
   }
 
   async authorizationServerMetadata(): Promise<Record<string, unknown>> {
-    return this.#ask('Could not read the AuthKit metadata', async ({ settings }) => readMetadata(settings.authkitUrl));
+    return this.#ask(workosLogEvents.metadataReadFailed, async ({ settings }) => readMetadata(settings.authkitUrl));
   }
 
   /** Finds the name and the redirect addresses of a client app, so the owner can check them (BE-09). */
   async findClientApp(clientId: string): Promise<{ name: string; redirectUris: string[] } | null> {
-    return this.#ask('Could not read the client apps', async ({ sdk }) => {
+    return this.#ask(workosLogEvents.clientAppsReadFailed, async ({ sdk }) => {
       let after: string | undefined;
       for (let page = 0; page < MAX_CLIENT_PAGES; page++) {
         // The SDK has no option for `registration_types`, and leaves out these clients without it.
@@ -115,7 +121,7 @@ export class WorkOsConnection {
 
   /** Reads the verified email and the public profile used for the first local link. */
   async findUser(userId: string) {
-    return this.#ask('Could not read a user', async ({ sdk }) => {
+    return this.#ask(workosLogEvents.userReadFailed, async ({ sdk }) => {
       const { email, emailVerified, firstName, lastName, profilePictureUrl } = await sdk.userManagement.getUser(userId);
       const name = [firstName, lastName].filter(Boolean).join(' ');
       return { email, emailVerified, name: name || null, pictureUrl: profilePictureUrl ?? null };
@@ -129,18 +135,14 @@ export class WorkOsConnection {
       await this.#createSdk(settings).userManagement.listUsers({ limit: 1 });
     } catch (error) {
       this.#logger.warn(
-        { event: 'integration_test_failed', integration: 'workos', error },
-        'The WorkOS settings do not work',
+        { event: settingsLogEvents.workosTestFailed.event, integration: 'workos', error },
+        settingsLogEvents.workosTestFailed.message,
       );
-      throw new HttpProblem(
-        422,
-        'integration_test_failed',
-        `WorkOS did not accept these settings: ${error instanceof Error ? error.message : error}`,
-      );
+      throw integrationErrors.workosRejectedSettings(error);
     }
   }
 
-  async #ask<T>(failure: string, run: (connection: Connection) => Promise<T>): Promise<T> {
+  async #ask<T>(failure: LogEvent, run: (connection: Connection) => Promise<T>): Promise<T> {
     const connection = await this.#connect();
     return run(connection).catch((error: unknown) => {
       throw this.#unavailable(failure, error);
@@ -150,7 +152,7 @@ export class WorkOsConnection {
   async #connect(): Promise<Connection> {
     const settings = await this.#integrations.find('workos');
     if (!settings) {
-      throw new HttpProblem(503, 'setup_needed', 'WorkOS is not set up yet. Run "hub setup" in the Hub container.');
+      throw setupErrors.workosNotSetUp();
     }
     if (this.#current && JSON.stringify(this.#current.settings) === JSON.stringify(settings)) {
       return this.#current;
@@ -158,32 +160,32 @@ export class WorkOsConnection {
     this.#current = {
       settings,
       sdk: this.#createSdk(settings),
-      keys: createRemoteJWKSet(new URL('/oauth2/jwks', settings.authkitUrl), { timeoutDuration: TIMEOUT_MS }),
+      keys: createRemoteJWKSet(new URL('/oauth2/jwks', settings.authkitUrl), { timeoutDuration: WORKOS_TIMEOUT_MS }),
     };
     return this.#current;
   }
 
   #createSdk({ apiKey, clientId }: IntegrationSettings<'workos'>): WorkOS {
-    return new WorkOS({ apiKey, clientId, timeout: TIMEOUT_MS, ...this.#api });
+    return new WorkOS({ apiKey, clientId, timeout: WORKOS_TIMEOUT_MS, ...this.#api });
   }
 
-  #unavailable(message: string, error: unknown): HttpProblem {
-    this.#logger.error({ event: 'workos_failed', error }, message);
-    return new HttpProblem(503, 'integration_unavailable', 'WorkOS cannot be reached at the moment. Try again later.');
+  #unavailable(logEvent: LogEvent, error: unknown): HttpProblem {
+    this.#logger.error({ event: logEvent.event, error }, logEvent.message);
+    return workosErrors.unavailable();
   }
 }
 
 async function readMetadata(authkitUrl: string) {
   const response = await fetch(new URL('/.well-known/oauth-authorization-server', authkitUrl), {
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(WORKOS_TIMEOUT_MS),
   });
   if (!response.ok) {
-    throw new Error(`AuthKit answered with status ${response.status}`);
+    throw workosErrors.authKitRejectedRequest(response.status);
   }
   const metadata = metadataSchema.parse(await response.json());
   // Tokens name this address as their issuer, so a different one would refuse every token later.
   if (metadata.issuer !== authkitUrl) {
-    throw new Error(`AuthKit says that its address is ${metadata.issuer}`);
+    throw workosErrors.authKitIssuerMismatch(metadata.issuer);
   }
   return metadata;
 }

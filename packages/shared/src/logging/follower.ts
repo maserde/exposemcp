@@ -59,7 +59,7 @@ export class LogFollower {
         throw loggingErrors.invalidPositiveInteger(name);
       }
     }
-    if (this.interval > loggingLimits.maxBackoffMs) {
+    if (this.interval > loggingLimits.maxPollIntervalMs) {
       throw loggingErrors.pollIntervalTooLong();
     }
   }

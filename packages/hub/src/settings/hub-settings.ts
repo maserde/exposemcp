@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Encryption } from './encryption.ts';
+import { HUB_SETTINGS_NAME } from './settings-constants.ts';
 import type { SettingsRepository } from './settings-repository.ts';
 
 const savedSchema = z.object({
@@ -14,8 +15,6 @@ const savedSchema = z.object({
 });
 export type HubSettings = z.infer<typeof savedSchema>;
 
-const NAME = 'hub';
-
 export class HubSettingsStore {
   readonly #settings: SettingsRepository;
   readonly #encryption: Encryption;
@@ -27,7 +26,7 @@ export class HubSettingsStore {
 
   /** Returns null before the first setup. */
   async find(): Promise<HubSettings | null> {
-    const saved = savedSchema.nullable().parse(await this.#settings.find(NAME));
+    const saved = savedSchema.nullable().parse(await this.#settings.find(HUB_SETTINGS_NAME));
     return saved && { ...saved, sessionPassword: await this.#encryption.decrypt(saved.sessionPassword) };
   }
 
@@ -49,7 +48,7 @@ export class HubSettingsStore {
   }
 
   async #save(settings: HubSettings): Promise<void> {
-    await this.#settings.save(NAME, {
+    await this.#settings.save(HUB_SETTINGS_NAME, {
       ...settings,
       sessionPassword: await this.#encryption.encrypt(settings.sessionPassword),
     });

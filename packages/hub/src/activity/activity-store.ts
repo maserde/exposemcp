@@ -1,14 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, openSync, renameSync, rmSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
+import { DAY_MS, fileSystemErrorCodes } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import type { Logger } from 'pino';
-import { HttpProblem } from '../http/problem.ts';
+import { databaseErrorCodes } from '../db/db-constants.ts';
+import {
+  ACTIVITY_CLEANUP_BATCH_ROWS,
+  ACTIVITY_CLEANUP_INTERVAL_MS,
+  ACTIVITY_SIDECARS,
+  activityLogEvents,
+} from './activity-constants.ts';
+import { ActivityIntegrityError, activityErrors } from './activity-errors.ts';
 import type { ActivityItem, ActivityQuery } from './activity-schema.ts';
 
-const HOUR_MS = 60 * 60_000;
-const BATCH = 1000;
-const SIDECARS = ['', '-wal', '-shm'];
 const COLUMNS =
   'time, userEmail, credentialId, credentialName, credentialType, mcpId, mcp, tool, result, code, durationMs, requestId';
 const MIGRATIONS = [
@@ -92,8 +97,8 @@ export class ActivityStore {
         this.#cleaning = this.cleanup(days)
           .catch((error: unknown) => {
             logger.error(
-              { event: 'activity_cleanup_failed', requestId: randomUUID(), error },
-              'Could not clean up activity',
+              { event: activityLogEvents.activityCleanupFailed.event, requestId: randomUUID(), error },
+              activityLogEvents.activityCleanupFailed.message,
             );
           })
           .finally(() => {
@@ -102,23 +107,23 @@ export class ActivityStore {
       }
     };
     run();
-    this.#timer = setInterval(run, HOUR_MS).unref();
+    this.#timer = setInterval(run, ACTIVITY_CLEANUP_INTERVAL_MS).unref();
   }
 
   async cleanup(days: number, maximum = 500_000): Promise<void> {
-    const cutoff = new Date(Math.max(0, Date.now() - days * 24 * HOUR_MS)).toISOString();
+    const cutoff = new Date(Math.max(0, Date.now() - days * DAY_MS)).toISOString();
     const remove = this.#db.prepare(
       'DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? ORDER BY time, id LIMIT ?)',
     );
-    while (!this.#closed && remove.run(cutoff, BATCH).changes === BATCH) {
+    while (!this.#closed && remove.run(cutoff, ACTIVITY_CLEANUP_BATCH_ROWS).changes === ACTIVITY_CLEANUP_BATCH_ROWS) {
       await setImmediate();
     }
     const { count } = this.#db.prepare<[], { count: number }>('SELECT count(*) AS count FROM activity').get()!;
     const trim = this.#db.prepare(
       'DELETE FROM activity WHERE id IN (SELECT id FROM activity ORDER BY time, id LIMIT ?)',
     );
-    for (let rest = count - maximum; !this.#closed && rest > 0; rest -= BATCH) {
-      trim.run(Math.min(rest, BATCH));
+    for (let rest = count - maximum; !this.#closed && rest > 0; rest -= ACTIVITY_CLEANUP_BATCH_ROWS) {
+      trim.run(Math.min(rest, ACTIVITY_CLEANUP_BATCH_ROWS));
       await setImmediate();
     }
   }
@@ -131,14 +136,12 @@ export class ActivityStore {
   }
 }
 
-class ActivityIntegrityError extends Error {}
-
 /** Quarantine only when SQLite detects corruption, never for access or version errors. */
 function damaged(error: unknown): boolean {
   return (
     error instanceof ActivityIntegrityError ||
     (error instanceof Sqlite.SqliteError &&
-      (error.code === 'SQLITE_NOTADB' || /^SQLITE_CORRUPT(?:_|$)/.test(error.code ?? '')))
+      (error.code === databaseErrorCodes.sqliteNotDatabase || /^SQLITE_CORRUPT(?:_|$)/.test(error.code ?? '')))
   );
 }
 
@@ -147,7 +150,7 @@ function exists(file: string): boolean {
     lstatSync(file);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code === fileSystemErrorCodes.notFound) {
       return false;
     }
     throw error;
@@ -160,12 +163,12 @@ function open(file: string): ActivityStore {
     try {
       const version = check.pragma('user_version', { simple: true }) as number;
       if (version < 0 || version > MIGRATIONS.length) {
-        throw new Error('The activity database contains unknown migrations.');
+        throw activityErrors.unknownMigrations();
       }
       // Reading the header alone misses damage to data pages.
       const integrity = check.pragma('quick_check(1)', { simple: true });
       if (integrity !== 'ok') {
-        throw new ActivityIntegrityError(`SQLite quick_check: ${String(integrity)}`);
+        throw activityErrors.integrityCheckFailed(integrity);
       }
     } finally {
       check.close();
@@ -200,11 +203,11 @@ export function openActivity(file: string, logger: Logger): ActivityStore | unde
   }
   if (damaged(failure)) {
     logger.error(
-      { ...detail, event: 'activity_database_damaged', error: failure },
-      'Moving the damaged activity database aside',
+      { ...detail, event: activityLogEvents.activityDatabaseDamaged.event, error: failure },
+      activityLogEvents.activityDatabaseDamaged.message,
     );
     try {
-      for (const suffix of SIDECARS) {
+      for (const suffix of ACTIVITY_SIDECARS) {
         const previous = `${file}.damaged${suffix}`;
         rmSync(previous, { force: true });
         if (exists(file + suffix)) {
@@ -216,10 +219,9 @@ export function openActivity(file: string, logger: Logger): ActivityStore | unde
       failure = error;
     }
   }
-  logger.error({ ...detail, event: 'activity_unavailable', error: failure }, 'Could not open the activity database');
+  logger.error(
+    { ...detail, event: activityLogEvents.activityUnavailable.event, error: failure },
+    activityLogEvents.activityUnavailable.message,
+  );
   return undefined;
-}
-
-export function activityUnavailable(): HttpProblem {
-  return new HttpProblem(503, 'activity_unavailable', 'Activity is unavailable.');
 }

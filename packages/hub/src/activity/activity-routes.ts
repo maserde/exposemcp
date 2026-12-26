@@ -1,7 +1,8 @@
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, problemSchema } from '../http/schemas.ts';
+import { activityErrors } from './activity-errors.ts';
 import { activityItem, activityQuery } from './activity-schema.ts';
-import { type ActivityStore, activityUnavailable } from './activity-store.ts';
+import type { ActivityStore } from './activity-store.ts';
 
 export function registerActivityRoutes(app: RestApp, activity: ActivityStore | undefined): void {
   app.get(
@@ -16,7 +17,7 @@ export function registerActivityRoutes(app: RestApp, activity: ActivityStore | u
     },
     async ({ query }) => {
       if (!activity) {
-        throw activityUnavailable();
+        throw activityErrors.unavailable();
       }
       return activity.list(query);
     },

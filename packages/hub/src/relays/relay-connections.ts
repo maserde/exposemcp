@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   authenticateSchema,
-  CallError,
+  type CallError,
   CLOSE_CODES,
   createNonce,
   HANDSHAKE_TIMEOUT_MS,
@@ -24,6 +24,8 @@ import {
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
 import type { HubIdentity } from '../identity/hub-identity-store.ts';
+import { relayCloseReasons, relaysLogEvents } from './relays-constants.ts';
+import { relayErrors } from './relays-errors.ts';
 
 export interface RelayCall {
   requestId: string;
@@ -75,14 +77,20 @@ export class RelayConnections {
   async accept(socket: WebSocket): Promise<void> {
     let relayId: string | undefined;
     socket.on('error', (error) =>
-      this.#logger.warn({ event: 'relay_connection_error', relayId, error }, 'The Relay connection had an error'),
+      this.#logger.warn(
+        { event: relaysLogEvents.relayConnectionError.event, relayId, error },
+        relaysLogEvents.relayConnectionError.message,
+      ),
     );
     socket.once('close', () => this.#sockets.delete(socket));
     startHeartbeat(socket, this.#options.heartbeatIntervalMs);
     try {
       relayId = await this.#authenticate(socket, (claimedId) => (relayId = claimedId));
     } catch (error) {
-      this.#logger.warn({ event: 'relay_refused', relayId, error }, 'Refused a Relay connection');
+      this.#logger.warn(
+        { event: relaysLogEvents.relayRefused.event, relayId, error },
+        relaysLogEvents.relayRefused.message,
+      );
       socket.close(CLOSE_CODES.refused, 'refused');
     }
   }
@@ -99,7 +107,7 @@ export class RelayConnections {
   disconnect(relayId: string): void {
     for (const [socket, id] of this.#sockets) {
       if (id === relayId) {
-        this.#end(socket, relayId, CLOSE_CODES.unpaired, 'unpaired');
+        this.#end(socket, relayId, CLOSE_CODES.unpaired, relayCloseReasons.unpaired);
       }
     }
   }
@@ -120,19 +128,17 @@ export class RelayConnections {
   callTool({ relayId, requestId, mcp, tool, arguments: args, signal, onProgress }: RelayCall): Promise<ToolResult> {
     const relay = this.#relays.get(relayId);
     if (!relay) {
-      return Promise.reject(new CallError('relay_offline', `The Relay ${relayId} is not connected.`));
+      return Promise.reject(relayErrors.offline(relayId));
     }
     if (signal.aborted) {
-      return Promise.reject(new CallError('cancelled', 'The client cancelled the call.'));
+      return Promise.reject(relayErrors.clientCancelled());
     }
     if (relay.openCalls.size >= MAX_OPEN_CALLS) {
-      return Promise.reject(
-        new CallError('too_many_calls', `The Relay ${relayId} already has ${MAX_OPEN_CALLS} open calls.`),
-      );
+      return Promise.reject(relayErrors.tooManyOpenCalls(relayId));
     }
     const id = randomUUID();
     const cancel = () => {
-      relay.openCalls.get(id)?.reject(new CallError('cancelled', 'The client cancelled the call.'));
+      relay.openCalls.get(id)?.reject(relayErrors.clientCancelled());
       if (relay.socket.readyState === relay.socket.OPEN) {
         sendMessage(relay.socket, { type: 'cancel', id });
       }
@@ -156,13 +162,11 @@ export class RelayConnections {
     onClaimedId(relayId);
     this.#sockets.set(socket, relayId);
     if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
-      throw new Error(
-        `The Relay uses protocol version ${protocolVersion}. This Hub needs version ${RELAY_PROTOCOL_VERSION}.`,
-      );
+      throw relayErrors.unsupportedProtocolVersion(protocolVersion);
     }
     const publicKey = await findPublicKey(relayId);
     if (!publicKey) {
-      throw new Error('The Relay is not paired');
+      throw relayErrors.relayNotPaired();
     }
     await verifyProof(proof, publicKey, {
       issuer: relayId,
@@ -180,7 +184,7 @@ export class RelayConnections {
       relayNonce,
     });
     if (socket.readyState !== socket.OPEN) {
-      throw new Error('The connection closed during the identity check');
+      throw relayErrors.closedDuringIdentityCheck();
     }
     this.#listen(socket, relayId);
     sendMessage(socket, { type: 'authenticated', proof: hubProof, keyChanges });
@@ -195,10 +199,10 @@ export class RelayConnections {
         message = parseMessage(relayMessageSchema, data);
       } catch (error) {
         this.#logger.error(
-          { event: 'relay_message_invalid', relayId, error },
-          'The Relay sent a message that is not valid',
+          { event: relaysLogEvents.relayMessageInvalid.event, relayId, error },
+          relaysLogEvents.relayMessageInvalid.message,
         );
-        return this.#end(socket, relayId, CLOSE_CODES.protocolError, 'invalid message');
+        return this.#end(socket, relayId, CLOSE_CODES.protocolError, relayCloseReasons.invalidMessage);
       }
       if (message.type === 'mcps') {
         return this.#updateMcps(relayId, relay, message.mcps);
@@ -210,12 +214,15 @@ export class RelayConnections {
       } else if (message.type === 'result') {
         call?.resolve(message.result);
       } else {
-        call?.reject(new CallError(message.error.code, message.error.message));
+        call?.reject(relayErrors.reportedCallFailure(message.error.code, message.error.message));
       }
     });
     socket.once('close', (code) => {
       this.#remove(relayId, relay);
-      this.#logger.info({ event: 'relay_disconnected', relayId, closeCode: code }, 'The Relay disconnected');
+      this.#logger.info(
+        { event: relaysLogEvents.relayDisconnected.event, relayId, closeCode: code },
+        relaysLogEvents.relayDisconnected.message,
+      );
     });
   }
 
@@ -232,9 +239,12 @@ export class RelayConnections {
     }
     this.#relays.set(relayId, relay);
     if (current) {
-      this.#end(current.socket, relayId, CLOSE_CODES.replaced, 'replaced by a new connection', current);
+      this.#end(current.socket, relayId, CLOSE_CODES.replaced, relayCloseReasons.replaced, current);
     }
-    this.#logger.info({ event: 'relay_connected', relayId, mcps: mcps.map(({ name }) => name) }, 'The Relay connected');
+    this.#logger.info(
+      { event: relaysLogEvents.relayConnected.event, relayId, mcps: mcps.map(({ name }) => name) },
+      relaysLogEvents.relayConnected.message,
+    );
   }
 
   #end(socket: WebSocket, relayId: string, code: number, reason: string, relay = this.#relays.get(relayId)): void {
@@ -249,12 +259,7 @@ export class RelayConnections {
       this.#relays.delete(relayId);
     }
     for (const call of relay.openCalls.values()) {
-      call.reject(
-        new CallError(
-          'connection_lost',
-          `The connection to the Relay ${relayId} was lost. The tool may already have run.`,
-        ),
-      );
+      call.reject(relayErrors.connectionLost(relayId));
     }
   }
 }

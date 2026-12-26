@@ -21,7 +21,16 @@ import { PublicAddresses } from './external-resources/public-addresses.ts';
 import { registerLocalOwnerServer } from './http/owner-routes.ts';
 import { createPublicServer } from './http/public-server.ts';
 import { createRestApp } from './http/rest-app.ts';
+import {
+  APP_LOG_DAYS,
+  type AuditRetention,
+  DEFAULT_ACTIVITY_DAYS,
+  DEFAULT_RETENTION,
+  LOG_RETENTION_WITH_LOKI_DAYS,
+} from './hub-constants.ts';
+import { hubErrors } from './hub-errors.ts';
 import { HubIdentityStore } from './identity/hub-identity-store.ts';
+import { identityErrors } from './identity/identity-errors.ts';
 import { OwnerLogin } from './login/owner-login.ts';
 import { LogDelivery } from './loki/log-delivery.ts';
 import type { HubPaths } from './paths.ts';
@@ -33,16 +42,6 @@ import { Integrations } from './settings/integrations.ts';
 import { loadEncryption } from './settings/load-encryption.ts';
 import { SettingsRepository } from './settings/settings-repository.ts';
 import { type WorkOsApi, WorkOsConnection } from './workos/workos-connection.ts';
-
-/** How long daily files stay without Loki. With Loki, all of them stay for `WITH_LOKI_DAYS` (BE-22, BE-23). */
-export interface AuditRetention {
-  auditDays: number;
-  auditInputsDays: number;
-}
-export const DEFAULT_RETENTION: AuditRetention = { auditDays: 90, auditInputsDays: 30 };
-export const DEFAULT_ACTIVITY_DAYS = 30;
-const WITH_LOKI_DAYS = 7;
-const APP_LOG_DAYS = 7;
 
 export interface HubOptions {
   paths: HubPaths;
@@ -66,7 +65,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   const { paths, logger, retention = DEFAULT_RETENTION, workosApi, cloudflareUrl } = options;
   const activityDays = options.activityDays ?? DEFAULT_ACTIVITY_DAYS;
   if (!Number.isSafeInteger(activityDays) || activityDays < 1) {
-    throw new Error('ACTIVITY_DAYS must be a whole number of at least 1.');
+    throw hubErrors.invalidActivityDays();
   }
   const db = await migrateHubDatabase(paths, logger);
   const relays = new RelayRepository(db);
@@ -157,7 +156,11 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     logger,
     retention: async () =>
       (await integrations.find('loki'))
-        ? { app: WITH_LOKI_DAYS, audit: WITH_LOKI_DAYS, 'audit-inputs': WITH_LOKI_DAYS }
+        ? {
+            app: LOG_RETENTION_WITH_LOKI_DAYS,
+            audit: LOG_RETENTION_WITH_LOKI_DAYS,
+            'audit-inputs': LOG_RETENTION_WITH_LOKI_DAYS,
+          }
         : {
             app: APP_LOG_DAYS,
             audit: retention.auditDays,
@@ -191,9 +194,7 @@ async function loadIdentity({ identity: file }: HubPaths, relays: RelayRepositor
     return identity;
   }
   if ((await relays.list()).some(({ publicKey }) => publicKey)) {
-    throw new Error(
-      `The key of the Hub is missing (${file}). Restore it from a backup. Or run "docker compose run --rm hub hub identity create", and then pair every Relay again.`,
-    );
+    throw identityErrors.missingHubKey(file);
   }
   return HubIdentityStore.create(file);
 }

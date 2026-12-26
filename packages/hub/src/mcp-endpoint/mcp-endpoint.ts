@@ -1,23 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
+import { CallError, callErrorCodes, type McpSummary, type ToolResult, toolCallLogEvents } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
-import {
-  createMcpHandler,
-  isLegacyRequest,
-  ProtocolError,
-  ProtocolErrorCode,
-  Server,
-} from '@modelcontextprotocol/server';
+import { createMcpHandler, isLegacyRequest, Server } from '@modelcontextprotocol/server';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { ActivityStore } from '../activity/activity-store.ts';
+import { auditFileLogEvents } from '../audit/audit-constants.ts';
 import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
+import { relayErrors } from '../relays/relays-errors.ts';
+import { MAX_TOOL_NAME_CHARS, mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
+import { mcpEndpointErrors } from './mcp-endpoint-errors.ts';
 import { OpenCalls } from './open-calls.ts';
-
-const SESSION_HEADER = 'mcp-session-id';
-const MAX_TOOL_NAME = 200;
 
 const cancelSchema = z.object({
   method: z.literal('notifications/cancelled'),
@@ -69,7 +64,11 @@ export function registerMcpEndpoint(
   const handler = createMcpHandler(({ authInfo }) => createServer(authInfo?.extra as unknown as CallContext), {
     // Always stream, so the SDK sends keep-alive data during silent calls. Cloudflare ends a silent request after 125 seconds.
     responseMode: 'sse',
-    onerror: (error) => logger.warn({ event: 'mcp_request_error', error }, 'The MCP endpoint reported an error'),
+    onerror: (error) =>
+      logger.warn(
+        { event: mcpEndpointLogEvents.mcpRequestError.event, error },
+        mcpEndpointLogEvents.mcpRequestError.message,
+      ),
   });
 
   const nodeHandler = toNodeHandler({
@@ -132,7 +131,7 @@ export function registerMcpEndpoint(
         callTool(
           context,
           // A longer name cannot be a real tool, and would only fill the logs.
-          params.name.slice(0, MAX_TOOL_NAME),
+          params.name.slice(0, MAX_TOOL_NAME_CHARS),
           params.arguments ?? {},
           open ? AbortSignal.any([mcpReq.signal, open.signal]) : mcpReq.signal,
           (progress) => {
@@ -143,8 +142,8 @@ export function registerMcpEndpoint(
               .notify({ method: 'notifications/progress', params: { ...progress, progressToken } })
               .catch((error: unknown) => {
                 logger.debug(
-                  { event: 'progress_not_sent', requestId: context.requestId, error },
-                  'Could not send progress to the client',
+                  { event: mcpEndpointLogEvents.progressNotSent.event, requestId: context.requestId, error },
+                  mcpEndpointLogEvents.progressNotSent.message,
                 );
               });
           },
@@ -156,14 +155,14 @@ export function registerMcpEndpoint(
 
   function findMcp({ relayId, mcp }: McpTarget): McpSummary {
     if (!relays.isOnline(relayId)) {
-      throw new CallError('relay_offline', `The Relay ${relayId} is not connected.`);
+      throw relayErrors.offline(relayId);
     }
     const summary = relays.mcps(relayId).find(({ name }) => name === mcp);
     if (!summary) {
-      throw new CallError('mcp_not_found', `The Relay ${relayId} has no MCP named "${mcp}".`);
+      throw mcpEndpointErrors.mcpNotFound(relayId, mcp);
     }
     if (summary.status === 'offline') {
-      throw new CallError('mcp_unavailable', `The MCP "${mcp}" is offline.`);
+      throw mcpEndpointErrors.mcpOffline(mcp);
     }
     return summary;
   }
@@ -172,7 +171,7 @@ export function registerMcpEndpoint(
   function checkTool(context: CallContext, tool: string): void {
     const { tools } = findMcp(context);
     if (!context.allows(tool) || !tools.some(({ name }) => name === tool)) {
-      throw new CallError('tool_not_found', `The MCP "${context.mcp}" has no tool named "${tool}".`);
+      throw mcpEndpointErrors.toolNotFound(context.mcp, tool);
     }
   }
 
@@ -206,12 +205,15 @@ export function registerMcpEndpoint(
           requestId,
         });
       } catch (error) {
-        logger.error({ event: 'activity_save_failed', requestId, error }, 'Could not save tool call activity');
+        logger.error(
+          { event: mcpEndpointLogEvents.activitySaveFailed.event, requestId, error },
+          mcpEndpointLogEvents.activitySaveFailed.message,
+        );
       }
       try {
         await audit.record({
           time,
-          message: 'A client called a tool',
+          message: auditFileLogEvents.toolCalled.message,
           ...log,
           credentialName,
           clientId,
@@ -221,27 +223,30 @@ export function registerMcpEndpoint(
           ...(logInputs && { inputs: args }),
         });
       } catch (error) {
-        logger.error({ event: 'tool_audit_failed', requestId, error }, 'Could not audit the tool call');
+        logger.error(
+          { event: mcpEndpointLogEvents.toolAuditFailed.event, requestId, error },
+          mcpEndpointLogEvents.toolAuditFailed.message,
+        );
       }
     };
-    logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
+    logger.info({ event: toolCallLogEvents.started.event, ...log }, toolCallLogEvents.started.message);
     try {
       checkTool(context, tool);
       const result = await relays.callTool({ requestId, relayId, mcp, tool, arguments: args, signal, onProgress });
       logger.info(
-        { event: 'tool_call_finished', ...log, failed: result.isError ?? false, durationMs: durationMs() },
-        'Finished a tool call',
+        { event: toolCallLogEvents.finished.event, ...log, failed: result.isError ?? false, durationMs: durationMs() },
+        toolCallLogEvents.finished.message,
       );
       await record(result.isError ? 'failed' : 'success', null);
       return result;
     } catch (error) {
-      const code = error instanceof CallError ? error.code : 'internal_error';
-      logger[code === 'cancelled' ? 'info' : 'error'](
-        { event: 'tool_call_failed', ...log, code, error, durationMs: durationMs() },
-        'A tool call failed',
+      const code = error instanceof CallError ? error.code : callErrorCodes.internalError;
+      logger[code === callErrorCodes.cancelled ? 'info' : 'error'](
+        { event: toolCallLogEvents.failed.event, ...log, code, error, durationMs: durationMs() },
+        toolCallLogEvents.failed.message,
       );
-      const denied = code === 'tool_not_found' && !context.allows(tool);
-      await record(denied ? 'denied' : code === 'cancelled' ? 'cancelled' : 'failed', code);
+      const denied = code === callErrorCodes.toolNotFound && !context.allows(tool);
+      await record(denied ? 'denied' : code === callErrorCodes.cancelled ? 'cancelled' : 'failed', code);
       throw error;
     }
   }
@@ -252,13 +257,8 @@ async function withProblem<T>({ requestId }: CallContext, run: () => Promise<T>)
   try {
     return await run();
   } catch (error) {
-    const { code, message } =
-      error instanceof CallError ? error : new CallError('internal_error', 'Something went wrong.');
-    throw new ProtocolError(
-      code === 'tool_not_found' ? ProtocolErrorCode.InvalidParams : ProtocolErrorCode.InternalError,
-      `${message} (${code}, requestId ${requestId})`,
-      { code, requestId },
-    );
+    const { code, message } = error instanceof CallError ? error : mcpEndpointErrors.unexpectedCallFailure();
+    throw mcpEndpointErrors.toolCallProtocolFailure(code, message, requestId);
   }
 }
 

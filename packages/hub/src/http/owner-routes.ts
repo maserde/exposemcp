@@ -10,6 +10,7 @@ import { registerUserRoutes } from '../access/user-routes.ts';
 import type { UserService } from '../access/user-service.ts';
 import { registerActivityRoutes } from '../activity/activity-routes.ts';
 import type { ActivityStore } from '../activity/activity-store.ts';
+import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
 import { registerPublicAddressRoutes } from '../external-resources/public-address-routes.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
@@ -17,6 +18,7 @@ import { registerRelayOwnerRoutes } from '../relays/relay-routes.ts';
 import type { RelayService } from '../relays/relay-service.ts';
 import { registerIntegrationRoutes } from '../settings/integration-routes.ts';
 import type { IntegrationService } from '../settings/integration-service.ts';
+import { ownerAuditEvents } from './http-constants.ts';
 import type { RestApp } from './rest-app.ts';
 
 export interface OwnerServices {
@@ -53,7 +55,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
     const [pathId] = Object.values(request.params as Record<string, string>);
     const createdId = reply.getHeader('location')?.toString().split('/').at(-1);
     services.audit.recordOwnerChange({
-      event: 'owner_change',
+      event: ownerAuditEvents.ownerChange,
       requestId: request.id,
       actor: request.actor,
       resourceId: pathId ?? createdId ?? route.split('/').at(-1)!,
@@ -65,7 +67,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
 /** The server on the local socket. Whoever can open the socket already controls the Hub (BE-16, BE-43). */
 export function registerLocalOwnerServer(app: RestApp, services: OwnerServices): void {
   app.addHook('onRequest', async (request) => {
-    request.actor = 'local_cli';
+    request.actor = auditActors.localCli;
   });
   // As a plugin, the routes load after the OpenAPI plugin, which must see them.
   app.register(async (owner) => registerOwnerRoutes(owner, services));

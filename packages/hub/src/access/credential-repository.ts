@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { type Kysely, type Selectable, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
+import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
+
 import {
   addAccess,
   type McpAccess,
@@ -206,7 +207,7 @@ export class CredentialRepository {
           .returning('id')
           .executeTakeFirst();
         if (!listed) {
-          throw new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.');
+          throw mcpAccessErrors.credentialAccessDenied();
         }
       }
       return toMetadata(
@@ -252,7 +253,7 @@ export class CredentialRepository {
           row.user_id !== ownerId &&
           (await db.selectFrom('users').select('id').where('workos_user_id', '=', row.user_id).executeTakeFirst())
         ) {
-          throw new HttpProblem(409, 'client_follows_user', 'Change the access of the listed user instead.');
+          throw credentialErrors.clientFollowsUser();
         }
         await replaceAccess(db, 'credential', id, access);
       }

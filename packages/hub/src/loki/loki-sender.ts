@@ -1,9 +1,9 @@
-import type { LogEntry } from '@exposemcp/shared';
+import type { LogEntry, LogEvent } from '@exposemcp/shared';
+import { LOKI_MAX_STREAM_SPAN_NS, lokiLogEvents } from './loki-constants.ts';
+import { lokiErrors } from './loki-errors.ts';
 import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts';
 
 export type { LokiConfig } from './loki-push.ts';
-
-type SkipEvent = 'loki_old_entries_skipped' | 'loki_unreadable_entries_skipped';
 
 interface EncryptedInputs {
   time: string;
@@ -30,7 +30,7 @@ function timestampNs(time: string): string {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?Z$/.exec(time);
   const milliseconds = match && match[0] === time ? Date.parse(`${match[1]}:${match[2] ?? '00'}Z`) : NaN;
   if (!Number.isFinite(milliseconds) || !match) {
-    throw new Error('A Loki entry has an invalid UTC timestamp.');
+    throw lokiErrors.invalidEntryTimestamp();
   }
   return (BigInt(milliseconds) * 1_000_000n + BigInt((match[3] ?? '').padEnd(9, '0'))).toString();
 }
@@ -50,8 +50,6 @@ function group(samples: readonly Sample[]): LokiStream[] {
   return [...streams.values()];
 }
 
-const maxStreamSpanNs = 30n * 60n * 1_000_000_000n;
-
 /** Keeps contiguous parts in input order and caps each stream's timestamp span independently. */
 function splitSamples(samples: readonly Sample[]): Sample[][] {
   const parts: Sample[][] = [];
@@ -61,7 +59,10 @@ function splitSamples(samples: readonly Sample[]): Sample[][] {
     const key = JSON.stringify(sample.stream);
     const timestamp = BigInt(sample.value[0]);
     const span = spans.get(key);
-    if (span && (timestamp - span.oldest > maxStreamSpanNs || span.newest - timestamp > maxStreamSpanNs)) {
+    if (
+      span &&
+      (timestamp - span.oldest > LOKI_MAX_STREAM_SPAN_NS || span.newest - timestamp > LOKI_MAX_STREAM_SPAN_NS)
+    ) {
       parts.push(part);
       part = [];
       spans.clear();
@@ -94,7 +95,7 @@ async function pushSamples(push: Push, samples: readonly Sample[]): Promise<numb
 }
 
 /** Reports skipped entries outside the daily files the follower reads. */
-function warnSkipped(event: SkipEvent, count: number, message: string): void {
+function warnSkipped({ event, message }: LogEvent, count: number): void {
   if (count > 0) {
     process.stderr.write(`${JSON.stringify({ level: 'warn', event, count, message })}\n`);
   }
@@ -136,12 +137,8 @@ export function createLokiSender(config: LokiConfig, { decrypt }: LokiInputReade
     for (const part of parts) {
       count += await pushSamples(push, part);
     }
-    warnSkipped('loki_old_entries_skipped', count, 'Skipped entries too old for Loki');
-    warnSkipped(
-      'loki_unreadable_entries_skipped',
-      unreadableCount,
-      'Skipped audit inputs that could not be decrypted for Loki',
-    );
+    warnSkipped(lokiLogEvents.oldEntriesSkipped, count);
+    warnSkipped(lokiLogEvents.unreadableEntriesSkipped, unreadableCount);
   };
 }
 
@@ -150,12 +147,18 @@ export async function testLoki(config: LokiConfig): Promise<void> {
   const time = new Date().toISOString();
   const service = 'loki-check';
   const level = 'info';
-  const line = { time, service, level, event: 'loki_connection_test', message: 'Loki connection test' };
+  const line = {
+    time,
+    service,
+    level,
+    event: lokiLogEvents.connectionTest.event,
+    message: lokiLogEvents.connectionTest.message,
+  };
   const push = createLokiPush(config);
   const result = await push([
     { stream: { service, type: 'app', level }, values: [[timestampNs(time), JSON.stringify(line)]] },
   ]);
   if (result === 'too_old') {
-    throw new Error('Loki rejected the current probe timestamp as too old. Check the Hub and Loki clocks.');
+    throw lokiErrors.probeTimestampTooOld();
   }
 }

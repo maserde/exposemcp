@@ -1,4 +1,5 @@
 import { request } from 'node:http';
+import { cliErrors } from './cli-errors.ts';
 
 /** Calls the REST API of the running Hub over its local socket (BE-43). */
 export class OwnerApi {
@@ -15,7 +16,7 @@ export class OwnerApi {
       const fields = (data?.errors ?? [])
         .map((error: { field: string; message: string }) => ` ${error.field}: ${error.message}`)
         .join('');
-      throw new Error(`${data?.detail}${fields} (${data?.code}, requestId ${data?.requestId})`);
+      throw cliErrors.ownerRequestFailed(data?.detail, fields, data?.code, data?.requestId);
     }
     return data;
   }
@@ -52,9 +53,7 @@ function send(
           .on('error', reject);
       },
     );
-    call.on('error', (cause) =>
-      reject(new Error('The Hub is not running. Look at its logs with "docker compose logs hub".', { cause })),
-    );
+    call.on('error', (cause) => reject(cliErrors.ownerSocketUnreachable(cause)));
     call.end(body && JSON.stringify(body));
   });
 }

@@ -1,3 +1,5 @@
+import type { LogEvent } from '../logging/log-event.ts';
+
 /** Raise this when a change breaks an older Hub or Relay (INF-03). */
 export const RELAY_PROTOCOL_VERSION = 1;
 
@@ -29,4 +31,4 @@ export const toolCallLogEvents = {
   started: { event: 'tool_call_started', message: 'Started a tool call' },
   finished: { event: 'tool_call_finished', message: 'Finished a tool call' },
   failed: { event: 'tool_call_failed', message: 'A tool call failed' },
-} as const;
+} as const satisfies Record<string, LogEvent>;

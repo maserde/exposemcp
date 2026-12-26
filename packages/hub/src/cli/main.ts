@@ -5,6 +5,7 @@ import { DATA_DIR, hubPaths } from '../paths.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
 import { activityCommands } from './activity-commands.ts';
 import { backupCommands } from './backup-commands.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, OPTIONS, required, terminalText } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
 import { mcpCommands } from './mcp-commands.ts';
@@ -35,7 +36,7 @@ const commands: Record<string, Command> = {
 async function run(): Promise<void> {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: OPTIONS });
   if (values.replace && !(positionals[0] === 'backup' && positionals[1] === 'restore')) {
-    throw new Error("Unknown option '--replace'");
+    throw cliErrors.unexpectedReplaceOption();
   }
   const words = commands[positionals[0] ?? ''] ? 1 : 2;
   const action = positionals.slice(0, words).join(' ');
@@ -46,7 +47,7 @@ async function run(): Promise<void> {
     return;
   }
   if (values['access-group'] && action !== 'users allow' && action !== 'keys create') {
-    throw new Error("Unknown option '--access-group' for this command");
+    throw cliErrors.unexpectedAccessGroupOption();
   }
   if (
     (values.user !== undefined || values.key !== undefined) &&
@@ -54,13 +55,13 @@ async function run(): Promise<void> {
     action !== 'access-groups unassign' &&
     action !== 'activity list'
   ) {
-    throw new Error('Use --user or --key only with access-groups assign or unassign, or with activity list.');
+    throw cliErrors.unexpectedUserOrKeyOption();
   }
   if (
     action !== 'activity list' &&
     (['client', 'result', 'since', 'until', 'limit'] as const).some((name) => values[name] !== undefined)
   ) {
-    throw new Error('Use --client, --result, --since, --until or --limit only with activity list.');
+    throw cliErrors.unexpectedActivityOption();
   }
   // Files that a command creates contain keys and logs, so only the owner may read them.
   process.umask(0o077);

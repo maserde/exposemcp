@@ -1,11 +1,12 @@
 import type { Logger } from 'pino';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { LogDelivery } from '../loki/log-delivery.ts';
 import { toLokiConfig } from '../loki/log-delivery.ts';
 import { testLoki } from '../loki/loki-sender.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { type IntegrationName, type IntegrationSettings, type Integrations, integrationNames } from './integrations.ts';
+import { settingsLogEvents } from './settings-constants.ts';
+import { integrationErrors } from './settings-errors.ts';
 
 export interface IntegrationServiceOptions {
   integrations: Integrations;
@@ -42,7 +43,10 @@ export class IntegrationService {
     }
     await integrations.save(name, settings);
     await this.#apply(name);
-    logger.info({ event: 'integration_saved', integration: name }, 'Saved the settings of an integration');
+    logger.info(
+      { event: settingsLogEvents.integrationSaved.event, integration: name },
+      settingsLogEvents.integrationSaved.message,
+    );
     if (name === 'cloudflare') {
       await addresses.updateOrFail();
     }
@@ -52,10 +56,13 @@ export class IntegrationService {
   async delete(name: IntegrationName): Promise<void> {
     const { integrations, logger } = this.#options;
     if (!(await integrations.delete(name))) {
-      throw new HttpProblem(404, 'integration_not_configured', `The integration "${name}" is not set up.`);
+      throw integrationErrors.notConfigured(name);
     }
     await this.#apply(name);
-    logger.info({ event: 'integration_deleted', integration: name }, 'Deleted the settings of an integration');
+    logger.info(
+      { event: settingsLogEvents.integrationDeleted.event, integration: name },
+      settingsLogEvents.integrationDeleted.message,
+    );
   }
 
   /** The WorkOS connection reads its settings on every use. Only the log delivery must start again. */
@@ -70,11 +77,11 @@ export class IntegrationService {
       await testLoki(toLokiConfig(settings));
     } catch (error) {
       this.#options.logger.warn(
-        { event: 'integration_test_failed', integration: 'loki', error },
-        'The Loki settings do not work',
+        { event: settingsLogEvents.lokiTestFailed.event, integration: 'loki', error },
+        settingsLogEvents.lokiTestFailed.message,
       );
       const reason = error instanceof Error ? error.message : String(error);
-      throw new HttpProblem(422, 'integration_test_failed', `Loki did not accept these settings: ${reason}`);
+      throw integrationErrors.lokiRejectedSettings(reason);
     }
   }
 }

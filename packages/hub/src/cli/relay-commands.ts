@@ -1,4 +1,5 @@
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, findOne, required, table } from './command.ts';
 
 interface Relay {
@@ -64,7 +65,7 @@ export const relayCommands: Record<string, Command> = {
     help: 'Create a new key pair after the old one was lost. Every Relay must be paired again',
     run: async ({ paths }) => {
       if (await HubIdentityStore.load(paths.identity)) {
-        throw new Error('The Hub still has its key. Use "hub identity rotate" to change it.');
+        throw cliErrors.hubIdentityAlreadyExists();
       }
       await HubIdentityStore.create(paths.identity);
       return {

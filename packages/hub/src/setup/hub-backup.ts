@@ -5,6 +5,7 @@ import {
   backupTimestamp,
   checkRestoreTargets,
   createLogger,
+  fileSystemErrorCodes,
   makeBackupDirectory,
   readBackup,
   readBackupPassword,
@@ -15,6 +16,8 @@ import Sqlite from 'better-sqlite3';
 import { Kysely, SqliteDialect, sql } from 'kysely';
 import { snapshotDatabase, validateDatabase } from '../db/backup-database.ts';
 import type { Database } from '../db/database.ts';
+import { databaseErrorCodes } from '../db/db-constants.ts';
+import { dbErrors } from '../db/db-errors.ts';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { HubPaths } from '../paths.ts';
 import { Encryption } from '../settings/encryption.ts';
@@ -22,6 +25,8 @@ import { HubSettingsStore } from '../settings/hub-settings.ts';
 import { Integrations, integrationNames } from '../settings/integrations.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { recordChange } from './set-up-hub.ts';
+import { OWNER_SOCKET_CONNECTION_REFUSED, setupAuditEvents, setupDiagnosticMessages } from './setup-constants.ts';
+import { setupErrors } from './setup-errors.ts';
 
 /** Checks whether a local process accepts connections on the Hub owner socket. */
 function requireStopped(socketPath: string): Promise<void> {
@@ -29,24 +34,18 @@ function requireStopped(socketPath: string): Promise<void> {
     const socket = createConnection(socketPath);
     socket.once('connect', () => {
       socket.destroy();
-      reject(
-        new Error(
-          'The Hub is running. Run "docker compose stop hub", then "docker compose run --rm hub hub backup restore <file>".',
-        ),
-      );
+      reject(setupErrors.hubStillRunning());
     });
     socket.once('error', (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED') {
+      if (error.code === fileSystemErrorCodes.notFound || error.code === OWNER_SOCKET_CONNECTION_REFUSED) {
         resolve();
         return;
       }
-      reject(
-        new Error('Could not verify that the Hub is stopped. Check the owner socket and try again.', { cause: error }),
-      );
+      reject(setupErrors.ownerSocketCheckFailed(error));
     });
     socket.setTimeout(2_000, () => {
       socket.destroy();
-      reject(new Error('Timed out checking the owner socket. Stop the Hub before restoring.'));
+      reject(setupErrors.ownerSocketCheckTimedOut());
     });
   });
 }
@@ -69,7 +68,7 @@ export async function exportHub(paths: HubPaths, password: string): Promise<stri
       },
       password,
     );
-    await auditBackup(paths, 'hub_backup_exported', { format: 'age' });
+    await auditBackup(paths, setupAuditEvents.backupExported, { format: 'age' });
     return file;
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -90,10 +89,8 @@ async function readRestoreSource<T>(format: '.age' | '.sqlite', read: () => Prom
   try {
     return await read();
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'EACCES') {
-      throw new Error(
-        `The Hub cannot read the backup (EACCES). From the host, import it as the container user:\n${composeRestoreCommands(format)}`,
-      );
+    if (error instanceof Error && 'code' in error && error.code === fileSystemErrorCodes.permissionDenied) {
+      throw setupErrors.backupUnreadable(composeRestoreCommands(format));
     }
     throw error;
   }
@@ -104,10 +101,10 @@ async function validateKeys(encryptionKey: string, identity: string): Promise<En
   const encryption = await Encryption.load(encryptionKey).catch((): null => null);
   // Loading checks the JWK shape; using it checks the actual key size.
   if (!encryption || !(await encryption.encrypt('backup key validation').catch((): null => null))) {
-    throw new Error('A valid encryption-key.json is required. Restore a Hub export if the original key is missing.');
+    throw setupErrors.missingBackupEncryptionKey();
   }
   if (!(await HubIdentityStore.load(identity).catch((): null => null))) {
-    throw new Error('A valid hub-identity.json is required. Restore a Hub export if the original identity is missing.');
+    throw setupErrors.missingBackupIdentity();
   }
   return encryption;
 }
@@ -138,9 +135,7 @@ async function validateBackupSettings(file: string, encryption: Encryption): Pro
         await integrations.find(name);
       }
     } catch {
-      throw new Error(
-        "Cannot read the backup's encrypted settings. Use the original encryption-key.json or a Hub export containing the matching key.",
-      );
+      throw setupErrors.backupSettingsUnreadable();
     }
   } finally {
     await db.destroy();
@@ -157,7 +152,7 @@ export async function restoreHub(
   await requireStopped(paths.ownerSocket);
   const format = extname(source);
   if (format !== '.age' && format !== '.sqlite') {
-    throw new Error('Use a Hub export (.age) or an automatic database backup (.sqlite).');
+    throw setupErrors.unsupportedBackupFormat();
   }
   await readRestoreSource(format, () => access(source, constants.R_OK));
   const password = format === '.age' ? await getPassword() : null;
@@ -193,9 +188,9 @@ export async function restoreHub(
         if (
           error instanceof Error &&
           'code' in error &&
-          (error.code === 'SQLITE_CORRUPT' || error.code === 'SQLITE_NOTADB')
+          (error.code === databaseErrorCodes.sqliteCorrupt || error.code === databaseErrorCodes.sqliteNotDatabase)
         ) {
-          throw new Error('The backup database is damaged or is not a SQLite database.');
+          throw dbErrors.damagedBackup();
         }
         throw error;
       }
@@ -204,7 +199,7 @@ export async function restoreHub(
     await validateBackupSettings(database, encryption);
     await requireStopped(paths.ownerSocket);
     const saved = await restoreFiles(paths.backups, destinations, staged, replace);
-    await auditBackup(paths, 'hub_backup_restored', { format: format.slice(1), replaced: saved !== null });
+    await auditBackup(paths, setupAuditEvents.backupRestored, { format: format.slice(1), replaced: saved !== null });
     return saved;
   } finally {
     await rm(stage, { recursive: true, force: true });
@@ -217,6 +212,6 @@ async function auditBackup(paths: HubPaths, event: string, details: Record<strin
     await mkdir(paths.logs, { recursive: true, mode: 0o700 });
     recordChange(paths, event, details, createLogger({ service: 'hub', dir: paths.logs, toStdout: false }));
   } catch {
-    process.stderr.write('Could not create the Hub audit log directory.\n');
+    process.stderr.write(setupDiagnosticMessages.auditDirectoryFailed);
   }
 }

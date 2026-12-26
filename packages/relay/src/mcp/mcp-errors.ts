@@ -26,21 +26,15 @@ export const mcpErrors = {
     }),
   /** The Relay closed the MCP connection. */
   relayClosedConnection: (): SdkError =>
-    new SdkError(SdkErrorCode.ConnectionClosed, 'The Relay closed the MCP connection.', undefined, {
-      cause: undefined,
-    }),
+    new SdkError(SdkErrorCode.ConnectionClosed, 'The Relay closed the MCP connection.'),
   /** The MCP transport closed. */
-  transportClosed: (): SdkError =>
-    new SdkError(SdkErrorCode.ConnectionClosed, 'MCP transport closed.', undefined, { cause: undefined }),
+  transportClosed: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP transport closed.'),
   /** The MCP process stopped. */
-  processStopped: (): SdkError =>
-    new SdkError(SdkErrorCode.ConnectionClosed, 'The MCP process stopped.', undefined, { cause: undefined }),
+  processStopped: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'The MCP process stopped.'),
   /** The MCP session ended. */
-  sessionEnded: (): SdkError =>
-    new SdkError(SdkErrorCode.ConnectionClosed, 'MCP session ended.', undefined, { cause: undefined }),
+  sessionEnded: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP session ended.'),
   /** The MCP tool-change stream closed. */
-  toolChangeStreamClosed: (): SdkError =>
-    new SdkError(SdkErrorCode.ConnectionClosed, 'MCP tool-change stream closed.', undefined, { cause: undefined }),
+  toolChangeStreamClosed: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP tool-change stream closed.'),
   /** The response stream failed during a tool call. */
   toolResponseStreamFailed: (cause: unknown): SdkError =>
     new SdkError(SdkErrorCode.ConnectionClosed, 'MCP tool response stream failed.', undefined, { cause }),

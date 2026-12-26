@@ -1,14 +1,14 @@
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
+import { AUTO_APPROVAL_SETTING, accessAuditEvents, accessLogEvents } from './access-constants.ts';
+import { mcpAccessErrors } from './access-errors.ts';
 import { canRemember } from './client-app.ts';
 import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
-
-const NAME = 'auto_approval';
 
 const savedSchema = z.object({
   /** After a setup with another owner, the choice of the old owner must not count. */
@@ -40,7 +40,7 @@ export class AutoApproval {
   }
 
   async get(): Promise<AutoApprovalState> {
-    const saved = savedSchema.nullable().parse(await this.#options.settings.find(NAME));
+    const saved = savedSchema.nullable().parse(await this.#options.settings.find(AUTO_APPROVAL_SETTING));
     const enabled = saved !== null && saved.ownerUserId === (await this.#ownerUserId());
     return { enabled, mcpIds: enabled ? saved.mcpIds : null };
   }
@@ -50,23 +50,24 @@ export class AutoApproval {
     const ownerUserId = await this.#ownerUserId();
     // Before the first login, the Hub does not know which account belongs to the owner.
     if (!ownerUserId) {
-      throw new HttpProblem(409, 'owner_login_needed', 'The owner must log in to the Hub once before this.');
+      throw mcpAccessErrors.ownerLoginNeeded();
     }
     for (const id of mcpIds ?? []) {
       if (!(await mcps.findById(id))) {
-        throw new HttpProblem(422, 'validation_failed', 'One or more fields are not valid.', {
-          errors: [{ field: 'mcpIds', message: `There is no MCP with the ID "${id}".` }],
-        });
+        throw mcpAccessErrors.unknownMcp('mcpIds', id);
       }
     }
-    await settings.save(NAME, { ownerUserId, mcpIds });
-    logger.warn({ event: 'auto_approval_on', mcpIds }, 'New client apps of the owner get access without waiting');
+    await settings.save(AUTO_APPROVAL_SETTING, { ownerUserId, mcpIds });
+    logger.warn({ event: accessLogEvents.autoApprovalOn.event, mcpIds }, accessLogEvents.autoApprovalOn.message);
     return this.get();
   }
 
   async turnOff(): Promise<void> {
-    await this.#options.settings.delete(NAME);
-    this.#options.logger.info({ event: 'auto_approval_off' }, 'New client apps must wait for approval');
+    await this.#options.settings.delete(AUTO_APPROVAL_SETTING);
+    this.#options.logger.info(
+      { event: accessLogEvents.autoApprovalOff.event },
+      accessLogEvents.autoApprovalOff.message,
+    );
   }
 
   /** Preserves owner-only, per-client auto-approval (BE-57). */
@@ -80,14 +81,14 @@ export class AutoApproval {
     if (!toolIds.length) {
       logger.warn(
         {
-          event: 'client_not_admitted',
+          event: accessLogEvents.clientNotAdmitted.event,
           requestId,
           credentialId: client.id,
           clientId: client.clientId,
           clientName: client.name,
           mcp: mcp.name,
         },
-        'A client app must wait, because the MCP has no known tools yet',
+        accessLogEvents.clientNotAdmitted.message,
       );
       return false;
     }
@@ -127,15 +128,22 @@ export class AutoApproval {
   #record({ id, name, clientId, redirectUris, userEmail }: CredentialMetadata, mcp: Mcp, requestId: string): void {
     const { audit, logger } = this.#options;
     audit.recordOwnerChange({
-      event: 'client_admitted',
+      event: accessAuditEvents.clientAdmitted,
       requestId,
-      actor: 'auto_approval',
+      actor: auditActors.autoApproval,
       resourceId: id,
       details: { name, clientId, redirectUris, mcp: mcp.name, userEmail },
     });
     logger.warn(
-      { event: 'client_admitted', requestId, credentialId: id, clientId, clientName: name, mcp: mcp.name },
-      'A client app got access through auto-approval',
+      {
+        event: accessLogEvents.clientAdmitted.event,
+        requestId,
+        credentialId: id,
+        clientId,
+        clientName: name,
+        mcp: mcp.name,
+      },
+      accessLogEvents.clientAdmitted.message,
     );
   }
 

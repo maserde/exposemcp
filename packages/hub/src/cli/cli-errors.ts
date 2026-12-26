@@ -1,0 +1,81 @@
+interface NamedMatch {
+  id: string;
+}
+
+export const cliErrors = {
+  /** The setup input failed schema validation. */
+  invalidSetupInput: (details: string): Error => new Error(details),
+  /** The integration argument is missing or not supported. */
+  unknownIntegration: (): Error => new Error('Add "workos", "cloudflare" or "loki".'),
+  /** The Hub already has an identity key. */
+  hubIdentityAlreadyExists: (): Error =>
+    new Error('The Hub still has its key. Use "hub identity rotate" to change it.'),
+  /** The owner API returned a failed response. */
+  ownerRequestFailed: (detail: unknown, fields: string, code: unknown, requestId: unknown): Error =>
+    new Error(`${detail}${fields} (${code}, requestId ${requestId})`),
+  /** The local Hub socket could not be reached. */
+  ownerSocketUnreachable: (cause: unknown): Error =>
+    new Error('The Hub is not running. Look at its logs with "docker compose logs hub".', { cause }),
+  /** The MCP exposure action is missing or invalid. */
+  mcpExposureActionRequired: (): Error => new Error('Add "on" or "off" after the name of the MCP.'),
+  /** The command does not accept the replace option. */
+  unexpectedReplaceOption: (): Error => new Error("Unknown option '--replace'"),
+  /** The command does not accept the access group option. */
+  unexpectedAccessGroupOption: (): Error => new Error("Unknown option '--access-group' for this command"),
+  /** The command does not accept the user or key option. */
+  unexpectedUserOrKeyOption: (): Error =>
+    new Error('Use --user or --key only with access-groups assign or unassign, or with activity list.'),
+  /** An activity filter was passed to another command. */
+  unexpectedActivityOption: (): Error =>
+    new Error('Use --client, --result, --since, --until or --limit only with activity list.'),
+  /** The API key lifetime is outside the allowed range. */
+  invalidKeyDays: (): Error => new Error('--days must be a number from 1 to 3650.'),
+  /** The auto-approval action is not recognized. */
+  invalidAutoApprovalAction: (): Error => new Error('Use "on" or "off", or nothing to show the current state.'),
+  /** Selecting MCPs requires enabling auto-approval. */
+  autoApprovalMcpNeedsOn: (): Error => new Error('--mcp works only with "on".'),
+  /** A listed user controls the client's access. */
+  clientFollowsUser: (): Error => new Error('This client follows a user. Change its access with "hub users allow".'),
+  /** A required CLI argument is missing. */
+  requiredArgument: (name: string): Error => new Error(`Add ${name}. Run "hub --help" for examples.`),
+  /** No resource has the requested name. */
+  namedItemNotFound: (kind: string, wanted: string): Error => new Error(`There is no ${kind} named "${wanted}".`),
+  /** Several resources have the requested name. */
+  ambiguousItemName: (wanted: string, matches: readonly NamedMatch[]): Error =>
+    new Error(`Several have the name "${wanted}". Use one of the IDs: ${matches.map(({ id }) => id).join(', ')}`),
+  /** The backup export arguments are invalid. */
+  invalidBackupExportUsage: (): Error =>
+    new Error('Run "hub backup export" without arguments. It reads the password from the terminal or stdin.'),
+  /** The backup restore arguments are invalid. */
+  invalidBackupRestoreUsage: (): Error =>
+    new Error('Run "hub backup restore <file> [--replace]". It reads the password from the terminal or stdin.'),
+  /** The activity time filter has an invalid format. */
+  invalidActivityTime: (option: string): Error =>
+    new Error(`Use a period like 30m, a UTC date, or an ISO time with --${option}.`),
+  /** The client and key options are mutually exclusive. */
+  clientAndKeyConflict: (): Error => new Error('Use either --client or --key, not both.'),
+  /** Activity only accepts one MCP filter. */
+  tooManyActivityMcps: (): Error => new Error('Use at most one --mcp for activity.'),
+  /** The activity limit is outside the allowed integer range. */
+  invalidActivityLimit: (): Error => new Error('--limit must be a whole number from 1 to 1000.'),
+  /** The activity result filter is not recognized. */
+  invalidActivityResult: (): Error => new Error('--result must be success, failed, denied, or cancelled.'),
+  /** Selecting tools requires an MCP. */
+  toolNeedsMcp: (): Error => new Error('--tool needs --mcp.'),
+  /** Allowing future tools requires an MCP. */
+  futureToolsNeedMcp: (): Error => new Error('--future-tools needs --mcp.'),
+  /** An MCP or group is required. */
+  mcpOrGroupRequired: (): Error =>
+    new Error('Add at least one MCP with --mcp <mcp> or one access group with --access-group <group>.'),
+  /** Selecting tools requires exactly one MCP. */
+  toolNeedsOneMcp: (): Error => new Error('--tool works only with one --mcp.'),
+  /** An assignment requires exactly one user or key option. */
+  userOrKeyRequired: (): Error => new Error('Use exactly one of --user <email> or --key <key>.'),
+  /** Removing access from a group only accepts the MCP option. */
+  removeGroupMcpOnly: (): Error => new Error('Use only --mcp to remove access from an access group.'),
+  /** At least one MCP option is required. */
+  mcpOptionRequired: (): Error => new Error('Add at least one MCP with --mcp <mcp>.'),
+  /** The MCP is not in the selected access group. */
+  mcpNotInGroup: (mcpName: string, groupName: string): Error =>
+    new Error(`The MCP "${mcpName}" is not in the access group "${groupName}".`),
+};

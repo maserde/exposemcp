@@ -13,11 +13,11 @@ import type { RelayConnections } from '../relays/relay-connections.ts';
 import { registerRelayPublicRoutes } from '../relays/relay-routes.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
+import { httpLogEvents, RELAY_CONNECTION_PATH } from './http-constants.ts';
+import { httpErrors } from './http-errors.ts';
 import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
-import { HttpProblem } from './problem.ts';
-import { createRestApp } from './rest-app.ts';
 
-export const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
+import { createRestApp } from './rest-app.ts';
 
 export interface PublicServerOptions extends OwnerServices {
   relays: RelayConnections;
@@ -52,7 +52,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   app.register(async (hub) => {
     hub.addHook('onRequest', async ({ hostname }) => {
       if (!(await isHubHost(hostname))) {
-        throw new HttpProblem(404, 'not_found', 'This address does not exist.');
+        throw httpErrors.addressNotFound();
       }
     });
     registerRelayPublicRoutes(hub, options.relayService);
@@ -75,7 +75,10 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   };
   app.server.on('upgrade', (request, socket, head) => {
     connect(request, socket as Socket, head).catch((error: unknown) => {
-      logger.warn({ event: 'relay_connection_failed', error }, 'Could not accept a connection');
+      logger.warn(
+        { event: httpLogEvents.relayConnectionFailed.event, error },
+        httpLogEvents.relayConnectionFailed.message,
+      );
       socket.destroy();
     });
   });

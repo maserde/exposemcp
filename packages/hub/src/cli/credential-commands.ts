@@ -1,5 +1,5 @@
+import { DAY_MS } from '@exposemcp/shared';
 import {
-  ACCESS_OPTIONS,
   ACCESS_USAGE,
   GROUP_USAGE,
   groupLabels,
@@ -9,6 +9,8 @@ import {
   readGroupIds,
   requireAccessChoice,
 } from './access-options.ts';
+import { ACCESS_OPTIONS, AUTO_APPROVAL, CLIENTS, KEYS } from './cli-constants.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
@@ -34,10 +36,6 @@ interface AutoApproval {
   mcpIds: string[] | null;
 }
 
-export const CLIENTS = '/api/v1/clients';
-export const KEYS = '/api/v1/api-keys';
-const AUTO_APPROVAL = '/api/v1/auto-approval';
-const DAY_MS = 24 * 60 * 60_000;
 /** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
 async function clientTable(input: CommandInput, clients: Credential[], empty: string): Promise<string> {
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
@@ -72,8 +70,6 @@ async function clientTable(input: CommandInput, clients: Credential[], empty: st
   return table(rows, empty);
 }
 
-const followsUser = 'This client follows a user. Change its access with "hub users allow".';
-
 /** Both kinds of credentials have the same commands to change and remove them. */
 function commonCommands(subject: string, path: string, kind: string): Record<string, Command> {
   const find = async (input: CommandInput) => findOne(await input.api.list<Credential>(path), kind, input.args[0]);
@@ -91,7 +87,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       run: async (input) => {
         const credential = await find(input);
         if (credential.listedUserId) {
-          throw new Error(followsUser);
+          throw cliErrors.clientFollowsUser();
         }
         const access = await readAccess(input);
         return update(input, credential, { access }, `Changed the access of "${terminalText(credential.name)}".`);
@@ -143,7 +139,7 @@ export const credentialCommands: Record<string, Command> = {
       const name = required(input.args[0], 'a name for the API key');
       const days = Number(required(input.options.days, 'how long the key works, for example --days 90'));
       if (!Number.isInteger(days) || days < 1 || days > 3650) {
-        throw new Error('--days must be a number from 1 to 3650.');
+        throw cliErrors.invalidKeyDays();
       }
       const expiresAt = new Date(Date.now() + days * DAY_MS).toISOString();
       requireAccessChoice(input);
@@ -172,10 +168,10 @@ export const credentialCommands: Record<string, Command> = {
     run: async (input) => {
       const [state] = input.args;
       if (state !== undefined && state !== 'on' && state !== 'off') {
-        throw new Error('Use "on" or "off", or nothing to show the current state.');
+        throw cliErrors.invalidAutoApprovalAction();
       }
       if (input.options.mcp && state !== 'on') {
-        throw new Error('--mcp works only with "on".');
+        throw cliErrors.autoApprovalMcpNeedsOn();
       }
       if (state === 'off') {
         await input.api.call('DELETE', AUTO_APPROVAL);
@@ -203,7 +199,7 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
       const clients = await input.api.list<Credential>(CLIENTS);
       const client = findOne(clients, 'client', input.args[0]);
       if (client.listedUserId && ACCESS_OPTIONS.some((option) => input.options[option] !== undefined)) {
-        throw new Error(followsUser);
+        throw cliErrors.clientFollowsUser();
       }
       const access = client.listedUserId ? undefined : await readAccess(input, client.requestedMcpId);
       const data = await input.api.call<Credential>('PATCH', `${CLIENTS}/${client.id}`, {

@@ -1,3 +1,5 @@
+import type { LogEvent } from '@exposemcp/shared';
+
 export const mcpLogEvents = {
   output: { event: 'mcp_output', message: 'MCP output' },
   toolsChanged: { event: 'mcp_tools_changed', message: 'MCP tool list changed' },
@@ -10,7 +12,7 @@ export const mcpLogEvents = {
   disconnected: { event: 'mcp_disconnected', message: 'Disconnected from the MCP' },
   connectFailed: { event: 'mcp_connect_failed', message: 'Could not connect to the MCP' },
   stopFailed: { event: 'mcp_stop_failed', message: 'Could not stop an MCP cleanly' },
-} as const;
+} as const satisfies Record<string, LogEvent>;
 
 export const mcpLimits = {
   firstRetryMs: 1_000,
@@ -35,6 +37,7 @@ export const mcpDiagnosticMessages = {
   /** Formats an HTTP status without including the response body. */
   httpStatus: (status: number | undefined): string => `MCP endpoint returned HTTP ${status}.`,
 } as const;
+
 export const mcpNetworkErrorCodes: ReadonlySet<string> = new Set([
   'EAI_AGAIN',
   'ECONNABORTED',

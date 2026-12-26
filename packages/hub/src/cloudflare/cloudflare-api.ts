@@ -1,5 +1,7 @@
 import Cloudflare, { NotFoundError } from 'cloudflare';
 import type { ExternalResources, FoundResource } from '../external-resources/external-resource.ts';
+import { NO_RETRIES, TUNNEL_SERVICE } from './cloudflare-constants.ts';
+import { cloudflareErrors } from './cloudflare-errors.ts';
 
 export interface CloudflareApiOptions {
   apiToken: string;
@@ -14,8 +16,6 @@ export interface Zone {
 }
 
 /** The Hub decides by hostname, so this one rule never changes. */
-const TUNNEL_SERVICE = 'http://hub:8080';
-const NO_RETRIES = { maxRetries: 0 };
 
 export class CloudflareApi {
   readonly #client: Cloudflare;
@@ -145,7 +145,7 @@ export class CloudflareApi {
 /** Fails if Cloudflare omits an ID required by the adapter contract. */
 function requireId(id: string | undefined, resource: string): string {
   if (!id) {
-    throw new Error(`Cloudflare did not return the ${resource} ID`);
+    throw cloudflareErrors.missingResourceId(resource);
   }
   return id;
 }

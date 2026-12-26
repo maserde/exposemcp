@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
-import { type McpAuthorizer, OAUTH_SCOPES, RESOURCE_METADATA_PATH, resourceUrl } from './mcp-authorizer.ts';
+import { OAUTH_SCOPES, RESOURCE_METADATA_PATH } from './access-constants.ts';
+import { type McpAuthorizer, resourceUrl } from './mcp-authorizer.ts';
 
 /** The public documents that tell an MCP client how to log in. */
 export function registerOAuthMetadataRoutes(

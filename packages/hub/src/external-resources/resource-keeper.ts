@@ -1,6 +1,7 @@
 import type { Logger } from 'pino';
 import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
 import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
+import { externalResourcesLogEvents } from './external-resources-constants.ts';
 
 /**
  * - `ok`: the Hub created it, and it is as it should be.
@@ -96,7 +97,10 @@ export class ResourceKeeper {
       await api.delete(id);
     }
     await this.#saved.delete(saved);
-    this.#logger.info({ event: 'external_resource_deleted', type, name, externalId: id }, 'Deleted a resource');
+    this.#logger.info(
+      { event: externalResourcesLogEvents.externalResourceDeleted.event, type, name, externalId: id },
+      externalResourcesLogEvents.externalResourceDeleted.message,
+    );
   }
 
   async #create(wanted: WantedResource) {
@@ -115,7 +119,10 @@ export class ResourceKeeper {
 
   async #finish({ type, name }: WantedResource, id: string) {
     await this.#saved.save({ type, name, externalId: id });
-    this.#logger.info({ event: 'external_resource_created', type, name, externalId: id }, 'Created a resource');
+    this.#logger.info(
+      { event: externalResourcesLogEvents.externalResourceCreated.event, type, name, externalId: id },
+      externalResourcesLogEvents.externalResourceCreated.message,
+    );
     return { status: 'ok' as const, id };
   }
 

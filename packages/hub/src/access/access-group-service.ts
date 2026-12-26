@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Logger } from 'pino';
 import type { AccessGroupTable, Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
+import { databaseErrorCodes } from '../db/db-constants.ts';
+import { accessLogEvents } from './access-constants.ts';
+import { accessGroupErrors } from './access-errors.ts';
+
 import { type AccessInput, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
 
 interface GroupInput {
@@ -27,30 +31,30 @@ export class AccessGroupService {
   async get(id: string) {
     const [group] = await this.#read(this.#db, id);
     if (!group) {
-      throw notFound(id);
+      throw accessGroupErrors.accessGroupNotFound(id);
     }
     return group;
   }
 
   async create({ name, access }: GroupInput & { name: string }, requestId: string) {
-    return this.#save({ name, access }, 'access_group_created', requestId);
+    return this.#save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
   }
 
   async update(id: string, input: GroupInput, requestId: string) {
-    return this.#save(input, 'access_group_changed', requestId, id);
+    return this.#save(input, accessLogEvents.accessGroupChanged, requestId, id);
   }
 
   /** Removes the group and its assignments via cascading foreign keys. */
   async delete(id: string, requestId: string): Promise<void> {
     const removed = await this.#db.deleteFrom('access_groups').where('id', '=', id).returningAll().executeTakeFirst();
     if (!removed) {
-      throw notFound(id);
+      throw accessGroupErrors.accessGroupNotFound(id);
     }
-    this.#log('access_group_removed', removed, [], requestId);
+    this.#log(accessLogEvents.accessGroupRemoved, removed, [], requestId);
   }
 
   /** Saves metadata and grants in the same transaction. */
-  async #save({ name, access }: GroupInput, event: string, requestId: string, id?: string) {
+  async #save({ name, access }: GroupInput, logEvent: LogEvent, requestId: string, id?: string) {
     const now = new Date().toISOString();
     const groupId = id ?? `agr_${randomUUID()}`;
     const group = await this.#db
@@ -66,7 +70,7 @@ export class AccessGroupService {
           .returningAll()
           .executeTakeFirst();
         if (!row) {
-          throw notFound(groupId);
+          throw accessGroupErrors.accessGroupNotFound(groupId);
         }
         if (access !== undefined) {
           await replaceAccess(db, 'group', groupId, await resolveAccess(db, access));
@@ -76,13 +80,13 @@ export class AccessGroupService {
       })
       .catch((error: unknown) => {
         const code = (error as { code?: string }).code;
-        if (code === '23505' || code === 'SQLITE_CONSTRAINT_UNIQUE') {
-          throw new HttpProblem(409, 'access_group_exists', `An access group named "${name}" already exists.`);
+        if (code === databaseErrorCodes.postgresUniqueViolation || code === databaseErrorCodes.sqliteUniqueViolation) {
+          throw accessGroupErrors.alreadyExists(name);
         }
         throw error;
       });
     this.#log(
-      event,
+      logEvent,
       group,
       group.access.map(({ mcpId }) => mcpId),
       requestId,
@@ -130,15 +134,11 @@ export class AccessGroupService {
 
   /** Logs owner changes without credentials or tool payloads. */
   #log(
-    event: string,
+    logEvent: LogEvent,
     { id, name }: Pick<Selectable<AccessGroupTable>, 'id' | 'name'>,
     mcpIds: string[],
     requestId: string,
   ) {
-    this.#logger.warn({ event, requestId, accessGroupId: id, name, mcpIds }, 'Changed an access group');
+    this.#logger.warn({ event: logEvent.event, requestId, accessGroupId: id, name, mcpIds }, logEvent.message);
   }
-}
-
-function notFound(id: string): HttpProblem {
-  return new HttpProblem(404, 'access_group_not_found', `There is no access group with the ID "${id}".`);
 }

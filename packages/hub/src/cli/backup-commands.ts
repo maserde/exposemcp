@@ -1,5 +1,6 @@
 import { BACKUP_IDENTITY_WARNING, BACKUP_SECRET_WARNING, readBackupPassword } from '@exposemcp/shared';
 import { composeRestoreCommands, exportHub, restoreHub } from '../setup/hub-backup.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, required } from './command.ts';
 
 const RESTORED_ACCESS_WARNING =
@@ -11,7 +12,7 @@ export const backupCommands: Record<string, Command> = {
     help: 'Export the database and keys to one encrypted file',
     run: async ({ args, paths }) => {
       if (args.length) {
-        throw new Error('Run "hub backup export" without arguments. It reads the password from the terminal or stdin.');
+        throw cliErrors.invalidBackupExportUsage();
       }
       const file = await exportHub(paths, await readBackupPassword(true));
       const copy = `docker compose cp 'hub:${file.replaceAll("'", "'\\''")}' .`;
@@ -27,9 +28,7 @@ export const backupCommands: Record<string, Command> = {
     help: 'Restore a Hub export or database backup while the Hub is stopped',
     run: async ({ args, options, paths }) => {
       if (args.length > 1) {
-        throw new Error(
-          'Run "hub backup restore <file> [--replace]". It reads the password from the terminal or stdin.',
-        );
+        throw cliErrors.invalidBackupRestoreUsage();
       }
       const file = required(args[0], 'the backup file');
       const saved = await restoreHub(paths, file, options.replace ?? false);

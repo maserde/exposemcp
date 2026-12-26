@@ -2,6 +2,7 @@ import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appendLogLine, createLogger } from '@exposemcp/shared';
 import pino from 'pino';
+import { auditActors } from '../audit/audit-constants.ts';
 import { AuditLog } from '../audit/audit-log.ts';
 import { migrateHubDatabase } from '../db/backup-database.ts';
 import type { HubPaths } from '../paths.ts';
@@ -11,6 +12,8 @@ import { type IntegrationSettings, Integrations } from '../settings/integrations
 import { loadEncryption } from '../settings/load-encryption.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type WorkOsApi, WorkOsConnection } from '../workos/workos-connection.ts';
+import { setupAuditEvents } from './setup-constants.ts';
+import { setupErrors } from './setup-errors.ts';
 
 export interface SetupInput {
   publicUrl: string;
@@ -30,14 +33,14 @@ export async function setUpHub(paths: HubPaths, input: SetupInput, workosApi?: W
     await new WorkOsConnection(integrations, logger, workosApi).test(input.workos);
     await integrations.save('workos', input.workos);
     await new HubSettingsStore(settings, encryption).setUp(input);
-    recordChange(paths, 'hub_set_up', { publicUrl: input.publicUrl, ownerEmail: input.ownerEmail });
+    recordChange(paths, setupAuditEvents.hubSetUp, { publicUrl: input.publicUrl, ownerEmail: input.ownerEmail });
   });
 }
 
 /** Replaces a lost encryption key. Everything that was encrypted with the old one is removed, because nobody can read it. */
 export async function replaceEncryptionKey(paths: HubPaths): Promise<void> {
   if (await Encryption.load(paths.encryptionKey)) {
-    throw new Error('The Hub still has its encryption key.');
+    throw setupErrors.encryptionKeyAlreadyExists();
   }
   await withSettings(paths, async (settings) => {
     await settings.deleteAll();
@@ -47,7 +50,7 @@ export async function replaceEncryptionKey(paths: HubPaths): Promise<void> {
       }
     }
     await Encryption.create(paths.encryptionKey);
-    recordChange(paths, 'encryption_key_replaced', {});
+    recordChange(paths, setupAuditEvents.encryptionKeyReplaced, {});
   });
 }
 
@@ -69,5 +72,5 @@ export function recordChange(
   auditLogger = logger,
 ): void {
   const audit = new AuditLog({ dir, logger: auditLogger, append: appendLogLine, encrypt: async (text) => text });
-  audit.recordOwnerChange({ event, actor: 'local_cli', resourceId: 'hub', details });
+  audit.recordOwnerChange({ event, actor: auditActors.localCli, resourceId: 'hub', details });
 }

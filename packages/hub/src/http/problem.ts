@@ -1,6 +1,7 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import { fallbackHttpProblems, httpLogEvents, httpProblemCodes, validationProblemDetail } from './http-constants.ts';
 
-interface FieldError {
+export interface FieldError {
   field: string;
   message: string;
 }
@@ -34,8 +35,8 @@ export function sendProblem(
 ): FastifyReply {
   const problem = toProblem(error);
   request.log[problem.status >= 500 ? 'error' : 'warn'](
-    { event: 'http_request_failed', status: problem.status, code: problem.code, error },
-    'A request failed',
+    { event: httpLogEvents.httpRequestFailed.event, status: problem.status, code: problem.code, error },
+    httpLogEvents.httpRequestFailed.message,
   );
   return reply
     .code(problem.status)
@@ -53,7 +54,7 @@ function toProblem(error: FastifyError | HttpProblem): {
 } {
   if (error instanceof HttpProblem) {
     return {
-      title: 'Request failed',
+      title: fallbackHttpProblems.requestFailedTitle,
       status: error.status,
       code: error.code,
       detail: error.message,
@@ -61,26 +62,31 @@ function toProblem(error: FastifyError | HttpProblem): {
     };
   }
   if (error.validation) {
-    const errors = error.validation.map(({ instancePath, message = 'Not valid.' }) => ({
+    const errors = error.validation.map(({ instancePath, message = fallbackHttpProblems.invalidFieldMessage }) => ({
       field: instancePath.split('/').filter(Boolean).join('.'),
       message,
     }));
     return {
-      title: 'Request failed',
+      title: fallbackHttpProblems.requestFailedTitle,
       status: 422,
-      code: 'validation_failed',
-      detail: 'One or more fields are not valid.',
+      code: httpProblemCodes.validationFailed,
+      detail: validationProblemDetail,
       errors,
     };
   }
   const status = error.statusCode ?? 500;
   if (status < 500) {
-    return { title: 'Request failed', status, code: 'invalid_request', detail: error.message };
+    return {
+      title: fallbackHttpProblems.requestFailedTitle,
+      status,
+      code: fallbackHttpProblems.invalidRequestCode,
+      detail: error.message,
+    };
   }
   return {
-    title: 'Internal error',
+    title: fallbackHttpProblems.internalErrorTitle,
     status: 500,
-    code: 'internal_error',
-    detail: 'Something went wrong. Search the logs for the requestId.',
+    code: fallbackHttpProblems.internalErrorCode,
+    detail: fallbackHttpProblems.internalErrorDetail,
   };
 }

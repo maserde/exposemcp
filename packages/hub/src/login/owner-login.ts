@@ -2,13 +2,13 @@ import { timingSafeEqual } from 'node:crypto';
 import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { HttpProblem } from '../http/problem.ts';
 import type { Encryption } from '../settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '../settings/hub-settings.ts';
+import { setupErrors } from '../setup/setup-errors.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
-
-export const CALLBACK_PATH = '/auth/callback';
-const LOGIN_TIME_LIMIT_MS = 10 * 60_000;
+import { workosErrors } from '../workos/workos-errors.ts';
+import { CALLBACK_PATH, LOGIN_TIME_LIMIT_MS, loginLogEvents } from './login-constants.ts';
+import { loginErrors } from './login-errors.ts';
 
 const attemptSchema = z.object({ state: z.string(), codeVerifier: z.string(), startedAt: z.number() });
 
@@ -66,7 +66,7 @@ export class OwnerLogin {
     const settings = await this.#settings();
     const attempt = await this.#readAttempt(attemptCookie);
     if (!attempt || !isEqual(attempt.state, state) || Date.now() - attempt.startedAt > LOGIN_TIME_LIMIT_MS) {
-      throw new HttpProblem(400, 'login_expired', 'This login is no longer valid. Start again.');
+      throw loginErrors.loginExpired();
     }
     const { userManagement } = await this.#options.workos.sdk();
     const { user, sealedSession } = await userManagement
@@ -76,8 +76,11 @@ export class OwnerLogin {
         session: { sealSession: true, cookiePassword: settings.sessionPassword },
       })
       .catch((error: unknown) => {
-        this.#options.logger.error({ event: 'login_failed', error }, 'WorkOS did not accept the login');
-        throw new HttpProblem(502, 'login_failed', 'WorkOS did not accept the login. Start again.');
+        this.#options.logger.error(
+          { event: loginLogEvents.loginFailed.event, error },
+          loginLogEvents.loginFailed.message,
+        );
+        throw loginErrors.workosRejectedLogin();
       });
     const isOwner =
       settings.ownerUserId === null
@@ -85,15 +88,18 @@ export class OwnerLogin {
         : user.id === settings.ownerUserId;
     if (!isOwner || !sealedSession) {
       this.#options.logger.warn(
-        { event: 'login_refused', userId: user.id, email: user.email },
-        'Refused the login of a user who is not the owner',
+        { event: loginLogEvents.loginRefused.event, userId: user.id, email: user.email },
+        loginLogEvents.loginRefused.message,
       );
-      throw new HttpProblem(403, 'not_the_owner', 'Only the owner of this Hub can log in.');
+      throw loginErrors.ownerRequired();
     }
     if (settings.ownerUserId === null) {
       await this.#options.hubSettings.saveOwnerUserId(user.id);
     }
-    this.#options.logger.info({ event: 'login_finished', userId: user.id }, 'The owner logged in');
+    this.#options.logger.info(
+      { event: loginLogEvents.loginFinished.event, userId: user.id },
+      loginLogEvents.loginFinished.message,
+    );
     return sealedSession;
   }
 
@@ -132,7 +138,7 @@ export class OwnerLogin {
     const { userManagement } = await this.#options.workos.sdk();
     const renewed = await userManagement.loadSealedSession({ sessionData, cookiePassword }).refresh({ cookiePassword });
     if (!renewed.authenticated && renewed.retryable) {
-      throw new HttpProblem(503, 'integration_unavailable', 'WorkOS cannot be reached at the moment. Try again later.');
+      throw workosErrors.unavailable();
     }
     return renewed.authenticated ? (renewed.sealedSession ?? null) : null;
   }
@@ -153,7 +159,10 @@ export class OwnerLogin {
     try {
       return attemptSchema.parse(JSON.parse(await this.#options.encryption.decrypt(cookie)));
     } catch (error) {
-      this.#options.logger.warn({ event: 'login_cookie_invalid', error }, 'The login cookie could not be read');
+      this.#options.logger.warn(
+        { event: loginLogEvents.loginCookieInvalid.event, error },
+        loginLogEvents.loginCookieInvalid.message,
+      );
       return null;
     }
   }
@@ -161,7 +170,7 @@ export class OwnerLogin {
   async #settings(): Promise<HubSettings> {
     const settings = await this.#options.hubSettings.find();
     if (!settings) {
-      throw new HttpProblem(503, 'setup_needed', 'The Hub is not set up yet. Run "hub setup" in the Hub container.');
+      throw setupErrors.hubNotSetUp();
     }
     return settings;
   }

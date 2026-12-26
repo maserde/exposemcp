@@ -1,8 +1,10 @@
-import { ACCESS_USAGE, type AccessGroup, GROUPS, listGroups, readAccess } from './access-options.ts';
+import { ACCESS_USAGE, type AccessGroup, listGroups, readAccess } from './access-options.ts';
+import { GROUPS, KEYS, USERS } from './cli-constants.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, findOne, required, table } from './command.ts';
-import { type Credential, KEYS } from './credential-commands.ts';
+import type { Credential } from './credential-commands.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
-import { USERS, type User } from './user-commands.ts';
+import type { User } from './user-commands.ts';
 
 async function findGroup(input: CommandInput): Promise<AccessGroup> {
   const ref = required(input.args[0], 'the name of the access group');
@@ -25,7 +27,7 @@ function memberLines({ users, apiKeys }: Awaited<ReturnType<typeof groupMembers>
 async function changeMembership(input: CommandInput, assign: boolean) {
   const { user, key } = input.options;
   if ((user === undefined) === (key === undefined)) {
-    throw new Error('Use exactly one of --user <email> or --key <key>.');
+    throw cliErrors.userOrKeyRequired();
   }
   const group = await findGroup(input);
   const path = user === undefined ? KEYS : USERS;
@@ -118,17 +120,17 @@ export const accessGroupCommands: Record<string, Command> = {
     help: 'Take these MCPs out of the access group',
     run: async (input) => {
       if (input.options.tool || input.options['future-tools']) {
-        throw new Error('Use only --mcp to remove access from an access group.');
+        throw cliErrors.removeGroupMcpOnly();
       }
       const group = await findGroup(input);
       if (!input.options.mcp?.length) {
-        throw new Error('Add at least one MCP with --mcp <mcp>.');
+        throw cliErrors.mcpOptionRequired();
       }
       const mcps = await listMcps(input);
       const removed = input.options.mcp.map((ref) => findOne(mcps, 'MCP', ref));
       for (const mcp of removed) {
         if (!group.access.some(({ mcpId }) => mcpId === mcp.id)) {
-          throw new Error(`The MCP "${mcp.name}" is not in the access group "${group.name}".`);
+          throw cliErrors.mcpNotInGroup(mcp.name, group.name);
         }
       }
       const access = group.access.filter(({ mcpId }) => !removed.some(({ id }) => id === mcpId));

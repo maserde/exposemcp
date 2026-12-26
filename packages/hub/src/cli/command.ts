@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { HubPaths } from '../paths.ts';
+import { cliErrors } from './cli-errors.ts';
 import type { OwnerApi } from './owner-api.ts';
 
 /** The options that commands can have. They are the same in every command. */
@@ -66,7 +67,7 @@ export function table(rows: (string | number | null)[][], empty: string): string
 
 export function required(value: string | undefined, name: string): string {
   if (!value) {
-    throw new Error(`Add ${name}. Run "hub --help" for examples.`);
+    throw cliErrors.requiredArgument(name);
   }
   return value;
 }
@@ -80,10 +81,10 @@ export function findOne<Item extends { id: string; name: string }>(
   const wanted = required(ref, `the name of the ${kind}`);
   const matches = items.filter(({ id, name }) => id === wanted || name === wanted);
   if (matches.length === 0) {
-    throw new Error(`There is no ${kind} named "${wanted}".`);
+    throw cliErrors.namedItemNotFound(kind, wanted);
   }
   if (matches.length > 1) {
-    throw new Error(`Several have the name "${wanted}". Use one of the IDs: ${matches.map(({ id }) => id).join(', ')}`);
+    throw cliErrors.ambiguousItemName(wanted, matches);
   }
   return matches[0]!;
 }

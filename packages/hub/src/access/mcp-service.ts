@@ -1,9 +1,11 @@
 import type { McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
+import { setupErrors } from '../setup/setup-errors.ts';
+import { accessLogEvents } from './access-constants.ts';
+import { mcpAccessErrors } from './access-errors.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 
 export interface McpServiceOptions {
@@ -45,12 +47,12 @@ export class McpService {
       ...(change.hostname !== null && hostname !== undefined && { hostname }),
     });
     if (!updated) {
-      throw notFound(id);
+      throw mcpAccessErrors.mcpNotFound(id);
     }
     const { name, relayId, exposed, logInputs } = updated;
     this.#options.logger.info(
-      { event: 'mcp_changed', relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
-      'Changed an MCP',
+      { event: accessLogEvents.mcpChanged.event, relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
+      accessLogEvents.mcpChanged.message,
     );
     if (change.exposed !== undefined || change.hostname !== undefined) {
       await this.#options.addresses.updateOrFail(updated.hostname);
@@ -61,14 +63,13 @@ export class McpService {
   async delete(id: string): Promise<void> {
     const mcp = await this.#find(id);
     if (this.#summary(mcp)) {
-      throw new HttpProblem(
-        409,
-        'mcp_in_use',
-        'The Relay still offers this MCP. Remove it from mcp.json first, or hide it.',
-      );
+      throw mcpAccessErrors.mcpInUse();
     }
     await this.#options.mcps.delete(id);
-    this.#options.logger.info({ event: 'mcp_deleted', relayId: mcp.relayId, mcp: mcp.name }, 'Deleted an MCP');
+    this.#options.logger.info(
+      { event: accessLogEvents.mcpDeleted.event, relayId: mcp.relayId, mcp: mcp.name },
+      accessLogEvents.mcpDeleted.message,
+    );
     await this.#options.addresses.updateOrFail(null);
   }
 
@@ -85,7 +86,7 @@ export class McpService {
   async markToolReviewed(id: string) {
     const tool = await this.#options.mcps.markToolReviewed(id);
     if (!tool) {
-      throw new HttpProblem(404, 'tool_not_found', `There is no tool with the ID "${id}".`);
+      throw mcpAccessErrors.toolNotFound(id);
     }
     return toToolResponse(tool);
   }
@@ -111,27 +112,26 @@ export class McpService {
       if (toReview.length > 0) {
         logger.warn(
           {
-            event: 'tools_need_review',
+            event: accessLogEvents.toolsNeedReview.event,
             relayId,
             mcp: name,
             tools: toReview.map((tool) => ({ name: tool.name, review: tool.review })),
           },
-          'An MCP has new or changed tools',
+          accessLogEvents.toolsNeedReview.message,
         );
       }
     } catch (error) {
-      logger.error({ event: 'mcp_not_saved', relayId, mcp: name, error }, 'Could not save the tools of an MCP');
+      logger.error(
+        { event: accessLogEvents.mcpNotSaved.event, relayId, mcp: name, error },
+        accessLogEvents.mcpNotSaved.message,
+      );
     }
   }
 
   async #defaultHostname(name: string): Promise<string> {
     const settings = await this.#options.hubSettings.find();
     if (!settings) {
-      throw new HttpProblem(
-        409,
-        'setup_needed',
-        'The Hub has no public address yet. Run "hub setup" first, or give a hostname.',
-      );
+      throw setupErrors.publicAddressOrHostnameRequired();
     }
     const { hostname } = new URL(settings.publicUrl);
     return `mcp-${name}.${hostname.split('.').slice(1).join('.')}`;
@@ -143,14 +143,14 @@ export class McpService {
     const taken =
       (await mcps.findByHostname(hostname)) || (settings && new URL(settings.publicUrl).hostname === hostname);
     if (taken) {
-      throw new HttpProblem(409, 'hostname_taken', `The hostname "${hostname}" is already in use. Choose another one.`);
+      throw mcpAccessErrors.hostnameTaken(hostname);
     }
   }
 
   async #find(id: string): Promise<Mcp> {
     const mcp = await this.#options.mcps.findById(id);
     if (!mcp) {
-      throw notFound(id);
+      throw mcpAccessErrors.mcpNotFound(id);
     }
     return mcp;
   }
@@ -172,8 +172,4 @@ export class McpService {
 
 function toToolResponse({ definition, ...tool }: Tool) {
   return { ...tool, description: definition.description ?? null };
-}
-
-function notFound(id: string): HttpProblem {
-  return new HttpProblem(404, 'mcp_not_found', `There is no MCP with the ID "${id}".`);
 }

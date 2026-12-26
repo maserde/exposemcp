@@ -1,6 +1,6 @@
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
-import type { McpSummary, ToolResult } from '@exposemcp/shared';
+import type { LogEvent, McpSummary, ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { McpEntry } from '../config/parse-mcp-config.ts';
 import { mcpLimits, mcpLogEvents } from './mcp-constants.ts';
@@ -97,11 +97,7 @@ export class McpConnection {
         this.#update({ ...this.#summary, tools });
       },
     });
-    const logEnd = (
-      { event, message }: { event: string; message: string },
-      error: unknown,
-      level: 'warn' | 'debug',
-    ): void => {
+    const logEnd = ({ event, message }: LogEvent, error: unknown, level: 'warn' | 'debug'): void => {
       if (!this.#stop.signal.aborted) {
         logger[level](
           { event, mcp: this.name, error: connectionErrorForLog(error, filter), ...(isStdio && { lastOutput }) },

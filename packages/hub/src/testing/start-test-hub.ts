@@ -7,7 +7,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
-import { RELAY_CONNECTION_PATH } from '../http/public-server.ts';
+import { RELAY_CONNECTION_PATH } from '../http/http-constants.ts';
+
 import { createHub } from '../hub.ts';
 import { hubPaths } from '../paths.ts';
 import { setUpHub } from '../setup/set-up-hub.ts';

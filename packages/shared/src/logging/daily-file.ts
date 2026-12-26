@@ -1,8 +1,7 @@
 import { closeSync, constants, fchmodSync, fstatSync, openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { fileSystemErrorCodes } from '../file-system-constants.ts';
-import { loggingLimits } from './logging-constants.ts';
+import { fileSystemErrorCodes, fileSystemModes } from '../file-system-constants.ts';
 import { loggingErrors } from './logging-errors.ts';
 
 export const logTypeSchema = z.enum(['app', 'audit', 'audit-inputs']);
@@ -35,14 +34,14 @@ export function appendLogLine(dir: string, type: LogType, time: string, line: st
   }
   const flags =
     constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  const fd = openSync(join(dir, `${type}-${date}.log`), flags, loggingLimits.ownerOnlyFileMode);
+  const fd = openSync(join(dir, `${type}-${date}.log`), flags, fileSystemModes.ownerOnlyFileMode);
   try {
     const file = fstatSync(fd);
     if (!file.isFile()) {
       throw loggingErrors.dailyLogNotRegularFile();
     }
-    if ((file.mode & 0o777) !== loggingLimits.ownerOnlyFileMode) {
-      fchmodSync(fd, loggingLimits.ownerOnlyFileMode);
+    if ((file.mode & 0o777) !== fileSystemModes.ownerOnlyFileMode) {
+      fchmodSync(fd, fileSystemModes.ownerOnlyFileMode);
     }
     writeFileSync(fd, newline === -1 ? `${line}\n` : line);
   } finally {

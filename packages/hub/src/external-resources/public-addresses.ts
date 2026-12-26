@@ -2,18 +2,20 @@ import { rename, writeFile } from 'node:fs/promises';
 import type { Logger } from 'pino';
 import type { McpRepository } from '../access/mcp-repository.ts';
 import { CloudflareApi, type Zone } from '../cloudflare/cloudflare-api.ts';
-import { HttpProblem } from '../http/problem.ts';
-import { CALLBACK_PATH } from '../login/owner-login.ts';
+import { CALLBACK_PATH } from '../login/login-constants.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
+import { settingsLogEvents } from '../settings/settings-constants.ts';
+import { integrationErrors } from '../settings/settings-errors.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
+import { setupErrors } from '../setup/setup-errors.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { oauthResources, redirectUris } from '../workos/workos-resources.ts';
 import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
 import type { ExternalResourceRepository } from './external-resource-repository.ts';
+import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
+import { externalResourceErrors } from './external-resources-errors.ts';
 import { ResourceKeeper, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
-
-const TUNNEL_SETTING = 'tunnel_name';
 
 export interface PublicAddressState {
   type: ExternalResourceType;
@@ -65,7 +67,7 @@ export class PublicAddresses {
   async testCloudflare({ apiToken }: IntegrationSettings<'cloudflare'>): Promise<void> {
     const settings = await this.#options.hubSettings.find();
     if (!settings) {
-      throw new HttpProblem(409, 'setup_needed', 'The Hub has no public address yet. Run "hub setup" first.');
+      throw setupErrors.publicAddressRequired();
     }
     const { hostname } = new URL(settings.publicUrl);
     try {
@@ -75,14 +77,10 @@ export class PublicAddresses {
       await needs('Zone, DNS, Edit', api.dnsRecords(zone, 'test').find(hostname));
     } catch (error) {
       this.#options.logger.warn(
-        { event: 'integration_test_failed', integration: 'cloudflare', error },
-        'The Cloudflare settings do not work',
+        { event: settingsLogEvents.cloudflareTestFailed.event, integration: 'cloudflare', error },
+        settingsLogEvents.cloudflareTestFailed.message,
       );
-      throw new HttpProblem(
-        422,
-        'integration_test_failed',
-        `Cloudflare did not accept these settings: ${messageOf(error)}`,
-      );
+      throw integrationErrors.cloudflareRejectedSettings(messageOf(error));
     }
   }
 
@@ -148,11 +146,7 @@ export class PublicAddresses {
     const open = states.filter(({ status }) => status !== 'ok' && status !== 'external');
     if (open.length > 0) {
       const steps = open.map(({ type, name, status, error }) => `${type} ${name}: ${error ?? status}`).join('; ');
-      throw new HttpProblem(
-        502,
-        'public_address_incomplete',
-        `The change is saved, but not every public address is ready. ${steps}. Fix the cause, and then run "hub addresses repair".`,
-      );
+      throw externalResourceErrors.publicAddressIncomplete(steps);
     }
   }
 
@@ -264,7 +258,10 @@ export class PublicAddresses {
   }
 
   #failed({ type, name }: Resource, error: unknown): PublicAddressState {
-    this.#options.logger.error({ event: 'external_resource_failed', type, name, error }, 'A public address failed');
+    this.#options.logger.error(
+      { event: externalResourcesLogEvents.externalResourceFailed.event, type, name, error },
+      externalResourcesLogEvents.externalResourceFailed.message,
+    );
     return { type, name, status: 'unknown', error: messageOf(error) };
   }
 
@@ -287,16 +284,14 @@ async function needs(permission: string, request: Promise<unknown>): Promise<voi
     if ((cause as { status?: unknown }).status !== 403) {
       throw cause;
     }
-    throw new Error(`The API token needs the permission "${permission}".`, { cause });
+    throw externalResourceErrors.tokenPermissionRequired(permission, cause);
   }
 }
 
 async function findZone(api: CloudflareApi, hostname: string): Promise<Zone> {
   const zone = await api.findZone(hostname);
   if (!zone) {
-    throw new Error(
-      `The API token cannot see the domain of ${hostname}. It needs the permission "Zone, Zone, Read" for this domain.`,
-    );
+    throw externalResourceErrors.zoneNotVisible(hostname);
   }
   return zone;
 }

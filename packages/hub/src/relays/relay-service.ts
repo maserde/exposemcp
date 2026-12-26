@@ -4,11 +4,10 @@ import type { Logger } from 'pino';
 import type { PairingTokenRepository } from '../db/pairing-token-repository.ts';
 import type { Relay, RelayRepository } from '../db/relay-repository.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { RelayConnections } from './relay-connections.ts';
-
-const PAIRING_TOKEN_MINUTES = 15;
+import { PAIRING_TOKEN_MINUTES, relaysLogEvents } from './relays-constants.ts';
+import { relayErrors } from './relays-errors.ts';
 
 export interface RelayServiceOptions {
   relays: RelayRepository;
@@ -38,10 +37,13 @@ export class RelayService {
   async create(name: string) {
     const { relays, logger } = this.#options;
     if ((await relays.list()).some((relay) => relay.name === name)) {
-      throw new HttpProblem(409, 'relay_name_taken', `A Relay named "${name}" already exists.`);
+      throw relayErrors.nameTaken(name);
     }
     const relay = await relays.create({ id: `rly_${randomUUID()}`, name });
-    logger.info({ event: 'relay_created', relayId: relay.id, name }, 'Created a Relay');
+    logger.info(
+      { event: relaysLogEvents.relayCreated.event, relayId: relay.id, name },
+      relaysLogEvents.relayCreated.message,
+    );
     return this.#toResponse(relay);
   }
 
@@ -52,7 +54,10 @@ export class RelayService {
     const token = `pair_${randomBytes(32).toString('base64url')}`;
     const expiresAt = new Date(Date.now() + PAIRING_TOKEN_MINUTES * 60_000);
     await pairingTokens.create({ id: `ptk_${randomUUID()}`, relayId, tokenHash: hash(token), expiresAt });
-    logger.info({ event: 'pairing_token_created', relayId, expiresAt }, 'Created a pairing token');
+    logger.info(
+      { event: relaysLogEvents.pairingTokenCreated.event, relayId, expiresAt },
+      relaysLogEvents.pairingTokenCreated.message,
+    );
     return { token, relayId, expiresAt: expiresAt.toISOString() };
   }
 
@@ -60,14 +65,10 @@ export class RelayService {
     const { pairingTokens, identity, logger } = this.#options;
     const relayId = await pairingTokens.use(hash(token), new Date());
     if (!relayId) {
-      throw new HttpProblem(
-        401,
-        'pairing_token_invalid',
-        'The pairing token is unknown, expired or already used. Create a new one in the Hub.',
-      );
+      throw relayErrors.invalidPairingToken();
     }
     await this.#setPublicKey(relayId, publicKey);
-    logger.info({ event: 'relay_paired', relayId }, 'Paired a Relay');
+    logger.info({ event: relaysLogEvents.relayPaired.event, relayId }, relaysLogEvents.relayPaired.message);
     return { relayId, hubPublicKey: identity.current.keyPair.publicKey };
   }
 
@@ -79,11 +80,7 @@ export class RelayService {
     if (current?.x === publicKey.x) {
       return;
     }
-    const refused = new HttpProblem(
-      403,
-      'key_change_refused',
-      'The current key of the Relay did not sign this change.',
-    );
+    const refused = relayErrors.keyChangeRefused();
     if (!current) {
       throw refused;
     }
@@ -95,21 +92,24 @@ export class RelayService {
         newKey: publicKey.x,
       });
     } catch (error) {
-      logger.warn({ event: 'relay_key_change_refused', relayId, error }, 'Refused a key change of a Relay');
+      logger.warn(
+        { event: relaysLogEvents.relayKeyChangeRefused.event, relayId, error },
+        relaysLogEvents.relayKeyChangeRefused.message,
+      );
       throw refused;
     }
     await this.#setPublicKey(relayId, publicKey);
-    logger.info({ event: 'relay_key_changed', relayId }, 'Changed the key of a Relay');
+    logger.info({ event: relaysLogEvents.relayKeyChanged.event, relayId }, relaysLogEvents.relayKeyChanged.message);
   }
 
   /** Removes a Relay. Its open connection closes at once. */
   async unpair(relayId: string): Promise<void> {
     const { relays, connections, logger } = this.#options;
     if (!(await relays.delete(relayId))) {
-      throw notFound(relayId);
+      throw relayErrors.relayNotFound(relayId);
     }
     connections.disconnect(relayId);
-    logger.info({ event: 'relay_unpaired', relayId }, 'Unpaired a Relay');
+    logger.info({ event: relaysLogEvents.relayUnpaired.event, relayId }, relaysLogEvents.relayUnpaired.message);
     await this.#options.addresses.updateOrFail(null);
   }
 
@@ -117,13 +117,13 @@ export class RelayService {
     const { identity, connections, logger } = this.#options;
     await identity.rotate();
     connections.disconnectAll();
-    logger.info({ event: 'hub_key_changed' }, 'Changed the key of the Hub');
+    logger.info({ event: relaysLogEvents.hubKeyChanged.event }, relaysLogEvents.hubKeyChanged.message);
   }
 
   /** The old key stops working at once, so an open connection with it is closed. */
   async #setPublicKey(relayId: string, publicKey: PublicKey): Promise<void> {
     if (!(await this.#options.relays.setPublicKey(relayId, publicKey))) {
-      throw notFound(relayId);
+      throw relayErrors.relayNotFound(relayId);
     }
     this.#options.connections.disconnect(relayId);
   }
@@ -131,7 +131,7 @@ export class RelayService {
   async #find(relayId: string): Promise<Relay> {
     const relay = await this.#options.relays.findById(relayId);
     if (!relay) {
-      throw notFound(relayId);
+      throw relayErrors.relayNotFound(relayId);
     }
     return relay;
   }
@@ -146,10 +146,6 @@ export class RelayService {
       updatedAt,
     };
   }
-}
-
-function notFound(relayId: string): HttpProblem {
-  return new HttpProblem(404, 'relay_not_found', `There is no Relay with the ID "${relayId}".`);
 }
 
 /** The token is long and random, so a plain hash is enough to protect it in the database. */

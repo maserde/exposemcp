@@ -7,8 +7,9 @@ import {
   readGroupIds,
   requireAccessChoice,
 } from './access-options.ts';
+import { CLIENTS, USERS } from './cli-constants.ts';
 import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
-import { CLIENTS, type Credential } from './credential-commands.ts';
+import type { Credential } from './credential-commands.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
 export interface User {
@@ -28,8 +29,6 @@ interface UserTool {
   mcpId: string;
   sources: ({ type: 'direct' } | { type: 'access_group'; accessGroupId: string })[];
 }
-
-export const USERS = '/api/v1/users';
 
 async function findUser({ api, args }: CommandInput): Promise<User> {
   const users = await api.list<User>(USERS);

@@ -89,10 +89,7 @@ export class Relay {
       const secrets = parseEnv((await readOptional(paths.env)) ?? '');
       const { entries, errors } = parseMcpConfig(text, { ...secrets, ...env });
       for (const { name, message } of errors) {
-        this.#logger.error(
-          { event: configLogEvents.invalidMcp.event, mcp: name },
-          configLogEvents.invalidMcp.message(message),
-        );
+        this.#logger.error({ event: configLogEvents.invalidMcp.event, mcp: name }, message);
       }
       this.#registry.apply(entries);
       this.#logger.info(

@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { httpsUrl } from '../http/schemas.ts';
 import { integrationSchemas } from '../settings/integrations.ts';
 import { replaceEncryptionKey, setUpHub } from '../setup/set-up-hub.ts';
+import { ADDRESSES } from './cli-constants.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, required, table } from './command.ts';
 
 interface Integration {
@@ -23,7 +25,9 @@ const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email(), worko
 function parseInput<Schema extends z.ZodType>(schema: Schema, input: unknown): z.output<Schema> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
-    throw new Error(parsed.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`).join('\n'));
+    throw cliErrors.invalidSetupInput(
+      parsed.error.issues.map(({ path, message }) => `${path.join('.')}: ${message}`).join('\n'),
+    );
   }
   return parsed.data;
 }
@@ -66,7 +70,6 @@ async function readIntegration(name: 'workos' | 'cloudflare' | 'loki', options: 
   }
 }
 
-const ADDRESSES = '/api/v1/public-addresses';
 const addressTable = (addresses: PublicAddress[]) =>
   table(
     addresses.map(({ type, name, status, error }) => [type, name, status, error ?? '']),
@@ -121,7 +124,7 @@ export const setupCommands: Record<string, Command> = {
     help: 'Test and save an integration. It asks for its secret',
     run: async ({ args: [name], options, api }) => {
       if (name !== 'workos' && name !== 'cloudflare' && name !== 'loki') {
-        throw new Error('Add "workos", "cloudflare" or "loki".');
+        throw cliErrors.unknownIntegration();
       }
       const data = await api.call('PUT', `/api/v1/integrations/${name}`, await readIntegration(name, options));
       return { data, text: `Tested and saved "${name}".` };
