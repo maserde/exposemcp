@@ -26,36 +26,36 @@ export type IntegrationSettings<Name extends IntegrationName> = z.output<(typeof
 
 /** Reads and saves integration settings. The secret is encrypted and never leaves the Hub again (BE-11). */
 export class Integrations {
-  readonly #settings: SettingsRepository;
-  readonly #encryption: Encryption;
+  private readonly settings: SettingsRepository;
+  private readonly encryption: Encryption;
 
   constructor(settings: SettingsRepository, encryption: Encryption) {
-    this.#settings = settings;
-    this.#encryption = encryption;
+    this.settings = settings;
+    this.encryption = encryption;
   }
 
   async find<Name extends IntegrationName>(name: Name): Promise<IntegrationSettings<Name> | null> {
-    const saved = (await this.#settings.find(name)) as Record<string, unknown> | null;
+    const saved = (await this.settings.find(name)) as Record<string, unknown> | null;
     if (!saved) {
       return null;
     }
     const secret = saved[secretFields[name]] as string | null;
     return integrationSchemas[name].parse({
       ...saved,
-      [secretFields[name]]: secret && (await this.#encryption.decrypt(secret)),
+      [secretFields[name]]: secret && (await this.encryption.decrypt(secret)),
     }) as IntegrationSettings<Name>;
   }
 
   async save<Name extends IntegrationName>(name: Name, settings: IntegrationSettings<Name>): Promise<void> {
     const secret = (settings as Record<string, string | null>)[secretFields[name]];
-    await this.#settings.save(name, {
+    await this.settings.save(name, {
       ...settings,
-      [secretFields[name]]: secret && (await this.#encryption.encrypt(secret)),
+      [secretFields[name]]: secret && (await this.encryption.encrypt(secret)),
     });
   }
 
   delete(name: IntegrationName): Promise<boolean> {
-    return this.#settings.delete(name);
+    return this.settings.delete(name);
   }
 
   /** The form that the owner sees: the secret is only shown as its last 4 characters. */

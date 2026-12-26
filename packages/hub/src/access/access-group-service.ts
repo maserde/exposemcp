@@ -25,20 +25,20 @@ function orderedAccess(access: McpAccess[]): McpAccess[] {
 
 /** Manages the named, reusable sets of grants in BE-62. */
 export class AccessGroupService {
-  readonly #groups: AccessGroupRepository;
-  readonly #logger: Logger;
+  private readonly groups: AccessGroupRepository;
+  private readonly logger: Logger;
 
   constructor(db: Kysely<Database>, logger: Logger) {
-    this.#groups = new AccessGroupRepository(db);
-    this.#logger = logger;
+    this.groups = new AccessGroupRepository(db);
+    this.logger = logger;
   }
 
   async list(): Promise<AccessGroup[]> {
-    return this.#groups.list();
+    return this.groups.list();
   }
 
   async get(id: string): Promise<AccessGroup> {
-    const [group] = await this.#groups.list(id);
+    const [group] = await this.groups.list(id);
     if (!group) {
       throw accessGroupErrors.accessGroupNotFound(id);
     }
@@ -46,24 +46,24 @@ export class AccessGroupService {
   }
 
   async create({ name, access }: GroupInput & { name: string }, requestId: string): Promise<AccessGroup> {
-    return this.#save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
+    return this.save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
   }
 
   async update(id: string, input: GroupInput, requestId: string): Promise<AccessGroup> {
-    return this.#save(input, accessLogEvents.accessGroupChanged, requestId, id);
+    return this.save(input, accessLogEvents.accessGroupChanged, requestId, id);
   }
 
   /** Removes the group and its assignments via cascading foreign keys. */
   async delete(id: string, requestId: string): Promise<void> {
-    const removed = await this.#groups.delete(id);
+    const removed = await this.groups.delete(id);
     if (!removed) {
       throw accessGroupErrors.accessGroupNotFound(id);
     }
-    this.#log(accessLogEvents.accessGroupRemoved, removed, [], requestId);
+    this.log(accessLogEvents.accessGroupRemoved, removed, [], requestId);
   }
 
   /** Saves metadata and grants in the same transaction. */
-  async #save(
+  private async save(
     { name, access, expectedAccess }: GroupInput,
     logEvent: LogEvent,
     requestId: string,
@@ -79,7 +79,7 @@ export class AccessGroupService {
               throw mcpAccessErrors.resourceChanged();
             }
           };
-    const group = await this.#groups
+    const group = await this.groups
       .save({ id, isNew: existingId === undefined, name, now, access, checkAccess })
       .catch((error: unknown) => {
         const code = (error as { code?: string }).code;
@@ -91,7 +91,7 @@ export class AccessGroupService {
     if (!group) {
       throw accessGroupErrors.accessGroupNotFound(id);
     }
-    this.#log(
+    this.log(
       logEvent,
       group,
       group.access.map(({ mcpId }) => mcpId),
@@ -101,12 +101,12 @@ export class AccessGroupService {
   }
 
   /** Logs owner changes without credentials or tool payloads. */
-  #log(
+  private log(
     logEvent: LogEvent,
     { id, name }: Pick<Selectable<AccessGroupTable>, 'id' | 'name'>,
     mcpIds: string[],
     requestId: string,
   ): void {
-    this.#logger.warn({ event: logEvent.event, requestId, accessGroupId: id, name, mcpIds }, logEvent.message);
+    this.logger.warn({ event: logEvent.event, requestId, accessGroupId: id, name, mcpIds }, logEvent.message);
   }
 }

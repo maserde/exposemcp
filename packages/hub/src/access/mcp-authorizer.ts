@@ -29,15 +29,15 @@ export interface McpAuthorizerOptions {
 
 /** Decides for every request which credential it uses, and what this credential may do with the MCP (BE-09, BE-19). */
 export class McpAuthorizer {
-  readonly #options: McpAuthorizerOptions;
+  private readonly options: McpAuthorizerOptions;
 
   constructor(options: McpAuthorizerOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   /** Every exposed MCP has its own hostname (BE-39). A hidden MCP looks the same as one that does not exist. */
   async findMcp({ hostname }: FastifyRequest): Promise<Mcp> {
-    const mcp = await this.#options.mcps.findByHostname(hostname.toLowerCase());
+    const mcp = await this.options.mcps.findByHostname(hostname.toLowerCase());
     if (!mcp?.exposed) {
       throw httpErrors.addressNotFound();
     }
@@ -46,8 +46,8 @@ export class McpAuthorizer {
 
   async authorize(request: FastifyRequest): Promise<CallAccess> {
     const mcp = await this.findMcp(request);
-    const { credential, isOwner, listedId, isNew } = await this.#findCredential(request, mcp);
-    const { credentials, autoApproval } = this.#options;
+    const { credential, isOwner, listedId, isNew } = await this.findCredential(request, mcp);
+    const { credentials, autoApproval } = this.options;
     let access = await credentials.callAccess(credential.id, mcp.id, isOwner);
     if (isOwner && access && access.status !== 'revoked' && (access.status === 'pending' || !access.configured)) {
       if (await autoApproval.admitOwner(credential, mcp, request.id)) {
@@ -63,7 +63,7 @@ export class McpAuthorizer {
     if (access.status === 'pending') {
       if (isNew) {
         const { id: credentialId, name: clientName, userEmail, clientId } = credential;
-        this.#options.logger.warn(
+        this.options.logger.warn(
           {
             event: accessLogEvents.clientNeedsApproval.event,
             requestId: request.id,
@@ -91,7 +91,7 @@ export class McpAuthorizer {
       try {
         await credentials.markUsed(credential.id, new Date(now).toISOString(), cutoff);
       } catch (error) {
-        this.#options.logger.error(
+        this.options.logger.error(
           {
             event: accessLogEvents.credentialLastUsedFailed.event,
             requestId: request.id,
@@ -120,22 +120,22 @@ export class McpAuthorizer {
     };
   }
 
-  async #findCredential({ headers, id }: FastifyRequest, mcp: Mcp) {
+  private async findCredential({ headers, id }: FastifyRequest, mcp: Mcp) {
     const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
     if (!token) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }
     if (isApiKey(token)) {
-      return { credential: await this.#findApiKey(token, mcp), isOwner: false, listedId: null, isNew: false };
+      return { credential: await this.findApiKey(token, mcp), isOwner: false, listedId: null, isNew: false };
     }
-    const user = await this.#options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!), id);
+    const user = await this.options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!), id);
     if (!user) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }
-    const { credentials, autoApproval, logger, users, workos, hubSettings } = this.#options;
+    const { credentials, autoApproval, logger, users, workos, hubSettings } = this.options;
     const settings = await hubSettings.find();
     const isOwner = user.userId === settings?.ownerUserId;
-    const known = (await credentials.findClient(user.userId, user.clientId)) ?? (await this.#recognizeApp(user, mcp));
+    const known = (await credentials.findClient(user.userId, user.clientId)) ?? (await this.recognizeApp(user, mcp));
     if (known?.status === 'revoked') {
       throw mcpAccessErrors.credentialAccessDenied();
     }
@@ -161,7 +161,7 @@ export class McpAuthorizer {
       }
     }
     const client =
-      known ?? (await this.#requestApproval(user, mcp, listed?.email ?? profile?.email ?? null, listed?.id));
+      known ?? (await this.requestApproval(user, mcp, listed?.email ?? profile?.email ?? null, listed?.id));
     const credential = { ...client, clientId: user.clientId };
     if (listed) {
       await autoApproval.admitListed(credential, listed, mcp, id);
@@ -170,8 +170,8 @@ export class McpAuthorizer {
   }
 
   /** Reads API-key metadata and rejects keys without a valid future expiry. */
-  async #findApiKey(key: string, mcp: Mcp): Promise<CredentialMetadata> {
-    const credential = await this.#options.credentials.findKeyMetadata(hashApiKey(key));
+  private async findApiKey(key: string, mcp: Mcp): Promise<CredentialMetadata> {
+    const credential = await this.options.credentials.findKeyMetadata(hashApiKey(key));
     const expiresAt = Date.parse(credential?.expiresAt ?? '');
     if (!credential || credential.status === 'revoked' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
@@ -180,8 +180,8 @@ export class McpAuthorizer {
   }
 
   /** Some apps, such as Gemini, register again each time. The owner can let them keep their access (BE-46). */
-  async #recognizeApp({ userId, clientId }: McpUser, mcp: Mcp): Promise<CredentialMetadata | null> {
-    const { credentials, workos, logger } = this.#options;
+  private async recognizeApp({ userId, clientId }: McpUser, mcp: Mcp): Promise<CredentialMetadata | null> {
+    const { credentials, workos, logger } = this.options;
     const remembered = await credentials.listRemembered(userId);
     if (remembered.length === 0) {
       return null;
@@ -206,13 +206,13 @@ export class McpAuthorizer {
   }
 
   /** Registers an app once; listed users do not use the manual waiting-list quota. */
-  async #requestApproval(
+  private async requestApproval(
     { userId, clientId }: McpUser,
     mcp: Mcp,
     userEmail: string | null,
     listedUserId?: string,
   ): Promise<CredentialMetadata> {
-    const { credentials, workos } = this.#options;
+    const { credentials, workos } = this.options;
     if (listedUserId === undefined && (await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
       throw mcpAccessErrors.tooManyPendingClients();
     }

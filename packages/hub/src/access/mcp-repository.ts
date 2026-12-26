@@ -61,28 +61,28 @@ function toTool(row: Selectable<ToolTable>): Tool {
 }
 
 export class McpRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   async list(): Promise<Mcp[]> {
-    return (await this.#db.selectFrom('mcps').selectAll().orderBy('name').orderBy('id').execute()).map(toMcp);
+    return (await this.db.selectFrom('mcps').selectAll().orderBy('name').orderBy('id').execute()).map(toMcp);
   }
 
   async findById(id: string): Promise<Mcp | null> {
-    const row = await this.#db.selectFrom('mcps').selectAll().where('id', '=', id).executeTakeFirst();
+    const row = await this.db.selectFrom('mcps').selectAll().where('id', '=', id).executeTakeFirst();
     return row ? toMcp(row) : null;
   }
 
   async findByHostname(hostname: string): Promise<Mcp | null> {
-    const row = await this.#db.selectFrom('mcps').selectAll().where('hostname', '=', hostname).executeTakeFirst();
+    const row = await this.db.selectFrom('mcps').selectAll().where('hostname', '=', hostname).executeTakeFirst();
     return row ? toMcp(row) : null;
   }
 
   async update(id: string, { hostname, exposed, logInputs }: McpChange): Promise<Mcp | null> {
-    const row = await this.#db
+    const row = await this.db
       .updateTable('mcps')
       .set({
         ...(hostname !== undefined && { hostname }),
@@ -97,21 +97,21 @@ export class McpRepository {
   }
 
   async delete(id: string): Promise<boolean> {
-    return (await this.#db.deleteFrom('mcps').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined;
+    return (await this.db.deleteFrom('mcps').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined;
   }
 
   async listTools(mcpId?: string): Promise<Tool[]> {
-    const query = this.#db.selectFrom('tools').selectAll().orderBy('name').orderBy('id');
+    const query = this.db.selectFrom('tools').selectAll().orderBy('name').orderBy('id');
     return (await (mcpId === undefined ? query : query.where('mcp_id', '=', mcpId)).execute()).map(toTool);
   }
 
   async findTool(id: string): Promise<Tool | null> {
-    const row = await this.#db.selectFrom('tools').selectAll().where('id', '=', id).executeTakeFirst();
+    const row = await this.db.selectFrom('tools').selectAll().where('id', '=', id).executeTakeFirst();
     return row ? toTool(row) : null;
   }
 
   async markToolReviewed(id: string): Promise<Tool | null> {
-    const row = await this.#db
+    const row = await this.db
       .updateTable('tools')
       .set((expression) => ({
         reviewed_definition: expression.ref('definition'),
@@ -128,7 +128,7 @@ export class McpRepository {
    * The first tools of a new MCP count as reviewed, because the owner has not given access to it yet.
    */
   async saveReported(relayId: string, name: string, definitions: ToolDefinition[]): Promise<Tool[]> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const now = new Date().toISOString();
       const times = { created_at: now, updated_at: now };
       await db

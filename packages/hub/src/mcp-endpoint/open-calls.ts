@@ -10,25 +10,25 @@ export interface OpenCallKey {
  * The credential is part of the key, so a client can never cancel the call of another one.
  */
 export class OpenCalls {
-  readonly #calls = new Map<string, AbortController>();
+  private readonly calls = new Map<string, AbortController>();
 
   /** Returns a signal for the call, and a function to remove the call when it ends. */
   add(key: OpenCallKey): { signal: AbortSignal; remove: () => void } {
     const text = toText(key);
     const controller = new AbortController();
-    this.#calls.set(text, controller);
+    this.calls.set(text, controller);
     return {
       signal: controller.signal,
       remove: () => {
-        if (this.#calls.get(text) === controller) {
-          this.#calls.delete(text);
+        if (this.calls.get(text) === controller) {
+          this.calls.delete(text);
         }
       },
     };
   }
 
   cancel(key: OpenCallKey): void {
-    this.#calls.get(toText(key))?.abort();
+    this.calls.get(toText(key))?.abort();
   }
 }
 

@@ -21,22 +21,22 @@ export interface RelayServiceOptions {
 
 /** Adds, pairs and unpairs Relays, and changes keys (BE-26, BE-27). */
 export class RelayService {
-  readonly #options: RelayServiceOptions;
+  private readonly options: RelayServiceOptions;
 
   constructor(options: RelayServiceOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   async list() {
-    return (await this.#options.relays.list()).map((relay) => this.#toResponse(relay));
+    return (await this.options.relays.list()).map((relay) => this.toResponse(relay));
   }
 
   async get(relayId: string) {
-    return this.#toResponse(await this.#find(relayId));
+    return this.toResponse(await this.find(relayId));
   }
 
   async create(name: string) {
-    const { relays, logger } = this.#options;
+    const { relays, logger } = this.options;
     const relay = await relays.create({ id: `rly_${randomUUID()}`, name }).catch((error: unknown) => {
       if (
         error instanceof Error &&
@@ -55,13 +55,13 @@ export class RelayService {
       { event: relaysLogEvents.relayCreated.event, relayId: relay.id, name },
       relaysLogEvents.relayCreated.message,
     );
-    return this.#toResponse(relay);
+    return this.toResponse(relay);
   }
 
   /** Creates a one-time token to pair a Relay, or to give an existing Relay a new key. */
   async createPairingToken(relayId: string) {
-    const { pairingTokens, logger } = this.#options;
-    await this.#find(relayId);
+    const { pairingTokens, logger } = this.options;
+    await this.find(relayId);
     const token = `pair_${randomBytes(32).toString('base64url')}`;
     const expiresAt = new Date(Date.now() + PAIRING_TOKEN_MINUTES * 60_000);
     await pairingTokens.create({ id: `ptk_${randomUUID()}`, relayId, tokenHash: hash(token), expiresAt });
@@ -73,20 +73,20 @@ export class RelayService {
   }
 
   async pair(token: string, publicKey: PublicKey) {
-    const { pairingTokens, identity, logger } = this.#options;
+    const { pairingTokens, identity, logger } = this.options;
     const relayId = await pairingTokens.use(hash(token), new Date());
     if (!relayId) {
       throw relayErrors.invalidPairingToken();
     }
-    await this.#setPublicKey(relayId, publicKey);
+    await this.setPublicKey(relayId, publicKey);
     logger.info({ event: relaysLogEvents.relayPaired.event, relayId }, relaysLogEvents.relayPaired.message);
     return { relayId, hubPublicKey: identity.current.keyPair.publicKey };
   }
 
   /** A planned key change: the current key of the Relay signs the new one. */
   async changePublicKey(relayId: string, publicKey: PublicKey, proof: string, onSaved?: () => void): Promise<void> {
-    const { connections, logger, relays } = this.#options;
-    const current = (await this.#find(relayId)).publicKey;
+    const { connections, logger, relays } = this.options;
+    const current = (await this.find(relayId)).publicKey;
     // The Relay repeats the request if it did not get the first answer. Then the change is already done.
     if (current?.x === publicKey.x) {
       return;
@@ -110,7 +110,7 @@ export class RelayService {
       throw refused;
     }
     if (!(await relays.setPublicKey(relayId, publicKey, current))) {
-      if ((await this.#find(relayId)).publicKey?.x === publicKey.x) {
+      if ((await this.find(relayId)).publicKey?.x === publicKey.x) {
         return;
       }
       throw refused;
@@ -122,44 +122,44 @@ export class RelayService {
 
   /** Removes a Relay. Its open connection closes at once. */
   async unpair(relayId: string, onSaved?: () => void): Promise<void> {
-    const { relays, connections, logger } = this.#options;
+    const { relays, connections, logger } = this.options;
     if (!(await relays.delete(relayId))) {
       throw relayErrors.relayNotFound(relayId);
     }
     onSaved?.();
     connections.disconnect(relayId);
     logger.info({ event: relaysLogEvents.relayUnpaired.event, relayId }, relaysLogEvents.relayUnpaired.message);
-    await this.#options.addresses.updateOrFail(null);
+    await this.options.addresses.updateOrFail(null);
   }
 
   async rotateHubKey(): Promise<void> {
-    const { identity, connections, logger } = this.#options;
+    const { identity, connections, logger } = this.options;
     await identity.rotate();
     connections.disconnectAll();
     logger.info({ event: relaysLogEvents.hubKeyChanged.event }, relaysLogEvents.hubKeyChanged.message);
   }
 
   /** The old key stops working at once, so an open connection with it is closed. */
-  async #setPublicKey(relayId: string, publicKey: PublicKey): Promise<void> {
-    if (!(await this.#options.relays.setPublicKey(relayId, publicKey))) {
+  private async setPublicKey(relayId: string, publicKey: PublicKey): Promise<void> {
+    if (!(await this.options.relays.setPublicKey(relayId, publicKey))) {
       throw relayErrors.relayNotFound(relayId);
     }
-    this.#options.connections.disconnect(relayId);
+    this.options.connections.disconnect(relayId);
   }
 
-  async #find(relayId: string): Promise<Relay> {
-    const relay = await this.#options.relays.findById(relayId);
+  private async find(relayId: string): Promise<Relay> {
+    const relay = await this.options.relays.findById(relayId);
     if (!relay) {
       throw relayErrors.relayNotFound(relayId);
     }
     return relay;
   }
 
-  #toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay) {
+  private toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay) {
     return {
       id,
       name,
-      status: this.#options.connections.isOnline(id) ? ('online' as const) : ('offline' as const),
+      status: this.options.connections.isOnline(id) ? ('online' as const) : ('offline' as const),
       pairedAt,
       createdAt,
       updatedAt,

@@ -18,10 +18,10 @@ export interface Zone {
 /** The Hub decides by hostname, so this one rule never changes. */
 
 export class CloudflareApi {
-  readonly #client: Cloudflare;
+  private readonly client: Cloudflare;
 
   constructor(options: CloudflareApiOptions) {
-    this.#client = new Cloudflare({
+    this.client = new Cloudflare({
       apiToken: options.apiToken,
       baseURL: options.baseUrl ?? null,
       apiEmail: null,
@@ -39,7 +39,7 @@ export class CloudflareApi {
     for (let offset = 0; offset < labels.length - 1; offset++) {
       const name = labels.slice(offset).join('.');
       let found: Zone | null = null;
-      for await (const zone of this.#client.zones.list({ name })) {
+      for await (const zone of this.client.zones.list({ name })) {
         if (zone.name === name && found === null) {
           found = { id: zone.id, name: zone.name, accountId: requireId(zone.account.id, 'zone account') };
         }
@@ -53,7 +53,7 @@ export class CloudflareApi {
 
   /** Manages Cloudflare Tunnel resources in one account. */
   tunnels(accountId: string): ExternalResources {
-    const tunnels = this.#client.zeroTrust.tunnels.cloudflared;
+    const tunnels = this.client.zeroTrust.tunnels.cloudflared;
     const account = { account_id: accountId };
     const configure = async (id: string) => {
       await tunnels.configurations.update(id, {
@@ -98,7 +98,7 @@ export class CloudflareApi {
 
   /** Manages DNS hostnames that point to one tunnel. */
   dnsRecords(zone: Zone, tunnelId: string): ExternalResources {
-    const records = this.#client.dns.records;
+    const records = this.client.dns.records;
     const scope = { zone_id: zone.id };
     const content = `${tunnelId}.cfargotunnel.com`;
     return {
@@ -138,7 +138,7 @@ export class CloudflareApi {
 
   /** Reads the token used by cloudflared to connect the tunnel. */
   async tunnelToken(accountId: string, tunnelId: string): Promise<string> {
-    return this.#client.zeroTrust.tunnels.cloudflared.token.get(tunnelId, { account_id: accountId });
+    return this.client.zeroTrust.tunnels.cloudflared.token.get(tunnelId, { account_id: accountId });
   }
 }
 

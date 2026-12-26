@@ -23,26 +23,26 @@ interface AccessGroupSave {
 
 /** Stores access group metadata and grants. */
 export class AccessGroupRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   /** Uses the Hub database for access groups. */
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   /** Lists hydrated access groups or reads only the group with the given ID. */
   async list(id?: string): Promise<AccessGroup[]> {
-    return this.#read(this.#db, id);
+    return this.read(this.db, id);
   }
 
   /** Removes the group and returns its previous row, if it existed. */
   async delete(id: string): Promise<Selectable<AccessGroupTable> | undefined> {
-    return this.#db.deleteFrom('access_groups').where('id', '=', id).returningAll().executeTakeFirst();
+    return this.db.deleteFrom('access_groups').where('id', '=', id).returningAll().executeTakeFirst();
   }
 
   /** Updates the group row before checking and replacing grants in the same transaction. */
   async save({ id, isNew, name, now, access, checkAccess }: AccessGroupSave): Promise<AccessGroup | undefined> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await (isNew
         ? db.insertInto('access_groups').values({ id, name: name!, created_at: now, updated_at: now })
         : db
@@ -62,13 +62,13 @@ export class AccessGroupRepository {
       if (access !== undefined) {
         await replaceAccess(db, 'group', id, await resolveAccess(db, access));
       }
-      const [group] = await this.#read(db, id);
+      const [group] = await this.read(db, id);
       return group!;
     });
   }
 
   /** Counts assignments without multiplying user and key rows. */
-  async #read(db: Kysely<Database>, id?: string): Promise<AccessGroup[]> {
+  private async read(db: Kysely<Database>, id?: string): Promise<AccessGroup[]> {
     const query = db
       .selectFrom('access_groups as groups')
       .selectAll('groups')

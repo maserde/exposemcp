@@ -3,14 +3,14 @@ import { cliErrors } from './cli-errors.ts';
 
 /** Calls the REST API of the running Hub over its local socket (BE-43). */
 export class OwnerApi {
-  readonly #socketPath: string;
+  private readonly socketPath: string;
 
   constructor(socketPath: string) {
-    this.#socketPath = socketPath;
+    this.socketPath = socketPath;
   }
 
   async call<T>(method: string, path: string, body?: object): Promise<T> {
-    const { status, text } = await send(this.#socketPath, method, path, body);
+    const { status, text } = await send(this.socketPath, method, path, body);
     const data = text ? JSON.parse(text) : undefined;
     if (status >= 400) {
       const fields = (data?.errors ?? [])

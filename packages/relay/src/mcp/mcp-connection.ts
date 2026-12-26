@@ -19,39 +19,39 @@ export interface McpConnectionOptions {
 /** Keeps one MCP connected. After a lost connection it tries again until it is closed. */
 export class McpConnection {
   readonly name: string;
-  readonly #entry: McpEntry;
-  readonly #options: Required<Omit<McpConnectionOptions, 'startAfter'>>;
-  readonly #stop = new AbortController();
-  readonly #listeners = new Set<() => void>();
-  readonly #done: Promise<void>;
-  #summary: McpSummary;
-  #session: McpSession | undefined;
+  private readonly entry: McpEntry;
+  private readonly options: Required<Omit<McpConnectionOptions, 'startAfter'>>;
+  private readonly stop = new AbortController();
+  private readonly listeners = new Set<() => void>();
+  private readonly done: Promise<void>;
+  private currentSummary: McpSummary;
+  private session: McpSession | undefined;
 
   constructor(
     entry: McpEntry,
     { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000, startAfter }: McpConnectionOptions,
   ) {
     this.name = entry.name;
-    this.#entry = entry;
-    this.#options = { logger, healthCheckIntervalMs, healthCheckTimeoutMs };
-    this.#summary = this.#offline();
-    this.#done = (startAfter ?? Promise.resolve()).then(() => this.#run());
+    this.entry = entry;
+    this.options = { logger, healthCheckIntervalMs, healthCheckTimeoutMs };
+    this.currentSummary = this.offline();
+    this.done = (startAfter ?? Promise.resolve()).then(() => this.run());
   }
 
   summary(): McpSummary {
-    return structuredClone(this.#summary);
+    return structuredClone(this.currentSummary);
   }
 
   onChange(listener: () => void): void {
-    this.#listeners.add(listener);
+    this.listeners.add(listener);
   }
 
   async callTool(tool: string, args: Record<string, unknown>, options: ToolCallOptions): Promise<ToolResult> {
     if (options.signal.aborted) {
       throw mcpErrors.callCancelled(options.signal.reason);
     }
-    const session = this.#session;
-    if (!session || session.ended.aborted || this.#summary.status === 'offline') {
+    const session = this.session;
+    if (!session || session.ended.aborted || this.currentSummary.status === 'offline') {
       const cause = session?.ended.reason ?? mcpErrors.mcpOffline();
       throw mcpErrors.connectionUnavailable(cause);
     }
@@ -61,27 +61,27 @@ export class McpConnection {
   /** Also ends the calls that are still open. */
   close(): Promise<void> {
     const reason = mcpErrors.relayClosedConnection();
-    this.#stop.abort(reason);
-    this.#session?.end(reason);
-    return this.#done;
+    this.stop.abort(reason);
+    this.session?.end(reason);
+    return this.done;
   }
 
-  async #run(): Promise<void> {
+  private async run(): Promise<void> {
     let failures = 0;
-    while (!this.#stop.signal.aborted) {
-      const wasOnline = await this.#runSession(failures);
+    while (!this.stop.signal.aborted) {
+      const wasOnline = await this.runSession(failures);
       failures = wasOnline ? 1 : failures + 1;
-      await this.#waitBeforeRetry(failures);
+      await this.waitBeforeRetry(failures);
     }
   }
 
   /** Runs one session until it ends, and returns if it was online. */
-  async #runSession(earlierFailures: number): Promise<boolean> {
-    const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.#options;
-    const isStdio = 'command' in this.#entry;
-    const filter = mcpLogFilter(this.#entry);
+  private async runSession(earlierFailures: number): Promise<boolean> {
+    const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.options;
+    const isStdio = 'command' in this.entry;
+    const filter = mcpLogFilter(this.entry);
     const lastOutput: string[] = [];
-    const session = new McpSession(this.#entry, {
+    const session = new McpSession(this.entry, {
       healthCheckIntervalMs,
       healthCheckTimeoutMs,
       onLog: (text: string): void => {
@@ -94,18 +94,18 @@ export class McpConnection {
       },
       onToolsChanged: (tools) => {
         logger.info({ event: mcpLogEvents.toolsChanged.event, mcp: this.name }, mcpLogEvents.toolsChanged.message);
-        this.#update({ ...this.#summary, tools });
+        this.update({ ...this.currentSummary, tools });
       },
     });
     const logEnd = ({ event, message }: LogEvent, error: unknown, level: 'warn' | 'debug'): void => {
-      if (!this.#stop.signal.aborted) {
+      if (!this.stop.signal.aborted) {
         logger[level](
           { event, mcp: this.name, error: connectionErrorForLog(error, filter), ...(isStdio && { lastOutput }) },
           message,
         );
       }
     };
-    this.#session = session;
+    this.session = session;
     let online = false;
     logger[earlierFailures === 0 ? 'info' : 'debug'](
       { event: mcpLogEvents.connecting.event, mcp: this.name },
@@ -115,7 +115,7 @@ export class McpConnection {
       const tools = await session.connect();
       online = true;
       logger.info({ event: mcpLogEvents.connected.event, mcp: this.name }, mcpLogEvents.connected.message);
-      this.#update({ name: this.name, status: 'online', protocolVersion: session.protocolVersion, tools });
+      this.update({ name: this.name, status: 'online', protocolVersion: session.protocolVersion, tools });
       if (!session.ended.aborted) {
         await once(session.ended, 'abort');
       }
@@ -124,9 +124,9 @@ export class McpConnection {
       // An MCP that stays offline is reported once, not at every attempt.
       logEnd(mcpLogEvents.connectFailed, session.ended.reason ?? error, earlierFailures === 0 ? 'warn' : 'debug');
     } finally {
-      this.#session = undefined;
+      this.session = undefined;
       if (online) {
-        this.#update(this.#offline());
+        this.update(this.offline());
       }
       await session.close();
     }
@@ -134,28 +134,28 @@ export class McpConnection {
   }
 
   /** Waits a little longer after each failure. The random part keeps several MCPs from trying at the same moment. */
-  async #waitBeforeRetry(failures: number): Promise<void> {
+  private async waitBeforeRetry(failures: number): Promise<void> {
     const wait = Math.min(mcpLimits.maxRetryMs, mcpLimits.firstRetryMs * 2 ** (failures - 1));
     await sleep(Math.min(mcpLimits.maxRetryMs, wait * (1 + Math.random() / 4)), undefined, {
-      signal: this.#stop.signal,
+      signal: this.stop.signal,
     }).catch((error: unknown) => {
-      if (!this.#stop.signal.aborted) {
+      if (!this.stop.signal.aborted) {
         throw error;
       }
     });
   }
 
-  #offline(): McpSummary {
-    return { name: this.#entry.name, status: 'offline', protocolVersion: null, tools: [] };
+  private offline(): McpSummary {
+    return { name: this.entry.name, status: 'offline', protocolVersion: null, tools: [] };
   }
 
-  #update(summary: McpSummary): void {
-    this.#summary = summary;
-    for (const listener of this.#listeners) {
+  private update(summary: McpSummary): void {
+    this.currentSummary = summary;
+    for (const listener of this.listeners) {
       try {
         listener();
       } catch (error) {
-        this.#options.logger.warn(
+        this.options.logger.warn(
           { event: mcpLogEvents.listenerFailed.event, mcp: this.name, error },
           mcpLogEvents.listenerFailed.message,
         );

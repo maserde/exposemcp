@@ -40,25 +40,25 @@ export type ToolSource = { type: 'direct' } | { type: 'access_group'; accessGrou
 
 /** Stores the list of people whose clients follow user access (BE-60, BE-62). */
 export class UserRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   async list(): Promise<User[]> {
-    return toUsers(this.#db, await this.#db.selectFrom('users').selectAll().orderBy('email').execute());
+    return toUsers(this.db, await this.db.selectFrom('users').selectAll().orderBy('email').execute());
   }
 
   /** Reads the owner's list entry, not a WorkOS account. */
   async findById(id: string): Promise<User | null> {
-    const row = await this.#db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
-    return row ? (await toUsers(this.#db, [row]))[0]! : null;
+    const row = await this.db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
+    return row ? (await toUsers(this.db, [row]))[0]! : null;
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
   findLinked(workosId: string) {
-    return this.#db
+    return this.db
       .selectFrom('users')
       .select(['id', 'email'])
       .where('workos_user_id', '=', workosId)
@@ -67,7 +67,7 @@ export class UserRepository {
 
   /** Captures candidates before contacting WorkOS so a removed entry cannot be linked later. */
   unlinked(workosId?: string) {
-    const db = this.#db;
+    const db = this.db;
     return db
       .selectFrom('users')
       .select(['id', 'email'])
@@ -83,7 +83,7 @@ export class UserRepository {
   /** Saves the first verified link; a concurrent save or removal cannot overwrite it. */
   async link(id: string, workosId: string, name: string | null, pictureUrl: string | null) {
     try {
-      return await this.#db.transaction().execute(async (db) => {
+      return await this.db.transaction().execute(async (db) => {
         const linked = await db
           .updateTable('users')
           .set({ workos_user_id: workosId, name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
@@ -127,7 +127,7 @@ export class UserRepository {
     change: UserChange,
     ownerId: string | null,
   ): Promise<(User & { replacedAccess: ReplacedAccess[] }) | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const now = new Date().toISOString();
       const row = await db
         .insertInto('users')
@@ -157,7 +157,7 @@ export class UserRepository {
   }
 
   update(id: string, change: UserChange): Promise<User | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('users')
         .set({ updated_at: new Date().toISOString() })
@@ -177,7 +177,7 @@ export class UserRepository {
 
   /** Removes the person and blocks their existing apps in one transaction. */
   delete(id: string, ownerId: string | null): Promise<string[] | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)
@@ -200,16 +200,16 @@ export class UserRepository {
 
   /** Reads each tool once with all of its direct and inherited sources. */
   async tools(id: string) {
-    const direct = this.#db
+    const direct = this.db
       .selectFrom('user_tools')
       .select(['tool_id', sql<string | null>`null`.as('groupId')])
       .where('user_id', '=', id);
-    const inherited = this.#db
+    const inherited = this.db
       .selectFrom('user_access_groups as membership')
       .innerJoin('access_group_tools as grants', 'grants.access_group_id', 'membership.access_group_id')
       .select(['tool_id', 'membership.access_group_id as groupId'])
       .where('user_id', '=', id);
-    const rows = await this.#db
+    const rows = await this.db
       .selectFrom(direct.unionAll(inherited).as('sources'))
       .innerJoin('tools', 'tools.id', 'sources.tool_id')
       .select(['tools.id', 'tools.name', 'tools.mcp_id as mcpId', 'groupId'])

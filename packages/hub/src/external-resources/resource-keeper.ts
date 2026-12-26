@@ -25,18 +25,18 @@ export interface WantedResource {
  * and does not create it twice.
  */
 export class ResourceKeeper {
-  readonly #saved: ExternalResourceRepository;
-  readonly #logger: Logger;
+  private readonly saved: ExternalResourceRepository;
+  private readonly logger: Logger;
 
   constructor(saved: ExternalResourceRepository, logger: Logger) {
-    this.#saved = saved;
-    this.#logger = logger;
+    this.saved = saved;
+    this.logger = logger;
   }
 
   /** Only reads. */
   async check(wanted: WantedResource): Promise<{ status: ResourceStatus; id: string | null }> {
     const { type, name, api } = wanted;
-    const [saved, found] = [await this.#saved.find(wanted), await api.find(name)];
+    const [saved, found] = [await this.saved.find(wanted), await api.find(name)];
     if (!saved?.externalId) {
       if (!found) {
         return { status: 'not_created', id: null };
@@ -61,16 +61,16 @@ export class ResourceKeeper {
     const current = await this.check(wanted);
     if (current.status === 'not_created') {
       if (!current.id) {
-        return this.#create(wanted);
+        return this.create(wanted);
       }
       await api.restore?.(current.id);
-      return this.#finish(wanted, current.id);
+      return this.finish(wanted, current.id);
     }
     if (!repair || (current.status !== 'missing' && current.status !== 'changed')) {
       return current;
     }
     // If ownership vanished during the provider lookup, stop before any vendor mutation or retry.
-    const saved = await this.#saved.find(wanted);
+    const saved = await this.saved.find(wanted);
     if (!saved) {
       return { status: current.id === null ? 'not_created' : 'conflict', id: current.id };
     }
@@ -81,12 +81,12 @@ export class ResourceKeeper {
       }
       await api.delete(current.id);
     }
-    await this.#saved.delete(wanted);
+    await this.saved.delete(wanted);
     return this.ensure(wanted, { repair: false });
   }
 
   async remove({ type, name, api }: WantedResource): Promise<void> {
-    const saved = await this.#saved.find({ type, name });
+    const saved = await this.saved.find({ type, name });
     if (!saved) {
       return;
     }
@@ -99,30 +99,30 @@ export class ResourceKeeper {
     if (id) {
       await api.delete(id);
     }
-    await this.#saved.delete(saved);
-    this.#logger.info(
+    await this.saved.delete(saved);
+    this.logger.info(
       { event: externalResourcesLogEvents.externalResourceDeleted.event, type, name, externalId: id },
       externalResourcesLogEvents.externalResourceDeleted.message,
     );
   }
 
-  async #create(wanted: WantedResource) {
+  private async create(wanted: WantedResource) {
     const { type, name, api } = wanted;
-    await this.#saved.save({ type, name, externalId: null });
+    await this.saved.save({ type, name, externalId: null });
     try {
-      return await this.#finish(wanted, await api.create(name));
+      return await this.finish(wanted, await api.create(name));
     } catch (error) {
       // The service refused the request, so nothing was created. After other errors, this is not known.
       if (type !== 'tunnel' && isRefused(error)) {
-        await this.#saved.delete(wanted);
+        await this.saved.delete(wanted);
       }
       throw error;
     }
   }
 
-  async #finish({ type, name }: WantedResource, id: string) {
-    await this.#saved.save({ type, name, externalId: id });
-    this.#logger.info(
+  private async finish({ type, name }: WantedResource, id: string) {
+    await this.saved.save({ type, name, externalId: id });
+    this.logger.info(
       { event: externalResourcesLogEvents.externalResourceCreated.event, type, name, externalId: id },
       externalResourcesLogEvents.externalResourceCreated.message,
     );

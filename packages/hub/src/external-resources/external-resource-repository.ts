@@ -13,20 +13,20 @@ export type ResourceKey = Pick<SavedResource, 'type' | 'name'>;
 
 /** What the Hub created at Cloudflare and WorkOS. The Hub never deletes anything that is not in here (BE-18). */
 export class ExternalResourceRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   async list(): Promise<SavedResource[]> {
-    const rows = await this.#db.selectFrom('external_resources').selectAll().orderBy('created_at').execute();
+    const rows = await this.db.selectFrom('external_resources').selectAll().orderBy('created_at').execute();
     return rows.map(({ type, name, external_id }) => ({ type, name, externalId: external_id }));
   }
 
   /** Finds the saved resource for one type and name. */
   async find({ type, name }: ResourceKey): Promise<SavedResource | undefined> {
-    const row = await this.#db
+    const row = await this.db
       .selectFrom('external_resources')
       .select('external_id')
       .where('type', '=', type)
@@ -36,7 +36,7 @@ export class ExternalResourceRepository {
   }
 
   async save({ type, name, externalId }: SavedResource): Promise<void> {
-    await this.#db
+    await this.db
       .insertInto('external_resources')
       .values({ type, name, external_id: externalId, created_at: new Date().toISOString() })
       .onConflict((conflict) => conflict.columns(['type', 'name']).doUpdateSet({ external_id: externalId }))
@@ -44,6 +44,6 @@ export class ExternalResourceRepository {
   }
 
   async delete({ type, name }: ResourceKey): Promise<void> {
-    await this.#db.deleteFrom('external_resources').where('type', '=', type).where('name', '=', name).execute();
+    await this.db.deleteFrom('external_resources').where('type', '=', type).where('name', '=', name).execute();
   }
 }

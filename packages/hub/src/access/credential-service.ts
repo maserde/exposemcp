@@ -19,20 +19,20 @@ export interface CredentialServiceOptions {
 
 /** API keys and clients, and which tools each of them can use (BE-09, BE-19). */
 export class CredentialService {
-  readonly #options: CredentialServiceOptions;
+  private readonly options: CredentialServiceOptions;
 
   constructor(options: CredentialServiceOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   async list(type: CredentialType): Promise<Credential[]> {
-    return this.#options.credentials.list(type, type === 'oauth_grant' ? await this.#ownerId() : null);
+    return this.options.credentials.list(type, type === 'oauth_grant' ? await this.ownerId() : null);
   }
 
   async get(type: CredentialType, id: string): Promise<Credential> {
-    const credential = await this.#options.credentials.findById(
+    const credential = await this.options.credentials.findById(
       id,
-      type === 'oauth_grant' ? await this.#ownerId() : null,
+      type === 'oauth_grant' ? await this.ownerId() : null,
     );
     if (credential?.type !== type) {
       throw credentialErrors.credentialNotFound(id);
@@ -59,15 +59,15 @@ export class CredentialService {
       throw mcpAccessErrors.accessRequired();
     }
     const key = createApiKey();
-    const credential = await this.#options.credentials.createApiKey({
+    const credential = await this.options.credentials.createApiKey({
       name,
       keyHash: hashApiKey(key),
       keyHint: key.slice(-4),
       expiresAt,
-      access: await resolveAccess(this.#options.db, access),
+      access: await resolveAccess(this.options.db, access),
       accessGroupIds,
     });
-    this.#log(accessLogEvents.apiKeyCreated, credential);
+    this.log(accessLogEvents.apiKeyCreated, credential);
     return { ...credential, key };
   }
 
@@ -87,35 +87,35 @@ export class CredentialService {
     if (change.rememberApp && !canRemember(current.redirectUris)) {
       throw credentialErrors.cannotRememberApp();
     }
-    const updated = await this.#options.credentials.update(
+    const updated = await this.options.credentials.update(
       id,
       {
         ...change,
-        access: access && (await resolveAccess(this.#options.db, access)),
+        access: access && (await resolveAccess(this.options.db, access)),
       },
-      type === 'oauth_grant' ? await this.#ownerId() : null,
+      type === 'oauth_grant' ? await this.ownerId() : null,
     );
     if (!updated) {
       throw credentialErrors.credentialNotFound(id);
     }
-    this.#log(accessLogEvents.credentialChanged, updated);
+    this.log(accessLogEvents.credentialChanged, updated);
     return updated;
   }
 
   async delete(type: CredentialType, id: string): Promise<void> {
     const credential = await this.get(type, id);
-    await this.#options.credentials.delete(id);
-    this.#log(accessLogEvents.credentialDeleted, credential);
+    await this.options.credentials.delete(id);
+    this.log(accessLogEvents.credentialDeleted, credential);
   }
 
   /** Owner apps do not follow list entries, including after a setup change. */
-  async #ownerId(): Promise<string | null> {
-    return (await this.#options.hubSettings.find())?.ownerUserId ?? null;
+  private async ownerId(): Promise<string | null> {
+    return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }
 
-  #log(logEvent: LogEvent, { id, type, name, status, clientId, access }: Credential): void {
+  private log(logEvent: LogEvent, { id, type, name, status, clientId, access }: Credential): void {
     const mcpIds = access.map(({ mcpId }) => mcpId);
-    this.#options.logger.info(
+    this.options.logger.info(
       { event: logEvent.event, credentialId: id, type, name, status, clientId, mcpIds },
       logEvent.message,
     );

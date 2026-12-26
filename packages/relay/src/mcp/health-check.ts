@@ -10,74 +10,74 @@ export interface HealthCheckOptions {
  * A busy MCP can be too slow to answer, so a check never ends the session while a tool call is open.
  */
 export class HealthCheck {
-  readonly #options: HealthCheckOptions;
-  #openCalls = 0;
+  private readonly options: HealthCheckOptions;
+  private openCalls = 0;
   /** A call was open during the last check, so its result decides nothing. */
-  #repeatWhenIdle = false;
-  #running: Promise<void> | undefined;
-  #timer: NodeJS.Timeout | undefined;
-  #stopped = false;
+  private repeatWhenIdle = false;
+  private running: Promise<void> | undefined;
+  private timer: NodeJS.Timeout | undefined;
+  private stopped = false;
 
   constructor(options: HealthCheckOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   schedule(): void {
-    if (this.#stopped) {
+    if (this.stopped) {
       return;
     }
-    this.#timer = setTimeout(() => {
-      if (this.#openCalls > 0) {
-        this.#repeatWhenIdle = true;
+    this.timer = setTimeout(() => {
+      if (this.openCalls > 0) {
+        this.repeatWhenIdle = true;
       } else {
-        this.#check();
+        this.check();
       }
-    }, this.#options.intervalMs);
+    }, this.options.intervalMs);
   }
 
   callStarted(): void {
-    this.#openCalls += 1;
-    if (this.#running) {
-      this.#repeatWhenIdle = true;
+    this.openCalls += 1;
+    if (this.running) {
+      this.repeatWhenIdle = true;
     }
   }
 
   callEnded({ connectionFailed }: { connectionFailed: boolean }): void {
-    this.#openCalls -= 1;
-    if (connectionFailed || (this.#openCalls === 0 && this.#repeatWhenIdle)) {
-      this.#check();
+    this.openCalls -= 1;
+    if (connectionFailed || (this.openCalls === 0 && this.repeatWhenIdle)) {
+      this.check();
     }
   }
 
   async stop(): Promise<void> {
-    this.#stopped = true;
-    clearTimeout(this.#timer);
-    await this.#running;
+    this.stopped = true;
+    clearTimeout(this.timer);
+    await this.running;
   }
 
-  #check(): void {
-    if (this.#stopped || this.#running) {
+  private check(): void {
+    if (this.stopped || this.running) {
       return;
     }
-    clearTimeout(this.#timer);
-    this.#repeatWhenIdle = this.#openCalls > 0;
-    this.#running = this.#options.probe().then(
-      () => this.#finish(),
+    clearTimeout(this.timer);
+    this.repeatWhenIdle = this.openCalls > 0;
+    this.running = this.options.probe().then(
+      () => this.finish(),
       (error: unknown) => {
-        if (!this.#stopped && !this.#repeatWhenIdle) {
-          this.#options.onDead(error);
+        if (!this.stopped && !this.repeatWhenIdle) {
+          this.options.onDead(error);
         }
-        this.#finish();
+        this.finish();
       },
     );
   }
 
-  #finish(): void {
-    this.#running = undefined;
-    if (!this.#repeatWhenIdle) {
+  private finish(): void {
+    this.running = undefined;
+    if (!this.repeatWhenIdle) {
       this.schedule();
-    } else if (this.#openCalls === 0) {
-      this.#check();
+    } else if (this.openCalls === 0) {
+      this.check();
     }
   }
 }

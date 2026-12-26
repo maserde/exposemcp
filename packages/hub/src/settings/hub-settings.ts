@@ -16,23 +16,23 @@ const savedSchema = z.object({
 export type HubSettings = z.infer<typeof savedSchema>;
 
 export class HubSettingsStore {
-  readonly #settings: SettingsRepository;
-  readonly #encryption: Encryption;
+  private readonly settings: SettingsRepository;
+  private readonly encryption: Encryption;
 
   constructor(settings: SettingsRepository, encryption: Encryption) {
-    this.#settings = settings;
-    this.#encryption = encryption;
+    this.settings = settings;
+    this.encryption = encryption;
   }
 
   /** Returns null before the first setup. */
   async find(): Promise<HubSettings | null> {
-    const saved = savedSchema.nullable().parse(await this.#settings.find(HUB_SETTINGS_NAME));
-    return saved && { ...saved, sessionPassword: await this.#encryption.decrypt(saved.sessionPassword) };
+    const saved = savedSchema.nullable().parse(await this.settings.find(HUB_SETTINGS_NAME));
+    return saved && { ...saved, sessionPassword: await this.encryption.decrypt(saved.sessionPassword) };
   }
 
   /** Also ends every open login, because the login cookies cannot be read any more. */
   async setUp({ publicUrl, ownerEmail }: Pick<HubSettings, 'publicUrl' | 'ownerEmail'>): Promise<void> {
-    await this.#save({
+    await this.save({
       publicUrl,
       ownerEmail: ownerEmail.toLowerCase(),
       ownerUserId: null,
@@ -43,14 +43,14 @@ export class HubSettingsStore {
   async saveOwnerUserId(ownerUserId: string): Promise<void> {
     const current = await this.find();
     if (current) {
-      await this.#save({ ...current, ownerUserId });
+      await this.save({ ...current, ownerUserId });
     }
   }
 
-  async #save(settings: HubSettings): Promise<void> {
-    await this.#settings.save(HUB_SETTINGS_NAME, {
+  private async save(settings: HubSettings): Promise<void> {
+    await this.settings.save(HUB_SETTINGS_NAME, {
       ...settings,
-      sessionPassword: await this.#encryption.encrypt(settings.sessionPassword),
+      sessionPassword: await this.encryption.encrypt(settings.sessionPassword),
     });
   }
 }

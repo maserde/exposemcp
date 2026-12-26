@@ -9,14 +9,14 @@ interface NewPairingToken {
 }
 
 export class PairingTokenRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   async create({ id, relayId, tokenHash, expiresAt }: NewPairingToken): Promise<void> {
-    await this.#db
+    await this.db
       .insertInto('pairing_tokens')
       .values({
         id,
@@ -32,7 +32,7 @@ export class PairingTokenRepository {
   async use(tokenHash: string, now: Date): Promise<string | null> {
     const usedAt = now.toISOString();
     // Checking and marking in the same write prevents parallel callers from both succeeding.
-    const row = await this.#db
+    const row = await this.db
       .updateTable('pairing_tokens')
       .set('used_at', usedAt)
       .where('token_hash', '=', tokenHash)

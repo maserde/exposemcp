@@ -33,21 +33,21 @@ export interface AutoApprovalOptions {
 
 /** Lets client apps in without waiting: those of the owner while the switch is on (BE-57), and those of the users on the list (BE-60). */
 export class AutoApproval {
-  readonly #options: AutoApprovalOptions;
+  private readonly options: AutoApprovalOptions;
 
   constructor(options: AutoApprovalOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   async get(): Promise<AutoApprovalState> {
-    const saved = savedSchema.nullable().parse(await this.#options.settings.find(AUTO_APPROVAL_SETTING));
-    const enabled = saved !== null && saved.ownerUserId === (await this.#ownerUserId());
+    const saved = savedSchema.nullable().parse(await this.options.settings.find(AUTO_APPROVAL_SETTING));
+    const enabled = saved !== null && saved.ownerUserId === (await this.ownerUserId());
     return { enabled, mcpIds: enabled ? saved.mcpIds : null };
   }
 
   async turnOn(mcpIds: string[] | null): Promise<AutoApprovalState> {
-    const { settings, mcps, logger } = this.#options;
-    const ownerUserId = await this.#ownerUserId();
+    const { settings, mcps, logger } = this.options;
+    const ownerUserId = await this.ownerUserId();
     // Before the first login, the Hub does not know which account belongs to the owner.
     if (!ownerUserId) {
       throw mcpAccessErrors.ownerLoginNeeded();
@@ -63,19 +63,16 @@ export class AutoApproval {
   }
 
   async turnOff(): Promise<void> {
-    await this.#options.settings.delete(AUTO_APPROVAL_SETTING);
-    this.#options.logger.info(
-      { event: accessLogEvents.autoApprovalOff.event },
-      accessLogEvents.autoApprovalOff.message,
-    );
+    await this.options.settings.delete(AUTO_APPROVAL_SETTING);
+    this.options.logger.info({ event: accessLogEvents.autoApprovalOff.event }, accessLogEvents.autoApprovalOff.message);
   }
 
   /** Preserves owner-only, per-client auto-approval (BE-57). */
   async admitOwner(client: CredentialMetadata, mcp: Mcp, requestId: string): Promise<boolean> {
-    const { credentials, mcps, logger } = this.#options;
+    const { credentials, mcps, logger } = this.options;
     const toolIds = (await mcps.listTools(mcp.id)).map(({ id }) => id);
     // Checked last, because the owner can turn it off while the lines above wait for the database.
-    if (!(await this.#isOnFor(mcp))) {
+    if (!(await this.isOnFor(mcp))) {
       return false;
     }
     if (!toolIds.length) {
@@ -98,7 +95,7 @@ export class AutoApproval {
       rememberApp: canRemember(client.redirectUris),
     });
     if (admitted) {
-      this.#record({ ...admitted, clientId: client.clientId }, mcp, requestId);
+      this.record({ ...admitted, clientId: client.clientId }, mcp, requestId);
     }
     return true;
   }
@@ -113,20 +110,24 @@ export class AutoApproval {
     if (client.status !== 'pending') {
       return;
     }
-    const admitted = await this.#options.credentials.admitListed(
+    const admitted = await this.options.credentials.admitListed(
       client.id,
       user.id,
       user.email,
       canRemember(client.redirectUris),
     );
     if (admitted) {
-      this.#record({ ...admitted, clientId: client.clientId }, mcp, requestId);
+      this.record({ ...admitted, clientId: client.clientId }, mcp, requestId);
     }
   }
 
   /** Keeps the released admission audit event for both sources. */
-  #record({ id, name, clientId, redirectUris, userEmail }: CredentialMetadata, mcp: Mcp, requestId: string): void {
-    const { audit, logger } = this.#options;
+  private record(
+    { id, name, clientId, redirectUris, userEmail }: CredentialMetadata,
+    mcp: Mcp,
+    requestId: string,
+  ): void {
+    const { audit, logger } = this.options;
     audit.recordOwnerChange({
       event: accessAuditEvents.clientAdmitted,
       requestId,
@@ -147,12 +148,12 @@ export class AutoApproval {
     );
   }
 
-  async #isOnFor({ id }: Mcp): Promise<boolean> {
+  private async isOnFor({ id }: Mcp): Promise<boolean> {
     const { enabled, mcpIds } = await this.get();
     return enabled && (mcpIds === null || mcpIds.includes(id));
   }
 
-  async #ownerUserId(): Promise<string | null> {
-    return (await this.#options.hubSettings.find())?.ownerUserId ?? null;
+  private async ownerUserId(): Promise<string | null> {
+    return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }
 }

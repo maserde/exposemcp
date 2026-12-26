@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
+import { createKeyPair, createLogger, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
 import { createHub } from '../hub.ts';
@@ -34,17 +34,24 @@ interface Inject {
   body?: object;
 }
 
+interface TestHubOptions {
+  cloudflareUrl?: string;
+  writeAppLogs?: boolean;
+}
+
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
-export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudflareUrl?: string } = {}) {
+export async function startTestHub(t: TestContext, { cloudflareUrl, writeAppLogs = false }: TestHubOptions = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
   await mkdir(paths.logs);
   const workos = await startFakeWorkOs(t);
   const events: Record<string, any>[] = [];
-  const logger = pino(
-    { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
-    { write: (line: string) => void events.push(JSON.parse(line)) },
-  );
+  const logger = writeAppLogs
+    ? createLogger({ service: 'hub', dir: paths.logs, toStdout: false, level: 'debug' })
+    : pino(
+        { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
+        { write: (line: string) => void events.push(JSON.parse(line)) },
+      );
   const hub = await createHub({ paths, logger, workosApi: workos.api, ...(cloudflareUrl && { cloudflareUrl }) });
   const relays: HubConnection[] = [];
   t.after(async () => {

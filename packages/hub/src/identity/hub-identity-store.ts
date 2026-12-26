@@ -17,12 +17,12 @@ export type HubIdentity = z.infer<typeof hubIdentitySchema>;
  * The key and its changes are in one file, so they always belong together.
  */
 export class HubIdentityStore {
-  readonly #file: string;
-  #current: HubIdentity;
+  private readonly file: string;
+  private currentIdentity: HubIdentity;
 
   private constructor(file: string, identity: HubIdentity) {
-    this.#file = file;
-    this.#current = identity;
+    this.file = file;
+    this.currentIdentity = identity;
   }
 
   /** Returns null if the Hub has no key. The caller decides if a new one is safe, because it is never replaced silently (BE-27). */
@@ -38,15 +38,15 @@ export class HubIdentityStore {
   }
 
   get current(): HubIdentity {
-    return this.#current;
+    return this.currentIdentity;
   }
 
   /** Changes the key. Paired Relays accept the new key, because the old one signs it. */
   async rotate(): Promise<void> {
-    const { keyPair: old, keyChanges } = this.#current;
+    const { keyPair: old, keyChanges } = this.currentIdentity;
     const keyPair = await createKeyPair();
     const next = { keyPair, keyChanges: [...keyChanges, await signHubKeyChange(old, keyPair.publicKey)] };
-    await replacePrivateFile(this.#file, next);
-    this.#current = next;
+    await replacePrivateFile(this.file, next);
+    this.currentIdentity = next;
   }
 }

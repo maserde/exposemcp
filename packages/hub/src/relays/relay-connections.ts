@@ -62,33 +62,33 @@ export interface RelayConnectionsOptions {
 
 /** The connected Relays, and the calls that are open on them (BE-25, BE-26). */
 export class RelayConnections {
-  readonly #options: RelayConnectionsOptions;
-  readonly #logger: Logger;
+  private readonly options: RelayConnectionsOptions;
+  private readonly logger: Logger;
   /** Every socket with a claimed Relay ID, also before it is trusted, so `disconnect` can close all of them. */
-  readonly #sockets = new Map<WebSocket, string>();
+  private readonly sockets = new Map<WebSocket, string>();
   /** Only Relays that proved their identity and sent their MCP list. */
-  readonly #relays = new Map<string, RelayConnection>();
+  private readonly relays = new Map<string, RelayConnection>();
 
   constructor(options: RelayConnectionsOptions) {
-    this.#options = options;
-    this.#logger = options.logger;
+    this.options = options;
+    this.logger = options.logger;
   }
 
   /** Checks a new connection and adds it. It never throws: a refused connection is logged and closed. */
   async accept(socket: WebSocket): Promise<void> {
     let relayId: string | undefined;
     socket.on('error', (error) =>
-      this.#logger.warn(
+      this.logger.warn(
         { event: relaysLogEvents.relayConnectionError.event, relayId, error },
         relaysLogEvents.relayConnectionError.message,
       ),
     );
-    socket.once('close', () => this.#sockets.delete(socket));
-    startHeartbeat(socket, this.#options.heartbeatIntervalMs);
+    socket.once('close', () => this.sockets.delete(socket));
+    startHeartbeat(socket, this.options.heartbeatIntervalMs);
     try {
-      relayId = await this.#authenticate(socket, (claimedId) => (relayId = claimedId));
+      relayId = await this.authenticate(socket, (claimedId) => (relayId = claimedId));
     } catch (error) {
-      this.#logger.warn(
+      this.logger.warn(
         { event: relaysLogEvents.relayRefused.event, relayId, error },
         relaysLogEvents.relayRefused.message,
       );
@@ -99,37 +99,37 @@ export class RelayConnections {
   }
 
   isOnline(relayId: string): boolean {
-    return this.#relays.has(relayId);
+    return this.relays.has(relayId);
   }
 
   mcps(relayId: string): McpSummary[] {
-    return this.#relays.get(relayId)?.mcps ?? [];
+    return this.relays.get(relayId)?.mcps ?? [];
   }
 
   /** Closes the connections of a Relay at once, for example after unpairing or a key change. */
   disconnect(relayId: string): void {
-    for (const [socket, id] of this.#sockets) {
+    for (const [socket, id] of this.sockets) {
       if (id === relayId) {
-        this.#end(socket, relayId, CLOSE_CODES.unpaired, relayCloseReasons.unpaired);
+        this.end(socket, relayId, CLOSE_CODES.unpaired, relayCloseReasons.unpaired);
       }
     }
   }
 
   /** Closes all connections, so every Relay connects again. Used after a change of the Hub key. */
   disconnectAll(): void {
-    for (const [socket, relayId] of this.#sockets) {
-      this.#end(socket, relayId, CLOSE_CODES.unpaired, relayCloseReasons.unpaired);
+    for (const [socket, relayId] of this.sockets) {
+      this.end(socket, relayId, CLOSE_CODES.unpaired, relayCloseReasons.unpaired);
     }
   }
 
   close(): void {
-    for (const socket of this.#sockets.keys()) {
+    for (const socket of this.sockets.keys()) {
       socket.terminate();
     }
   }
 
   callTool({ relayId, requestId, mcp, tool, arguments: args, signal, onProgress }: RelayCall): Promise<ToolResult> {
-    const relay = this.#relays.get(relayId);
+    const relay = this.relays.get(relayId);
     if (!relay) {
       return Promise.reject(relayErrors.offline(relayId));
     }
@@ -156,14 +156,14 @@ export class RelayConnections {
     });
   }
 
-  async #authenticate(socket: WebSocket, onClaimedId: (relayId: string) => void): Promise<string> {
-    const { identity, findPublicKey } = this.#options;
+  private async authenticate(socket: WebSocket, onClaimedId: (relayId: string) => void): Promise<string> {
+    const { identity, findPublicKey } = this.options;
     const hubNonce = createNonce();
     const answer = receiveMessage(socket, authenticateSchema, HANDSHAKE_TIMEOUT_MS);
     sendMessage(socket, { type: 'challenge', protocolVersion: RELAY_PROTOCOL_VERSION, nonce: hubNonce });
     const { relayId, protocolVersion, nonce: relayNonce, proof } = await answer;
     onClaimedId(relayId);
-    this.#sockets.set(socket, relayId);
+    this.sockets.set(socket, relayId);
     if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
       throw relayErrors.unsupportedProtocolVersion(protocolVersion);
     }
@@ -189,7 +189,7 @@ export class RelayConnections {
     if (socket.readyState !== socket.OPEN) {
       throw relayErrors.closedDuringIdentityCheck();
     }
-    this.#listen(socket, relayId);
+    this.listen(socket, relayId);
     sendMessage(socket, {
       type: 'authenticated',
       proof: hubProof,
@@ -198,21 +198,21 @@ export class RelayConnections {
     return relayId;
   }
 
-  #listen(socket: WebSocket, relayId: string): void {
+  private listen(socket: WebSocket, relayId: string): void {
     const relay: RelayConnection = { socket, mcps: [], openCalls: new Map() };
     socket.on('message', (data) => {
       let message: RelayMessage;
       try {
         message = parseMessage(relayMessageSchema, data);
       } catch (error) {
-        this.#logger.error(
+        this.logger.error(
           { event: relaysLogEvents.relayMessageInvalid.event, relayId, error },
           relaysLogEvents.relayMessageInvalid.message,
         );
-        return this.#end(socket, relayId, CLOSE_CODES.protocolError, relayCloseReasons.invalidMessage);
+        return this.end(socket, relayId, CLOSE_CODES.protocolError, relayCloseReasons.invalidMessage);
       }
       if (message.type === 'mcps') {
-        return this.#updateMcps(relayId, relay, message.mcps);
+        return this.updateMcps(relayId, relay, message.mcps);
       }
       // A late message of a call that was already cancelled has no open call. This is normal.
       const call = relay.openCalls.get(message.id);
@@ -225,8 +225,8 @@ export class RelayConnections {
       }
     });
     socket.once('close', (code) => {
-      this.#remove(relayId, relay);
-      this.#logger.info(
+      this.remove(relayId, relay);
+      this.logger.info(
         { event: relaysLogEvents.relayDisconnected.event, relayId, closeCode: code },
         relaysLogEvents.relayDisconnected.message,
       );
@@ -234,36 +234,42 @@ export class RelayConnections {
   }
 
   /** The first list also makes the Relay available for calls. */
-  #updateMcps(relayId: string, relay: RelayConnection, mcps: McpSummary[]): void {
+  private updateMcps(relayId: string, relay: RelayConnection, mcps: McpSummary[]): void {
     if (relay.socket.readyState !== relay.socket.OPEN) {
       return;
     }
     relay.mcps = mcps;
-    this.#options.onMcps?.(relayId, mcps);
-    const current = this.#relays.get(relayId);
+    this.options.onMcps?.(relayId, mcps);
+    const current = this.relays.get(relayId);
     if (current === relay) {
       return;
     }
-    this.#relays.set(relayId, relay);
+    this.relays.set(relayId, relay);
     if (current) {
-      this.#end(current.socket, relayId, CLOSE_CODES.replaced, relayCloseReasons.replaced, current);
+      this.end(current.socket, relayId, CLOSE_CODES.replaced, relayCloseReasons.replaced, current);
     }
-    this.#logger.info(
+    this.logger.info(
       { event: relaysLogEvents.relayConnected.event, relayId, mcps: mcps.map(({ name }) => name) },
       relaysLogEvents.relayConnected.message,
     );
   }
 
-  #end(socket: WebSocket, relayId: string, code: number, reason: string, relay = this.#relays.get(relayId)): void {
+  private end(
+    socket: WebSocket,
+    relayId: string,
+    code: number,
+    reason: string,
+    relay = this.relays.get(relayId),
+  ): void {
     if (relay?.socket === socket) {
-      this.#remove(relayId, relay);
+      this.remove(relayId, relay);
     }
     socket.close(code, reason);
   }
 
-  #remove(relayId: string, relay: RelayConnection): void {
-    if (this.#relays.get(relayId) === relay) {
-      this.#relays.delete(relayId);
+  private remove(relayId: string, relay: RelayConnection): void {
+    if (this.relays.get(relayId) === relay) {
+      this.relays.delete(relayId);
     }
     for (const call of relay.openCalls.values()) {
       call.reject(relayErrors.connectionLost(relayId));

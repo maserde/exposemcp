@@ -15,43 +15,43 @@ interface RegisteredMcp {
 
 /** The MCPs of this Relay. A change of `mcp.json` restarts only the MCPs that changed (BE-04). */
 export class McpRegistry {
-  readonly #logger: Logger;
-  readonly #onChange: () => void;
-  readonly #mcps = new Map<string, RegisteredMcp>();
-  readonly #stopping = new Map<string, Promise<void>>();
-  #closed = false;
+  private readonly logger: Logger;
+  private readonly onChange: () => void;
+  private readonly registeredMcps = new Map<string, RegisteredMcp>();
+  private readonly stopping = new Map<string, Promise<void>>();
+  private closed = false;
 
   constructor(logger: Logger, onChange: () => void) {
-    this.#logger = logger;
-    this.#onChange = onChange;
+    this.logger = logger;
+    this.onChange = onChange;
   }
 
   /** Applies changed entries without replacing connections for unchanged entries. */
   apply(entries: McpEntry[]): void {
-    if (this.#closed) {
+    if (this.closed) {
       return;
     }
     const wanted = new Map(entries.map((entry) => [entry.name, entry]));
-    for (const [name, { entry, connection }] of this.#mcps) {
+    for (const [name, { entry, connection }] of this.registeredMcps) {
       if (!isDeepStrictEqual(wanted.get(name), entry)) {
-        this.#mcps.delete(name);
-        this.#stop(connection);
+        this.registeredMcps.delete(name);
+        this.stop(connection);
       }
     }
     for (const [name, entry] of wanted) {
-      if (!this.#mcps.has(name)) {
-        this.#mcps.set(name, { entry, connection: this.#start(entry) });
+      if (!this.registeredMcps.has(name)) {
+        this.registeredMcps.set(name, { entry, connection: this.start(entry) });
       }
     }
-    this.#onChange();
+    this.onChange();
   }
 
   mcps(): McpSummary[] {
-    return [...this.#mcps.values()].map(({ connection }) => connection.summary());
+    return [...this.registeredMcps.values()].map(({ connection }) => connection.summary());
   }
 
   async callTool({ mcp, tool, arguments: args, signal, onProgress }: ToolCall): Promise<ToolResult> {
-    const registered = this.#mcps.get(mcp);
+    const registered = this.registeredMcps.get(mcp);
     if (!registered) {
       throw mcpErrors.mcpNotFound(mcp);
     }
@@ -60,32 +60,32 @@ export class McpRegistry {
 
   /** Closes running and retired connections. */
   async close(): Promise<void> {
-    this.#closed = true;
+    this.closed = true;
     await Promise.all([
-      ...this.#stopping.values(),
-      ...[...this.#mcps.values()].map(({ connection }) => connection.close()),
+      ...this.stopping.values(),
+      ...[...this.registeredMcps.values()].map(({ connection }) => connection.close()),
     ]);
   }
 
   /** Starts after any prior connection for the same MCP finishes closing. */
-  #start(entry: McpEntry): McpConnection {
+  private start(entry: McpEntry): McpConnection {
     const { name } = entry;
-    const connection = new McpConnection(entry, { logger: this.#logger, startAfter: this.#stopping.get(name) });
+    const connection = new McpConnection(entry, { logger: this.logger, startAfter: this.stopping.get(name) });
     connection.onChange(() => {
-      if (!this.#closed && this.#mcps.get(name)?.connection === connection) {
-        this.#onChange();
+      if (!this.closed && this.registeredMcps.get(name)?.connection === connection) {
+        this.onChange();
       }
     });
     return connection;
   }
 
   /** Tracks each retired connection until it releases the transport. */
-  #stop(connection: McpConnection): void {
+  private stop(connection: McpConnection): void {
     const mcp = connection.name;
     const stopping = connection
       .close()
       .catch((error: unknown): void => {
-        this.#logger.warn(
+        this.logger.warn(
           {
             event: mcpLogEvents.stopFailed.event,
             mcp,
@@ -95,10 +95,10 @@ export class McpRegistry {
         );
       })
       .finally((): void => {
-        if (this.#stopping.get(mcp) === stopping) {
-          this.#stopping.delete(mcp);
+        if (this.stopping.get(mcp) === stopping) {
+          this.stopping.delete(mcp);
         }
       });
-    this.#stopping.set(mcp, stopping);
+    this.stopping.set(mcp, stopping);
   }
 }

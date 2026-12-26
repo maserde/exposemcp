@@ -31,15 +31,15 @@ const MIGRATIONS = [
 ];
 
 export class ActivityStore {
-  readonly #db: Sqlite.Database;
-  readonly #insert: Sqlite.Statement;
-  #timer?: NodeJS.Timeout;
-  #cleaning?: Promise<void>;
-  #closed = false;
+  private readonly db: Sqlite.Database;
+  private readonly insert: Sqlite.Statement;
+  private timer?: NodeJS.Timeout;
+  private cleaning?: Promise<void>;
+  private closed = false;
 
   constructor(db: Sqlite.Database) {
-    this.#db = db;
-    this.#insert = db.prepare(
+    this.db = db;
+    this.insert = db.prepare(
       `INSERT INTO activity (${COLUMNS}) VALUES (${COLUMNS.split(', ')
         .map((name) => `@${name}`)
         .join(', ')})`,
@@ -47,7 +47,7 @@ export class ActivityStore {
   }
 
   record(item: Omit<ActivityItem, 'id'>): void {
-    this.#insert.run(item);
+    this.insert.run(item);
   }
 
   list({ limit, cursor, userEmail, credentialId, mcpId, result, from, to }: ActivityQuery) {
@@ -73,7 +73,7 @@ export class ActivityStore {
     if (cursor !== undefined) {
       const match = /^act_(\d+)$/.exec(cursor);
       const anchor =
-        match && this.#db.prepare<[string], { time: string }>('SELECT time FROM activity WHERE id = ?').get(match[1]!);
+        match && this.db.prepare<[string], { time: string }>('SELECT time FROM activity WHERE id = ?').get(match[1]!);
       if (!anchor) {
         return { items: [], nextCursor: null };
       }
@@ -83,7 +83,7 @@ export class ActivityStore {
     }
     const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const sql = `SELECT 'act_' || id AS id, ${COLUMNS} FROM activity ${where} ORDER BY time DESC, activity.id DESC LIMIT ?`;
-    const items = this.#db.prepare<(string | number)[], ActivityItem>(sql).all(...values, limit + 1);
+    const items = this.db.prepare<(string | number)[], ActivityItem>(sql).all(...values, limit + 1);
     if (items.length <= limit) {
       return { items, nextCursor: null };
     }
@@ -93,8 +93,8 @@ export class ActivityStore {
 
   startCleanup(days: number, logger: Logger): void {
     const run = () => {
-      if (!this.#cleaning && !this.#closed) {
-        this.#cleaning = this.cleanup(days)
+      if (!this.cleaning && !this.closed) {
+        this.cleaning = this.cleanup(days)
           .catch((error: unknown) => {
             logger.error(
               { event: activityLogEvents.activityCleanupFailed.event, requestId: randomUUID(), error },
@@ -102,37 +102,37 @@ export class ActivityStore {
             );
           })
           .finally(() => {
-            this.#cleaning = undefined;
+            this.cleaning = undefined;
           });
       }
     };
     run();
-    this.#timer = setInterval(run, ACTIVITY_CLEANUP_INTERVAL_MS).unref();
+    this.timer = setInterval(run, ACTIVITY_CLEANUP_INTERVAL_MS).unref();
   }
 
   async cleanup(days: number, maximum = 500_000): Promise<void> {
     const cutoff = new Date(Math.max(0, Date.now() - days * DAY_MS)).toISOString();
-    const remove = this.#db.prepare(
+    const remove = this.db.prepare(
       'DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? ORDER BY time, id LIMIT ?)',
     );
-    while (!this.#closed && remove.run(cutoff, ACTIVITY_CLEANUP_BATCH_ROWS).changes === ACTIVITY_CLEANUP_BATCH_ROWS) {
+    while (!this.closed && remove.run(cutoff, ACTIVITY_CLEANUP_BATCH_ROWS).changes === ACTIVITY_CLEANUP_BATCH_ROWS) {
       await setImmediate();
     }
-    const { count } = this.#db.prepare<[], { count: number }>('SELECT count(*) AS count FROM activity').get()!;
-    const trim = this.#db.prepare(
+    const { count } = this.db.prepare<[], { count: number }>('SELECT count(*) AS count FROM activity').get()!;
+    const trim = this.db.prepare(
       'DELETE FROM activity WHERE id IN (SELECT id FROM activity ORDER BY time, id LIMIT ?)',
     );
-    for (let rest = count - maximum; !this.#closed && rest > 0; rest -= ACTIVITY_CLEANUP_BATCH_ROWS) {
+    for (let rest = count - maximum; !this.closed && rest > 0; rest -= ACTIVITY_CLEANUP_BATCH_ROWS) {
       trim.run(Math.min(rest, ACTIVITY_CLEANUP_BATCH_ROWS));
       await setImmediate();
     }
   }
 
   async close(): Promise<void> {
-    this.#closed = true;
-    clearInterval(this.#timer);
-    await this.#cleaning;
-    this.#db.close();
+    this.closed = true;
+    clearInterval(this.timer);
+    await this.cleaning;
+    this.db.close();
   }
 }
 

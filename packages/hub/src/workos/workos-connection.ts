@@ -44,29 +44,29 @@ interface Connection {
 
 /** Everything that the Hub asks WorkOS. The settings can change while the Hub runs. */
 export class WorkOsConnection {
-  readonly #integrations: Integrations;
-  readonly #api: WorkOsApi | undefined;
-  readonly #logger: Logger;
-  #current: Connection | undefined;
+  private readonly integrations: Integrations;
+  private readonly api: WorkOsApi | undefined;
+  private readonly logger: Logger;
+  private current: Connection | undefined;
 
   constructor(integrations: Integrations, logger: Logger, api?: WorkOsApi) {
-    this.#integrations = integrations;
-    this.#logger = logger;
-    this.#api = api;
+    this.integrations = integrations;
+    this.logger = logger;
+    this.api = api;
   }
 
   /** The official SDK, set up with the current settings. */
   async sdk(): Promise<WorkOS> {
-    return (await this.#connect()).sdk;
+    return (await this.connect()).sdk;
   }
 
   async authkitUrl(): Promise<string> {
-    return (await this.#connect()).settings.authkitUrl;
+    return (await this.connect()).settings.authkitUrl;
   }
 
   /** Checks a token that AuthKit issued for exactly one MCP. Returns null if the token is not valid. */
   async verifyMcpToken(token: string, audience: string, requestId: string): Promise<McpUser | null> {
-    const { settings, keys } = await this.#connect();
+    const { settings, keys } = await this.connect();
     try {
       const { payload } = await jwtVerify(token, keys, {
         algorithms: ['RS256'],
@@ -81,7 +81,7 @@ export class WorkOsConnection {
       }
       const { sub: userId, client_id: clientId } = payload;
       if (typeof userId !== 'string' || !userId || typeof clientId !== 'string' || !clientId) {
-        this.#logger.info(
+        this.logger.info(
           { event: workosLogEvents.tokenIdentityClaimsInvalid.event, audience, requestId },
           workosLogEvents.tokenIdentityClaimsInvalid.message,
         );
@@ -90,10 +90,10 @@ export class WorkOsConnection {
       return { userId, clientId };
     } catch (error) {
       if (!isInvalidToken(error)) {
-        throw this.#unavailable(workosLogEvents.tokenCheckFailed, error);
+        throw this.unavailable(workosLogEvents.tokenCheckFailed, error);
       }
-      this.#logger.info(
-        { event: workosLogEvents.tokenRefused.event, audience, error },
+      this.logger.info(
+        { event: workosLogEvents.tokenRefused.event, audience, requestId, error },
         workosLogEvents.tokenRefused.message,
       );
       return null;
@@ -101,12 +101,12 @@ export class WorkOsConnection {
   }
 
   async authorizationServerMetadata(): Promise<Record<string, unknown>> {
-    return this.#ask(workosLogEvents.metadataReadFailed, async ({ settings }) => readMetadata(settings.authkitUrl));
+    return this.ask(workosLogEvents.metadataReadFailed, async ({ settings }) => readMetadata(settings.authkitUrl));
   }
 
   /** Finds the name and the redirect addresses of a client app, so the owner can check them (BE-09). */
   async findClientApp(clientId: string): Promise<{ name: string; redirectUris: string[] } | null> {
-    return this.#ask(workosLogEvents.clientAppsReadFailed, async ({ sdk }) => {
+    return this.ask(workosLogEvents.clientAppsReadFailed, async ({ sdk }) => {
       let after: string | undefined;
       for (let page = 0; page < MAX_CLIENT_PAGES; page++) {
         // The SDK has no option for `registration_types`, and leaves out these clients without it.
@@ -129,7 +129,7 @@ export class WorkOsConnection {
 
   /** Reads the verified email and the public profile used for the first local link. */
   async findUser(userId: string) {
-    return this.#ask(workosLogEvents.userReadFailed, async ({ sdk }) => {
+    return this.ask(workosLogEvents.userReadFailed, async ({ sdk }) => {
       const { email, emailVerified, firstName, lastName, profilePictureUrl } = await sdk.userManagement.getUser(userId);
       const name = [firstName, lastName].filter(Boolean).join(' ');
       return { email, emailVerified, name: name || null, pictureUrl: profilePictureUrl ?? null };
@@ -140,9 +140,9 @@ export class WorkOsConnection {
   async test(settings: IntegrationSettings<'workos'>): Promise<void> {
     try {
       await readMetadata(settings.authkitUrl);
-      await this.#createSdk(settings).userManagement.listUsers({ limit: 1 });
+      await this.createSdk(settings).userManagement.listUsers({ limit: 1 });
     } catch (error) {
-      this.#logger.warn(
+      this.logger.warn(
         { event: settingsLogEvents.workosTestFailed.event, integration: 'workos', error },
         settingsLogEvents.workosTestFailed.message,
       );
@@ -150,35 +150,35 @@ export class WorkOsConnection {
     }
   }
 
-  async #ask<T>(failure: LogEvent, run: (connection: Connection) => Promise<T>): Promise<T> {
-    const connection = await this.#connect();
+  private async ask<T>(failure: LogEvent, run: (connection: Connection) => Promise<T>): Promise<T> {
+    const connection = await this.connect();
     return run(connection).catch((error: unknown) => {
-      throw this.#unavailable(failure, error);
+      throw this.unavailable(failure, error);
     });
   }
 
-  async #connect(): Promise<Connection> {
-    const settings = await this.#integrations.find('workos');
+  private async connect(): Promise<Connection> {
+    const settings = await this.integrations.find('workos');
     if (!settings) {
       throw setupErrors.workosNotSetUp();
     }
-    if (this.#current && JSON.stringify(this.#current.settings) === JSON.stringify(settings)) {
-      return this.#current;
+    if (this.current && JSON.stringify(this.current.settings) === JSON.stringify(settings)) {
+      return this.current;
     }
-    this.#current = {
+    this.current = {
       settings,
-      sdk: this.#createSdk(settings),
+      sdk: this.createSdk(settings),
       keys: createRemoteJWKSet(new URL('/oauth2/jwks', settings.authkitUrl), { timeoutDuration: WORKOS_TIMEOUT_MS }),
     };
-    return this.#current;
+    return this.current;
   }
 
-  #createSdk({ apiKey, clientId }: IntegrationSettings<'workos'>): WorkOS {
-    return new WorkOS({ apiKey, clientId, timeout: WORKOS_TIMEOUT_MS, ...this.#api });
+  private createSdk({ apiKey, clientId }: IntegrationSettings<'workos'>): WorkOS {
+    return new WorkOS({ apiKey, clientId, timeout: WORKOS_TIMEOUT_MS, ...this.api });
   }
 
-  #unavailable(logEvent: LogEvent, error: unknown): HttpProblem {
-    this.#logger.error({ event: logEvent.event, error }, logEvent.message);
+  private unavailable(logEvent: LogEvent, error: unknown): HttpProblem {
+    this.logger.error({ event: logEvent.event, error }, logEvent.message);
     return workosErrors.unavailable();
   }
 }

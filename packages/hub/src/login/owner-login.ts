@@ -30,16 +30,16 @@ export interface OwnerLoginOptions {
 
 /** Google login of the owner through WorkOS (BE-10). The session is sealed in the cookie by the official SDK. */
 export class OwnerLogin {
-  readonly #options: OwnerLoginOptions;
+  private readonly options: OwnerLoginOptions;
 
   constructor(options: OwnerLoginOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
   /** Returns the address of the login page, and a cookie that connects the answer to this browser. */
   async start(): Promise<{ url: string; attemptCookie: string }> {
-    const { publicUrl } = await this.#settings();
-    const sdk = await this.#options.workos.sdk();
+    const { publicUrl } = await this.settings();
+    const sdk = await this.options.workos.sdk();
     // No login hint: everybody can open this address, so it must not show the email of the owner.
     const { url, state, codeVerifier } = await sdk.userManagement.getAuthorizationUrlWithPKCE({
       provider: 'GoogleOAuth',
@@ -47,7 +47,7 @@ export class OwnerLogin {
     });
     return {
       url,
-      attemptCookie: await this.#options.encryption.encrypt(
+      attemptCookie: await this.options.encryption.encrypt(
         JSON.stringify({ state, codeVerifier, startedAt: Date.now() }),
       ),
     };
@@ -63,12 +63,12 @@ export class OwnerLogin {
     state: string;
     attemptCookie: string | undefined;
   }): Promise<string> {
-    const settings = await this.#settings();
-    const attempt = await this.#readAttempt(attemptCookie);
+    const settings = await this.settings();
+    const attempt = await this.readAttempt(attemptCookie);
     if (!attempt || !isEqual(attempt.state, state) || Date.now() - attempt.startedAt > LOGIN_TIME_LIMIT_MS) {
       throw loginErrors.loginExpired();
     }
-    const { userManagement } = await this.#options.workos.sdk();
+    const { userManagement } = await this.options.workos.sdk();
     const { user, sealedSession } = await userManagement
       .authenticateWithCode({
         code,
@@ -76,7 +76,7 @@ export class OwnerLogin {
         session: { sealSession: true, cookiePassword: settings.sessionPassword },
       })
       .catch((error: unknown) => {
-        this.#options.logger.error(
+        this.options.logger.error(
           { event: loginLogEvents.loginFailed.event, error },
           loginLogEvents.loginFailed.message,
         );
@@ -87,16 +87,16 @@ export class OwnerLogin {
         ? user.emailVerified && user.email.toLowerCase() === settings.ownerEmail
         : user.id === settings.ownerUserId;
     if (!isOwner || !sealedSession) {
-      this.#options.logger.warn(
+      this.options.logger.warn(
         { event: loginLogEvents.loginRefused.event, userId: user.id, email: user.email },
         loginLogEvents.loginRefused.message,
       );
       throw loginErrors.ownerRequired();
     }
     if (settings.ownerUserId === null) {
-      await this.#options.hubSettings.saveOwnerUserId(user.id);
+      await this.options.hubSettings.saveOwnerUserId(user.id);
     }
-    this.#options.logger.info(
+    this.options.logger.info(
       { event: loginLogEvents.loginFinished.event, userId: user.id },
       loginLogEvents.loginFinished.message,
     );
@@ -108,14 +108,14 @@ export class OwnerLogin {
     if (!cookie) {
       return null;
     }
-    const { ownerUserId, sessionPassword } = await this.#settings();
-    const { userManagement } = await this.#options.workos.sdk();
+    const { ownerUserId, sessionPassword } = await this.settings();
+    const { userManagement } = await this.options.workos.sdk();
     const open = (sessionData: string) =>
       userManagement.loadSealedSession({ sessionData, cookiePassword: sessionPassword }).authenticate();
     let current = await open(cookie);
     let renewedCookie: string | null = null;
     if (!current.authenticated && current.reason === 'invalid_jwt') {
-      renewedCookie = await this.#renew(cookie, sessionPassword);
+      renewedCookie = await this.renew(cookie, sessionPassword);
       if (!renewedCookie) {
         return null;
       }
@@ -134,8 +134,8 @@ export class OwnerLogin {
   }
 
   /** The access token inside the cookie works only for a few minutes. Returns null when the session has ended. */
-  async #renew(sessionData: string, cookiePassword: string): Promise<string | null> {
-    const { userManagement } = await this.#options.workos.sdk();
+  private async renew(sessionData: string, cookiePassword: string): Promise<string | null> {
+    const { userManagement } = await this.options.workos.sdk();
     const renewed = await userManagement.loadSealedSession({ sessionData, cookiePassword }).refresh({ cookiePassword });
     if (!renewed.authenticated && renewed.retryable) {
       throw workosErrors.unavailable();
@@ -145,21 +145,21 @@ export class OwnerLogin {
 
   /** Returns the address that also ends the session at WorkOS. */
   async logoutUrl(cookie: string): Promise<string> {
-    const { publicUrl, sessionPassword } = await this.#settings();
-    const { userManagement } = await this.#options.workos.sdk();
+    const { publicUrl, sessionPassword } = await this.settings();
+    const { userManagement } = await this.options.workos.sdk();
     return userManagement
       .loadSealedSession({ sessionData: cookie, cookiePassword: sessionPassword })
       .getLogoutUrl({ returnTo: publicUrl });
   }
 
-  async #readAttempt(cookie: string | undefined): Promise<z.infer<typeof attemptSchema> | null> {
+  private async readAttempt(cookie: string | undefined): Promise<z.infer<typeof attemptSchema> | null> {
     if (!cookie) {
       return null;
     }
     try {
-      return attemptSchema.parse(JSON.parse(await this.#options.encryption.decrypt(cookie)));
+      return attemptSchema.parse(JSON.parse(await this.options.encryption.decrypt(cookie)));
     } catch (error) {
-      this.#options.logger.warn(
+      this.options.logger.warn(
         { event: loginLogEvents.loginCookieInvalid.event, error },
         loginLogEvents.loginCookieInvalid.message,
       );
@@ -167,8 +167,8 @@ export class OwnerLogin {
     }
   }
 
-  async #settings(): Promise<HubSettings> {
-    const settings = await this.#options.hubSettings.find();
+  private async settings(): Promise<HubSettings> {
+    const settings = await this.options.hubSettings.find();
     if (!settings) {
       throw setupErrors.hubNotSetUp();
     }

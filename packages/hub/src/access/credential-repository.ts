@@ -94,57 +94,57 @@ const emptyRow = {
 };
 
 export class CredentialRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
   async list(type: CredentialType, ownerId: string | null = null): Promise<Credential[]> {
-    const rows = await this.#db
+    const rows = await this.db
       .selectFrom('credentials')
       .selectAll()
       .where('type', '=', type)
       .orderBy('created_at')
       .orderBy('id')
       .execute();
-    return hydrate(this.#db, rows, ownerId);
+    return hydrate(this.db, rows, ownerId);
   }
 
   async findById(id: string, ownerId: string | null = null): Promise<Credential | null> {
-    const row = await this.#findWhere({ id });
-    return row ? (await hydrate(this.#db, [row], ownerId))[0]! : null;
+    const row = await this.findWhere({ id });
+    return row ? (await hydrate(this.db, [row], ownerId))[0]! : null;
   }
 
   async findByKeyHash(keyHash: string): Promise<Credential | null> {
-    const row = await this.#findWhere({ key_hash: keyHash });
-    return row ? (await hydrate(this.#db, [row]))[0]! : null;
+    const row = await this.findWhere({ key_hash: keyHash });
+    return row ? (await hydrate(this.db, [row]))[0]! : null;
   }
 
   /** Finds a key without hydrating its direct grants or group assignments. */
   async findKeyMetadata(keyHash: string): Promise<CredentialMetadata | null> {
-    const row = await this.#findWhere({ key_hash: keyHash });
+    const row = await this.findWhere({ key_hash: keyHash });
     return row ? toMetadata(row) : null;
   }
 
   async findClient(userId: string, clientId: string): Promise<CredentialMetadata | null> {
-    const direct = await this.#findWhere({ user_id: userId, client_id: clientId });
+    const direct = await this.findWhere({ user_id: userId, client_id: clientId });
     if (direct) {
       return toMetadata(direct);
     }
-    const registration = await this.#db
+    const registration = await this.db
       .selectFrom('credential_clients')
       .select('credential_id')
       .where('user_id', '=', userId)
       .where('client_id', '=', clientId)
       .executeTakeFirst();
-    const registered = registration && (await this.#findWhere({ id: registration.credential_id }));
+    const registered = registration && (await this.findWhere({ id: registration.credential_id }));
     return registered ? toMetadata(registered) : null;
   }
 
   /** The apps of this user that keep their access when they register again (BE-46). */
   async listRemembered(userId: string): Promise<CredentialMetadata[]> {
-    const rows = await this.#db
+    const rows = await this.db
       .selectFrom('credentials')
       .selectAll()
       .where('user_id', '=', userId)
@@ -154,7 +154,7 @@ export class CredentialRepository {
   }
 
   async addRegistration(credentialId: string, userId: string, clientId: string): Promise<void> {
-    await this.#db
+    await this.db
       .insertInto('credential_clients')
       .values({ credential_id: credentialId, user_id: userId, client_id: clientId })
       .onConflict((conflict) => conflict.columns(['user_id', 'client_id']).doNothing())
@@ -162,7 +162,7 @@ export class CredentialRepository {
   }
 
   async countPending(): Promise<number> {
-    const { count } = await this.#db
+    const { count } = await this.db
       .selectFrom('credentials')
       .select((expression) => expression.fn.countAll().as('count'))
       .where('status', '=', 'pending')
@@ -171,7 +171,7 @@ export class CredentialRepository {
   }
 
   createApiKey({ name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey): Promise<Credential> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const created = await insertCredential(db, {
         ...emptyRow,
         type: 'api_key',
@@ -199,7 +199,7 @@ export class CredentialRepository {
     requestedMcpId,
     listedUserId,
   }: NewClient): Promise<CredentialMetadata> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       if (listedUserId !== undefined) {
         // Serialize with removal so a concurrent first registration cannot be left behind as pending (BE-60).
         const listed = await db
@@ -234,7 +234,7 @@ export class CredentialRepository {
     { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds }: CredentialChange,
     ownerId: string | null = null,
   ): Promise<Credential | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       let update = db
         .updateTable('credentials')
         .set({
@@ -281,7 +281,7 @@ export class CredentialRepository {
 
   /** Adds the requested MCP for the owner, without changing other approvals (BE-57). */
   async admit(id: string, { mcpId, toolIds, rememberApp }: Admission): Promise<CredentialMetadata | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('credentials')
         .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
@@ -318,7 +318,7 @@ export class CredentialRepository {
     email: string,
     rememberApp: boolean,
   ): Promise<CredentialMetadata | null> {
-    const row = await this.#db
+    const row = await this.db
       .updateTable('credentials')
       .set({
         status: 'active',
@@ -344,7 +344,7 @@ export class CredentialRepository {
 
   /** Reads status and effective tool names for one MCP in one statement (BE-62). */
   async callAccess(id: string, mcpId: string, isOwner: boolean) {
-    const db = this.#db;
+    const db = this.db;
     const credentialMcp = db
       .selectFrom('credential_mcps')
       .select('mcp_id')
@@ -456,7 +456,7 @@ export class CredentialRepository {
 
   /** The write guard also covers concurrent requests that read the same old timestamp. */
   async markUsed(id: string, time: string, cutoff: string): Promise<void> {
-    await this.#db
+    await this.db
       .updateTable('credentials')
       .set({ last_used_at: time })
       .where('id', '=', id)
@@ -466,12 +466,12 @@ export class CredentialRepository {
 
   async delete(id: string): Promise<boolean> {
     return (
-      (await this.#db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined
+      (await this.db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined
     );
   }
 
-  #findWhere(where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>) {
-    return this.#db
+  private findWhere(where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>) {
+    return this.db
       .selectFrom('credentials')
       .selectAll()
       .where((eb) => eb.and(where))

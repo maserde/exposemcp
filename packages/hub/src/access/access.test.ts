@@ -192,7 +192,7 @@ test('an app can be remembered only by public https addresses', () => {
 });
 
 test('refuses every token that is not valid, and tells the client where to log in', async (t) => {
-  const { files, mcp, workos } = await setup(t);
+  const { files, mcp, workos, events } = await setup(t);
   const { hostname } = files;
   const [head, , signature] = (await workos.mcpToken(hostname)).split('.');
   const [, otherBody] = (await workos.mcpToken(hostname, { sub: 'user_other' })).split('.');
@@ -210,6 +210,12 @@ test('refuses every token that is not valid, and tells the client where to log i
   for (const [name, token] of Object.entries(bad)) {
     const response = await mcp(hostname, token, 'tools/list');
     assert.equal(response.status, 401, name);
+    if (name === 'expired') {
+      assert.equal(typeof response.body.requestId, 'string');
+      assert.ok(
+        events.some(({ event, requestId }) => event === 'token_refused' && requestId === response.body.requestId),
+      );
+    }
     assert.match(
       String(response.headers['www-authenticate']),
       /resource_metadata="https:\/\/mcp-files\.example\.com\/\.well-known\/oauth-protected-resource\/mcp"/,
