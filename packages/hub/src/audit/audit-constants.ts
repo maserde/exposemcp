@@ -12,6 +12,7 @@ export const auditAppLogEvents = {
 export const auditActors = {
   localCli: 'local_cli',
   owner: 'owner',
+  user: 'user',
   autoApproval: 'auto_approval',
   relay: 'relay',
 } as const;

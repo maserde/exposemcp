@@ -6,10 +6,11 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createKeyPair, createLogger, type McpSummary, type ToolResult } from '@exposemcp/shared';
+import type { HTTPMethods } from 'fastify';
 import type { Cookie } from 'light-my-request';
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
-import type { Hub } from '../hub.ts';
+import type { Hub, HubOptions } from '../hub.ts';
 import { createHub } from '../hub.ts';
 import type { HubPaths } from '../paths.ts';
 import { hubPaths } from '../paths.ts';
@@ -19,9 +20,7 @@ import { startFakeWorkOs } from './fake-workos.ts';
 
 type TestJson = ReturnType<typeof JSON.parse>;
 
-type TestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
-
-type TestRequest = (method: TestMethod, path: string, options?: Inject) => Promise<TestHttpResponse>;
+type TestRequest = (method: HTTPMethods, path: string, options?: Inject) => Promise<TestHttpResponse>;
 
 interface TestHttpResponse {
   status: number;
@@ -88,12 +87,13 @@ interface Inject {
 interface TestHubOptions {
   cloudflareUrl?: string;
   writeAppLogs?: boolean;
+  onPublicRoute?: HubOptions['onPublicRoute'];
 }
 
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
 export async function startTestHub(
   t: TestContext,
-  { cloudflareUrl, writeAppLogs = false }: TestHubOptions = {},
+  { cloudflareUrl, writeAppLogs = false, onPublicRoute }: TestHubOptions = {},
 ): Promise<TestHub> {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
@@ -106,7 +106,13 @@ export async function startTestHub(
         { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
         { write: (line: string): undefined => void events.push(JSON.parse(line)) },
       );
-  const hub = await createHub({ paths, logger, workosApi: workos.api, ...(cloudflareUrl && { cloudflareUrl }) });
+  const hub = await createHub({
+    paths,
+    logger,
+    workosApi: workos.api,
+    onPublicRoute,
+    ...(cloudflareUrl && { cloudflareUrl }),
+  });
   const relays: HubConnection[] = [];
   t.after(async () => {
     for (const relay of relays) {
@@ -123,7 +129,7 @@ export async function startTestHub(
   /** Builds a request function for either Hub listener that returns parsed JSON when present. */
   const inject =
     (server: 'publicServer' | 'ownerServer'): TestRequest =>
-    async (method: TestMethod, path: string, { headers = {}, body }: Inject = {}) => {
+    async (method: HTTPMethods, path: string, { headers = {}, body }: Inject = {}) => {
       const response = await hub[server].inject({
         method,
         url: path,
@@ -135,7 +141,7 @@ export async function startTestHub(
         status: response.statusCode,
         headers: response.headers,
         cookies: response.cookies,
-        body: isJson ? response.json() : response.body,
+        body: isJson && method !== 'HEAD' ? response.json() : response.body,
       };
     };
   const owner = inject('ownerServer');

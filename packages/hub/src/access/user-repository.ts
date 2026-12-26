@@ -49,6 +49,16 @@ export interface UserChange {
   expectedAccessGroupIds?: string[] | undefined;
 }
 
+export type UserProfile = Pick<User, 'name' | 'pictureUrl'>;
+
+type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
+
+interface LoginCandidate {
+  id: string;
+  workosUserId: string | null;
+  createdAt: string;
+}
+
 interface ReplacedAccess {
   clientId: string;
   mcpId: string;
@@ -77,12 +87,32 @@ export class UserRepository {
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
-  findLinked(workosId: string): Promise<ListedUserIdentity | undefined> {
+  findLinked(workosId: string): Promise<LinkedUserIdentity | undefined> {
     return this.db
       .selectFrom('users')
-      .select(['id', 'email'])
+      .select(['id', 'email', 'created_at as createdAt'])
       .where('workos_user_id', '=', workosId)
       .executeTakeFirst();
+  }
+
+  /** Finds the single list entry for a verified login email and its current account link. */
+  findLoginCandidate(email: string): Promise<LoginCandidate | undefined> {
+    return this.db
+      .selectFrom('users')
+      .select(['id', 'workos_user_id as workosUserId', 'created_at as createdAt'])
+      .where('email', '=', email)
+      .executeTakeFirst();
+  }
+
+  /** Updates a linked account profile only when the supplied values differ. */
+  async updateProfile(id: string, workosId: string, { name, pictureUrl }: UserProfile): Promise<void> {
+    await this.db
+      .updateTable('users')
+      .set({ name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
+      .where('id', '=', id)
+      .where('workos_user_id', '=', workosId)
+      .where((eb) => eb.or([eb('name', 'is distinct from', name), eb('picture_url', 'is distinct from', pictureUrl)]))
+      .execute();
   }
 
   /** Captures candidates before contacting WorkOS so a removed entry cannot be linked later. */
@@ -106,7 +136,7 @@ export class UserRepository {
     workosId: string,
     name: string | null,
     pictureUrl: string | null,
-  ): Promise<ListedUserIdentity | undefined> {
+  ): Promise<LinkedUserIdentity | undefined> {
     try {
       return await this.db.transaction().execute(async (db) => {
         const linked = await db
@@ -114,7 +144,7 @@ export class UserRepository {
           .set({ workos_user_id: workosId, name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
           .where('id', '=', id)
           .where('workos_user_id', 'is', null)
-          .returning(['id', 'email'])
+          .returning(['id', 'email', 'created_at as createdAt'])
           .executeTakeFirst();
         if (linked) {
           // Serialize with manual approvals before clearing old grants for every app of this WorkOS account.

@@ -9,12 +9,13 @@ interface FakeWorkOsUser {
   id: string;
   email: string;
   email_verified: boolean;
+  first_name?: string | null;
+  last_name?: string | null;
+  profile_picture_url?: string | null;
 }
 
 interface FakeWorkOsUserResponse extends FakeWorkOsUser {
   object: string;
-  first_name: null;
-  last_name: null;
   metadata: Record<never, never>;
 }
 
@@ -55,7 +56,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'key_1', alg: 'RS256', use: 'sig' }] };
   const owner = { id: 'user_owner', email: 'Owner@example.com', email_verified: true };
-  const state = {
+  const state: FakeWorkOsState = {
     online: true,
     /** The user that the next login returns. */
     user: owner,
@@ -63,12 +64,12 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     accessTokenSeconds: 300,
     authTime: Math.floor(Date.now() / 1000),
     apps: [{ client_id: 'client_claude', name: 'Claude', redirect_uris: [{ uri: 'https://claude.ai/callback' }] }],
-    oauthResources: [] as FakeResource[],
-    redirectUris: [] as FakeResource[],
+    oauthResources: [],
+    redirectUris: [],
     pageSize: 10,
-    failNext: null as { path: string; status: number } | null,
-    beforeFindUser: null as ((id: string) => Promise<void>) | null,
-    requests: [] as { path: string; body: Record<string, unknown> }[],
+    failNext: null,
+    beforeFindUser: null,
+    requests: [],
   };
 
   const server = createServer(async (request, response) => {
@@ -89,6 +90,19 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
       return send(response, jwks);
     }
     if (pathname === '/user_management/authenticate') {
+      if (body.code === 'verify-email') {
+        response.setHeader('x-request-id', 'request_verify_email');
+        return send(
+          response,
+          {
+            code: 'email_verification_required',
+            message: `Verify ${state.user.email} with pending_test_token before signing in`,
+            pending_authentication_token: 'pending_test_token',
+            user: toUser(state.user),
+          },
+          400,
+        );
+      }
       if (body.code === 'wrong') {
         return send(response, { error: 'invalid_grant', error_description: 'The code is not valid' }, 400);
       }

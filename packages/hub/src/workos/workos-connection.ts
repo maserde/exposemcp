@@ -1,8 +1,9 @@
 import type { LogEvent } from '@exposemcp/shared';
-import { WorkOS } from '@workos-inc/node';
+import { type User, WorkOS } from '@workos-inc/node';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import type { UserProfile } from '../access/user-repository.ts';
 import type { HttpProblem } from '../http/problem.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
 import { settingsLogEvents } from '../settings/settings-constants.ts';
@@ -157,9 +158,8 @@ export class WorkOsConnection {
   /** Reads the verified email and the public profile used for the first local link. */
   async findUser(userId: string): Promise<AuthKitProfile> {
     return this.ask(workosLogEvents.userReadFailed, async ({ sdk }) => {
-      const { email, emailVerified, firstName, lastName, profilePictureUrl } = await sdk.userManagement.getUser(userId);
-      const name = [firstName, lastName].filter(Boolean).join(' ');
-      return { email, emailVerified, name: name || null, pictureUrl: profilePictureUrl ?? null };
+      const user = await sdk.userManagement.getUser(userId);
+      return { email: user.email, emailVerified: user.emailVerified, ...workOsUserProfile(user) };
     });
   }
 
@@ -212,6 +212,12 @@ export class WorkOsConnection {
     this.logger.error({ event: logEvent.event, error }, logEvent.message);
     return workosErrors.unavailable();
   }
+}
+
+/** Maps the WorkOS SDK profile to the fields stored in the users list. */
+export function workOsUserProfile({ firstName, lastName, profilePictureUrl }: User): UserProfile {
+  const name = [firstName, lastName].filter(Boolean).join(' ');
+  return { name: name || null, pictureUrl: profilePictureUrl ?? null };
 }
 
 /** Fetches and validates AuthKit metadata, requiring its issuer to match the configured URL. */
