@@ -1,4 +1,4 @@
-import type { LogEvent } from '@exposemcp/shared';
+import { type LogEvent, SECOND_MS } from '@exposemcp/shared';
 import { type User, WorkOS } from '@workos-inc/node';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
@@ -22,6 +22,7 @@ import { workosErrors } from './workos-errors.ts';
 export interface AuthKitMcpIdentity {
   userId: string;
   clientId: string;
+  issuedAt: string | null;
 }
 
 interface AuthKitProfile {
@@ -110,7 +111,8 @@ export class WorkOsConnection {
         );
         return null;
       }
-      return { userId, clientId };
+      const issuedAt = typeof payload.iat === 'number' ? new Date(payload.iat * SECOND_MS).toJSON() : null;
+      return { userId, clientId, issuedAt };
     } catch (error) {
       if (!isInvalidToken(error)) {
         throw this.unavailable(workosLogEvents.tokenCheckFailed, error);
@@ -194,6 +196,27 @@ export class WorkOsConnection {
         throw workosErrors.unavailable();
       }
       throw workosErrors.invitationRefused(status === 401 || status === 403 ? 502 : 422, error?.message || undefined);
+    }
+  }
+
+  /** Revokes each authorized WorkOS application matching one of the client's registration IDs. */
+  async disconnectApplications(userId: string, clientIds: ReadonlySet<string>, requestId: string): Promise<void> {
+    const { userManagement } = await this.sdk();
+    try {
+      const list = await userManagement.listAuthorizedApplications(userId);
+      for (const { application } of await list.autoPagination()) {
+        if (clientIds.has(application.clientId)) {
+          await userManagement.deleteAuthorizedApplication(userId, application.id).catch((cause: unknown) => {
+            if (safeProviderError(cause)?.status !== 404) {
+              throw cause;
+            }
+          });
+        }
+      }
+    } catch (cause) {
+      const event = workosLogEvents.disconnectApplicationsFailed;
+      this.logger.warn({ event: event.event, requestId, error: safeProviderError(cause) }, event.message);
+      throw workosErrors.unavailable();
     }
   }
 

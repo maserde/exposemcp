@@ -379,6 +379,13 @@ test('every registered public-server owner route denies a listed user before val
     'GET /api/v1/session',
     'HEAD /api/v1/session',
     'DELETE /api/v1/session',
+    'GET /api/v1/me',
+    'HEAD /api/v1/me',
+    'GET /api/v1/me/mcps',
+    'HEAD /api/v1/me/mcps',
+    'GET /api/v1/me/clients',
+    'HEAD /api/v1/me/clients',
+    'DELETE /api/v1/me/clients/:clientId',
   ]);
   assert.deepEqual(
     [...exceptions].filter((route) => !routes.has(route)),

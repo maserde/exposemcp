@@ -10,6 +10,7 @@ import { CredentialService } from './access/credential-service.ts';
 import { McpAuthorizer } from './access/mcp-authorizer.ts';
 import { McpRepository } from './access/mcp-repository.ts';
 import { McpService } from './access/mcp-service.ts';
+import { MeService } from './access/me-service.ts';
 import { UserRepository } from './access/user-repository.ts';
 import { UserService } from './access/user-service.ts';
 import { openActivity } from './activity/activity-store.ts';
@@ -146,6 +147,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   };
 
   const publicServer = createPublicServer({
+    me: new MeService({ users, credentials, mcps: mcpService, workos, audit, logger }),
     ...services,
     relays: connections,
     authorizer: new McpAuthorizer({ mcps, credentials, workos, autoApproval, users, hubSettings, logger }),

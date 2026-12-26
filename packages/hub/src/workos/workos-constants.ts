@@ -13,6 +13,10 @@ export const workosLogEvents = {
   metadataReadFailed: { event: workosFailedEvent, message: 'Could not read the AuthKit metadata' },
   clientAppsReadFailed: { event: workosFailedEvent, message: 'Could not read the client apps' },
   userReadFailed: { event: workosFailedEvent, message: 'Could not read a user' },
+  disconnectApplicationsFailed: {
+    event: workosFailedEvent,
+    message: 'Could not remove a user authorization at WorkOS',
+  },
   invitationStarted: { event: 'workos_invitation_started', message: 'Started sending a WorkOS invitation' },
   invitationSent: { event: 'workos_invitation_sent', message: 'WorkOS accepted the invitation request' },
   invitationFailed: { event: 'workos_invitation_failed', message: 'Could not send a WorkOS invitation' },

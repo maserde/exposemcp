@@ -12,6 +12,8 @@ export const loginErrors = {
     new HttpProblem(403, 'login_not_allowed', 'This account is not on the users list. Ask the Hub owner for access.'),
   /** The session cannot use a route reserved for the owner. */
   ownerRequired: (): HttpProblem => new HttpProblem(403, 'owner_required', 'Only the Hub owner can use this route.'),
+  /** The session cannot use a route reserved for listed users. */
+  userRequired: (): HttpProblem => new HttpProblem(403, 'user_required', 'Only a listed user can use this route.'),
   /** The login callback has no usable code. */
   loginCancelledOrFailed: (): HttpProblem =>
     new HttpProblem(400, httpProblemCodes.loginFailed, 'The login was cancelled or did not work. Start again.'),

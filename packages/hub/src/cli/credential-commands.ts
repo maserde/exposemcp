@@ -1,6 +1,7 @@
 import { DAY_MS } from '@exposemcp/shared';
 import { API_KEYS_PATH, AUTO_APPROVAL_PATH, CLIENTS_PATH, TOOLS_PATH } from '../access/access-constants.ts';
 import type { AutoApprovalResponse } from '../access/auto-approval-routes.ts';
+import { isClientDisconnected } from '../access/client-connection.ts';
 import type { ApiKeyResponse, ClientResponse, CreatedApiKeyResponse } from '../access/credential-routes.ts';
 import {
   ACCESS_USAGE,
@@ -35,7 +36,19 @@ async function clientTable(input: CommandInput, clients: ClientResponse[], empty
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
   const withTools = new Set((await input.api.list<Tool>(TOOLS_PATH)).map(({ mcpId }) => mcpId));
   const rows = clients.map(
-    ({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt, listedUserId, lastUsedAt }) => {
+    ({
+      id,
+      name,
+      status,
+      userEmail,
+      redirectUris,
+      requestedMcpId,
+      access,
+      createdAt,
+      listedUserId,
+      lastUsedAt,
+      disconnectedAt,
+    }) => {
       const wanted =
         status === 'pending'
           ? [{ mcpId: requestedMcpId ?? '', hasTools: withTools.has(requestedMcpId ?? '') }]
@@ -51,7 +64,7 @@ async function clientTable(input: CommandInput, clients: ClientResponse[], empty
       const mcps = wanted.map(({ mcpId, hasTools }) => label(mcpId, hasTools)).join(',') || 'no MCP';
       return [
         name,
-        status,
+        isClientDisconnected({ disconnectedAt, lastUsedAt }) ? `${status} (disconnected)` : status,
         mcps,
         userEmail,
         createdAt,

@@ -4,7 +4,7 @@ import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas
 import { MAX_MCP_HOSTNAME_CHARS, MCPS_PATH, TOOLS_PATH } from './access-constants.ts';
 import type { McpService } from './mcp-service.ts';
 
-const mcpSchema = z.object({
+export const mcpSchema = z.object({
   id: z.string(),
   name: z.string(),
   relayId: z.string(),
@@ -19,7 +19,7 @@ const mcpSchema = z.object({
 });
 
 export type McpResponse = z.infer<typeof mcpSchema>;
-const toolSchema = z.object({
+export const toolSchema = z.object({
   id: z.string(),
   mcpId: z.string(),
   name: z.string(),

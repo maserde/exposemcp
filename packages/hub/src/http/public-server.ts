@@ -5,6 +5,8 @@ import type { FastifyInstance, FastifyRequest, onRouteHookHandler } from 'fastif
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
 import type { McpAuthorizer } from '../access/mcp-authorizer.ts';
+import { registerMeRoutes } from '../access/me-routes.ts';
+import type { MeService } from '../access/me-service.ts';
 import { registerOAuthMetadataRoutes } from '../access/oauth-metadata-routes.ts';
 import type { ConsoleLogin } from '../login/console-login.ts';
 import { consoleSessionHook, registerLoginRoutes, registerSessionRoutes } from '../login/login-routes.ts';
@@ -25,6 +27,7 @@ export interface PublicServerOptions extends OwnerServices {
   authorizer: McpAuthorizer;
   workos: WorkOsConnection;
   login: ConsoleLogin;
+  me: MeService;
   onPublicRoute?: onRouteHookHandler;
   hubSettings: HubSettingsStore;
   logger: Logger;
@@ -64,6 +67,10 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
     hub.register(async (shared) => {
       shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
       registerSessionRoutes(shared, login);
+    });
+    hub.register(async (listed) => {
+      listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
+      registerMeRoutes(listed, options.me);
     });
     hub.register(async (owner) => {
       owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'owner'));

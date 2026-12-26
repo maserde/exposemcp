@@ -24,6 +24,22 @@ const owners = {
 
 type AccessOwner = keyof typeof owners;
 
+/** Reads effective user grants in batches, uniting direct and group access. */
+export async function readEffectiveUserAccess(db: Kysely<Database>, ids: string[]): Promise<Map<string, McpAccess[]>> {
+  const direct = await readAccess(db, 'user', ids);
+  const memberships = await readGroups(db, 'user', ids);
+  const groups = await readAccess(db, 'group', [...new Set([...memberships.values()].flat())]);
+  return new Map(
+    ids.map((id) => [
+      id,
+      unionAccess([
+        ...(direct.get(id) ?? []),
+        ...(memberships.get(id) ?? []).flatMap((group) => groups.get(group) ?? []),
+      ]),
+    ]),
+  );
+}
+
 /** Takes a snapshot of current tools when toolIds is omitted (BE-21, BE-59). */
 export async function resolveAccess(
   db: Kysely<Database>,

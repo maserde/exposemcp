@@ -29,7 +29,7 @@ const relayParams = z.object({ relayId: z.string() });
 export function registerRelayPublicRoutes(
   app: RestApp,
   service: RelayService,
-  audit: Pick<AuditLog, 'recordOwnerChange'>,
+  audit: Pick<AuditLog, 'recordChange'>,
 ): void {
   app.post(
     RELAY_PAIRING_PATH,
@@ -54,7 +54,7 @@ export function registerRelayPublicRoutes(
     },
     async ({ params, body, id }, reply) => {
       await service.changePublicKey(params.relayId, body.publicKey, body.proof, (): void => {
-        audit.recordOwnerChange({
+        audit.recordChange({
           event: relaysLogEvents.relayKeyChanged.event,
           actor: auditActors.relay,
           requestId: id,

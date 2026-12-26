@@ -45,6 +45,7 @@ type LoginRefusalReason = (typeof loginRefusalReasons)[keyof typeof loginRefusal
 
 export interface ConsoleSession {
   role: SessionRole;
+  listedUserId: string | null;
   userId: string;
   email: string;
   /** When the person last authenticated, not when the session was renewed. */
@@ -215,14 +216,13 @@ export class ConsoleLogin {
     const userId = current.user.id;
     const role: SessionRole = userId === ownerUserId ? 'owner' : 'user';
     const authenticatedAtMs = loginTimeMs(current.accessToken);
-    if (role === 'user') {
-      const linked = await this.options.users.findLinked(userId);
-      if (!linked || !coversUserEntry(authenticatedAtMs, linked.createdAt)) {
-        return null;
-      }
+    const linked = role === 'user' ? await this.options.users.findLinked(userId) : undefined;
+    if (role === 'user' && (!linked || !coversUserEntry(authenticatedAtMs, linked.createdAt))) {
+      return null;
     }
     return {
       role,
+      listedUserId: linked?.id ?? null,
       userId,
       email: current.user.email,
       authenticatedAt: new Date(authenticatedAtMs ?? 0).toISOString(),

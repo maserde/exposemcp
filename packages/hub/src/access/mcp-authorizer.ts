@@ -10,6 +10,7 @@ import { mcpAccessErrors } from './access-errors.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
 import type { AutoApproval } from './auto-approval.ts';
 import { isSameApp } from './client-app.ts';
+import { isClientDisconnected } from './client-connection.ts';
 import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
 import type { UserRepository } from './user-repository.ts';
@@ -19,6 +20,7 @@ interface ResolvedMcpCredential {
   isOwner: boolean;
   listedId: string | null;
   isNew: boolean;
+  issuedAt: string | null;
 }
 
 export interface McpAuthorizerOptions {
@@ -51,7 +53,7 @@ export class McpAuthorizer {
   /** Authorizes an exposed MCP request and returns the credential context and allowed-tool check. */
   async authorize(request: FastifyRequest): Promise<CallAccess> {
     const mcp = await this.findMcp(request);
-    const { credential, isOwner, listedId, isNew } = await this.findCredential(request, mcp);
+    const { credential, isOwner, listedId, isNew, issuedAt } = await this.findCredential(request, mcp);
     const { credentials, autoApproval } = this.options;
     let access = await credentials.callAccess(credential.id, mcp.id, isOwner);
     if (
@@ -70,6 +72,7 @@ export class McpAuthorizer {
     if (!access || access.status === 'revoked' || (listedId !== null && access.listedId !== listedId)) {
       throw mcpAccessErrors.credentialAccessDenied();
     }
+    requireCurrentClientLogin(access.disconnectedAt, issuedAt, mcp.hostname);
     if (access.status === 'pending') {
       if (isNew) {
         const { id: credentialId, name: clientName, userEmail, clientId } = credential;
@@ -100,9 +103,9 @@ export class McpAuthorizer {
     }
     const now = Date.now();
     const cutoff = new Date(now - CREDENTIAL_LAST_USED_INTERVAL_MS).toISOString();
-    if (credential.lastUsedAt === null || credential.lastUsedAt <= cutoff) {
+    if (isClientDisconnected(access) || access.lastUsedAt === null || access.lastUsedAt <= cutoff) {
       try {
-        await credentials.markUsed(credential.id, new Date(now).toISOString(), cutoff);
+        await credentials.markUsed(credential.id, new Date(now).toISOString(), cutoff, issuedAt);
       } catch (error) {
         this.options.logger.error(
           {
@@ -140,7 +143,13 @@ export class McpAuthorizer {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }
     if (isApiKey(token)) {
-      return { credential: await this.findApiKey(token, mcp), isOwner: false, listedId: null, isNew: false };
+      return {
+        credential: await this.findApiKey(token, mcp),
+        isOwner: false,
+        listedId: null,
+        isNew: false,
+        issuedAt: null,
+      };
     }
     const user = await this.options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!), id);
     if (!user) {
@@ -153,6 +162,7 @@ export class McpAuthorizer {
     if (known?.status === 'revoked') {
       throw mcpAccessErrors.credentialAccessDenied();
     }
+    requireCurrentClientLogin(known?.disconnectedAt ?? null, user.issuedAt, mcp.hostname);
     let listed = isOwner ? undefined : await users.findLinked(user.userId);
     const candidates =
       !isOwner && !listed ? await users.unlinked(known?.status === 'active' ? user.userId : undefined) : [];
@@ -180,7 +190,7 @@ export class McpAuthorizer {
     if (listed) {
       await autoApproval.admitListed(credential, listed, mcp, id);
     }
-    return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null };
+    return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null, issuedAt: user.issuedAt };
   }
 
   /** Reads API-key metadata and rejects keys without a valid future expiry. */
@@ -248,5 +258,16 @@ export class McpAuthorizer {
       }
       return existing;
     });
+  }
+}
+
+/** Requires a login from a later whole second than the disconnect before using existing grants. */
+function requireCurrentClientLogin(
+  disconnectedAt: string | null,
+  issuedAt: string | null,
+  hostname: string | null,
+): void {
+  if (disconnectedAt !== null && (issuedAt === null || issuedAt <= disconnectedAt)) {
+    throw mcpAccessErrors.credentialRequired(hostname);
   }
 }

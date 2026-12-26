@@ -54,7 +54,7 @@ test('writes only specified tool and owner facts when inputs are not enabled', a
   });
   const entry = { ...call, toolResult: { ignored: true } };
   await audit.record(entry);
-  audit.recordOwnerChange({
+  audit.recordChange({
     time,
     actor: 'local_cli',
     event: 'mcp_hidden',

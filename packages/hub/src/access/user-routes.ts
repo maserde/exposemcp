@@ -14,7 +14,7 @@ const change = {
   access: accessInput.optional(),
   accessGroupIds: accessGroupIds.optional(),
 };
-const userSchema = z.object({
+export const userSchema = z.object({
   id: z.string(),
   email: z.string(),
   mcpIds: z.array(z.string()),

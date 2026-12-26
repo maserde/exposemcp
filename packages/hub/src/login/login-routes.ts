@@ -73,7 +73,7 @@ export function registerSessionRoutes(app: RestApp, login: ConsoleLogin): void {
 export function consoleSessionHook(
   login: ConsoleLogin,
   hubSettings: HubSettingsStore,
-  requiredRole?: 'owner',
+  requiredRole?: SessionRole,
 ): SessionRequestHook {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const session = await login.readSession(request.cookies[SESSION_COOKIE]);
@@ -85,7 +85,7 @@ export function consoleSessionHook(
       throw loginErrors.wrongOrigin();
     }
     if (requiredRole && session.role !== requiredRole) {
-      throw loginErrors.ownerRequired();
+      throw requiredRole === 'owner' ? loginErrors.ownerRequired() : loginErrors.userRequired();
     }
     if (session.renewedCookie) {
       reply.setCookie(SESSION_COOKIE, session.renewedCookie, COOKIE_OPTIONS);

@@ -34,7 +34,10 @@ export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
 
 export type CreatedApiKeyResponse = ApiKeyResponse & Pick<CreatedCredential, 'key'>;
 
-const clientSchema = credentialSchema.extend({ listedUserId: z.string().nullable() });
+export const clientSchema = credentialSchema.extend({
+  listedUserId: z.string().nullable(),
+  disconnectedAt: timestamp.nullable(),
+});
 
 export type ClientResponse = z.infer<typeof clientSchema>;
 

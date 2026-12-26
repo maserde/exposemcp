@@ -7,12 +7,17 @@ import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { setupErrors } from '../setup/setup-errors.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { mcpAccessErrors } from './access-errors.ts';
+import type { McpAccess } from './mcp-access.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 
 export interface ReportedMcp extends Mcp {
   url: string | null;
   status: McpSummary['status'];
   protocolVersion: McpSummary['protocolVersion'];
+}
+
+export interface OwnMcp extends Pick<ReportedMcp, 'id' | 'name' | 'url' | 'status'> {
+  tools: Pick<Tool, 'id' | 'name'>[];
 }
 
 export interface CatalogTool extends Omit<Tool, 'definition'> {
@@ -40,6 +45,31 @@ export class McpService {
   /** Returns stored MCPs with current Relay status and protocol information. */
   async list(): Promise<ReportedMcp[]> {
     return (await this.options.mcps.list()).map((mcp) => this.toResponse(mcp));
+  }
+
+  /** Projects exposed MCPs and tool labels from the caller's effective grants. */
+  async listAccessible(access: McpAccess[]): Promise<OwnMcp[]> {
+    const ids = new Set(
+      access
+        .filter(({ toolIds, includeFutureTools }) => toolIds.length || includeFutureTools)
+        .map(({ mcpId }) => mcpId),
+    );
+    if (!ids.size) {
+      return [];
+    }
+    const mcps = (await this.list()).filter(({ id, exposed }) => exposed && ids.has(id));
+    const visible = new Set(mcps.map(({ id }) => id));
+    const tools = await this.options.mcps.listToolLabels(
+      access.filter(({ mcpId }) => visible.has(mcpId)).flatMap(({ toolIds }) => toolIds),
+    );
+    const byMcp = Map.groupBy(tools, ({ mcpId }) => mcpId);
+    return mcps.map(({ id, name, url, status }) => ({
+      id,
+      name,
+      url,
+      status,
+      tools: (byMcp.get(id) ?? []).map(({ id, name }) => ({ id, name })),
+    }));
   }
 
   /** Returns the MCP with current Relay status or throws if the ID is unknown. */

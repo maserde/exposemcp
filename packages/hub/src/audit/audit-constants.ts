@@ -21,6 +21,8 @@ export type AuditActor = (typeof auditActors)[keyof typeof auditActors];
 export const auditFileLogEvents = {
   toolCalled: { event: 'tool_called', message: 'A client called a tool' } satisfies LogEvent,
   ownerChangeMessage: 'Recorded an owner change',
+  userChangeMessage: 'Recorded a user change',
+  clientDisconnected: 'client_disconnected',
 } as const;
 
 export const MAX_AUDIT_INPUT_BYTES = 16 * 1024;

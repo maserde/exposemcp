@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { appendLogLine } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
+import { openDatabase } from '../db/database.ts';
 import { hubPaths } from '../paths.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
@@ -448,6 +449,29 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   ]) {
     t.diagnostic(`${command}\n${text}`);
   }
+});
+
+test('client list reports disconnected without changing the saved status', async (t) => {
+  const { cli, paths, connectRelay, expose, mcp, workos } = await setup(t);
+  await connectRelay('fixture', [online('files', ['read'])]);
+  const { hostname } = await expose('files');
+  await mcp(hostname, await workos.mcpToken(hostname), 'tools/list');
+  const [client] = JSON.parse((await cli('clients list --json')).stdout);
+  assert.equal(client.disconnectedAt, null);
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  await db
+    .updateTable('credentials')
+    .set({ disconnected_at: '2026-01-01T00:00:00.000Z' })
+    .where('id', '=', client.id)
+    .execute();
+  assert.match((await cli('clients list')).stdout, /^Claude\tpending \(disconnected\)\t/);
+  await db
+    .updateTable('credentials')
+    .set({ last_used_at: '2026-01-01T00:00:01.000Z' })
+    .where('id', '=', client.id)
+    .execute();
+  assert.doesNotMatch((await cli('clients list')).stdout, /disconnected/);
 });
 
 test('activity CLI filters history by name or ID and keeps unsafe characters out of text tables', async (t) => {

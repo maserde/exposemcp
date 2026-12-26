@@ -26,6 +26,9 @@ export const accessLogEvents = {
     event: 'credential_last_used_failed',
     message: 'Could not save when the credential was last used',
   },
+  clientDisconnectStarted: { event: 'client_disconnect_started', message: 'Started disconnecting a client' },
+  clientDisconnectFailed: { event: 'client_disconnect_failed', message: 'Could not disconnect the client' },
+  clientDisconnectFinished: { event: 'client_disconnect_finished', message: 'Disconnected a client' },
   userLinked: { event: 'user_linked', message: 'Linked a listed user' },
   clientRecognized: { event: 'client_recognized', message: 'A known client app registered again' },
   mcpChanged: { event: 'mcp_changed', message: 'Changed an MCP' },
@@ -69,4 +72,5 @@ export const CLIENTS_PATH = '/api/v1/clients';
 export const USERS_PATH = '/api/v1/users';
 export const USER_INVITATIONS_SEGMENT = 'invitations';
 export const MCPS_PATH = '/api/v1/mcps';
+export const ME_PATH = '/api/v1/me';
 export const TOOLS_PATH = '/api/v1/tools';

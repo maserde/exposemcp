@@ -132,7 +132,7 @@ export class AutoApproval {
     requestId: string,
   ): void {
     const { audit, logger } = this.options;
-    audit.recordOwnerChange({
+    audit.recordChange({
       event: accessAuditEvents.clientAdmitted,
       requestId,
       actor: auditActors.autoApproval,

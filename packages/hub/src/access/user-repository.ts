@@ -6,6 +6,7 @@ import {
   checkExpectedGroups,
   type McpAccess,
   readAccess,
+  readEffectiveUserAccess,
   readGroups,
   replaceAccess,
   replaceGroups,
@@ -83,6 +84,24 @@ export class UserRepository {
   /** Returns listed users with their access, ordered by email. */
   async list(): Promise<User[]> {
     return toUsers(this.db, await this.db.selectFrom('users').selectAll().orderBy('email').execute());
+  }
+
+  /** Reads only the fields exposed on the signed-in person's profile. */
+  findOwnProfile(
+    id: string,
+    userId: string,
+  ): Promise<Pick<User, 'id' | 'email' | 'name' | 'pictureUrl' | 'createdAt'> | undefined> {
+    return this.db
+      .selectFrom('users')
+      .select(['id', 'email', 'name', 'picture_url as pictureUrl', 'created_at as createdAt'])
+      .where('id', '=', id)
+      .where('workos_user_id', '=', userId)
+      .executeTakeFirst();
+  }
+
+  /** Returns the combined direct and group grants of a listed person. */
+  async effectiveAccess(id: string): Promise<McpAccess[]> {
+    return (await readEffectiveUserAccess(this.db, [id])).get(id) ?? [];
   }
 
   /** Reads the owner's list entry, not a WorkOS account. */

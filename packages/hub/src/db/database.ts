@@ -67,6 +67,7 @@ export interface CredentialTable {
   /** 1 when new registrations of the same app use this access too (BE-46). */
   remember_app: Generated<number>;
   last_used_at: Generated<string | null>;
+  disconnected_at: Generated<string | null>;
   created_at: string;
   updated_at: string;
 }
