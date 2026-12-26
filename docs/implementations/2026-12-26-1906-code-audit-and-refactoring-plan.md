@@ -77,6 +77,14 @@ Added on 2026-12-26 at the owner's request. It comes before R4, because its rule
 2. **Rules:** the owner confirms the conventions. They are recorded as an engineering decision and checked by the compiler or Biome where possible.
 3. **Changes:** fix the findings. Types and names that R4 changes anyway are fixed there, so no line changes twice.
 
+**Steps 1 and 2 finished on 2026-12-26.** The rules are ENG-16. The audit found no logged object of a class. It led to these changes:
+- An API key without a valid expiry date is refused.
+- A repair of a public address does not fail if its saved row disappears during the check.
+- A login token is refused if its user or client is not a text.
+- `#name` becomes `private`. In `HubIdentityStore`, `McpRegistry`, `McpConnection` and `McpSession`, one private member gets a new name first, because a public member already has it. A test with false secrets checks that they do not reach the logs.
+
+Four findings stay as they are, because no real case was found: they need damaged data in the own database, a wrong answer of the own Hub, or a library that throws an empty error.
+
 First measurement: 36 of the 38 classes with private members use `#name` for private members, and `AuditLog` and `LogFollower` use the keyword `private`. No `any`, `enum` or `namespace` exists outside of tests. `noImplicitOverride`, `noImplicitReturns` and `noFallthroughCasesInSwitch` report nothing, so they can be turned on without a change. `exactOptionalPropertyTypes` reports 24 places.
 
 ### R4: types and names
