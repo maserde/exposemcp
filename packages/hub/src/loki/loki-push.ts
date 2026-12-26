@@ -9,7 +9,7 @@ export interface LokiConfig {
 
 export interface LokiStream {
   stream: Record<string, string>;
-  values: [string, string][];
+  values: [timestampNs: string, line: string][];
 }
 
 type PushOutcome = 'accepted' | 'too_old';

@@ -1,4 +1,5 @@
 import { rename, writeFile } from 'node:fs/promises';
+import type { WorkOS } from '@workos-inc/node';
 import type { Logger } from 'pino';
 import type { McpRepository } from '../access/mcp-repository.ts';
 import { CloudflareApi, type Zone } from '../cloudflare/cloudflare-api.ts';
@@ -16,7 +17,16 @@ import type { ExternalResources, ExternalResourceType } from './external-resourc
 import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
 import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
 import { externalResourceErrors } from './external-resources-errors.ts';
-import { ResourceKeeper, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
+import { ResourceKeeper, type ResourceResult, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
+
+interface PublicAddressUpdate {
+  hostname?: string | null;
+  repair?: boolean;
+}
+
+interface HostedResource extends Resource {
+  hostname: string;
+}
 
 export interface PublicAddressState {
   type: ExternalResourceType;
@@ -109,7 +119,7 @@ export class PublicAddresses {
    * With `hostname`, it creates only what this hostname needs. With `repair`, it also restores what somebody changed
    * outside of the Hub.
    */
-  update({ hostname, repair = false }: { hostname?: string | null; repair?: boolean } = {}) {
+  update({ hostname, repair = false }: PublicAddressUpdate = {}): Promise<PublicAddressState[]> {
     return this.inOrder(async (): Promise<PublicAddressState[]> => {
       const tunnel = await this.visitTunnel(true, async (wanted, { api, accountId }) => {
         const result = await this.keeper.ensure(wanted, { repair });
@@ -157,7 +167,7 @@ export class PublicAddresses {
   /** Runs the tunnel step before DNS, which needs the resulting tunnel ID. */
   private async visitTunnel(
     saveMissingName: boolean,
-    run: (wanted: WantedResource, tunnel: Tunnel) => ReturnType<ResourceKeeper['check']>,
+    run: (wanted: WantedResource, tunnel: Tunnel) => Promise<ResourceResult>,
   ): Promise<TunnelVisit> {
     let name = 'Cloudflare';
     try {
@@ -178,7 +188,7 @@ export class PublicAddresses {
   private async visit(
     { type, name }: Resource,
     tunnel: Tunnel | null,
-    run: (wanted: WantedResource) => ReturnType<ResourceKeeper['check']>,
+    run: (wanted: WantedResource) => Promise<ResourceResult>,
   ): Promise<PublicAddressState[]> {
     try {
       const api = await this.api({ type, name }, tunnel);
@@ -189,7 +199,7 @@ export class PublicAddresses {
   }
 
   /** The Hub address first: without it, nothing else works. */
-  private async wanted(): Promise<(Resource & { hostname: string })[]> {
+  private async wanted(): Promise<HostedResource[]> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
       return [];
@@ -216,7 +226,7 @@ export class PublicAddresses {
 
   /** Null when the owner manages this kind of resource. */
   private async api({ type, name }: Resource, tunnel: Tunnel | null): Promise<ExternalResources | null> {
-    const sdk = () => this.options.workos.sdk();
+    const sdk = (): Promise<WorkOS> => this.options.workos.sdk();
     if (type === 'oauth_resource') {
       return oauthResources(sdk);
     }

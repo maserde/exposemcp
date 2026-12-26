@@ -9,6 +9,16 @@ import { accessLogEvents } from './access-constants.ts';
 import { mcpAccessErrors } from './access-errors.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 
+export interface ReportedMcp extends Mcp {
+  url: string | null;
+  status: McpSummary['status'];
+  protocolVersion: McpSummary['protocolVersion'];
+}
+
+export interface CatalogTool extends Omit<Tool, 'definition'> {
+  description: string | null;
+}
+
 export interface McpServiceOptions {
   mcps: McpRepository;
   connections: RelayConnections;
@@ -27,16 +37,16 @@ export class McpService {
     this.options = options;
   }
 
-  async list() {
+  async list(): Promise<ReportedMcp[]> {
     return (await this.options.mcps.list()).map((mcp) => this.toResponse(mcp));
   }
 
-  async get(id: string) {
+  async get(id: string): Promise<ReportedMcp> {
     return this.toResponse(await this.find(id));
   }
 
   /** Exposing an MCP gives it a hostname. Without one from the owner, it is `mcp-<name>` next to the Hub (BE-39). */
-  async update(id: string, change: McpChange, onSaved?: () => void) {
+  async update(id: string, change: McpChange, onSaved?: () => void): Promise<ReportedMcp> {
     const mcp = await this.find(id);
     const hostname =
       change.hostname ?? mcp.hostname ?? (change.exposed ? await this.defaultHostname(mcp.name) : undefined);
@@ -77,17 +87,17 @@ export class McpService {
     await this.options.addresses.updateOrFail(null);
   }
 
-  async listTools(mcpId: string) {
+  async listTools(mcpId: string): Promise<CatalogTool[]> {
     await this.find(mcpId);
     return (await this.options.mcps.listTools(mcpId)).map(toToolResponse);
   }
 
-  async listAllTools(review?: Tool['review']) {
+  async listAllTools(review?: Tool['review']): Promise<CatalogTool[]> {
     const tools = (await this.options.mcps.listTools()).map(toToolResponse);
     return review ? tools.filter((tool) => tool.review === review) : tools;
   }
 
-  async markToolReviewed(id: string) {
+  async markToolReviewed(id: string): Promise<CatalogTool> {
     const tool = await this.options.mcps.markToolReviewed(id);
     if (!tool) {
       throw mcpAccessErrors.toolNotFound(id);
@@ -163,7 +173,7 @@ export class McpService {
     return this.options.connections.mcps(relayId).find((summary) => summary.name === name);
   }
 
-  private toResponse(mcp: Mcp) {
+  private toResponse(mcp: Mcp): ReportedMcp {
     const summary = this.summary(mcp);
     return {
       ...mcp,
@@ -174,6 +184,6 @@ export class McpService {
   }
 }
 
-function toToolResponse({ definition, ...tool }: Tool) {
+function toToolResponse({ definition, ...tool }: Tool): CatalogTool {
   return { ...tool, description: definition.description ?? null };
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { type Kysely, type Selectable, sql } from 'kysely';
+import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
 import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
 
@@ -15,6 +15,16 @@ import {
 } from './mcp-access.ts';
 
 import { clientsWithSavedEmail } from './user-repository.ts';
+
+interface CredentialCallAccess {
+  allowedToolNames: string[];
+  hasCredentialMcpGrant: SqlBool;
+  listedEmail: string | null;
+  listedId: string | null;
+  name: string | null;
+  requiresLink: SqlBool;
+  status: CredentialStatus;
+}
 
 export type { McpAccess } from './mcp-access.ts';
 
@@ -343,7 +353,7 @@ export class CredentialRepository {
   }
 
   /** Reads status and effective tool names for one MCP in one statement (BE-62). */
-  async callAccess(id: string, mcpId: string, isOwner: boolean) {
+  async callAccess(id: string, mcpId: string, isOwner: boolean): Promise<CredentialCallAccess | null> {
     const db = this.db;
     const credentialMcp = db
       .selectFrom('credential_mcps')
@@ -421,7 +431,7 @@ export class CredentialRepository {
       .select((eb) =>
         eb
           .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
-          .as('configured'),
+          .as('hasCredentialMcpGrant'),
       )
       .select((eb) =>
         eb
@@ -451,7 +461,10 @@ export class CredentialRepository {
     if (!first) {
       return null;
     }
-    return { ...first, names: rows.flatMap(({ name }) => (name === null ? [] : [name])) };
+    return {
+      ...first,
+      allowedToolNames: rows.flatMap(({ name }) => (name === null ? [] : [name])),
+    };
   }
 
   /** The write guard also covers concurrent requests that read the same old timestamp. */
@@ -470,7 +483,9 @@ export class CredentialRepository {
     );
   }
 
-  private findWhere(where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>) {
+  private findWhere(
+    where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>,
+  ): Promise<Selectable<CredentialTable> | undefined> {
     return this.db
       .selectFrom('credentials')
       .selectAll()
@@ -479,7 +494,7 @@ export class CredentialRepository {
   }
 }
 
-async function insertCredential(db: Kysely<Database>, row: NewRow) {
+async function insertCredential(db: Kysely<Database>, row: NewRow): Promise<Selectable<CredentialTable>> {
   const now = new Date().toISOString();
   return db
     .insertInto('credentials')

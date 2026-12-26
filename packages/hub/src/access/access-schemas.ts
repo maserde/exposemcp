@@ -4,6 +4,8 @@ export const accessSchema = z.array(
   z.object({ mcpId: z.string(), includeFutureTools: z.boolean(), toolIds: z.array(z.string()) }),
 );
 
+export type AccessResponse = z.infer<typeof accessSchema>;
+
 export const accessInput = z
   .array(
     z.strictObject({
@@ -13,5 +15,7 @@ export const accessInput = z
     }),
   )
   .max(100);
+
+export type CliAccessInput = z.infer<typeof accessInput>[number];
 
 export const accessGroupIds = z.array(z.string()).max(100);

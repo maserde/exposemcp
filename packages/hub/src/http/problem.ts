@@ -1,5 +1,11 @@
 import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { fallbackHttpProblems, httpLogEvents, httpProblemCodes, validationProblemDetail } from './http-constants.ts';
+import type { ProblemDetails } from './schemas.ts';
+
+interface HttpProblemOptions {
+  errors?: FieldError[];
+  headers?: Record<string, string>;
+}
 
 export interface FieldError {
   field: string;
@@ -13,12 +19,7 @@ export class HttpProblem extends Error {
   readonly errors: FieldError[] | undefined;
   readonly headers: Record<string, string>;
 
-  constructor(
-    status: number,
-    code: string,
-    detail: string,
-    { errors, headers = {} }: { errors?: FieldError[]; headers?: Record<string, string> } = {},
-  ) {
+  constructor(status: number, code: string, detail: string, { errors, headers = {} }: HttpProblemOptions = {}) {
     super(detail);
     this.name = 'HttpProblem';
     this.status = status;
@@ -45,13 +46,7 @@ export function sendProblem(
     .send({ type: 'about:blank', ...problem, requestId: request.id });
 }
 
-function toProblem(error: FastifyError | HttpProblem): {
-  title: string;
-  status: number;
-  code: string;
-  detail: string;
-  errors?: FieldError[];
-} {
+function toProblem(error: FastifyError | HttpProblem): ProblemDetails {
   if (error instanceof HttpProblem) {
     return {
       title: fallbackHttpProblems.requestFailedTitle,

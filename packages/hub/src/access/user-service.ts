@@ -5,8 +5,18 @@ import type { Database } from '../db/database.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { mcpAccessErrors, userErrors } from './access-errors.ts';
-import { type AccessInput, resolveAccess } from './mcp-access.ts';
-import type { User, UserRepository } from './user-repository.ts';
+import { type AccessInput, type McpAccess, resolveAccess } from './mcp-access.ts';
+import type { CreatedUser, EffectiveUserTool, User, UserRepository } from './user-repository.ts';
+
+interface ResolvedUserAccess {
+  accessGroupIds: string[] | undefined;
+  expectedAccessGroupIds: string[] | undefined;
+  access: McpAccess[] | undefined;
+}
+
+interface CreateUserInput extends UserInput {
+  email: string;
+}
 
 export interface UserServiceOptions {
   users: UserRepository;
@@ -42,7 +52,7 @@ export class UserService {
     return user;
   }
 
-  async create({ email, ...input }: UserInput & { email: string }) {
+  async create({ email, ...input }: CreateUserInput): Promise<CreatedUser> {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
     const settings = await this.options.hubSettings.find();
     if (email === settings?.ownerEmail) {
@@ -85,13 +95,18 @@ export class UserService {
   }
 
   /** Returns effective tools and their grant sources for a listed person. */
-  async tools(id: string) {
+  async tools(id: string): Promise<EffectiveUserTool[]> {
     await this.get(id);
     return this.options.users.tools(id);
   }
 
   /** Translates the released MCP shorthand into direct snapshot access. */
-  private async resolve({ mcpIds, access, accessGroupIds, expectedAccessGroupIds }: UserInput) {
+  private async resolve({
+    mcpIds,
+    access,
+    accessGroupIds,
+    expectedAccessGroupIds,
+  }: UserInput): Promise<ResolvedUserAccess> {
     if (mcpIds !== undefined && access !== undefined) {
       throw mcpAccessErrors.conflictingAccessOptions();
     }

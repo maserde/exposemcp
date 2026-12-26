@@ -11,16 +11,28 @@ import { setupErrors } from '../setup/setup-errors.ts';
 import { MAX_CLIENT_PAGES, WORKOS_TIMEOUT_MS, workosLogEvents } from './workos-constants.ts';
 import { workosErrors } from './workos-errors.ts';
 
+export interface AuthKitMcpIdentity {
+  userId: string;
+  clientId: string;
+}
+
+interface AuthKitProfile {
+  email: string;
+  emailVerified: boolean;
+  name: string | null;
+  pictureUrl: string | null;
+}
+
+interface WorkOsClientApp {
+  name: string;
+  redirectUris: string[];
+}
+
 /** Another address of the WorkOS API. Only used in tests. */
 export interface WorkOsApi {
   apiHostname: string;
   port: number;
   https: boolean;
-}
-
-export interface McpUser {
-  userId: string;
-  clientId: string;
 }
 
 const clientAppsSchema = z.object({
@@ -35,6 +47,8 @@ const clientAppsSchema = z.object({
 });
 
 const metadataSchema = z.looseObject({ issuer: z.string(), jwks_uri: z.string() });
+
+type AuthKitMetadata = z.infer<typeof metadataSchema>;
 
 interface Connection {
   settings: IntegrationSettings<'workos'>;
@@ -65,7 +79,7 @@ export class WorkOsConnection {
   }
 
   /** Checks a token that AuthKit issued for exactly one MCP. Returns null if the token is not valid. */
-  async verifyMcpToken(token: string, audience: string, requestId: string): Promise<McpUser | null> {
+  async verifyMcpToken(token: string, audience: string, requestId: string): Promise<AuthKitMcpIdentity | null> {
     const { settings, keys } = await this.connect();
     try {
       const { payload } = await jwtVerify(token, keys, {
@@ -105,7 +119,7 @@ export class WorkOsConnection {
   }
 
   /** Finds the name and the redirect addresses of a client app, so the owner can check them (BE-09). */
-  async findClientApp(clientId: string): Promise<{ name: string; redirectUris: string[] } | null> {
+  async findClientApp(clientId: string): Promise<WorkOsClientApp | null> {
     return this.ask(workosLogEvents.clientAppsReadFailed, async ({ sdk }) => {
       let after: string | undefined;
       for (let page = 0; page < MAX_CLIENT_PAGES; page++) {
@@ -128,7 +142,7 @@ export class WorkOsConnection {
   }
 
   /** Reads the verified email and the public profile used for the first local link. */
-  async findUser(userId: string) {
+  async findUser(userId: string): Promise<AuthKitProfile> {
     return this.ask(workosLogEvents.userReadFailed, async ({ sdk }) => {
       const { email, emailVerified, firstName, lastName, profilePictureUrl } = await sdk.userManagement.getUser(userId);
       const name = [firstName, lastName].filter(Boolean).join(' ');
@@ -183,7 +197,7 @@ export class WorkOsConnection {
   }
 }
 
-async function readMetadata(authkitUrl: string) {
+async function readMetadata(authkitUrl: string): Promise<AuthKitMetadata> {
   const response = await fetch(new URL('/.well-known/oauth-authorization-server', authkitUrl), {
     signal: AbortSignal.timeout(WORKOS_TIMEOUT_MS),
   });

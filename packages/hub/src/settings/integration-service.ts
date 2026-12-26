@@ -4,6 +4,7 @@ import type { LogDelivery } from '../loki/log-delivery.ts';
 import { toLokiConfig } from '../loki/log-delivery.ts';
 import { testLoki } from '../loki/loki-sender.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
+import type { IntegrationDescription } from './integrations.ts';
 import { type IntegrationName, type IntegrationSettings, type Integrations, integrationNames } from './integrations.ts';
 import { settingsLogEvents } from './settings-constants.ts';
 import { integrationErrors } from './settings-errors.ts';
@@ -24,15 +25,19 @@ export class IntegrationService {
     this.options = options;
   }
 
-  list() {
+  list(): Promise<IntegrationDescription[]> {
     return Promise.all(integrationNames.map((name) => this.get(name)));
   }
 
-  get(name: IntegrationName) {
+  get(name: IntegrationName): Promise<IntegrationDescription> {
     return this.options.integrations.describe(name);
   }
 
-  async save<Name extends IntegrationName>(name: Name, settings: IntegrationSettings<Name>, onSaved?: () => void) {
+  async save<Name extends IntegrationName>(
+    name: Name,
+    settings: IntegrationSettings<Name>,
+    onSaved?: () => void,
+  ): Promise<IntegrationDescription> {
     const { integrations, workos, addresses, logger } = this.options;
     if (name === 'workos') {
       await workos.test(settings as IntegrationSettings<'workos'>);

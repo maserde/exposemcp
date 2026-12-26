@@ -3,6 +3,15 @@ import type { HubPaths } from '../paths.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { OwnerApi } from './owner-api.ts';
 
+export interface CommandResult<Data> {
+  data: Data;
+  text: string;
+}
+
+export interface CommandStatus {
+  status: string;
+}
+
 /** The options that commands can have. They are the same in every command. */
 export const OPTIONS = {
   json: { type: 'boolean' },
@@ -59,7 +68,7 @@ export interface Command {
   };
   help: string;
   /** Returns the result as data for `--json`, and as text for people. */
-  run: (input: CommandInput) => Promise<{ data: unknown; text: string }>;
+  run: (input: CommandInput) => Promise<CommandResult<unknown>>;
 }
 
 /** Prevents untrusted text from changing terminal state or breaking onto another row. */

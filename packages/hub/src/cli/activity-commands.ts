@@ -2,9 +2,15 @@ import { z } from 'zod';
 import { type ActivityItem, activityResult } from '../activity/activity-schema.ts';
 import { CLIENTS, KEYS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
+import type { CommandResult } from './command.ts';
 import { type Command, type CommandInput, findOne, table } from './command.ts';
 import type { Credential } from './credential-commands.ts';
 import { listMcps } from './mcp-commands.ts';
+
+interface ActivityFilters {
+  limit: number;
+  query: URLSearchParams;
+}
 
 const units = { m: 60_000, h: 3_600_000, d: 86_400_000 } as const;
 const utcDate = z.iso.date();
@@ -27,7 +33,7 @@ function timeFilter(value: string | undefined, now: number, option: string): str
   return new Date(time).toISOString();
 }
 
-async function activityFilters(input: CommandInput): Promise<{ limit: number; query: URLSearchParams }> {
+async function activityFilters(input: CommandInput): Promise<ActivityFilters> {
   const { client, key, mcp, result, since, until, user } = input.options;
   if (client !== undefined && key !== undefined) {
     throw cliErrors.clientAndKeyConflict();
@@ -85,7 +91,7 @@ export const activityCommands: Record<string, Command> = {
     usage:
       '[--user <email>] [--client <client>] [--key <key>] [--mcp <mcp>] [--result <result>] [--since <time>] [--until <time>] [--limit <number>]',
     help: 'Show tool calls. Dates use UTC. --until is exclusive. Use a period like 30m or a date or ISO time',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<ActivityItem[]>> => {
       const { limit, query } = await activityFilters(input);
       const data: ActivityItem[] = [];
       do {

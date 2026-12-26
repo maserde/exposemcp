@@ -3,7 +3,7 @@ import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
 import { accessGroupIds, accessInput, accessSchema } from './access-schemas.ts';
 import type { CredentialType } from './credential-repository.ts';
-import type { CredentialService } from './credential-service.ts';
+import type { CreatedCredential, CredentialService } from './credential-service.ts';
 
 const status = z.enum(['pending', 'active', 'revoked']);
 const name = z.string().trim().min(1).max(100);
@@ -28,7 +28,14 @@ const credentialSchema = z.object({
 });
 
 const apiKeySchema = credentialSchema.extend({ accessGroupIds });
+
+export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
+
+export type CreatedApiKeyResponse = ApiKeyResponse & Pick<CreatedCredential, 'key'>;
+
 const clientSchema = credentialSchema.extend({ listedUserId: z.string().nullable() });
+
+export type ClientResponse = z.infer<typeof clientSchema>;
 
 const patch = z.strictObject({
   name: name.optional(),

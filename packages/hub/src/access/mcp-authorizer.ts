@@ -4,7 +4,7 @@ import { httpErrors } from '../http/http-errors.ts';
 import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import type { McpUser, WorkOsConnection } from '../workos/workos-connection.ts';
+import type { AuthKitMcpIdentity, WorkOsConnection } from '../workos/workos-connection.ts';
 import { accessLogEvents, MAX_PENDING_CLIENTS } from './access-constants.ts';
 import { mcpAccessErrors } from './access-errors.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
@@ -16,6 +16,13 @@ import type { UserRepository } from './user-repository.ts';
 
 /** Limits how many unknown clients can wait for approval, so nobody can fill the database. */
 /** `offline_access` gives the client a refresh token, so its login does not end with the first token. */
+
+interface ResolvedMcpCredential {
+  credential: CredentialMetadata;
+  isOwner: boolean;
+  listedId: string | null;
+  isNew: boolean;
+}
 
 export interface McpAuthorizerOptions {
   mcps: McpRepository;
@@ -49,7 +56,12 @@ export class McpAuthorizer {
     const { credential, isOwner, listedId, isNew } = await this.findCredential(request, mcp);
     const { credentials, autoApproval } = this.options;
     let access = await credentials.callAccess(credential.id, mcp.id, isOwner);
-    if (isOwner && access && access.status !== 'revoked' && (access.status === 'pending' || !access.configured)) {
+    if (
+      isOwner &&
+      access &&
+      access.status !== 'revoked' &&
+      (access.status === 'pending' || !access.hasCredentialMcpGrant)
+    ) {
       if (await autoApproval.admitOwner(credential, mcp, request.id)) {
         access = await credentials.callAccess(credential.id, mcp.id, isOwner);
       }
@@ -82,7 +94,10 @@ export class McpAuthorizer {
       throw mcpAccessErrors.clientNotApproved(credential.id);
     }
     // A migrated client must not fall back to its saved grants when the listed identity cannot be linked.
-    if (access.requiresLink || (access.listedId === null ? !access.configured : !access.names.length)) {
+    if (
+      access.requiresLink ||
+      (access.listedId === null ? !access.hasCredentialMcpGrant : !access.allowedToolNames.length)
+    ) {
       throw mcpAccessErrors.credentialAccessDenied();
     }
     const now = Date.now();
@@ -102,7 +117,7 @@ export class McpAuthorizer {
         );
       }
     }
-    const allowed = new Set(access.names);
+    const allowed = new Set(access.allowedToolNames);
     return {
       relayId: mcp.relayId,
       mcp: mcp.name,
@@ -116,11 +131,11 @@ export class McpAuthorizer {
       credentialName: credential.name,
       clientId: credential.clientId,
       logInputs: mcp.logInputs,
-      allows: (tool) => allowed.has(tool),
+      allows: (tool: string): boolean => allowed.has(tool),
     };
   }
 
-  private async findCredential({ headers, id }: FastifyRequest, mcp: Mcp) {
+  private async findCredential({ headers, id }: FastifyRequest, mcp: Mcp): Promise<ResolvedMcpCredential> {
     const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
     if (!token) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
@@ -180,7 +195,7 @@ export class McpAuthorizer {
   }
 
   /** Some apps, such as Gemini, register again each time. The owner can let them keep their access (BE-46). */
-  private async recognizeApp({ userId, clientId }: McpUser, mcp: Mcp): Promise<CredentialMetadata | null> {
+  private async recognizeApp({ userId, clientId }: AuthKitMcpIdentity, mcp: Mcp): Promise<CredentialMetadata | null> {
     const { credentials, workos, logger } = this.options;
     const remembered = await credentials.listRemembered(userId);
     if (remembered.length === 0) {
@@ -207,7 +222,7 @@ export class McpAuthorizer {
 
   /** Registers an app once; listed users do not use the manual waiting-list quota. */
   private async requestApproval(
-    { userId, clientId }: McpUser,
+    { userId, clientId }: AuthKitMcpIdentity,
     mcp: Mcp,
     userEmail: string | null,
     listedUserId?: string,

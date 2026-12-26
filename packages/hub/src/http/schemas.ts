@@ -1,6 +1,16 @@
 import { HOSTNAME_LABEL_PATTERN } from '@exposemcp/shared';
 import { z } from 'zod';
 
+export interface Page<Item> {
+  items: Item[];
+  nextCursor: string | null;
+}
+
+type PageSchema<Item extends z.ZodType> = z.ZodObject<{
+  items: z.ZodArray<Item>;
+  nextCursor: z.ZodNullable<z.ZodString>;
+}>;
+
 /** Schemas that several routes share (ENG-04). */
 
 /** An address without a path. Plain HTTP is only accepted for this computer, for example in tests. */
@@ -32,6 +42,8 @@ export const problemSchema = z
   })
   .meta({ id: 'Problem', description: 'An error. Search the logs for its requestId.' });
 
+export type ProblemDetails = Omit<z.infer<typeof problemSchema>, 'type' | 'requestId'>;
+
 export const noContent = z.null().describe('Done');
 
 export const pageQuery = z.object({
@@ -39,15 +51,14 @@ export const pageQuery = z.object({
   cursor: z.string().optional(),
 });
 
-export function listOf<Item extends z.ZodType>(item: Item) {
+export type PageQuery = z.output<typeof pageQuery>;
+
+export function listOf<Item extends z.ZodType>(item: Item): PageSchema<Item> {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
 }
 
 /** The lists of one owner are short, so they are read completely and cut here. The cursor is the ID of the last item. */
-export function toPage<Item extends { id: string }>(
-  items: Item[],
-  { limit, cursor }: z.output<typeof pageQuery>,
-): { items: Item[]; nextCursor: string | null } {
+export function toPage<Item extends { id: string }>(items: Item[], { limit, cursor }: PageQuery): Page<Item> {
   const start = cursor === undefined ? 0 : items.findIndex(({ id }) => id === cursor) + 1;
   const page = items.slice(start, start + limit);
   return { items: page, nextCursor: start + limit < items.length ? page.at(-1)!.id : null };

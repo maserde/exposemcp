@@ -1,10 +1,20 @@
-import { ACCESS_USAGE, type AccessGroup, listGroups, readAccess } from './access-options.ts';
+import type { ApiKeyResponse } from '../access/credential-routes.ts';
+import { ACCESS_USAGE, type AccessGroup, listGroups, resolveCliAccessInput } from './access-options.ts';
 import { GROUPS, KEYS, USERS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
+import type { CommandResult } from './command.ts';
 import { type Command, type CommandInput, findOne, required, table } from './command.ts';
-import type { Credential } from './credential-commands.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 import type { User } from './user-commands.ts';
+
+interface GroupMembers {
+  users: User[];
+  apiKeys: ApiKeyResponse[];
+}
+
+interface AccessGroupDetails extends GroupMembers {
+  group: AccessGroup;
+}
 
 async function findGroup(input: CommandInput): Promise<AccessGroup> {
   const ref = required(input.args[0], 'the name of the access group');
@@ -12,19 +22,19 @@ async function findGroup(input: CommandInput): Promise<AccessGroup> {
   return input.api.call<AccessGroup>('GET', `${GROUPS}/${id}`);
 }
 
-async function groupMembers(input: CommandInput, { id }: AccessGroup) {
-  const [users, keys] = await Promise.all([input.api.list<User>(USERS), input.api.list<Credential>(KEYS)]);
+async function groupMembers(input: CommandInput, { id }: AccessGroup): Promise<GroupMembers> {
+  const [users, keys] = await Promise.all([input.api.list<User>(USERS), input.api.list<ApiKeyResponse>(KEYS)]);
   return {
     users: users.filter((user) => user.accessGroupIds.includes(id)),
     apiKeys: keys.filter((key) => key.accessGroupIds?.includes(id)),
   };
 }
 
-function memberLines({ users, apiKeys }: Awaited<ReturnType<typeof groupMembers>>): string {
+function memberLines({ users, apiKeys }: GroupMembers): string {
   return `Users: ${users.map(({ email }) => email).join(', ') || 'none'}\nAPI keys: ${apiKeys.map(({ name }) => name).join(', ') || 'none'}`;
 }
 
-async function changeMembership(input: CommandInput, assign: boolean) {
+async function changeMembership(input: CommandInput, assign: boolean): Promise<CommandResult<User | ApiKeyResponse>> {
   const { user, key } = input.options;
   if ((user === undefined) === (key === undefined)) {
     throw cliErrors.userOrKeyRequired();
@@ -33,7 +43,7 @@ async function changeMembership(input: CommandInput, assign: boolean) {
   const path = user === undefined ? KEYS : USERS;
   const target =
     user === undefined
-      ? findOne(await input.api.list<Credential>(path), 'API key', key)
+      ? findOne(await input.api.list<ApiKeyResponse>(path), 'API key', key)
       : findOne(
           (await input.api.list<User>(path)).map((item) => ({ ...item, name: item.email })),
           'user',
@@ -43,8 +53,8 @@ async function changeMembership(input: CommandInput, assign: boolean) {
   const itemPath = `${path}/${target.id}`;
   const data =
     assign === before.includes(group.id)
-      ? await input.api.call<User | Credential>('GET', itemPath)
-      : await input.api.call<User | Credential>('PATCH', itemPath, {
+      ? await input.api.call<User | ApiKeyResponse>('GET', itemPath)
+      : await input.api.call<User | ApiKeyResponse>('PATCH', itemPath, {
           expectedAccessGroupIds: before,
           accessGroupIds: assign ? [...before, group.id] : before.filter((id) => id !== group.id),
         });
@@ -62,7 +72,7 @@ export const accessGroupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the MCPs, user count and API key count for each access group',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<AccessGroup[]>> => {
       const [data, mcps] = await Promise.all([listGroups(input), listMcps(input)]);
       const rows = data.map(({ name, access, userCount, apiKeyCount, id }) => [
         name,
@@ -78,7 +88,7 @@ export const accessGroupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: [] },
     usage: '<group>',
     help: 'Show the MCPs, tools, users and API keys of an access group',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<AccessGroupDetails>> => {
       const group = await findGroup(input);
       const [members, mcps, tools] = await Promise.all([
         groupMembers(input, group),
@@ -100,7 +110,7 @@ export const accessGroupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: [] },
     usage: '<name>',
     help: 'Create an empty access group',
-    run: async ({ args, api }) => {
+    run: async ({ args, api }: CommandInput): Promise<CommandResult<AccessGroup>> => {
       const data = await api.call<AccessGroup>('POST', GROUPS, {
         name: required(args[0], 'a name for the access group'),
       });
@@ -111,9 +121,9 @@ export const accessGroupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools'] },
     usage: `<group> ${ACCESS_USAGE}`,
     help: 'Set the tools of these MCPs and keep the other MCPs in the access group',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<AccessGroup>> => {
       const group = await findGroup(input);
-      const next = await readAccess(input);
+      const next = await resolveCliAccessInput(input);
       const changed = new Set(next.map(({ mcpId }) => mcpId));
       const access = [...group.access.filter(({ mcpId }) => !changed.has(mcpId)), ...next];
       const data = await input.api.call<AccessGroup>('PATCH', `${GROUPS}/${group.id}`, {
@@ -127,7 +137,7 @@ export const accessGroupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: ['mcp'] },
     usage: '<group> --mcp <mcp>...',
     help: 'Take these MCPs out of the access group',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<AccessGroup>> => {
       const group = await findGroup(input);
       if (!input.options.mcp?.length) {
         throw cliErrors.mcpOptionRequired();
@@ -154,19 +164,19 @@ export const accessGroupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: ['user', 'key'] },
     usage: '<group> (--user <email> | --key <key>)',
     help: 'Give the access group to a user or an API key',
-    run: (input) => changeMembership(input, true),
+    run: (input: CommandInput): Promise<CommandResult<User | ApiKeyResponse>> => changeMembership(input, true),
   },
   'access-groups unassign': {
     input: { maxArgs: 1, options: ['user', 'key'] },
     usage: '<group> (--user <email> | --key <key>)',
     help: 'Take the access group away from a user or an API key',
-    run: (input) => changeMembership(input, false),
+    run: (input: CommandInput): Promise<CommandResult<User | ApiKeyResponse>> => changeMembership(input, false),
   },
   'access-groups remove': {
     input: { maxArgs: 1, options: [] },
     usage: '<group>',
     help: 'Delete the access group and show who loses this access',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<AccessGroupDetails>> => {
       const group = await findGroup(input);
       const members = await groupMembers(input, group);
       await input.api.call('DELETE', `${GROUPS}/${group.id}`);

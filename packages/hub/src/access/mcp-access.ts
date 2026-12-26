@@ -27,7 +27,7 @@ type AccessOwner = keyof typeof owners;
 export async function resolveAccess(
   db: Kysely<Database>,
   access: AccessInput[],
-  field = 'access',
+  field: string = 'access',
 ): Promise<McpAccess[]> {
   if (access.length === 0) {
     return [];

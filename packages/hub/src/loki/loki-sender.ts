@@ -1,25 +1,15 @@
-import type { LogEntry, LogEvent } from '@exposemcp/shared';
+import type { LogEvent, LogFollowerEntry } from '@exposemcp/shared';
 import { LOKI_MAX_STREAM_SPAN_NS, lokiLogEvents } from './loki-constants.ts';
 import { lokiErrors } from './loki-errors.ts';
 import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts';
 
 export type { LokiConfig } from './loki-push.ts';
 
-interface EncryptedInputs {
-  time: string;
-  requestId: string;
-  mcp: string;
-  tool: string;
-  inputs: string;
-}
-
-type LokiEntry = { type: 'app' | 'audit'; entry: LogEntry } | { type: 'audit-inputs'; entry: EncryptedInputs };
-
 type Push = ReturnType<typeof createLokiPush>;
 interface LokiInputReader {
   decrypt: (text: string) => Promise<string>;
 }
-type LokiSender = (entries: readonly LokiEntry[]) => Promise<void>;
+type LokiSender = (entries: readonly LogFollowerEntry[]) => Promise<void>;
 interface Sample {
   stream: Record<string, string>;
   value: [string, string];
@@ -104,7 +94,7 @@ function warnSkipped({ event, message }: LogEvent, count: number): void {
 /** Builds a follower sender that skips unreadable local inputs but propagates delivery failures. */
 export function createLokiSender(config: LokiConfig, { decrypt }: LokiInputReader): LokiSender {
   const push = createLokiPush(config);
-  return async (entries: readonly LokiEntry[]): Promise<void> => {
+  return async (entries: readonly LogFollowerEntry[]): Promise<void> => {
     if (entries.length === 0) {
       return;
     }

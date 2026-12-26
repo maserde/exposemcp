@@ -8,8 +8,9 @@ import {
   toolCallLogEvents,
 } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
+import type { McpHandlerRequestOptions } from '@modelcontextprotocol/server';
 import { createMcpHandler, isLegacyRequest, Server } from '@modelcontextprotocol/server';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { ActivityStore } from '../activity/activity-store.ts';
@@ -72,7 +73,7 @@ export function registerMcpEndpoint(
   const handler = createMcpHandler(({ authInfo }) => createServer(authInfo?.extra as unknown as CallContext), {
     // Always stream, so the SDK sends keep-alive data during silent calls. Cloudflare ends a silent request after 125 seconds.
     responseMode: 'sse',
-    onerror: (error) =>
+    onerror: (error: Error): void =>
       logger.warn(
         { event: mcpEndpointLogEvents.mcpRequestError.event, error },
         mcpEndpointLogEvents.mcpRequestError.message,
@@ -80,7 +81,7 @@ export function registerMcpEndpoint(
   });
 
   const nodeHandler = toNodeHandler({
-    async fetch(request, options) {
+    async fetch(request: Request, options: McpHandlerRequestOptions | undefined): Promise<Response> {
       const response = await handler.fetch(request, options);
       if (
         request.method !== 'POST' ||
@@ -99,7 +100,7 @@ export function registerMcpEndpoint(
   app.route({
     method: ['GET', 'POST', 'DELETE'],
     url: MCP_PATH,
-    handler: async (request, reply) => {
+    handler: async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
       const access = await authorize(request);
       const { credentialId } = access;
       const sessionId = request.headers[SESSION_HEADER]?.toString();
@@ -192,9 +193,9 @@ export function registerMcpEndpoint(
     const { requestId, relayId, mcp, credentialId, credentialName, clientId, logInputs } = context;
     const log = { requestId, relayId, mcp, tool: tool.slice(0, MAX_LOG_TOOL_NAME_CHARS), credentialId };
     const started = performance.now();
-    const durationMs = () => Math.round(performance.now() - started);
+    const durationMs = (): number => Math.round(performance.now() - started);
     const time = new Date().toISOString();
-    const record = async (result: AuditToolCall['result'], code: string | null) => {
+    const record = async (result: AuditToolCall['result'], code: string | null): Promise<void> => {
       const duration = durationMs();
       try {
         activity?.record({

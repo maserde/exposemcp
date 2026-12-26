@@ -13,13 +13,13 @@ export class OpenCalls {
   private readonly calls = new Map<string, AbortController>();
 
   /** Returns a signal for the call, and a function to remove the call when it ends. */
-  add(key: OpenCallKey): { signal: AbortSignal; remove: () => void } {
+  add(key: OpenCallKey): OpenCallHandle {
     const text = toText(key);
     const controller = new AbortController();
     this.calls.set(text, controller);
     return {
       signal: controller.signal,
-      remove: () => {
+      remove: (): void => {
         if (this.calls.get(text) === controller) {
           this.calls.delete(text);
         }
@@ -34,4 +34,9 @@ export class OpenCalls {
 
 function toText({ credentialId, mcp, sessionId, callId }: OpenCallKey): string {
   return JSON.stringify([credentialId, mcp, sessionId, callId]);
+}
+
+interface OpenCallHandle {
+  signal: AbortSignal;
+  remove: () => void;
 }

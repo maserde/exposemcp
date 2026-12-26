@@ -55,7 +55,7 @@ export class CloudflareApi {
   tunnels(accountId: string): ExternalResources {
     const tunnels = this.client.zeroTrust.tunnels.cloudflared;
     const account = { account_id: accountId };
-    const configure = async (id: string) => {
+    const configure = async (id: string): Promise<void> => {
       await tunnels.configurations.update(id, {
         ...account,
         // @ts-expect-error SDK 7.5.0 requires a hostname, but the catch-all rule must omit it.
@@ -63,7 +63,7 @@ export class CloudflareApi {
       });
     };
     return {
-      async find(name) {
+      async find(name: string): Promise<FoundResource | null> {
         let id: string | null = null;
         for await (const tunnel of tunnels.list({ ...account, name, is_deleted: false })) {
           if (id === null && tunnel.name === name && tunnel.deleted_at == null) {
@@ -85,14 +85,14 @@ export class CloudflareApi {
           throw error;
         }
       },
-      async create(name) {
+      async create(name: string): Promise<string> {
         const tunnel = await tunnels.create({ ...account, name, config_src: 'cloudflare' }, NO_RETRIES);
         const id = requireId(tunnel.id, 'tunnel');
         await configure(id);
         return id;
       },
       restore: configure,
-      delete: (id) => deleteIfPresent(() => tunnels.delete(id, account)),
+      delete: (id: string): Promise<void> => deleteIfPresent(() => tunnels.delete(id, account)),
     };
   }
 
@@ -102,7 +102,7 @@ export class CloudflareApi {
     const scope = { zone_id: zone.id };
     const content = `${tunnelId}.cfargotunnel.com`;
     return {
-      async find(name) {
+      async find(name: string): Promise<FoundResource | null> {
         let matching: FoundResource | null = null;
         let foreign: FoundResource | null = null;
         for await (const record of records.list({ ...scope, name: { exact: name } })) {
@@ -117,7 +117,7 @@ export class CloudflareApi {
         }
         return foreign ?? matching;
       },
-      async create(name) {
+      async create(name: string): Promise<string> {
         const record = await records.create(
           {
             ...scope,
@@ -132,7 +132,7 @@ export class CloudflareApi {
         );
         return record.id;
       },
-      delete: (id) => deleteIfPresent(() => records.delete(id, scope)),
+      delete: (id: string): Promise<void> => deleteIfPresent(() => records.delete(id, scope)),
     };
   }
 

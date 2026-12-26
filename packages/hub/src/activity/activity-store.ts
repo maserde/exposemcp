@@ -8,7 +8,7 @@ import { databaseErrorCodes } from '../db/db-constants.ts';
 import {
   ACTIVITY_CLEANUP_BATCH_ROWS,
   ACTIVITY_CLEANUP_INTERVAL_MS,
-  ACTIVITY_SIDECARS,
+  ACTIVITY_DATABASE_FILE_SUFFIXES,
   activityLogEvents,
 } from './activity-constants.ts';
 import { ActivityIntegrityError, activityErrors } from './activity-errors.ts';
@@ -30,6 +30,8 @@ const MIGRATIONS = [
   CREATE INDEX activity_result ON activity(result, time, id);`,
 ];
 
+import type { Page } from '../http/schemas.ts';
+
 export class ActivityStore {
   private readonly db: Sqlite.Database;
   private readonly insert: Sqlite.Statement;
@@ -50,7 +52,7 @@ export class ActivityStore {
     this.insert.run(item);
   }
 
-  list({ limit, cursor, userEmail, credentialId, mcpId, result, from, to }: ActivityQuery) {
+  list({ limit, cursor, userEmail, credentialId, mcpId, result, from, to }: ActivityQuery): Page<ActivityItem> {
     const conditions: string[] = [];
     const values: (string | number)[] = [];
     const hasUserOrCredential = userEmail !== undefined || credentialId !== undefined;
@@ -92,7 +94,7 @@ export class ActivityStore {
   }
 
   startCleanup(days: number, logger: Logger): void {
-    const run = () => {
+    const run = (): void => {
       if (!this.cleaning && !this.closed) {
         this.cleaning = this.cleanup(days)
           .catch((error: unknown) => {
@@ -110,7 +112,7 @@ export class ActivityStore {
     this.timer = setInterval(run, ACTIVITY_CLEANUP_INTERVAL_MS).unref();
   }
 
-  async cleanup(days: number, maximum = 500_000): Promise<void> {
+  async cleanup(days: number, maximum: number = 500_000): Promise<void> {
     const cutoff = new Date(Math.max(0, Date.now() - days * DAY_MS)).toISOString();
     const remove = this.db.prepare(
       'DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? ORDER BY time, id LIMIT ?)',
@@ -207,7 +209,7 @@ export function openActivity(file: string, logger: Logger): ActivityStore | unde
       activityLogEvents.activityDatabaseDamaged.message,
     );
     try {
-      for (const suffix of ACTIVITY_SIDECARS) {
+      for (const suffix of ACTIVITY_DATABASE_FILE_SUFFIXES) {
         const previous = `${file}.damaged${suffix}`;
         rmSync(previous, { force: true });
         if (exists(file + suffix)) {

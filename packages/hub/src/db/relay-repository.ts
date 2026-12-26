@@ -29,7 +29,7 @@ export class RelayRepository {
     this.db = db;
   }
 
-  async create({ id, name }: { id: string; name: string }): Promise<Relay> {
+  async create({ id, name }: Pick<Relay, 'id' | 'name'>): Promise<Relay> {
     const now = new Date().toISOString();
     const row = await this.db
       .insertInto('relays')

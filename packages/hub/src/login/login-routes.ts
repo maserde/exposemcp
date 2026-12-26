@@ -9,6 +9,9 @@ import { ATTEMPT_COOKIE, CALLBACK_PATH, FRESH_LOGIN_MS, SESSION_COOKIE } from '.
 import { loginErrors } from './login-errors.ts';
 import type { OwnerLogin, OwnerSession } from './owner-login.ts';
 
+/** Lets only the logged-in owner pass, and only from the pages of the Hub itself. */
+type OwnerRequestHook = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+
 /** `__Host-` makes the browser send the cookie only to the Hub, never to the hostname of an MCP. */
 const COOKIE_OPTIONS: CookieSerializeOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' };
 
@@ -54,8 +57,7 @@ export function registerSessionRoutes(app: RestApp, login: OwnerLogin): void {
   );
 }
 
-/** Lets only the logged-in owner pass, and only from the pages of the Hub itself. */
-export function requireOwner(login: OwnerLogin, hubSettings: HubSettingsStore) {
+export function requireOwner(login: OwnerLogin, hubSettings: HubSettingsStore): OwnerRequestHook {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const session = await login.readSession(request.cookies[SESSION_COOKIE]);
     if (!session) {

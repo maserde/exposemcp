@@ -168,7 +168,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         await users.link('usr_legacy', 'workos_legacy', null, null);
         await mcps.saveReported('rly_legacy', 'files', [{ name: 'later', inputSchema: { type: 'object' } }]);
         for (const id of ['crd_legacy_key', 'crd_legacy_client']) {
-          assert.deepEqual((await credentials.callAccess(id, 'mcp_legacy', false))?.names, ['read']);
+          assert.deepEqual((await credentials.callAccess(id, 'mcp_legacy', false))?.allowedToolNames, ['read']);
         }
         const rollback = await migrator.migrateTo('005_users');
         assert.equal(rollback.error, undefined);

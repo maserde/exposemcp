@@ -21,6 +21,8 @@ const relaySchema = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
+
+export type RelayResponse = z.infer<typeof relaySchema>;
 const relayParams = z.object({ relayId: z.string() });
 
 /** The routes that a Relay itself uses. They are reachable from the internet. */

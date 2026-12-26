@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { hubPaths } from '../paths.ts';
-import type { AccessGroup } from './access-options.ts';
 import { OwnerApi } from './owner-api.ts';
-import { type User, userCommands } from './user-commands.ts';
+import { userCommands } from './user-commands.ts';
 
 test('users show preserves labels, missing references, repeated sources, and catalog order', async (t: TestContext): Promise<void> => {
   const access = [{ mcpId: 'files', includeFutureTools: true, toolIds: [] }];
-  const user: User = {
+  const user = {
     id: 'reader',
     email: 'reader@example.test',
     name: null,
@@ -16,7 +15,7 @@ test('users show preserves labels, missing references, repeated sources, and cat
     accessGroupIds: ['second', 'missing', 'first', 'second'],
     createdAt: '2026-12-26T12:00:00.000Z',
   };
-  const first: AccessGroup = { id: 'first', name: 'Readers', access, userCount: 1, apiKeyCount: 0 };
+  const first = { id: 'first', name: 'Readers', access, userCount: 1, apiKeyCount: 0 };
   const second = { ...first, id: 'second', access: [] };
   const duplicate = { ...first, name: 'Later label', access: [] };
   const tools = [

@@ -148,7 +148,7 @@ export interface Database {
 export function openDatabase(file: string): Kysely<Database> {
   return new Kysely({
     dialect: new SqliteDialect({
-      database: async () => {
+      database: async (): Promise<Sqlite.Database> => {
         const sqlite = new Sqlite(file);
         try {
           sqlite.pragma('foreign_keys = ON');

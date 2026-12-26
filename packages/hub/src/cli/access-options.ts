@@ -1,25 +1,16 @@
+import type { AccessGroupResponse } from '../access/access-group-routes.ts';
+import type { AccessResponse, CliAccessInput } from '../access/access-schemas.ts';
 import { GROUPS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
-export interface McpAccess {
-  mcpId: string;
-  includeFutureTools: boolean;
-  toolIds: string[];
-}
-
-export interface AccessGroup {
-  id: string;
-  name: string;
-  access: McpAccess[];
-  userCount: number;
-  apiKeyCount: number;
-}
+export type McpAccess = AccessResponse[number];
+export type AccessGroup = AccessGroupResponse;
 
 export const GROUP_USAGE = '[--access-group <group>]...';
 
-export const listGroups = ({ api }: CommandInput) => api.list<AccessGroup>(GROUPS);
+export const listGroups = ({ api }: CommandInput): Promise<AccessGroup[]> => api.list<AccessGroup>(GROUPS);
 
 export function groupLabels(groups: AccessGroup[], ids: string[]): string {
   return ids.map((id) => groups.find((group) => group.id === id)?.name ?? 'removed access group').join(', ');
@@ -47,7 +38,10 @@ export function requireAccessChoice({ options }: CommandInput): void {
 export const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
 
 /** Reads `--mcp`, `--tool` and `--future-tools`. Without `--tool`, all current tools are allowed (BE-21). */
-export async function readAccess(input: CommandInput, defaultMcpId: string | null = null) {
+export async function resolveCliAccessInput(
+  input: CommandInput,
+  defaultMcpId: string | null = null,
+): Promise<CliAccessInput[]> {
   const { mcp = defaultMcpId ? [defaultMcpId] : [], tool, 'future-tools': includeFutureTools = false } = input.options;
   if (mcp.length === 0) {
     throw cliErrors.mcpOptionRequired();

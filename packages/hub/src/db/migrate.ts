@@ -2,9 +2,11 @@ import type { Kysely } from 'kysely';
 import { type Migration, Migrator } from 'kysely/migration';
 import type { Database } from './database.ts';
 
+type MigrationDatabase = Parameters<Migration['up']>[0];
+
 const initial: Migration = {
   /** Creates the Hub's Relay and pairing token tables. */
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('relays')
       .addColumn('id', 'text', (column) => column.primaryKey().notNull())
@@ -26,14 +28,14 @@ const initial: Migration = {
   },
 
   /** Drops the dependent table before dropping Relays. */
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('pairing_tokens').execute();
     await db.schema.dropTable('relays').execute();
   },
 };
 
 const access: Migration = {
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('settings')
       .addColumn('name', 'text', (column) => column.primaryKey().notNull())
@@ -96,7 +98,7 @@ const access: Migration = {
       .execute();
   },
 
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     for (const table of ['credential_tools', 'credential_mcps', 'credentials', 'tools', 'mcps', 'settings']) {
       await db.schema.dropTable(table).execute();
     }
@@ -104,7 +106,7 @@ const access: Migration = {
 };
 
 const rememberedApps: Migration = {
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .alterTable('credentials')
       .addColumn('remember_app', 'integer', (column) => column.notNull().defaultTo(0))
@@ -118,14 +120,14 @@ const rememberedApps: Migration = {
       .execute();
   },
 
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('credential_clients').execute();
     await db.schema.alterTable('credentials').dropColumn('remember_app').execute();
   },
 };
 
 const externalResources: Migration = {
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('external_resources')
       .addColumn('type', 'text', (column) => column.notNull())
@@ -136,13 +138,13 @@ const externalResources: Migration = {
       .execute();
   },
 
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('external_resources').execute();
   },
 };
 
 const users: Migration = {
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('users')
       .addColumn('id', 'text', (column) => column.primaryKey().notNull())
@@ -158,7 +160,7 @@ const users: Migration = {
       .execute();
   },
 
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('user_mcps').execute();
     await db.schema.dropTable('users').execute();
   },
@@ -166,7 +168,7 @@ const users: Migration = {
 
 const accessGroups: Migration = {
   /** Introduces tool-level user access without granting tools reported later (BE-62). */
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('access_groups')
       .addColumn('id', 'text', (column) => column.primaryKey().notNull())
@@ -213,7 +215,7 @@ const accessGroups: Migration = {
   },
 
   /** Drops only the schema introduced in this migration. */
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropIndex('users_workos_user_id_unique').execute();
     for (const column of ['workos_user_id', 'name', 'picture_url']) {
       await db.schema.alterTable('users').dropColumn(column).execute();
@@ -233,10 +235,10 @@ const accessGroups: Migration = {
 };
 
 const lastUsed: Migration = {
-  async up(db) {
+  async up(db: MigrationDatabase): Promise<void> {
     await db.schema.alterTable('credentials').addColumn('last_used_at', 'text').execute();
   },
-  async down(db) {
+  async down(db: MigrationDatabase): Promise<void> {
     await db.schema.alterTable('credentials').dropColumn('last_used_at').execute();
   },
 };
@@ -262,7 +264,7 @@ export function createMigrator(db: Kysely<Database>, schema?: string): Migrator 
     db: schema ? db.withSchema(schema) : db,
     migrationTableSchema: schema,
     provider: {
-      getMigrations: async () => migrations,
+      getMigrations: async (): Promise<typeof migrations> => migrations,
     },
   });
 }

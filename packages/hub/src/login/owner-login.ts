@@ -1,4 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
+import type {
+  AuthenticateWithSessionCookieFailedResponse,
+  AuthenticateWithSessionCookieSuccessResponse,
+} from '@workos-inc/node';
 import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -9,6 +13,19 @@ import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { workosErrors } from '../workos/workos-errors.ts';
 import { CALLBACK_PATH, LOGIN_TIME_LIMIT_MS, loginLogEvents } from './login-constants.ts';
 import { loginErrors } from './login-errors.ts';
+
+interface LoginStart {
+  url: string;
+  attemptCookie: string;
+}
+
+interface LoginCallback {
+  code: string;
+  state: string;
+  attemptCookie: string | undefined;
+}
+
+type WorkOsSessionResult = AuthenticateWithSessionCookieFailedResponse | AuthenticateWithSessionCookieSuccessResponse;
 
 const attemptSchema = z.object({ state: z.string(), codeVerifier: z.string(), startedAt: z.number() });
 
@@ -37,7 +54,7 @@ export class OwnerLogin {
   }
 
   /** Returns the address of the login page, and a cookie that connects the answer to this browser. */
-  async start(): Promise<{ url: string; attemptCookie: string }> {
+  async start(): Promise<LoginStart> {
     const { publicUrl } = await this.settings();
     const sdk = await this.options.workos.sdk();
     // No login hint: everybody can open this address, so it must not show the email of the owner.
@@ -54,15 +71,7 @@ export class OwnerLogin {
   }
 
   /** Finishes the login, and returns the value of the session cookie. */
-  async finish({
-    code,
-    state,
-    attemptCookie,
-  }: {
-    code: string;
-    state: string;
-    attemptCookie: string | undefined;
-  }): Promise<string> {
+  async finish({ code, state, attemptCookie }: LoginCallback): Promise<string> {
     const settings = await this.settings();
     const attempt = await this.readAttempt(attemptCookie);
     if (!attempt || !isEqual(attempt.state, state) || Date.now() - attempt.startedAt > LOGIN_TIME_LIMIT_MS) {
@@ -110,7 +119,7 @@ export class OwnerLogin {
     }
     const { ownerUserId, sessionPassword } = await this.settings();
     const { userManagement } = await this.options.workos.sdk();
-    const open = (sessionData: string) =>
+    const open = (sessionData: string): Promise<WorkOsSessionResult> =>
       userManagement.loadSealedSession({ sessionData, cookiePassword: sessionPassword }).authenticate();
     let current = await open(cookie);
     let renewedCookie: string | null = null;

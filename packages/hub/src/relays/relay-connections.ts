@@ -129,7 +129,7 @@ export class RelayConnections {
   }
 
   callTool({ relayId, requestId, mcp, tool, arguments: args, signal, onProgress }: RelayCall): Promise<ToolResult> {
-    const relay = this.relays.get(relayId);
+    const relay: RelayConnection | undefined = this.relays.get(relayId);
     if (!relay) {
       return Promise.reject(relayErrors.offline(relayId));
     }
@@ -140,7 +140,7 @@ export class RelayConnections {
       return Promise.reject(relayErrors.tooManyOpenCalls(relayId));
     }
     const id = randomUUID();
-    const cancel = () => {
+    const cancel = (): void => {
       relay.openCalls.get(id)?.reject(relayErrors.clientCancelled());
       if (relay.socket.readyState === relay.socket.OPEN) {
         sendMessage(relay.socket, { type: 'cancel', id });
@@ -259,7 +259,7 @@ export class RelayConnections {
     relayId: string,
     code: number,
     reason: string,
-    relay = this.relays.get(relayId),
+    relay: RelayConnection | undefined = this.relays.get(relayId),
   ): void {
     if (relay?.socket === socket) {
       this.remove(relayId, relay);

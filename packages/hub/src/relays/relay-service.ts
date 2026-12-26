@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { relayPairingResponseSchema } from '@exposemcp/shared';
 import { HUB_IDENTITY, type PublicKey, verifyProof } from '@exposemcp/shared';
 import type { Logger } from 'pino';
+import type { z } from 'zod';
 import { databaseErrorCodes } from '../db/db-constants.ts';
 import type { PairingTokenRepository } from '../db/pairing-token-repository.ts';
 import type { Relay, RelayRepository } from '../db/relay-repository.ts';
@@ -9,6 +11,18 @@ import type { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { RelayConnections } from './relay-connections.ts';
 import { PAIRING_TOKEN_MINUTES, relayNameConflict, relaysLogEvents } from './relays-constants.ts';
 import { relayErrors } from './relays-errors.ts';
+
+type PairedRelay = z.infer<typeof relayPairingResponseSchema>;
+
+export interface RelayState extends Omit<Relay, 'publicKey'> {
+  status: 'online' | 'offline';
+}
+
+export interface RelayPairingToken {
+  token: string;
+  relayId: string;
+  expiresAt: string;
+}
 
 export interface RelayServiceOptions {
   relays: RelayRepository;
@@ -27,15 +41,15 @@ export class RelayService {
     this.options = options;
   }
 
-  async list() {
+  async list(): Promise<RelayState[]> {
     return (await this.options.relays.list()).map((relay) => this.toResponse(relay));
   }
 
-  async get(relayId: string) {
+  async get(relayId: string): Promise<RelayState> {
     return this.toResponse(await this.find(relayId));
   }
 
-  async create(name: string) {
+  async create(name: string): Promise<RelayState> {
     const { relays, logger } = this.options;
     const relay = await relays.create({ id: `rly_${randomUUID()}`, name }).catch((error: unknown) => {
       if (
@@ -59,7 +73,7 @@ export class RelayService {
   }
 
   /** Creates a one-time token to pair a Relay, or to give an existing Relay a new key. */
-  async createPairingToken(relayId: string) {
+  async createPairingToken(relayId: string): Promise<RelayPairingToken> {
     const { pairingTokens, logger } = this.options;
     await this.find(relayId);
     const token = `pair_${randomBytes(32).toString('base64url')}`;
@@ -72,7 +86,7 @@ export class RelayService {
     return { token, relayId, expiresAt: expiresAt.toISOString() };
   }
 
-  async pair(token: string, publicKey: PublicKey) {
+  async pair(token: string, publicKey: PublicKey): Promise<PairedRelay> {
     const { pairingTokens, identity, logger } = this.options;
     const relayId = await pairingTokens.use(hash(token), new Date());
     if (!relayId) {
@@ -155,7 +169,7 @@ export class RelayService {
     return relay;
   }
 
-  private toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay) {
+  private toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay): RelayState {
     return {
       id,
       name,

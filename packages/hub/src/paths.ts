@@ -1,7 +1,19 @@
 import { join } from 'node:path';
 
 /** Where the Hub keeps its data. The server and the CLI use the same paths. */
-export function hubPaths(dataDir: string, tunnelDir = dataDir) {
+export interface HubPaths {
+  database: string;
+  activity: string;
+  backups: string;
+  identity: string;
+  encryptionKey: string;
+  logs: string;
+  lokiCheckpoint: string;
+  tunnelToken: string;
+  ownerSocket: string;
+}
+
+export function hubPaths(dataDir: string, tunnelDir: string = dataDir): HubPaths {
   return {
     database: join(dataDir, 'hub.sqlite'),
     activity: join(dataDir, 'activity.sqlite'),
@@ -15,7 +27,6 @@ export function hubPaths(dataDir: string, tunnelDir = dataDir) {
     ownerSocket: join(dataDir, 'hub.sock'),
   };
 }
-export type HubPaths = ReturnType<typeof hubPaths>;
 
 export const DATA_DIR = process.env.DATA_DIR ?? '/data';
 export const TUNNEL_DIR = process.env.TUNNEL_DIR ?? '/tunnel';

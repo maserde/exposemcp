@@ -1,4 +1,5 @@
 import { rm } from 'node:fs/promises';
+import type { LogType, McpSummary, PublicKey } from '@exposemcp/shared';
 import { appendLogLine, startLogCleanup } from '@exposemcp/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
@@ -29,6 +30,7 @@ import {
   LOG_RETENTION_WITH_LOKI_DAYS,
 } from './hub-constants.ts';
 import { hubErrors } from './hub-errors.ts';
+import type { HubIdentity } from './identity/hub-identity-store.ts';
 import { HubIdentityStore } from './identity/hub-identity-store.ts';
 import { identityErrors } from './identity/identity-errors.ts';
 import { OwnerLogin } from './login/owner-login.ts';
@@ -81,13 +83,14 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     dir: paths.logs,
     logger,
     append: appendLogLine,
-    encrypt: (text) => encryption.encrypt(text),
+    encrypt: (text: string): Promise<string> => encryption.encrypt(text),
   });
 
   const connections = new RelayConnections({
-    identity: () => identity.current,
-    findPublicKey: async (relayId) => (await relays.findById(relayId))?.publicKey ?? null,
-    onMcps: (relayId, summaries) => mcpService.saveReported(relayId, summaries),
+    identity: (): HubIdentity => identity.current,
+    findPublicKey: async (relayId: string): Promise<PublicKey | null> =>
+      (await relays.findById(relayId))?.publicKey ?? null,
+    onMcps: (relayId: string, summaries: McpSummary[]): void => mcpService.saveReported(relayId, summaries),
     logger,
   });
   const addresses = new PublicAddresses({
@@ -154,7 +157,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   const stopCleanup = startLogCleanup({
     dir: paths.logs,
     logger,
-    retention: async () =>
+    retention: async (): Promise<Record<LogType, number>> =>
       (await integrations.find('loki'))
         ? {
             app: LOG_RETENTION_WITH_LOKI_DAYS,
@@ -175,7 +178,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   return {
     publicServer,
     ownerServer: ownerServer as unknown as FastifyInstance,
-    close: async () => {
+    close: async (): Promise<void> => {
       stopCleanup();
       await Promise.all([publicServer.close(), ownerServer.close()]);
       await Promise.all([logDelivery.close(), mcpService.close()]);

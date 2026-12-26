@@ -16,6 +16,8 @@ const mcpSchema = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
+
+export type McpResponse = z.infer<typeof mcpSchema>;
 const toolSchema = z.object({
   id: z.string(),
   mcpId: z.string(),
@@ -25,6 +27,8 @@ const toolSchema = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
+
+export type ToolResponse = z.infer<typeof toolSchema>;
 const mcpParams = z.object({ mcpId: z.string() });
 const hostname = z
   .string()

@@ -1,7 +1,21 @@
 import { BACKUP_IDENTITY_WARNING, BACKUP_SECRET_WARNING, readBackupPassword } from '@exposemcp/shared';
 import { composeRestoreCommands, exportHub, restoreHub } from '../setup/hub-backup.ts';
 import { cliErrors } from './cli-errors.ts';
+import type { CommandInput, CommandResult } from './command.ts';
 import { type Command, required } from './command.ts';
+
+interface BackupExportResult {
+  file: string;
+  copy: string;
+  restore: string;
+  warning: string;
+}
+
+interface BackupRestoreResult {
+  status: string;
+  saved: string | null;
+  warning: string;
+}
 
 const RESTORED_ACCESS_WARNING =
   'Access that you removed after this backup is active again. Check "hub clients list" and "hub keys list".';
@@ -11,7 +25,7 @@ export const backupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Export the database and keys to one encrypted file',
-    run: async ({ args, paths }) => {
+    run: async ({ args, paths }: CommandInput): Promise<CommandResult<BackupExportResult>> => {
       if (args.length) {
         throw cliErrors.invalidBackupExportUsage();
       }
@@ -28,7 +42,7 @@ export const backupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: ['replace'] },
     usage: '<file> [--replace]',
     help: 'Restore a Hub export or database backup while the Hub is stopped',
-    run: async ({ args, options, paths }) => {
+    run: async ({ args, options, paths }: CommandInput): Promise<CommandResult<BackupRestoreResult>> => {
       if (args.length > 1) {
         throw cliErrors.invalidBackupRestoreUsage();
       }

@@ -1,24 +1,52 @@
 import { readSecret } from '@exposemcp/shared';
 import { z } from 'zod';
+import type { PublicAddressResponse } from '../external-resources/public-address-routes.ts';
 import { httpsUrl } from '../http/schemas.ts';
+import type { IntegrationResponse } from '../settings/integration-routes.ts';
 import { integrationSchemas } from '../settings/integrations.ts';
 import { replaceEncryptionKey, setUpHub } from '../setup/set-up-hub.ts';
 import { ADDRESSES } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
+import type { CommandResult, CommandStatus } from './command.ts';
 import { type Command, type CommandInput, required, table } from './command.ts';
 
-interface Integration {
-  name: string;
-  configured: boolean;
-  settings: Record<string, string | null> | null;
+interface PublicAddressRepairResponse {
+  items: PublicAddressResponse[];
 }
 
-interface PublicAddress {
-  type: string;
-  name: string;
-  status: string;
-  error: string | null;
+interface WorkOsCliInput {
+  clientId: string | undefined;
+  authkitUrl: string | undefined;
+  apiKey: string;
 }
+
+interface CloudflareCliInput {
+  apiToken: string;
+}
+
+interface LokiCliInput {
+  url: string | undefined;
+  username: string | null;
+  tenantId: string | null;
+  password: string | null;
+}
+
+type WorkOsCliOption = 'authkit-url' | 'client-id';
+
+type LokiCliOption = 'tenant' | 'url' | 'username';
+
+interface RemovedIntegration {
+  name: string | undefined;
+}
+
+interface HubSetupResult {
+  publicUrl: string;
+  ownerEmail: string;
+}
+
+type Integration = IntegrationResponse;
+
+type PublicAddress = PublicAddressResponse;
 
 const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email(), workos: integrationSchemas.workos });
 
@@ -50,7 +78,10 @@ Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addr
 Then log in at ${publicUrl}/auth/login as ${ownerEmail}. The first login connects this account to the Hub.`;
 }
 
-async function readIntegration(name: 'workos' | 'cloudflare' | 'loki', options: CommandInput['options']) {
+async function readIntegration(
+  name: 'workos' | 'cloudflare' | 'loki',
+  options: CommandInput['options'],
+): Promise<WorkOsCliInput | CloudflareCliInput | LokiCliInput> {
   switch (name) {
     case 'workos':
       return {
@@ -70,7 +101,7 @@ async function readIntegration(name: 'workos' | 'cloudflare' | 'loki', options: 
   }
 }
 
-const addressTable = (addresses: PublicAddress[]) =>
+const addressTable = (addresses: PublicAddress[]): string =>
   table(
     addresses.map(({ type, name, status, error }) => [type, name, status, error ?? '']),
     'The Hub manages no public address yet.',
@@ -81,7 +112,7 @@ export const setupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: ['url', 'email', 'client-id', 'authkit-url'] },
     usage: '--url <hub address> --email <owner> --client-id <id> --authkit-url <address>',
     help: 'First setup, or repair a login that does not work. It asks for the API key of WorkOS',
-    run: async ({ options, paths }) => {
+    run: async ({ options, paths }: CommandInput): Promise<CommandResult<HubSetupResult>> => {
       const input = parseInput(setupSchema, {
         publicUrl: required(options.url, '--url with the address of the Hub'),
         ownerEmail: required(options.email, '--email with the Google account of the owner'),
@@ -100,7 +131,7 @@ export const setupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Create a new encryption key after the old one was lost. It removes all saved secrets, so run "hub setup" again',
-    run: async ({ paths }) => {
+    run: async ({ paths }: CommandInput): Promise<CommandResult<CommandStatus>> => {
       await replaceEncryptionKey(paths);
       return { data: { status: 'created' }, text: 'Created a new key. Now run "hub setup" again.' };
     },
@@ -109,7 +140,7 @@ export const setupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the integration settings, without secrets',
-    run: async ({ api }) => {
+    run: async ({ api }: CommandInput): Promise<CommandResult<Integration[]>> => {
       const data = await api.list<Integration>('/api/v1/integrations');
       const rows = data.map(({ name, configured, settings }) => [
         name,
@@ -124,17 +155,21 @@ export const setupCommands: Record<string, Command> = {
   'integrations set': {
     input: {
       maxArgs: 1,
-      options: ([name]) =>
+      options: ([name]: string[]): WorkOsCliOption[] | LokiCliOption[] =>
         name === 'workos' ? ['client-id', 'authkit-url'] : name === 'loki' ? ['url', 'username', 'tenant'] : [],
     },
     usage:
       'workos --client-id <id> --authkit-url <address> | cloudflare | loki --url <address> [--username <name>] [--tenant <id>]',
     help: 'Test and save an integration. It asks for its secret',
-    run: async ({ args: [name], options, api }) => {
+    run: async ({ args: [name], options, api }: CommandInput): Promise<CommandResult<Integration>> => {
       if (name !== 'workos' && name !== 'cloudflare' && name !== 'loki') {
         throw cliErrors.unknownIntegration();
       }
-      const data = await api.call('PUT', `/api/v1/integrations/${name}`, await readIntegration(name, options));
+      const data = await api.call<IntegrationResponse>(
+        'PUT',
+        `/api/v1/integrations/${name}`,
+        await readIntegration(name, options),
+      );
       return { data, text: `Tested and saved "${name}".` };
     },
   },
@@ -142,7 +177,7 @@ export const setupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Compare the tunnel, DNS records and WorkOS addresses with what the Hub needs',
-    run: async ({ api }) => {
+    run: async ({ api }: CommandInput): Promise<CommandResult<PublicAddress[]>> => {
       const data = await api.list<PublicAddress>(ADDRESSES);
       return { data, text: addressTable(data) };
     },
@@ -151,8 +186,8 @@ export const setupCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Finish failed steps, and restore what was changed or deleted outside of the Hub',
-    run: async ({ api }) => {
-      const { items } = await api.call<{ items: PublicAddress[] }>('POST', `${ADDRESSES}/repairs`);
+    run: async ({ api }: CommandInput): Promise<CommandResult<PublicAddress[]>> => {
+      const { items } = await api.call<PublicAddressRepairResponse>('POST', `${ADDRESSES}/repairs`);
       return { data: items, text: addressTable(items) };
     },
   },
@@ -160,7 +195,7 @@ export const setupCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: [] },
     usage: 'workos|cloudflare|loki',
     help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS addresses stay',
-    run: async ({ args: [name], api }) => {
+    run: async ({ args: [name], api }: CommandInput): Promise<CommandResult<RemovedIntegration>> => {
       await api.call('DELETE', `/api/v1/integrations/${required(name, 'the name of the integration')}`);
       return { data: { name }, text: `Removed "${name}".` };
     },

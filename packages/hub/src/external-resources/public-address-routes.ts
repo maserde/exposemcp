@@ -11,6 +11,8 @@ const addressSchema = z.object({
   error: z.string().nullable(),
 });
 
+export type PublicAddressResponse = z.infer<typeof addressSchema>;
+
 export function registerPublicAddressRoutes(app: RestApp, addresses: PublicAddresses): void {
   app.get(
     '/api/v1/public-addresses',

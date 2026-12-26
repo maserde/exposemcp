@@ -1,13 +1,14 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { MAX_MESSAGE_BYTES, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
 import type { McpAuthorizer } from '../access/mcp-authorizer.ts';
 import { registerOAuthMetadataRoutes } from '../access/oauth-metadata-routes.ts';
 import { registerLoginRoutes, registerSessionRoutes, requireOwner } from '../login/login-routes.ts';
 import type { OwnerLogin } from '../login/owner-login.ts';
+import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import { registerMcpEndpoint } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import { registerRelayPublicRoutes } from '../relays/relay-routes.ts';
@@ -37,7 +38,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   // These answer only on the hostnames of exposed MCPs.
   registerMcpEndpoint(app as unknown as FastifyInstance, {
     relays,
-    authorize: (request) => authorizer.authorize(request),
+    authorize: (request: FastifyRequest): Promise<CallAccess> => authorizer.authorize(request),
     audit,
     activity: options.activity,
     logger,
@@ -45,7 +46,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, workos);
 
   /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
-  const isHubHost = async (hostname: string) => {
+  const isHubHost = async (hostname: string): Promise<boolean> => {
     const settings = await hubSettings.find();
     return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
   };
@@ -65,7 +66,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   });
 
   const webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
-  const connect = async (request: IncomingMessage, socket: Socket, head: Buffer) => {
+  const connect = async (request: IncomingMessage, socket: Socket, head: Buffer): Promise<void> => {
     const hostname = new URL(`http://${request.headers.host}`).hostname;
     if (request.url !== RELAY_CONNECTION_PATH || !(await isHubHost(hostname))) {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');

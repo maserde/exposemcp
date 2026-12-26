@@ -61,7 +61,7 @@ async function pruneBackups(dir: string, pattern: RegExp): Promise<void> {
 }
 
 /** Creates today's UTC snapshot if it is missing, and applies daily retention. */
-export async function backUpDaily(paths: HubPaths, logger: BackupLogger, now = new Date()): Promise<void> {
+export async function backUpDaily(paths: HubPaths, logger: BackupLogger, now: Date = new Date()): Promise<void> {
   const file = join(paths.backups, `daily-${now.toISOString().slice(0, 10)}.sqlite`);
   const requestId = randomUUID();
   try {

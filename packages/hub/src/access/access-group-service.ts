@@ -10,6 +10,10 @@ import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
 import { type AccessGroup, AccessGroupRepository } from './access-group-repository.ts';
 import type { AccessInput, McpAccess } from './mcp-access.ts';
 
+interface CreateAccessGroupInput extends GroupInput {
+  name: string;
+}
+
 interface GroupInput {
   name?: string | undefined;
   access?: AccessInput[] | undefined;
@@ -45,7 +49,7 @@ export class AccessGroupService {
     return group;
   }
 
-  async create({ name, access }: GroupInput & { name: string }, requestId: string): Promise<AccessGroup> {
+  async create({ name, access }: CreateAccessGroupInput, requestId: string): Promise<AccessGroup> {
     return this.save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
   }
 

@@ -11,6 +11,8 @@ const integrationSchema = z.object({
   settings: z.record(z.string(), z.string().nullable()).nullable(),
 });
 
+export type IntegrationResponse = z.infer<typeof integrationSchema>;
+
 export function registerIntegrationRoutes(app: RestApp, service: IntegrationService): void {
   app.get(
     '/api/v1/integrations',

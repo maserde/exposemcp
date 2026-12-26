@@ -17,6 +17,8 @@ const group = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
 });
+
+export type AccessGroupResponse = z.infer<typeof group>;
 const input = z.strictObject({ name: resourceName, access: accessInput.optional() });
 const patch = input.partial().extend({ expectedAccess: accessSchema.optional() });
 

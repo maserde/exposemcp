@@ -13,4 +13,4 @@ export const ACTIVITY_CLEANUP_INTERVAL_MS = 60 * 60_000;
 
 export const ACTIVITY_CLEANUP_BATCH_ROWS = 1000;
 
-export const ACTIVITY_SIDECARS = ['', '-wal', '-shm'];
+export const ACTIVITY_DATABASE_FILE_SUFFIXES = ['', '-wal', '-shm'];

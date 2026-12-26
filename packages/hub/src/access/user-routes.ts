@@ -25,7 +25,14 @@ const userSchema = z.object({
   updatedAt: timestamp,
 });
 
+export type UserResponse = z.infer<typeof userSchema>;
+
 const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(), toolIds: z.array(z.string()) }));
+
+export type ReplacedAccessResponse = z.infer<typeof replacedAccess>;
+
+export type CreateUserResponse = UserResponse & { replacedAccess: ReplacedAccessResponse };
+
 const tool = z.object({
   id: z.string(),
   name: z.string(),
@@ -37,6 +44,8 @@ const tool = z.object({
     ]),
   ),
 });
+
+export type UserToolResponse = z.infer<typeof tool>;
 
 export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.get(

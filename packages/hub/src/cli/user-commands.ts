@@ -1,38 +1,40 @@
+import type { ClientResponse } from '../access/credential-routes.ts';
+import type {
+  CreateUserResponse,
+  ReplacedAccessResponse,
+  UserResponse,
+  UserToolResponse,
+} from '../access/user-routes.ts';
+import type { AccessGroup } from './access-options.ts';
 import {
   GROUP_USAGE,
   groupLabels,
   listGroups,
-  type McpAccess,
-  readAccess,
   readGroupIds,
   requireAccessChoice,
+  resolveCliAccessInput,
 } from './access-options.ts';
 import { CLIENTS, USERS } from './cli-constants.ts';
+import type { CommandResult } from './command.ts';
 import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
-import type { Credential } from './credential-commands.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
+
+interface UpdatedUserResponse extends UserResponse {
+  replacedAccess?: never;
+}
+
+interface UserDetails {
+  user: User;
+  accessGroups: AccessGroup[];
+  clients: ClientResponse[];
+  tools: UserToolResponse[];
+}
 
 const REMOVED_MCP = 'removed MCP';
 const NO_LABELS = 'none';
 const DIRECT_LABEL = 'direct';
 
-export interface User {
-  id: string;
-  email: string;
-  name: string | null;
-  mcpIds: string[];
-  access: McpAccess[];
-  accessGroupIds: string[];
-  createdAt: string;
-  replacedAccess?: { clientId: string; mcpId: string; toolIds: string[] }[];
-}
-
-interface UserTool {
-  id: string;
-  name: string;
-  mcpId: string;
-  sources: ({ type: 'direct' } | { type: 'access_group'; accessGroupId: string })[];
-}
+export type User = UserResponse;
 
 async function findUser({ api, args }: CommandInput): Promise<User> {
   const users = await api.list<User>(USERS);
@@ -44,18 +46,18 @@ async function findUser({ api, args }: CommandInput): Promise<User> {
   return user;
 }
 
-async function replacedWarning(input: CommandInput, lost: NonNullable<User['replacedAccess']>): Promise<string> {
+async function replacedWarning(input: CommandInput, lost: ReplacedAccessResponse): Promise<string> {
   if (!lost.length) {
     return '';
   }
   const [clients, mcps, tools] = await Promise.all([
-    input.api.list<Credential>(CLIENTS),
+    input.api.list<ClientResponse>(CLIENTS),
     listMcps(input),
     input.api.list<Tool>('/api/v1/tools'),
   ]);
   return `\n${lost
-    .map(({ clientId, mcpId, toolIds }) => {
-      const client = clients.find(({ id }) => id === clientId)?.name ?? 'removed client';
+    .map(({ clientId: credentialId, mcpId, toolIds }) => {
+      const client = clients.find(({ id }) => id === credentialId)?.name ?? 'removed client';
       const mcp = mcps.find(({ id }) => id === mcpId)?.name ?? REMOVED_MCP;
       const names = toolIds.map((toolId) => tools.find(({ id }) => id === toolId)?.name ?? 'removed tool');
       return `Warning: client "${terminalText(client)}" lost tools on MCP "${terminalText(mcp)}": ${names.map(terminalText).join(', ')}.`;
@@ -68,7 +70,7 @@ export const userCommands: Record<string, Command> = {
     input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show users with their direct MCPs and access groups',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<User[]>> => {
       const data = await input.api.list<User>(USERS);
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
       const groups = data.some((user) => user.accessGroupIds.length) ? await listGroups(input) : [];
@@ -87,18 +89,18 @@ export const userCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: ['access-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<email> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
     help: '--mcp replaces all direct access and keeps the groups. --access-group adds groups and keeps direct access',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<UpdatedUserResponse | CreateUserResponse>> => {
       const email = required(input.args[0], 'the email of the person').toLowerCase();
       requireAccessChoice(input);
       const current = (await input.api.list<User>(USERS)).find((user) => user.email === email);
-      const access = input.options.mcp ? await readAccess(input) : undefined;
+      const access = input.options.mcp ? await resolveCliAccessInput(input) : undefined;
       const accessGroupIds = input.options['access-group']
         ? [...new Set([...(current?.accessGroupIds ?? []), ...(await readGroupIds(input))])]
         : undefined;
       const change = { access, accessGroupIds };
       const data = current
-        ? await input.api.call<User>('PATCH', `${USERS}/${current.id}`, change)
-        : await input.api.call<User>('POST', USERS, { email, ...change });
+        ? await input.api.call<UpdatedUserResponse>('PATCH', `${USERS}/${current.id}`, change)
+        : await input.api.call<CreateUserResponse>('POST', USERS, { email, ...change });
       const mcps = data.mcpIds.length ? await listMcps(input) : [];
       const groups = data.accessGroupIds.length ? await listGroups(input) : [];
       const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? REMOVED_MCP);
@@ -112,13 +114,13 @@ export const userCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: [] },
     usage: '<email>',
     help: 'Show a user, their clients, and where each tool grant comes from',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<UserDetails>> => {
       const user = await findUser(input);
       const [groups, mcps, allClients, tools] = await Promise.all([
         listGroups(input),
         listMcps(input),
-        input.api.list<Credential>(CLIENTS),
-        input.api.list<UserTool>(`${USERS}/${user.id}/tools`),
+        input.api.list<ClientResponse>(CLIENTS),
+        input.api.list<UserToolResponse>(`${USERS}/${user.id}/tools`),
       ]);
       const membership = new Set(user.accessGroupIds);
       const accessGroups = groups.filter(({ id }) => membership.has(id));
@@ -170,7 +172,7 @@ export const userCommands: Record<string, Command> = {
     input: { maxArgs: 1, options: [] },
     usage: '<email>',
     help: 'Remove this person and block all their clients at once, also clients that you approved yourself',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<User>> => {
       const data = await findUser(input);
       await input.api.call('DELETE', `${USERS}/${data.id}`);
       return { data, text: `Removed ${data.email}. All their clients are blocked now.` };

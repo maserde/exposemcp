@@ -9,6 +9,7 @@ import { mcpAccessErrors } from './access-errors.ts';
 import { canRemember } from './client-app.ts';
 import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
+import type { User } from './user-repository.ts';
 
 const savedSchema = z.object({
   /** After a setup with another owner, the choice of the old owner must not count. */
@@ -103,7 +104,7 @@ export class AutoApproval {
   /** Listed clients become active independently of the requested MCP's grants (BE-62). */
   async admitListed(
     client: CredentialMetadata,
-    user: { id: string; email: string },
+    user: Pick<User, 'id' | 'email'>,
     mcp: Mcp,
     requestId: string,
   ): Promise<void> {

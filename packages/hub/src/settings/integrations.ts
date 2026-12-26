@@ -3,6 +3,12 @@ import { httpsUrl } from '../http/schemas.ts';
 import type { Encryption } from './encryption.ts';
 import type { SettingsRepository } from './settings-repository.ts';
 
+export interface IntegrationDescription {
+  name: IntegrationName;
+  configured: boolean;
+  settings: Record<string, string | null> | null;
+}
+
 /** The settings of each integration, and which of them is secret. */
 export const integrationSchemas = {
   workos: z.strictObject({
@@ -18,11 +24,14 @@ export const integrationSchemas = {
     password: z.string().min(1).nullable().default(null),
   }),
 };
+
+export type IntegrationSettings<Name extends IntegrationName> = z.output<(typeof integrationSchemas)[Name]>;
+
 const secretFields = { workos: 'apiKey', cloudflare: 'apiToken', loki: 'password' } as const;
 
 export const integrationNames = ['workos', 'cloudflare', 'loki'] as const satisfies (keyof typeof integrationSchemas)[];
+
 export type IntegrationName = (typeof integrationNames)[number];
-export type IntegrationSettings<Name extends IntegrationName> = z.output<(typeof integrationSchemas)[Name]>;
 
 /** Reads and saves integration settings. The secret is encrypted and never leaves the Hub again (BE-11). */
 export class Integrations {
@@ -59,7 +68,7 @@ export class Integrations {
   }
 
   /** The form that the owner sees: the secret is only shown as its last 4 characters. */
-  async describe(name: IntegrationName) {
+  async describe(name: IntegrationName): Promise<IntegrationDescription> {
     const settings = (await this.find(name)) as Record<string, string | null> | null;
     if (!settings) {
       return { name, configured: false, settings: null };

@@ -10,6 +10,21 @@ import { canRemember } from './client-app.ts';
 import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';
 import { type AccessInput, resolveAccess } from './mcp-access.ts';
 
+interface CreateApiKeyInput {
+  name: string;
+  expiresAt: string;
+  access?: AccessInput[] | undefined;
+  accessGroupIds?: string[] | undefined;
+}
+
+export interface CreatedCredential extends Credential {
+  key: string;
+}
+
+interface UpdateCredentialInput extends Omit<CredentialChange, 'access'> {
+  access?: AccessInput[] | undefined;
+}
+
 export interface CredentialServiceOptions {
   credentials: CredentialRepository;
   db: Kysely<Database>;
@@ -46,12 +61,7 @@ export class CredentialService {
     expiresAt,
     access = [],
     accessGroupIds = [],
-  }: {
-    name: string;
-    expiresAt: string;
-    access?: AccessInput[] | undefined;
-    accessGroupIds?: string[] | undefined;
-  }): Promise<Credential & { key: string }> {
+  }: CreateApiKeyInput): Promise<CreatedCredential> {
     if (Date.parse(expiresAt) <= Date.now()) {
       throw credentialErrors.expirationMustBeFuture();
     }
@@ -71,11 +81,7 @@ export class CredentialService {
     return { ...credential, key };
   }
 
-  async update(
-    type: CredentialType,
-    id: string,
-    { access, ...change }: Omit<CredentialChange, 'access'> & { access?: AccessInput[] | undefined },
-  ): Promise<Credential> {
+  async update(type: CredentialType, id: string, { access, ...change }: UpdateCredentialInput): Promise<Credential> {
     const current = await this.get(type, id);
     if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
       throw credentialErrors.clientFollowsUser();

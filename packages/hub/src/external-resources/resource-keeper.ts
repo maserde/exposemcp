@@ -3,6 +3,20 @@ import type { ExternalResources, ExternalResourceType } from './external-resourc
 import type { ExternalResourceRepository } from './external-resource-repository.ts';
 import { externalResourcesLogEvents } from './external-resources-constants.ts';
 
+export interface ResourceResult {
+  status: ResourceStatus;
+  id: string | null;
+}
+
+interface ResourceRepairOptions {
+  repair: boolean;
+}
+
+interface CreatedResource {
+  status: 'ok';
+  id: string;
+}
+
 /**
  * - `ok`: the Hub created it, and it is as it should be.
  * - `external`: the owner or somebody else created it, and it already does what the Hub needs.
@@ -34,7 +48,7 @@ export class ResourceKeeper {
   }
 
   /** Only reads. */
-  async check(wanted: WantedResource): Promise<{ status: ResourceStatus; id: string | null }> {
+  async check(wanted: WantedResource): Promise<ResourceResult> {
     const { type, name, api } = wanted;
     const [saved, found] = [await this.saved.find(wanted), await api.find(name)];
     if (!saved?.externalId) {
@@ -53,10 +67,7 @@ export class ResourceKeeper {
   }
 
   /** Creates what is missing. With `repair`, it also restores what somebody changed or deleted outside of the Hub. */
-  async ensure(
-    wanted: WantedResource,
-    { repair }: { repair: boolean },
-  ): Promise<{ status: ResourceStatus; id: string | null }> {
+  async ensure(wanted: WantedResource, { repair }: ResourceRepairOptions): Promise<ResourceResult> {
     const { api } = wanted;
     const current = await this.check(wanted);
     if (current.status === 'not_created') {
@@ -106,7 +117,7 @@ export class ResourceKeeper {
     );
   }
 
-  private async create(wanted: WantedResource) {
+  private async create(wanted: WantedResource): Promise<CreatedResource> {
     const { type, name, api } = wanted;
     await this.saved.save({ type, name, externalId: null });
     try {
@@ -120,7 +131,7 @@ export class ResourceKeeper {
     }
   }
 
-  private async finish({ type, name }: WantedResource, id: string) {
+  private async finish({ type, name }: WantedResource, id: string): Promise<CreatedResource> {
     await this.saved.save({ type, name, externalId: id });
     this.logger.info(
       { event: externalResourcesLogEvents.externalResourceCreated.event, type, name, externalId: id },

@@ -1,5 +1,11 @@
 import { request } from 'node:http';
+import type { Page } from '../http/schemas.ts';
 import { cliErrors } from './cli-errors.ts';
+
+interface OwnerApiResponse {
+  status: number;
+  text: string;
+}
 
 /** Calls the REST API of the running Hub over its local socket (BE-43). */
 export class OwnerApi {
@@ -9,7 +15,7 @@ export class OwnerApi {
     this.socketPath = socketPath;
   }
 
-  async call<T>(method: string, path: string, body?: object): Promise<T> {
+  async call<T = undefined>(method: string, path: string, body?: object): Promise<T> {
     const { status, text } = await send(this.socketPath, method, path, body);
     const data = text ? JSON.parse(text) : undefined;
     if (status >= 400) {
@@ -27,7 +33,7 @@ export class OwnerApi {
     let cursor: string | null = null;
     do {
       const query: string = `limit=100${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
-      const page: { items: T[]; nextCursor: string | null } = await this.call('GET', `${path}?${query}`);
+      const page: Page<T> = await this.call('GET', `${path}?${query}`);
       items.push(...page.items);
       cursor = page.nextCursor;
     } while (cursor !== null);
@@ -35,12 +41,7 @@ export class OwnerApi {
   }
 }
 
-function send(
-  socketPath: string,
-  method: string,
-  path: string,
-  body?: object,
-): Promise<{ status: number; text: string }> {
+function send(socketPath: string, method: string, path: string, body?: object): Promise<OwnerApiResponse> {
   return new Promise((resolve, reject) => {
     const call = request(
       { socketPath, method, path, headers: body && { 'content-type': 'application/json' } },

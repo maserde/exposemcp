@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { appendLogLine, createLogger } from '@exposemcp/shared';
+import type { Logger } from 'pino';
 import pino from 'pino';
 import { auditActors } from '../audit/audit-constants.ts';
 import { AuditLog } from '../audit/audit-log.ts';
@@ -71,9 +72,14 @@ export function recordChange(
   { logs: dir }: HubPaths,
   event: string,
   details: Record<string, unknown>,
-  auditLogger = logger,
+  auditLogger: Logger = logger,
 ): void {
-  const audit = new AuditLog({ dir, logger: auditLogger, append: appendLogLine, encrypt: async (text) => text });
+  const audit = new AuditLog({
+    dir,
+    logger: auditLogger,
+    append: appendLogLine,
+    encrypt: async (text: string): Promise<string> => text,
+  });
   audit.recordOwnerChange({ event, actor: auditActors.localCli, resourceId: 'hub', details });
 }
 

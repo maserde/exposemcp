@@ -6,6 +6,7 @@ import { accessGroupCommands } from './access-group-commands.ts';
 import { activityCommands } from './activity-commands.ts';
 import { backupCommands } from './backup-commands.ts';
 import { cliErrors, unusedOption } from './cli-errors.ts';
+import type { CommandInput, CommandResult } from './command.ts';
 import { type Command, type CommandOption, OPTIONS, required, terminalText } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
 import { mcpCommands } from './mcp-commands.ts';
@@ -27,7 +28,7 @@ const commands: Record<string, Command> = {
     input: { maxArgs: 0, options: ['request'] },
     usage: '--request <id>',
     help: 'Show all log lines of one request in the Hub. For the other side, run "npx @exposemcp/relay logs" on the machine of the Relay',
-    run: async ({ options, paths }) => {
+    run: async ({ options, paths }: CommandInput): Promise<CommandResult<LogEntry[]>> => {
       const data = await findLogsByRequestId(paths.logs, required(options.request, '--request with the ID'));
       return { data, text: data.map(formatLogEntry).join('\n') || 'There are no log lines for this request.' };
     },
