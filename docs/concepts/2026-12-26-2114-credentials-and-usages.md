@@ -169,6 +169,15 @@ If somebody could read `hub-identity.json`, they could probably read `encryption
 
 The Hub never sees the password of the person and does not save the token. `hub clients revoke <name>` blocks one app, and `hub users remove <email>` blocks all apps of a person. Both work at once, also while the token is still valid.
 
+### Scenario: a person disconnects an app
+
+A person on the users list can disconnect their own app. There is no page for this yet, only the API.
+
+1. The Hub deletes the authorization of the app at WorkOS, so the app cannot renew its login.
+2. The Hub saves the time, and refuses every access token from before it.
+
+The person can connect the app again with a new login. This is different from `hub clients revoke`: an app that the owner blocked stays blocked.
+
 ### Scenario: a script uses an API key
 
 A script cannot log in with a browser, so it gets its own key.
@@ -183,12 +192,20 @@ A script cannot log in with a browser, so it gets its own key.
 
 ### Scenario: the owner logs in with a browser
 
-1. The Hub sends the browser to Google through WorkOS. A short-lived **login cookie** makes sure that the answer belongs to this browser.
+1. The Hub sends the browser to the login page of WorkOS AuthKit, and asks for a new sign-in every time. A short-lived **login cookie** makes sure that the answer belongs to this browser.
 2. The first login connects the account with the verified owner email. After that, only this account ID is accepted.
 3. The browser gets the **session cookie**. It is encrypted with the session password, and it is sent only to the Hub, never to the address of an MCP.
 4. Important changes need a login from the last 10 minutes: integration secrets, users, access groups and auto-approval.
 
 **If the session cookie leaks:** run `hub setup` again with the same values. It creates a new session password, so every old cookie stops working. Then log in again, because the setup also forgets which account is the owner.
+
+### Scenario: a user logs in with a browser
+
+A person on the users list uses the same login page and gets the same kind of session cookie. The Hub gives them the role `user`, so they reach only their own data.
+
+The Hub checks the list at every request. After `hub users remove <email>`, the session stops at the next request. It also does not work again when the person is added later, because the sign-in must be newer than the entry in the list.
+
+**If the session cookie of a user leaks:** end the session of the person in the WorkOS dashboard. The cookie stops working when its access token ends, normally after some minutes. To stop it at once, run `hub users remove <email>` and add the person again. This also blocks all their apps, and you must approve each one again with `hub clients approve`.
 
 ### Scenario: the owner uses the CLI
 
@@ -267,6 +284,7 @@ A restore also brings old access back. A key that you revoked after the backup i
 | Token of an app, or a lost device | `hub clients revoke <name>` |
 | Account of a person | `hub users remove <email>` |
 | Session cookie of the owner | `hub setup` again |
+| Session cookie of a user | End the session in the WorkOS dashboard |
 | Unused pairing token | Wait until its 15 minutes are over, then pair the Relay with a new token. This also removes a key that a thief may have added |
 | Relay key | `hub relays pair <name>`, then pair again |
 | Hub key | New Hub key, then pair every Relay again |
@@ -278,5 +296,6 @@ A restore also brings old access back. A key that you revoked after the backup i
 
 - [Hub and Relay, access, login and integrations](../requirements/2026-12-25-1804-backend.md) (BE-02, BE-09, BE-10, BE-11)
 - [Identity with key pairs](../requirements/2026-12-25-1828-backend-relay-identity.md) (BE-26), [new key pairs](../requirements/2026-12-25-1828-backend-key-regeneration.md) (BE-27) and [the limit for key changes](../requirements/2026-12-26-2115-backend-hub-key-changes.md) (BE-73)
+- [Login of users](../requirements/2026-12-26-1202-backend-user-login.md) (BE-65) and [its details](../requirements/2026-12-27-0005-backend-user-login-details.md) (BE-74 to BE-78)
 - [CLI over a local socket](../requirements/2026-12-25-1947-backend-log-delivery-and-cli.md) (BE-43)
 - [Details of backups](../requirements/2026-12-26-0500-infrastructure-backup-details.md)

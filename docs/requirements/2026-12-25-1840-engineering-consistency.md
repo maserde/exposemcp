@@ -50,6 +50,8 @@ Use these terms. Add a term here when a new concept appears.
 | **API key** | A credential for scripts | static token, access key |
 | **Integration** | WorkOS, Cloudflare or Loki | provider, connector |
 | **Owner** | The person who manages the Hub | admin, user |
+| **Invite** | Ask WorkOS to send the invitation email to a user (BE-77) | add, allow |
+| **Disconnect** | A user ends the login of their own client. It can connect again with a new login (BE-75) | revoke, block |
 | **Expose / hide** | Make an MCP public, or private again | publish, enable |
 | **Approve** | Allow a host MCP or a new client | accept, confirm |
 | **Pair / unpair** | Connect a Relay to the Hub, or remove it | register, link |

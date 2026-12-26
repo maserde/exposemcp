@@ -101,6 +101,8 @@ All of them also support `--json`, as the released commands do.
 
 > **Order changed by the owner (2026-12-26):** Version 0.3.0 is released before this phase, with phases 7 and 8 and the fixes of the [code audit](2026-12-26-1906-code-audit-and-refactoring-plan.md). The login of users comes with the next version.
 
+> **State (2026-12-27):** Built, see the [result](2026-12-27-0010-phase-9-result.md). The test with the owner is open.
+
 **Result:** an invited person logs in with AuthKit, and the API gives them only their own data. Until the pages exist, they see no page after the login. This phase is therefore after the data, which is useful in the CLI at once.
 
 | # | Task | Main files in `packages/hub/src` |
