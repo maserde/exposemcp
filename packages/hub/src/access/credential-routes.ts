@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
+import { accessGroupIds, accessInput, accessSchema } from './access-schemas.ts';
 import type { CredentialType } from './credential-repository.ts';
 import type { CredentialService } from './credential-service.ts';
 
@@ -20,20 +21,23 @@ const credentialSchema = z.object({
   redirectUris: z.array(z.string()),
   requestedMcpId: z.string().nullable(),
   rememberApp: z.boolean(),
-  access: z.array(z.object({ mcpId: z.string(), includeFutureTools: z.boolean(), toolIds: z.array(z.string()) })),
+  access: accessSchema,
   createdAt: timestamp,
   updatedAt: timestamp,
 });
 
-const accessInput = z
-  .array(
-    z.strictObject({
-      mcpId: z.string(),
-      includeFutureTools: z.boolean().default(false),
-      toolIds: z.array(z.string()).max(1000).optional().describe('Without it, all current tools are allowed.'),
-    }),
-  )
-  .max(100);
+const apiKeySchema = credentialSchema.extend({ accessGroupIds });
+const clientSchema = credentialSchema.extend({ listedUserId: z.string().nullable() });
+
+const patch = z.strictObject({
+  name: name.optional(),
+  status: z.enum(['active', 'revoked']).optional(),
+  rememberApp: z
+    .boolean()
+    .optional()
+    .describe('Only for client apps. New registrations of the same app get this access.'),
+  access: accessInput.optional(),
+});
 
 const params = z.object({ credentialId: z.string() });
 
@@ -43,8 +47,13 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
     {
       schema: {
         tags: ['api-keys'],
-        body: z.strictObject({ name, expiresAt: timestamp, access: accessInput }),
-        response: { 201: credentialSchema.extend({ key: z.string().describe('Shown only once.') }) },
+        body: z.strictObject({
+          name,
+          expiresAt: timestamp,
+          access: accessInput.optional(),
+          accessGroupIds: accessGroupIds.optional(),
+        }),
+        response: { 201: apiKeySchema.extend({ key: z.string().describe('Shown only once.') }) },
       },
     },
     async ({ body }, reply) => {
@@ -61,13 +70,14 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
 /** Both kinds of credentials are read, changed and removed in the same way. */
 function registerCommonRoutes(app: RestApp, service: CredentialService, path: string, type: CredentialType): void {
   const tags = [path.split('/').at(-1)!];
+  const schema = type === 'api_key' ? apiKeySchema : clientSchema;
   app.get(
     path,
     {
       schema: {
         tags,
         querystring: pageQuery.extend({ status: status.optional() }),
-        response: { 200: listOf(credentialSchema) },
+        response: { 200: listOf(schema) },
       },
     },
     async ({ query }) => {
@@ -75,7 +85,7 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       return toPage(query.status ? credentials.filter((item) => item.status === query.status) : credentials, query);
     },
   );
-  app.get(`${path}/:credentialId`, { schema: { tags, params, response: { 200: credentialSchema } } }, async (request) =>
+  app.get(`${path}/:credentialId`, { schema: { tags, params, response: { 200: schema } } }, async (request) =>
     service.get(type, request.params.credentialId),
   );
   app.patch(
@@ -84,17 +94,8 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       schema: {
         tags,
         params,
-        body: z
-          .strictObject({
-            name,
-            status: z.enum(['active', 'revoked']),
-            rememberApp: z
-              .boolean()
-              .describe('Only for client apps. New registrations of the same app get this access.'),
-            access: accessInput,
-          })
-          .partial(),
-        response: { 200: credentialSchema },
+        body: type === 'api_key' ? patch.extend({ accessGroupIds: accessGroupIds.optional() }) : patch,
+        response: { 200: schema },
       },
     },
     async (request) => service.update(type, request.params.credentialId, request.body),

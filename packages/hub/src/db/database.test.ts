@@ -10,6 +10,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { CredentialRepository } from '../access/credential-repository.ts';
 import { McpRepository } from '../access/mcp-repository.ts';
+import { UserRepository } from '../access/user-repository.ts';
 import { ExternalResourceRepository } from '../external-resources/external-resource-repository.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type Database, openDatabase } from './database.ts';
@@ -85,6 +86,94 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       assert.ok(!tables.some((table) => table.schema === schema && ['relays', 'pairing_tokens'].includes(table.name)));
       await migrateToLatest(db, schema);
       assert.deepEqual(await relays.list(), []);
+    });
+
+    test('upgrades 005 data without expanding legacy grants to future tools', async () => {
+      const migrator = createMigrator(db, schema);
+      const down = await migrator.migrateTo('005_users');
+      assert.equal(down.error, undefined);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = now.toISOString();
+      const times = { created_at: stamp, updated_at: stamp };
+      await relays.create({ id: 'rly_legacy', name: 'legacy' });
+      await scoped
+        .insertInto('mcps')
+        .values({ id: 'mcp_legacy', relay_id: 'rly_legacy', name: 'files', exposed: 1, log_inputs: 0, ...times })
+        .execute();
+      await scoped
+        .insertInto('tools')
+        .values({
+          id: 'tol_legacy',
+          mcp_id: 'mcp_legacy',
+          name: 'read',
+          definition: JSON.stringify({ name: 'read', inputSchema: { type: 'object' } }),
+          ...times,
+        })
+        .execute();
+      await scoped
+        .insertInto('users')
+        .values({ id: 'usr_legacy', email: 'legacy@example.com', ...times })
+        .execute();
+      await scoped.insertInto('user_mcps').values({ user_id: 'usr_legacy', mcp_id: 'mcp_legacy' }).execute();
+      await scoped
+        .insertInto('credentials')
+        .values([
+          {
+            id: 'crd_legacy_key',
+            type: 'api_key',
+            name: 'legacy key',
+            status: 'active',
+            key_hash: 'legacy-hash',
+            expires_at: '2099-01-01T00:00:00.000Z',
+            ...times,
+          },
+          {
+            id: 'crd_legacy_client',
+            type: 'oauth_grant',
+            name: 'legacy client',
+            status: 'active',
+            user_id: 'workos_legacy',
+            user_email: 'legacy@example.com',
+            client_id: 'legacy-client',
+            ...times,
+          },
+        ])
+        .execute();
+      for (const credential_id of ['crd_legacy_key', 'crd_legacy_client']) {
+        await scoped
+          .insertInto('credential_mcps')
+          .values({ credential_id, mcp_id: 'mcp_legacy', include_future_tools: 0 })
+          .execute();
+        await scoped.insertInto('credential_tools').values({ credential_id, tool_id: 'tol_legacy' }).execute();
+      }
+      try {
+        await migrateToLatest(db, schema);
+        const users = new UserRepository(scoped);
+        const expected = [{ mcpId: 'mcp_legacy', includeFutureTools: false, toolIds: ['tol_legacy'] }];
+        assert.deepEqual((await users.findById('usr_legacy'))?.access, expected);
+        assert.deepEqual((await credentials.findByKeyHash('legacy-hash'))?.access, expected);
+        assert.deepEqual(
+          (await credentials.findById((await credentials.findClient('workos_legacy', 'legacy-client'))!.id))?.access,
+          expected,
+        );
+        await users.link('usr_legacy', 'workos_legacy', null, null);
+        await mcps.saveReported('rly_legacy', 'files', [{ name: 'later', inputSchema: { type: 'object' } }]);
+        for (const id of ['crd_legacy_key', 'crd_legacy_client']) {
+          assert.deepEqual((await credentials.callAccess(id, 'mcp_legacy', false))?.names, ['read']);
+        }
+        const rollback = await migrator.migrateTo('005_users');
+        assert.equal(rollback.error, undefined);
+        assert.equal(
+          (await scoped.selectFrom('user_mcps').where('user_id', '=', 'usr_legacy').select('mcp_id').executeTakeFirst())
+            ?.mcp_id,
+          'mcp_legacy',
+        );
+      } finally {
+        await migrateToLatest(db, schema);
+        await scoped.deleteFrom('credentials').where('id', 'in', ['crd_legacy_key', 'crd_legacy_client']).execute();
+        await scoped.deleteFrom('users').where('id', '=', 'usr_legacy').execute();
+        await relays.delete('rly_legacy');
+      }
     });
 
     test('creates, finds, lists by name, pairs, and deletes Relays', async () => {
@@ -215,11 +304,10 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await credentials.update(client.id, { status: 'active' });
       assert.equal(await credentials.countPending(), 0);
 
-      const admit = () =>
-        credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true, allowedEmail: null });
+      const admit = () => credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true });
       await Promise.all([admit(), admit()]);
       const [remembered] = await credentials.listRemembered('user_1');
-      assert.deepEqual([remembered!.id, remembered!.access.length], [client.id, 1]);
+      assert.deepEqual([remembered!.id, (await credentials.findById(remembered!.id))!.access.length], [client.id, 1]);
       await credentials.addRegistration(client.id, 'user_1', 'client_2');
       await credentials.addRegistration(client.id, 'user_1', 'client_2');
       assert.equal((await credentials.findClient('user_1', 'client_2'))!.id, client.id);

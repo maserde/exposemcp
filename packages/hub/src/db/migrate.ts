@@ -164,12 +164,81 @@ const users: Migration = {
   },
 };
 
+const accessGroups: Migration = {
+  /** Introduces tool-level user access without granting tools reported later (BE-62). */
+  async up(db) {
+    await db.schema
+      .createTable('access_groups')
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('name', 'text', (column) => column.unique().notNull())
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .execute();
+    for (const [table, first, firstRef, second, secondRef] of [
+      ['access_group_mcps', 'access_group_id', 'access_groups.id', 'mcp_id', 'mcps.id'],
+      ['access_group_tools', 'access_group_id', 'access_groups.id', 'tool_id', 'tools.id'],
+      ['user_access_groups', 'user_id', 'users.id', 'access_group_id', 'access_groups.id'],
+      ['credential_access_groups', 'credential_id', 'credentials.id', 'access_group_id', 'access_groups.id'],
+      ['user_tools', 'user_id', 'users.id', 'tool_id', 'tools.id'],
+    ] as const) {
+      const relation = db.schema
+        .createTable(table)
+        .addColumn(first, 'text', (column) => column.notNull().references(firstRef).onDelete('cascade'))
+        .addColumn(second, 'text', (column) => column.notNull().references(secondRef).onDelete('cascade'))
+        .addPrimaryKeyConstraint(`${table}_primary`, [first, second]);
+      await (table === 'access_group_mcps'
+        ? relation.addColumn('include_future_tools', 'integer', (column) => column.notNull())
+        : relation
+      ).execute();
+      await db.schema.createIndex(`${table}_${second}_index`).on(table).column(second).execute();
+    }
+    await db.schema
+      .alterTable('user_mcps')
+      .addColumn('include_future_tools', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+    for (const column of ['workos_user_id', 'name', 'picture_url']) {
+      await db.schema.alterTable('users').addColumn(column, 'text').execute();
+    }
+    await db.schema.createIndex('users_workos_user_id_unique').on('users').column('workos_user_id').unique().execute();
+    await db
+      .insertInto('user_tools')
+      .columns(['user_id', 'tool_id'])
+      .expression(
+        db
+          .selectFrom('user_mcps')
+          .innerJoin('tools', 'tools.mcp_id', 'user_mcps.mcp_id')
+          .select(['user_mcps.user_id', 'tools.id']),
+      )
+      .execute();
+  },
+
+  /** Drops only the schema introduced in this migration. */
+  async down(db) {
+    await db.schema.dropIndex('users_workos_user_id_unique').execute();
+    for (const column of ['workos_user_id', 'name', 'picture_url']) {
+      await db.schema.alterTable('users').dropColumn(column).execute();
+    }
+    await db.schema.alterTable('user_mcps').dropColumn('include_future_tools').execute();
+    for (const table of [
+      'user_tools',
+      'credential_access_groups',
+      'user_access_groups',
+      'access_group_tools',
+      'access_group_mcps',
+      'access_groups',
+    ]) {
+      await db.schema.dropTable(table).execute();
+    }
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
   '003_remembered_apps': rememberedApps,
   '004_external_resources': externalResources,
   '005_users': users,
+  '006_access_groups': accessGroups,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

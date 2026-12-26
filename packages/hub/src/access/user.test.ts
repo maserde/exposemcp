@@ -30,7 +30,7 @@ test('lets the clients of a user on the list in, only to the chosen MCPs', async
 
   assert.equal((await connect(files)).result.tools.length, 2);
   assert.equal((await connect(db)).code, 'access_denied');
-  assert.equal((await connect(db, { client_id: 'second' })).code, 'client_not_approved');
+  assert.equal((await connect(db, { client_id: 'second' })).code, 'access_denied');
   assert.equal((await clients())[0].userEmail, 'other@example.com');
   assert.ok(events.some(({ event }) => event === 'client_admitted'));
 
@@ -63,7 +63,11 @@ test('blocks all clients of a person who is removed', async (t) => {
 
   const { id } = (await allow([files.id])).body;
   assert.ok((await connect(files)).result);
-  assert.ok((await connect(db, { client_id: 'manual' })).result);
+  assert.equal(
+    (await connect(db, { client_id: 'manual' })).code,
+    'access_denied',
+    'listed access replaces manual grants',
+  );
   assert.equal((await owner('DELETE', `${PATH}/${id}`)).status, 204);
 
   assert.equal((await connect(files)).code, 'access_denied');

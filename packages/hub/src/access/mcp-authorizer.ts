@@ -2,12 +2,14 @@ import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { HttpProblem } from '../http/problem.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
+import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { McpUser, WorkOsConnection } from '../workos/workos-connection.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
 import type { AutoApproval } from './auto-approval.ts';
 import { isSameApp } from './client-app.ts';
-import type { Credential, CredentialRepository } from './credential-repository.ts';
+import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
+import type { UserRepository } from './user-repository.ts';
 
 /** Limits how many unknown clients can wait for approval, so nobody can fill the database. */
 const MAX_PENDING_CLIENTS = 100;
@@ -20,6 +22,8 @@ export interface McpAuthorizerOptions {
   credentials: CredentialRepository;
   workos: WorkOsConnection;
   autoApproval: AutoApproval;
+  users: UserRepository;
+  hubSettings: HubSettingsStore;
   logger: Logger;
 }
 
@@ -42,23 +46,50 @@ export class McpAuthorizer {
 
   async authorize(request: FastifyRequest): Promise<CallAccess> {
     const mcp = await this.findMcp(request);
-    const credential = await this.#findCredential(request, mcp);
-    if (credential.status === 'pending') {
+    const { credential, isOwner, listedId, isNew } = await this.#findCredential(request, mcp);
+    const { credentials, autoApproval } = this.#options;
+    let access = await credentials.callAccess(credential.id, mcp.id, isOwner);
+    if (isOwner && access && access.status !== 'revoked' && (access.status === 'pending' || !access.configured)) {
+      if (await autoApproval.admitOwner(credential, mcp, request.id)) {
+        access = await credentials.callAccess(credential.id, mcp.id, isOwner);
+      }
+    }
+    if (credential.type === 'api_key' && (!access || access.status === 'revoked')) {
+      throw unauthenticated(mcp);
+    }
+    if (!access || access.status === 'revoked' || (listedId !== null && access.listedId !== listedId)) {
+      throw denied();
+    }
+    if (access.status === 'pending') {
+      if (isNew) {
+        const { id: credentialId, name: clientName, userEmail, clientId } = credential;
+        this.#options.logger.warn(
+          {
+            event: 'client_needs_approval',
+            requestId: request.id,
+            credentialId,
+            clientId,
+            clientName,
+            userEmail,
+            mcp: mcp.name,
+          },
+          'A new client waits for approval',
+        );
+      }
+      if (access.listedId !== null) {
+        throw denied();
+      }
       throw new HttpProblem(
         403,
         'client_not_approved',
         `The owner of the Hub must approve this client first (${credential.id}).`,
       );
     }
-    const access = credential.access.find(({ mcpId }) => mcpId === mcp.id);
-    if (credential.status === 'revoked' || !access) {
-      throw new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.');
+    // A migrated client must not fall back to its saved grants when the listed identity cannot be linked.
+    if (access.requiresLink || (access.listedId === null ? !access.configured : !access.names.length)) {
+      throw denied();
     }
-    const allowed = new Set(
-      (await this.#options.mcps.listTools(mcp.id))
-        .filter(({ id }) => access.toolIds.includes(id))
-        .map(({ name }) => name),
-    );
+    const allowed = new Set(access.names);
     return {
       relayId: mcp.relayId,
       mcp: mcp.name,
@@ -70,35 +101,56 @@ export class McpAuthorizer {
     };
   }
 
-  async #findCredential({ headers, id }: FastifyRequest, mcp: Mcp): Promise<Credential> {
+  async #findCredential({ headers, id }: FastifyRequest, mcp: Mcp) {
     const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
     if (!token) {
       throw unauthenticated(mcp);
     }
     if (isApiKey(token)) {
-      return this.#findApiKey(token, mcp);
+      return { credential: await this.#findApiKey(token, mcp), isOwner: false, listedId: null, isNew: false };
     }
     const user = await this.#options.workos.verifyMcpToken(token, resourceUrl(mcp));
     if (!user) {
       throw unauthenticated(mcp);
     }
-    const { credentials, autoApproval, logger } = this.#options;
+    const { credentials, autoApproval, logger, users, workos, hubSettings } = this.#options;
+    const settings = await hubSettings.find();
+    const isOwner = user.userId === settings?.ownerUserId;
     const known = (await credentials.findClient(user.userId, user.clientId)) ?? (await this.#recognizeApp(user, mcp));
-    const client = known ?? (await this.#requestApproval(user, mcp));
-    // The logs must show the registration that was used, not the first one of this app.
-    const { clientId } = user;
-    const credential = { ...(await autoApproval.admit({ ...client, clientId }, mcp, id)), clientId };
-    if (!known && credential.status === 'pending') {
-      const { id: credentialId, name: clientName, userEmail } = credential;
-      logger.warn(
-        { event: 'client_needs_approval', requestId: id, credentialId, clientId, clientName, userEmail, mcp: mcp.name },
-        'A new client waits for approval',
-      );
+    if (known?.status === 'revoked') {
+      throw denied();
     }
-    return credential;
+    let listed = isOwner ? undefined : await users.findLinked(user.userId);
+    const candidates =
+      !isOwner && !listed ? await users.unlinked(known?.status === 'active' ? user.userId : undefined) : [];
+    // First registration still records the contact email for the released client API (BE-09).
+    const profile = candidates.length || (!known && !listed) ? await workos.findUser(user.userId) : undefined;
+    const candidate = profile?.emailVerified
+      ? candidates.find(({ email }) => email === profile.email.toLowerCase())
+      : undefined;
+    if (candidate && profile) {
+      const linked = await users.link(candidate.id, user.userId, profile.name, profile.pictureUrl);
+      if (linked) {
+        logger.info(
+          { event: 'user_linked', requestId: id, userId: linked.id, userEmail: linked.email },
+          'Linked a listed user',
+        );
+      }
+      listed = linked ?? (await users.findLinked(user.userId));
+      if (!listed) {
+        throw denied();
+      }
+    }
+    const client =
+      known ?? (await this.#requestApproval(user, mcp, listed?.email ?? profile?.email ?? null, listed?.id));
+    const credential = { ...client, clientId: user.clientId };
+    if (listed) {
+      await autoApproval.admitListed(credential, listed, mcp, id);
+    }
+    return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null };
   }
 
-  async #findApiKey(key: string, mcp: Mcp): Promise<Credential> {
+  async #findApiKey(key: string, mcp: Mcp): Promise<CredentialMetadata> {
     const credential = await this.#options.credentials.findByKeyHash(hashApiKey(key));
     if (!credential || credential.status === 'revoked' || Date.parse(credential.expiresAt!) <= Date.now()) {
       throw unauthenticated(mcp);
@@ -107,7 +159,7 @@ export class McpAuthorizer {
   }
 
   /** Some apps, such as Gemini, register again each time. The owner can let them keep their access (BE-46). */
-  async #recognizeApp({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential | null> {
+  async #recognizeApp({ userId, clientId }: McpUser, mcp: Mcp): Promise<CredentialMetadata | null> {
     const { credentials, workos, logger } = this.#options;
     const remembered = await credentials.listRemembered(userId);
     if (remembered.length === 0) {
@@ -126,16 +178,22 @@ export class McpAuthorizer {
     return client;
   }
 
-  async #requestApproval({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential> {
+  /** Registers an app once; listed users do not use the manual waiting-list quota. */
+  async #requestApproval(
+    { userId, clientId }: McpUser,
+    mcp: Mcp,
+    userEmail: string | null,
+    listedUserId?: string,
+  ): Promise<CredentialMetadata> {
     const { credentials, workos } = this.#options;
-    if ((await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
+    if (listedUserId === undefined && (await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
       throw new HttpProblem(
         403,
         'too_many_pending_clients',
         'Too many clients wait for approval. The owner of the Hub must approve or remove some first.',
       );
     }
-    const [app, { email: userEmail }] = await Promise.all([workos.findClientApp(clientId), workos.findUser(userId)]);
+    const app = await workos.findClientApp(clientId);
     const client = {
       name: app?.name ?? clientId,
       userId,
@@ -143,6 +201,7 @@ export class McpAuthorizer {
       clientId,
       redirectUris: app?.redirectUris ?? [],
       requestedMcpId: mcp.id,
+      listedUserId,
     };
     // Several first requests can arrive at the same time. Only one of them creates the client.
     return credentials.createPendingClient(client).catch(async (error: unknown) => {
@@ -166,4 +225,9 @@ function unauthenticated({ hostname }: Mcp): HttpProblem {
   return new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.', {
     headers: { 'www-authenticate': challenge },
   });
+}
+
+/** Reports an access failure without revealing the source of the grants. */
+function denied(): HttpProblem {
+  return new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.');
 }

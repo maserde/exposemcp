@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Tool as ToolDefinition } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Database, McpTable, ToolTable } from '../db/database.ts';
+import { grantFutureTool } from './mcp-access.ts';
 
 export interface Mcp {
   id: string;
@@ -184,17 +185,7 @@ export class McpRepository {
         const tool = toTool(row);
         if (!saved) {
           // From here on it is a normal tool, so a tool that the owner removed stays blocked (BE-21).
-          await db
-            .insertInto('credential_tools')
-            .columns(['credential_id', 'tool_id'])
-            .expression(
-              db
-                .selectFrom('credential_mcps')
-                .select((expression) => ['credential_id', expression.val(tool.id).as('tool_id')])
-                .where('mcp_id', '=', mcpId)
-                .where('include_future_tools', '=', 1),
-            )
-            .execute();
+          await grantFutureTool(db, mcpId, tool.id);
         }
         if (tool.review !== 'reviewed') {
           changed.push(tool);
