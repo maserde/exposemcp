@@ -7,6 +7,8 @@
 
 **Not built yet.** Version 0.2.0 has none of this data in its API.
 
+> **Update (2026-12-26):** Built in phase 8, for the release after 0.2.0, without the title and description of an MCP (BE-69). 500,000 rows need about 200 MB, not 350 MB. See the [result](../implementations/2026-12-26-1852-phase-8-result.md).
+
 ## Decisions
 
 ### BE-66. Extra data in the first version
