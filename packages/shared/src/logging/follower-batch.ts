@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { z } from 'zod';
 import { isMissingFile, type LogType, logTimestampSchema } from './daily-file.ts';
-import { loggingLimits } from './logging-constants.ts';
+import { LINE_FEED_BYTE, loggingLimits } from './logging-constants.ts';
 import { loggingErrors } from './logging-errors.ts';
 import { type LogEntry, logEntrySchema } from './reader.ts';
 
@@ -89,7 +89,7 @@ export async function readLogBatch(
       const chunk = buffer.subarray(0, bytesRead);
       let start = 0;
       while (start < chunk.length) {
-        const newline = chunk.indexOf(10, start);
+        const newline = chunk.indexOf(LINE_FEED_BYTE, start);
         const end = newline === -1 ? chunk.length : newline + 1;
         const part = chunk.subarray(start, end);
         lineBytes += part.length;

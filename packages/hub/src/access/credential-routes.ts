@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
+import { API_KEYS_PATH, CLIENTS_PATH, MAX_CREDENTIAL_NAME_CHARS } from './access-constants.ts';
 import { accessGroupIds, accessInput, accessSchema } from './access-schemas.ts';
 import type { CredentialType } from './credential-repository.ts';
 import type { CreatedCredential, CredentialService } from './credential-service.ts';
 
 const status = z.enum(['pending', 'active', 'revoked']);
-const name = z.string().trim().min(1).max(100);
+const name = z.string().trim().min(1).max(MAX_CREDENTIAL_NAME_CHARS);
 
 const credentialSchema = z.object({
   id: z.string(),
@@ -51,7 +52,7 @@ const params = z.object({ credentialId: z.string() });
 
 export function registerCredentialRoutes(app: RestApp, service: CredentialService): void {
   app.post(
-    '/api/v1/api-keys',
+    API_KEYS_PATH,
     {
       schema: {
         tags: ['api-keys'],
@@ -66,11 +67,11 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
     },
     async ({ body }, reply) => {
       const apiKey = await service.createApiKey(body);
-      return reply.code(201).header('location', `/api/v1/api-keys/${apiKey.id}`).send(apiKey);
+      return reply.code(201).header('location', `${API_KEYS_PATH}/${apiKey.id}`).send(apiKey);
     },
   );
-  registerCommonRoutes(app, service, '/api/v1/api-keys', 'api_key');
-  registerCommonRoutes(app, service, '/api/v1/clients', 'oauth_grant');
+  registerCommonRoutes(app, service, API_KEYS_PATH, 'api_key');
+  registerCommonRoutes(app, service, CLIENTS_PATH, 'oauth_grant');
   // The address of the clients until version 0.1.1. It stays, because v1 of the API must not break (BE-30, BE-61).
   registerCommonRoutes(app, service, '/api/v1/oauth-grants', 'oauth_grant');
 }

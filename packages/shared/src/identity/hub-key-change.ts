@@ -1,10 +1,13 @@
 import { z } from 'zod';
-import { HUB_IDENTITY } from './identity-constants.ts';
+import { HUB_IDENTITY, MAX_IDENTITY_PROOF_CHARS } from './identity-constants.ts';
 import { type KeyPair, type PublicKey, publicKeySchema } from './key-pair.ts';
 import { type ProofSubject, signProof, verifyProof } from './proof.ts';
 
 /** A planned change of the Hub key: the new key, signed with the old key (BE-27). */
-export const hubKeyChangeSchema = z.object({ publicKey: publicKeySchema, proof: z.string().max(2000) });
+export const hubKeyChangeSchema = z.object({
+  publicKey: publicKeySchema,
+  proof: z.string().max(MAX_IDENTITY_PROOF_CHARS),
+});
 export type HubKeyChange = z.infer<typeof hubKeyChangeSchema>;
 
 export async function signHubKeyChange(oldKeyPair: KeyPair, publicKey: PublicKey): Promise<HubKeyChange> {

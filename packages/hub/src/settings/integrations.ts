@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { httpsUrl } from '../http/schemas.ts';
 import type { Encryption } from './encryption.ts';
+import { MIN_INTEGRATION_SECRET_HINT_CHARS } from './settings-constants.ts';
 import type { SettingsRepository } from './settings-repository.ts';
 
 export interface IntegrationDescription {
@@ -84,5 +85,5 @@ export class Integrations {
 
 /** A short secret has no visible part, because 4 characters would be too much of it. */
 function hint(secret: string): string {
-  return `••••${secret.length >= 16 ? secret.slice(-4) : ''}`;
+  return `••••${secret.length >= MIN_INTEGRATION_SECRET_HINT_CHARS ? secret.slice(-4) : ''}`;
 }

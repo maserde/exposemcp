@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, openSync, renameSync, rmSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
-import { DAY_MS, fileSystemErrorCodes } from '@exposemcp/shared';
+import { DAY_MS, fileSystemErrorCodes, fileSystemModes } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import type { Logger } from 'pino';
 import { databaseErrorCodes } from '../db/db-constants.ts';
@@ -9,6 +9,7 @@ import {
   ACTIVITY_CLEANUP_BATCH_ROWS,
   ACTIVITY_CLEANUP_INTERVAL_MS,
   ACTIVITY_DATABASE_FILE_SUFFIXES,
+  ACTIVITY_MAX_RETAINED_ROWS,
   activityLogEvents,
 } from './activity-constants.ts';
 import { ActivityIntegrityError, activityErrors } from './activity-errors.ts';
@@ -112,7 +113,7 @@ export class ActivityStore {
     this.timer = setInterval(run, ACTIVITY_CLEANUP_INTERVAL_MS).unref();
   }
 
-  async cleanup(days: number, maximum: number = 500_000): Promise<void> {
+  async cleanup(days: number, maximum: number = ACTIVITY_MAX_RETAINED_ROWS): Promise<void> {
     const cutoff = new Date(Math.max(0, Date.now() - days * DAY_MS)).toISOString();
     const remove = this.db.prepare(
       'DELETE FROM activity WHERE id IN (SELECT id FROM activity WHERE time < ? ORDER BY time, id LIMIT ?)',
@@ -176,7 +177,7 @@ function open(file: string): ActivityStore {
       check.close();
     }
   } else {
-    closeSync(openSync(file, 'wx', 0o600));
+    closeSync(openSync(file, 'wx', fileSystemModes.ownerOnlyFileMode));
   }
   const db = new Sqlite(file, { fileMustExist: true, timeout: 0 });
   try {

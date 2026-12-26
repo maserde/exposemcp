@@ -29,7 +29,12 @@ export class McpConnection {
 
   constructor(
     entry: McpEntry,
-    { logger, healthCheckIntervalMs = 15_000, healthCheckTimeoutMs = 10_000, startAfter }: McpConnectionOptions,
+    {
+      logger,
+      healthCheckIntervalMs = mcpLimits.healthCheckIntervalMs,
+      healthCheckTimeoutMs = mcpLimits.healthCheckTimeoutMs,
+      startAfter,
+    }: McpConnectionOptions,
   ) {
     this.name = entry.name;
     this.entry = entry;
@@ -135,8 +140,11 @@ export class McpConnection {
 
   /** Waits a little longer after each failure. The random part keeps several MCPs from trying at the same moment. */
   private async waitBeforeRetry(failures: number): Promise<void> {
-    const wait = Math.min(mcpLimits.maxRetryMs, mcpLimits.firstRetryMs * 2 ** (failures - 1));
-    await sleep(Math.min(mcpLimits.maxRetryMs, wait * (1 + Math.random() / 4)), undefined, {
+    const wait = Math.min(
+      mcpLimits.maxRetryMs,
+      mcpLimits.firstRetryMs * mcpLimits.retryBackoffFactor ** (failures - 1),
+    );
+    await sleep(Math.min(mcpLimits.maxRetryMs, wait * (1 + Math.random() / mcpLimits.retryJitterDivisor)), undefined, {
       signal: this.stop.signal,
     }).catch((error: unknown) => {
       if (!this.stop.signal.aborted) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
+import { fileSystemModes, findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
 import { DATA_DIR, hubPaths } from '../paths.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
 import { activityCommands } from './activity-commands.ts';
@@ -69,7 +69,7 @@ async function run(): Promise<void> {
     throw cliErrors.unexpectedArgument(terminalText(args[maxArgs]!));
   }
   // Files that a command creates contain keys and logs, so only the owner may read them.
-  process.umask(0o077);
+  process.umask(fileSystemModes.ownerOnlyUmask);
   const paths = hubPaths(DATA_DIR);
   const { data, text } = await command.run({
     args,

@@ -1,4 +1,4 @@
-import { MAX_AUDIT_INPUT_BYTES } from './audit-constants.ts';
+import { MAX_AUDIT_INPUT_BYTES, UTF8_CONTINUATION_MASK, UTF8_CONTINUATION_PREFIX } from './audit-constants.ts';
 import { auditErrors } from './audit-errors.ts';
 
 const secretField =
@@ -22,7 +22,7 @@ export function formatAuditInputs(inputs: Record<string, unknown>): string {
   }
   const bytes = Buffer.from(json);
   let end = MAX_AUDIT_INPUT_BYTES - Buffer.byteLength(truncated);
-  while ((bytes.readUInt8(end) & 0xc0) === 0x80) {
+  while ((bytes.readUInt8(end) & UTF8_CONTINUATION_MASK) === UTF8_CONTINUATION_PREFIX) {
     end -= 1;
   }
   return bytes.subarray(0, end).toString('utf8') + truncated;

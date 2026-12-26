@@ -60,7 +60,7 @@ export class Relay {
   }
 
   async start(): Promise<void> {
-    const { paths, pollIntervalMs: interval = 2000 } = this.options;
+    const { paths, pollIntervalMs: interval = relayConstants.filePollIntervalMs } = this.options;
     watchFile(paths.config, { interval }, () => void this.load('config'));
     watchFile(paths.env, { interval }, () => void this.load('config'));
     watchFile(paths.pairing, { interval }, () => void this.load('pairing'));

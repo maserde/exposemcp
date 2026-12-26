@@ -16,3 +16,6 @@ export const LOKI_ERROR_BODY_MAX_BYTES = 16 * 1024;
 export const LOKI_MAX_STREAM_SPAN_NS = 30n * 60n * 1_000_000_000n;
 
 export const LOKI_PUSH_PATH = '/loki/api/v1/push';
+
+export const NANOSECONDS_PER_MILLISECOND = 1_000_000n;
+export const LOKI_TIMESTAMP_FRACTION_DIGITS = 9;

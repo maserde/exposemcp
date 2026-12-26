@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
+import { CREDENTIAL_ID_PREFIX } from './access-constants.ts';
 import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
 
 import {
@@ -498,7 +499,7 @@ async function insertCredential(db: Kysely<Database>, row: NewRow): Promise<Sele
   const now = new Date().toISOString();
   return db
     .insertInto('credentials')
-    .values({ id: `crd_${randomUUID()}`, ...row, created_at: now, updated_at: now })
+    .values({ id: `${CREDENTIAL_ID_PREFIX}${randomUUID()}`, ...row, created_at: now, updated_at: now })
     .returningAll()
     .executeTakeFirstOrThrow();
 }

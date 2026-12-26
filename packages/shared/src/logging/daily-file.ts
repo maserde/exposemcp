@@ -2,6 +2,7 @@ import { closeSync, constants, fchmodSync, fstatSync, openSync, writeFileSync } 
 import { join } from 'node:path';
 import { z } from 'zod';
 import { fileSystemErrorCodes, fileSystemModes } from '../file-system-constants.ts';
+import { DAILY_LOG_FILENAME_PATTERN } from './logging-constants.ts';
 import { loggingErrors } from './logging-errors.ts';
 
 export const logTypeSchema = z.enum(['app', 'audit', 'audit-inputs']);
@@ -9,7 +10,6 @@ export type LogType = z.infer<typeof logTypeSchema>;
 
 const dateSchema = z.iso.date();
 export const logTimestampSchema = z.iso.datetime().refine((time) => !/\.\d{10}/.test(time));
-const dailyName = /^(app|audit-inputs|audit)-(\d{4}-\d{2}-\d{2})\.log$/;
 
 export interface DailyLogName {
   type: LogType;
@@ -18,7 +18,7 @@ export interface DailyLogName {
 
 /** Recognizes only exact daily log names with valid calendar dates. */
 export function parseDailyLogName(name: string): DailyLogName | undefined {
-  const match = dailyName.exec(name);
+  const match = DAILY_LOG_FILENAME_PATTERN.exec(name);
   if (!match || match[0] !== name) {
     return undefined;
   }
@@ -45,7 +45,7 @@ export function appendLogLine(dir: string, type: LogType, time: string, line: st
     if (!file.isFile()) {
       throw loggingErrors.dailyLogNotRegularFile();
     }
-    if ((file.mode & 0o777) !== fileSystemModes.ownerOnlyFileMode) {
+    if ((file.mode & fileSystemModes.permissionBitsMask) !== fileSystemModes.ownerOnlyFileMode) {
       fchmodSync(fd, fileSystemModes.ownerOnlyFileMode);
     }
     writeFileSync(fd, newline === -1 ? `${line}\n` : line);

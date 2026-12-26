@@ -1,4 +1,5 @@
 import type { LogEvent } from '@exposemcp/shared';
+import { MIB_BYTES } from '@exposemcp/shared';
 
 export const httpProblemCodes = {
   setupNeeded: 'setup_needed',
@@ -17,7 +18,7 @@ export const httpLogEvents = {
 
 export const ownerAuditEvents = { ownerChange: 'owner_change' } as const;
 
-export const MAX_BODY_BYTES = 4 * 1024 * 1024;
+export const MAX_BODY_BYTES = 4 * MIB_BYTES;
 
 export const fallbackHttpProblems = {
   requestFailedTitle: 'Request failed',
@@ -27,3 +28,6 @@ export const fallbackHttpProblems = {
   internalErrorCode: 'internal_error',
   internalErrorDetail: 'Something went wrong. Search the logs for the requestId.',
 } as const;
+
+export const MAX_OWNER_API_PAGE_ROWS = 100;
+export const DEFAULT_OWNER_API_PAGE_ROWS = 50;

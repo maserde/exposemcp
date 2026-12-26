@@ -2,9 +2,10 @@ import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { noContent } from '../http/schemas.ts';
 import { requireFreshLogin } from '../login/login-routes.ts';
+import { AUTO_APPROVAL_PATH, MAX_AUTO_APPROVAL_MCPS } from './access-constants.ts';
 import type { AutoApproval } from './auto-approval.ts';
 
-const path = '/api/v1/auto-approval';
+const path = AUTO_APPROVAL_PATH;
 const tags = ['clients'];
 const stateSchema = z.object({
   enabled: z.boolean(),
@@ -21,7 +22,9 @@ export function registerAutoApprovalRoutes(app: RestApp, autoApproval: AutoAppro
       preHandler: requireFreshLogin,
       schema: {
         tags,
-        body: z.strictObject({ mcpIds: z.array(z.string()).min(1).max(100).nullable().default(null) }),
+        body: z.strictObject({
+          mcpIds: z.array(z.string()).min(1).max(MAX_AUTO_APPROVAL_MCPS).nullable().default(null),
+        }),
         response: { 200: stateSchema },
       },
     },

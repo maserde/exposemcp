@@ -1,5 +1,10 @@
 import type { LogEvent, LogFollowerEntry } from '@exposemcp/shared';
-import { LOKI_MAX_STREAM_SPAN_NS, lokiLogEvents } from './loki-constants.ts';
+import {
+  LOKI_MAX_STREAM_SPAN_NS,
+  LOKI_TIMESTAMP_FRACTION_DIGITS,
+  lokiLogEvents,
+  NANOSECONDS_PER_MILLISECOND,
+} from './loki-constants.ts';
 import { lokiErrors } from './loki-errors.ts';
 import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts';
 
@@ -22,7 +27,10 @@ function timestampNs(time: string): string {
   if (!Number.isFinite(milliseconds) || !match) {
     throw lokiErrors.invalidEntryTimestamp();
   }
-  return (BigInt(milliseconds) * 1_000_000n + BigInt((match[3] ?? '').padEnd(9, '0'))).toString();
+  return (
+    BigInt(milliseconds) * NANOSECONDS_PER_MILLISECOND +
+    BigInt((match[3] ?? '').padEnd(LOKI_TIMESTAMP_FRACTION_DIGITS, '0'))
+  ).toString();
 }
 
 /** Groups by a fixed label allowlist and retains input order within a stream. */

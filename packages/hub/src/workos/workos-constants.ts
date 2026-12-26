@@ -18,3 +18,6 @@ export const workosLogEvents = {
 export const WORKOS_TIMEOUT_MS = 10_000;
 
 export const MAX_CLIENT_PAGES = 10;
+
+export const MCP_TOKEN_CLOCK_TOLERANCE_SECONDS = 30;
+export const WORKOS_CLIENT_PAGE_SIZE = 100;

@@ -1,6 +1,6 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { appendLogLine, createLogger } from '@exposemcp/shared';
+import { appendLogLine, createLogger, fileSystemModes } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import pino from 'pino';
 import { auditActors } from '../audit/audit-constants.ts';
@@ -90,7 +90,7 @@ export async function recordOfflineChange(
   details: Record<string, unknown>,
 ): Promise<void> {
   try {
-    await mkdir(paths.logs, { recursive: true, mode: 0o700 });
+    await mkdir(paths.logs, { recursive: true, mode: fileSystemModes.ownerOnlyDirectoryMode });
     recordChange(paths, event, details, createLogger({ service: 'hub', dir: paths.logs, toStdout: false }));
   } catch {
     process.stderr.write(setupDiagnosticMessages.auditDirectoryFailed);

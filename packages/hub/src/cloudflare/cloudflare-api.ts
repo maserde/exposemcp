@@ -1,6 +1,6 @@
 import Cloudflare, { NotFoundError } from 'cloudflare';
 import type { ExternalResources, FoundResource } from '../external-resources/external-resource.ts';
-import { NO_RETRIES, TUNNEL_SERVICE } from './cloudflare-constants.ts';
+import { CLOUDFLARE_MAX_RETRIES, CLOUDFLARE_TIMEOUT_MS, NO_RETRIES, TUNNEL_SERVICE } from './cloudflare-constants.ts';
 import { cloudflareErrors } from './cloudflare-errors.ts';
 
 export interface CloudflareApiOptions {
@@ -27,8 +27,8 @@ export class CloudflareApi {
       apiEmail: null,
       apiKey: null,
       userServiceKey: null,
-      timeout: 10_000,
-      maxRetries: 2,
+      timeout: CLOUDFLARE_TIMEOUT_MS,
+      maxRetries: CLOUDFLARE_MAX_RETRIES,
       logLevel: 'off',
     });
   }

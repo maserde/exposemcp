@@ -2,7 +2,7 @@ import { chmod, lstat, mkdir, rename, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { backupErrors } from './backup-errors.ts';
 import { backupTimestamp } from './backup-format.ts';
-import { fileSystemErrorCodes } from './file-system-constants.ts';
+import { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 
 /** Checks for an entry without following dangling symlinks. */
 export async function fileExists(path: string): Promise<boolean> {
@@ -19,12 +19,12 @@ export async function fileExists(path: string): Promise<boolean> {
 
 /** Creates a private directory for backup artifacts and staging. */
 export async function makeBackupDirectory(path: string): Promise<void> {
-  await mkdir(path, { recursive: true, mode: 0o700 });
+  await mkdir(path, { recursive: true, mode: fileSystemModes.ownerOnlyDirectoryMode });
   const stat = await lstat(path);
   if (!stat.isDirectory()) {
     throw backupErrors.backupPathNotDirectory();
   }
-  await chmod(path, 0o700);
+  await chmod(path, fileSystemModes.ownerOnlyDirectoryMode);
 }
 
 /** Validates replacement policy without changing any destination. */
@@ -57,7 +57,7 @@ export async function restoreFiles(
   const existing = await checkRestoreTargets(destinations, replace);
   const saved = existing.length ? join(backupDir, `before-restore-${backupTimestamp()}`) : null;
   if (saved) {
-    await mkdir(saved, { mode: 0o700 });
+    await mkdir(saved, { mode: fileSystemModes.ownerOnlyDirectoryMode });
   }
   const completed: [string, string][] = [];
   // Old sidecars can never be present when the restored SQLite database is installed.

@@ -4,7 +4,8 @@ import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { serviceIdentifiers } from './service-constants.ts';
+import { fileSystemModes } from '@exposemcp/shared';
+import { MAX_SERVICE_STOP_POLLS, SERVICE_STOP_POLL_INTERVAL_MS, serviceIdentifiers } from './service-constants.ts';
 import { serviceErrors } from './service-errors.ts';
 
 const exec = promisify(execFile);
@@ -78,7 +79,7 @@ export async function startLoginService(settings: LoginServiceSettings): Promise
   const service = loginService();
   await stopLoginService();
   await mkdir(dirname(service.file), { recursive: true });
-  await writeFile(service.file, service.definition(settings), { mode: 0o600 });
+  await writeFile(service.file, service.definition(settings), { mode: fileSystemModes.ownerOnlyFileMode });
   await service.start();
 }
 
@@ -90,8 +91,8 @@ export async function stopLoginService(): Promise<void> {
     (error: unknown) => error,
   );
   // launchctl returns before the service is gone, and a new start would then fail.
-  for (let i = 0; !failure && i < 60 && (await loginServiceState()) !== 'stopped'; i++) {
-    await sleep(500);
+  for (let i = 0; !failure && i < MAX_SERVICE_STOP_POLLS && (await loginServiceState()) !== 'stopped'; i++) {
+    await sleep(SERVICE_STOP_POLL_INTERVAL_MS);
   }
   if ((await loginServiceState()) !== 'stopped') {
     throw serviceErrors.relayDidNotStop(failure);

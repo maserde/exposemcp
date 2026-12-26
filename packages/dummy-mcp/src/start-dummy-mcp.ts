@@ -4,6 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { type CallToolResult, createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { MAX_DUMMY_TOOL_RESULT_BYTES, MAX_TIMER_DELAY_MS } from './dummy-mcp-constants.ts';
 
 export const DUMMY_FAILURE_MESSAGE = 'Dummy MCP tool failed on purpose.';
 
@@ -34,7 +35,7 @@ function createDummyServer(onCancel: () => void): McpServer {
   server.registerTool(
     'slow',
     {
-      inputSchema: z.object({ steps: z.int().min(1), delayMs: z.int().min(0).max(2_147_483_647) }),
+      inputSchema: z.object({ steps: z.int().min(1), delayMs: z.int().min(0).max(MAX_TIMER_DELAY_MS) }),
     },
     async ({ steps, delayMs }, { mcpReq }) => {
       const { signal, notify, _meta } = mcpReq;
@@ -58,7 +59,7 @@ function createDummyServer(onCancel: () => void): McpServer {
   server.registerTool(
     'silent',
     {
-      inputSchema: z.object({ durationMs: z.int().min(0).max(2_147_483_647) }),
+      inputSchema: z.object({ durationMs: z.int().min(0).max(MAX_TIMER_DELAY_MS) }),
     },
     async ({ durationMs }, { mcpReq }) => {
       await delay(durationMs, undefined, { signal: mcpReq.signal });
@@ -69,10 +70,7 @@ function createDummyServer(onCancel: () => void): McpServer {
     'large',
     {
       inputSchema: z.object({
-        bytes: z
-          .int()
-          .min(0)
-          .max(32 * 1024 * 1024),
+        bytes: z.int().min(0).max(MAX_DUMMY_TOOL_RESULT_BYTES),
       }),
     },
     ({ bytes }) => textResult('x'.repeat(bytes)),

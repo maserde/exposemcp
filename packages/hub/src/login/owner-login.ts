@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { SECOND_MS } from '@exposemcp/shared';
 import type {
   AuthenticateWithSessionCookieFailedResponse,
   AuthenticateWithSessionCookieSuccessResponse,
@@ -137,7 +138,7 @@ export class OwnerLogin {
     return {
       userId: current.user.id,
       email: current.user.email,
-      authenticatedAt: new Date(Number(authTime ?? 0) * 1000).toISOString(),
+      authenticatedAt: new Date(Number(authTime ?? 0) * SECOND_MS).toISOString(),
       renewedCookie,
     };
   }

@@ -1,3 +1,4 @@
+import { MIB_BYTES } from '../size-constants.ts';
 import type { LogEvent } from './log-event.ts';
 
 export const loggingLogEvents = {
@@ -10,6 +11,10 @@ export const loggingLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const loggingLimits = {
+  batchLines: 250,
+  batchBytes: MIB_BYTES,
+  pollIntervalMs: 1000,
+  backoffFactor: 2,
   readChunkBytes: 16 * 1024,
   maxPollIntervalMs: 60_000,
   maxBackoffMs: 60_000,
@@ -22,3 +27,7 @@ export const loggingDiagnosticMessages = {
 } as const;
 
 export const LOG_FOLLOWER_ABORT_ERROR_NAME = 'AbortError';
+
+export const LINE_FEED_BYTE = 10;
+
+export const DAILY_LOG_FILENAME_PATTERN = /^(app|audit-inputs|audit)-(\d{4}-\d{2}-\d{2})\.log$/;

@@ -10,6 +10,10 @@ export const hubConnectionLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const hubConnectionLimits = {
+  retryBackoffFactor: 2,
+  minRetryDelayFactor: 0.5,
+  retryJitterDivisor: 2,
+  handshakeReplyWaitFactor: 2,
   firstRetryMs: 500,
   maxRetryMs: 30_000,
 } as const;

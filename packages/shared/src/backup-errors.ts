@@ -1,3 +1,4 @@
+import { backupFormat } from './backup-constants.ts';
 export const backupErrors = {
   /** The backup path is not a directory. */
   backupPathNotDirectory: (): Error => new Error('The backup directory is not a directory.'),
@@ -12,7 +13,8 @@ export const backupErrors = {
   /** The backup password confirmation did not match. */
   passwordMismatch: (): Error => new Error('Backup passwords do not match.'),
   /** The backup password is too short. */
-  passwordTooShort: (): Error => new Error('The backup password must be at least 12 characters.'),
+  passwordTooShort: (): Error =>
+    new Error(`The backup password must be at least ${backupFormat.minimumPasswordChars} characters.`),
   /** The files cannot be written to this backup. */
   invalidBackupFiles: (): Error => new Error('Invalid files for this backup.'),
   /** The backup could not be encrypted. */

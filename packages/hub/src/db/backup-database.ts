@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { backupTimestamp, fileExists, makeBackupDirectory } from '@exposemcp/shared';
+import { backupTimestamp, fileExists, fileSystemModes, makeBackupDirectory } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { DEFAULT_MIGRATION_LOCK_TABLE, DEFAULT_MIGRATION_TABLE } from 'kysely/migration';
 import type { Logger } from 'pino';
@@ -24,7 +24,7 @@ export async function snapshotDatabase(source: string, destination: string): Pro
   } finally {
     db.close();
   }
-  await chmod(destination, 0o600);
+  await chmod(destination, fileSystemModes.ownerOnlyFileMode);
   const snapshot = new Sqlite(destination, { fileMustExist: true });
   try {
     // A snapshot must be usable without any sidecar files, even on read-only media.

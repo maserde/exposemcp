@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { relayPairingResponseSchema } from '@exposemcp/shared';
-import { HUB_IDENTITY, type PublicKey, verifyProof } from '@exposemcp/shared';
+import { HUB_IDENTITY, MINUTE_MS, type PublicKey, verifyProof } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
 import { databaseErrorCodes } from '../db/db-constants.ts';
@@ -9,7 +9,12 @@ import type { Relay, RelayRepository } from '../db/relay-repository.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import type { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import type { RelayConnections } from './relay-connections.ts';
-import { PAIRING_TOKEN_MINUTES, relayNameConflict, relaysLogEvents } from './relays-constants.ts';
+import {
+  PAIRING_TOKEN_MINUTES,
+  PAIRING_TOKEN_RANDOM_BYTES,
+  relayNameConflict,
+  relaysLogEvents,
+} from './relays-constants.ts';
 import { relayErrors } from './relays-errors.ts';
 
 type PairedRelay = z.infer<typeof relayPairingResponseSchema>;
@@ -76,8 +81,8 @@ export class RelayService {
   async createPairingToken(relayId: string): Promise<RelayPairingToken> {
     const { pairingTokens, logger } = this.options;
     await this.find(relayId);
-    const token = `pair_${randomBytes(32).toString('base64url')}`;
-    const expiresAt = new Date(Date.now() + PAIRING_TOKEN_MINUTES * 60_000);
+    const token = `pair_${randomBytes(PAIRING_TOKEN_RANDOM_BYTES).toString('base64url')}`;
+    const expiresAt = new Date(Date.now() + PAIRING_TOKEN_MINUTES * MINUTE_MS);
     await pairingTokens.create({ id: `ptk_${randomUUID()}`, relayId, tokenHash: hash(token), expiresAt });
     logger.info(
       { event: relaysLogEvents.pairingTokenCreated.event, relayId, expiresAt },

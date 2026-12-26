@@ -4,7 +4,13 @@ import { delimiter } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { BACKUP_IDENTITY_WARNING, BACKUP_SECRET_WARNING, findLogsByRequestId, readSecret } from '@exposemcp/shared';
+import {
+  BACKUP_IDENTITY_WARNING,
+  BACKUP_SECRET_WARNING,
+  fileSystemModes,
+  findLogsByRequestId,
+  readSecret,
+} from '@exposemcp/shared';
 import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
 import { DATA_DIR, relayPaths } from '../paths.ts';
 import { runRelay } from '../run-relay.ts';
@@ -70,7 +76,7 @@ async function acceptRisks(accepted: boolean): Promise<void> {
  * This works because the built file contains all its libraries.
  */
 async function start(): Promise<void> {
-  await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+  await mkdir(DATA_DIR, { recursive: true, mode: fileSystemModes.ownerOnlyDirectoryMode });
   await copyFile(fileURLToPath(import.meta.url), paths.program);
   const { LOG_LEVEL } = process.env;
   // npx adds folders of its cache and of the current project, which the MCPs must not use.
@@ -148,7 +154,7 @@ async function run(): Promise<void> {
   }
   if (command === 'pair' && argument) {
     await acceptRisks(values['accept-risks']);
-    await mkdir(DATA_DIR, { recursive: true, mode: 0o700 });
+    await mkdir(DATA_DIR, { recursive: true, mode: fileSystemModes.ownerOnlyDirectoryMode });
     const token = await readSecret('Pairing token (hidden): ');
     const { relayId, hubUrl } = await pairWithHub(paths.pairing, argument, token);
     return show(

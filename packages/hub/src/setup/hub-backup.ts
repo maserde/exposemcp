@@ -5,6 +5,10 @@ import {
   backupTimestamp,
   checkRestoreTargets,
   fileSystemErrorCodes,
+  fileSystemModes,
+  HUB_DATABASE_FILENAME,
+  HUB_ENCRYPTION_KEY_FILENAME,
+  HUB_IDENTITY_FILENAME,
   makeBackupDirectory,
   readBackup,
   readBackupPassword,
@@ -24,7 +28,7 @@ import { HubSettingsStore } from '../settings/hub-settings.ts';
 import { Integrations, integrationNames } from '../settings/integrations.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { recordOfflineChange } from './set-up-hub.ts';
-import { OWNER_SOCKET_CONNECTION_REFUSED, setupAuditEvents } from './setup-constants.ts';
+import { OWNER_SOCKET_CHECK_TIMEOUT_MS, OWNER_SOCKET_CONNECTION_REFUSED, setupAuditEvents } from './setup-constants.ts';
 import { setupErrors } from './setup-errors.ts';
 
 /** Checks whether a local process accepts connections on the Hub owner socket. */
@@ -42,7 +46,7 @@ function requireStopped(socketPath: string): Promise<void> {
       }
       reject(setupErrors.ownerSocketCheckFailed(error));
     });
-    socket.setTimeout(2_000, () => {
+    socket.setTimeout(OWNER_SOCKET_CHECK_TIMEOUT_MS, () => {
       socket.destroy();
       reject(setupErrors.ownerSocketCheckTimedOut());
     });
@@ -54,16 +58,16 @@ export async function exportHub(paths: HubPaths, password: string): Promise<stri
   await makeBackupDirectory(paths.backups);
   const dir = await mkdtemp(join(paths.backups, '.hub-export-'));
   try {
-    const database = join(dir, 'hub.sqlite');
+    const database = join(dir, HUB_DATABASE_FILENAME);
     await snapshotDatabase(paths.database, database);
     const file = join(paths.backups, `export-${backupTimestamp()}.age`);
     await writeBackup(
       file,
       'hub',
       {
-        'hub.sqlite': (await readFile(database)).toString('base64'),
-        'encryption-key.json': (await readFile(paths.encryptionKey)).toString('base64'),
-        'hub-identity.json': (await readFile(paths.identity)).toString('base64'),
+        [HUB_DATABASE_FILENAME]: (await readFile(database)).toString('base64'),
+        [HUB_ENCRYPTION_KEY_FILENAME]: (await readFile(paths.encryptionKey)).toString('base64'),
+        [HUB_IDENTITY_FILENAME]: (await readFile(paths.identity)).toString('base64'),
       },
       password,
     );
@@ -167,14 +171,17 @@ export async function restoreHub(
   await makeBackupDirectory(paths.backups);
   const stage = await mkdtemp(join(paths.backups, '.restore-'));
   try {
-    const database = join(stage, 'hub.sqlite');
+    const database = join(stage, HUB_DATABASE_FILENAME);
     const staged = new Map([[paths.database, database]]);
     let encryption: Encryption;
     if (files) {
-      const encryptionKey = join(stage, 'encryption-key.json');
-      const identity = join(stage, 'hub-identity.json');
+      const encryptionKey = join(stage, HUB_ENCRYPTION_KEY_FILENAME);
+      const identity = join(stage, HUB_IDENTITY_FILENAME);
       for (const [name, content] of Object.entries(files)) {
-        await writeFile(join(stage, name), Buffer.from(content, 'base64'), { flag: 'wx', mode: 0o600 });
+        await writeFile(join(stage, name), Buffer.from(content, 'base64'), {
+          flag: 'wx',
+          mode: fileSystemModes.ownerOnlyFileMode,
+        });
       }
       encryption = await validateKeys(encryptionKey, identity);
       staged.set(paths.encryptionKey, encryptionKey);

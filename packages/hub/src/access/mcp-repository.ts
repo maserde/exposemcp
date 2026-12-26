@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Tool as ToolDefinition } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Database, McpTable, ToolTable } from '../db/database.ts';
+import { MCP_ID_PREFIX } from './access-constants.ts';
 import { grantFutureTool } from './mcp-access.ts';
 
 export interface Mcp {
@@ -134,7 +135,7 @@ export class McpRepository {
       await db
         .insertInto('mcps')
         .values({
-          id: `mcp_${randomUUID()}`,
+          id: `${MCP_ID_PREFIX}${randomUUID()}`,
           relay_id: relayId,
           name,
           hostname: null,

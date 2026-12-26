@@ -11,6 +11,8 @@ export const relayLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const relayConstants = {
+  filePollIntervalMs: 2_000,
+  logRetentionDays: 7,
   restorePollIntervalMs: 25,
   restoreWaitMs: 2_000,
 } as const;

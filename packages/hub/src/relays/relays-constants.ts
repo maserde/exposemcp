@@ -27,3 +27,5 @@ export const relayNameConflict = {
   postgresConstraint: 'relays_name_key',
   sqliteMessage: 'UNIQUE constraint failed: relays.name',
 } as const;
+
+export const PAIRING_TOKEN_RANDOM_BYTES = 32;

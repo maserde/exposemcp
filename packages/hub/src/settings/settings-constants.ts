@@ -11,3 +11,6 @@ export const settingsLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const HUB_SETTINGS_NAME = 'hub';
+
+export const SESSION_PASSWORD_RANDOM_BYTES = 32;
+export const MIN_INTEGRATION_SECRET_HINT_CHARS = 16;

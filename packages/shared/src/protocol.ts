@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { callErrorCodes, MAX_ERROR_MESSAGE_CHARS } from './connection/connection-constants.ts';
+import { callErrorCodes, MAX_ERROR_MESSAGE_CHARS, MAX_MESSAGE_ID_CHARS } from './connection/connection-constants.ts';
 
-const id = z.string().min(1).max(100);
+const id = z.string().min(1).max(MAX_MESSAGE_ID_CHARS);
 
 /** The reason why a call failed on the platform. A failed tool is a normal result with `isError`. */
 export const callErrorCodeSchema = z.enum(Object.values(callErrorCodes));

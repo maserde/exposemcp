@@ -1,11 +1,12 @@
 import type { LogEvent } from '../logging/log-event.ts';
+import { MIB_BYTES } from '../size-constants.ts';
 
 /** Raise this when a change breaks an older Hub or Relay (INF-03). */
 export const RELAY_PROTOCOL_VERSION = 1;
 
 /** Cloudflare closes a connection that is silent for 125 seconds (BE-25). */
 export const HEARTBEAT_INTERVAL_MS = 25_000;
-export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+export const MAX_MESSAGE_BYTES = 16 * MIB_BYTES;
 export const MAX_OPEN_CALLS = 100;
 /** The Hub writes this text to its own log, so a Relay must not decide how long it is (BE-45). */
 export const MAX_ERROR_MESSAGE_CHARS = 500;
@@ -40,3 +41,9 @@ export const toolCallLogEvents = {
   finished: { event: 'tool_call_finished', message: 'Finished a tool call' },
   failed: { event: 'tool_call_failed', message: 'A tool call failed' },
 } as const satisfies Record<string, LogEvent>;
+
+export const HANDSHAKE_NONCE_CHARS = 43;
+export const MAX_HANDSHAKE_RELAY_ID_CHARS = 100;
+export const MAX_MESSAGE_ID_CHARS = 100;
+
+export const MAX_PAIRING_TOKEN_CHARS = 200;

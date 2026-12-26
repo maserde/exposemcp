@@ -2,10 +2,18 @@ import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Decrypter, Encrypter } from 'age-encryption';
 import { z } from 'zod';
-import { backupFormat } from './backup-constants.ts';
+import {
+  backupFormat,
+  HUB_DATABASE_FILENAME,
+  HUB_ENCRYPTION_KEY_FILENAME,
+  HUB_IDENTITY_FILENAME,
+  RELAY_ENV_FILENAME,
+  RELAY_MCP_CONFIG_FILENAME,
+  RELAY_PAIRING_FILENAME,
+} from './backup-constants.ts';
 import { backupErrors } from './backup-errors.ts';
 import { readSecret } from './cli/read-secret.ts';
-import { fileSystemErrorCodes } from './file-system-constants.ts';
+import { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 
 const file = z.base64();
 const envelope = z.strictObject({
@@ -15,9 +23,17 @@ const envelope = z.strictObject({
   files: z.unknown(),
 });
 const fileSchemas = {
-  hub: z.strictObject({ 'hub.sqlite': file, 'encryption-key.json': file, 'hub-identity.json': file }),
+  hub: z.strictObject({
+    [HUB_DATABASE_FILENAME]: file,
+    [HUB_ENCRYPTION_KEY_FILENAME]: file,
+    [HUB_IDENTITY_FILENAME]: file,
+  }),
   relay: z
-    .strictObject({ 'mcp.json': file.optional(), '.env': file.optional(), 'relay.json': file.optional() })
+    .strictObject({
+      [RELAY_MCP_CONFIG_FILENAME]: file.optional(),
+      [RELAY_ENV_FILENAME]: file.optional(),
+      [RELAY_PAIRING_FILENAME]: file.optional(),
+    })
     .refine((files) => Object.values(files).some((value) => value !== undefined)),
 };
 type Kind = keyof typeof fileSchemas;
@@ -44,7 +60,7 @@ export async function readBackupPassword(confirm: boolean = false): Promise<stri
 
 /** Enforces the same password policy at the format boundary. */
 function requirePassword(password: string): void {
-  if ([...password].length < 12) {
+  if ([...password].length < backupFormat.minimumPasswordChars) {
     throw backupErrors.passwordTooShort();
   }
 }
@@ -73,7 +89,7 @@ export async function writeBackup<K extends Kind>(
   const dir = await mkdtemp(join(dirname(path), '.export-'));
   try {
     const temporary = join(dir, 'export.age');
-    await writeFile(temporary, ciphertext, { flag: 'wx', mode: 0o600 });
+    await writeFile(temporary, ciphertext, { flag: 'wx', mode: fileSystemModes.ownerOnlyFileMode });
     try {
       await link(temporary, path);
     } catch (error) {

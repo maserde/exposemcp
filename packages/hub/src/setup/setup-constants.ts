@@ -11,3 +11,5 @@ export const setupDiagnosticMessages = {
 } as const;
 
 export const OWNER_SOCKET_CONNECTION_REFUSED = 'ECONNREFUSED';
+
+export const OWNER_SOCKET_CHECK_TIMEOUT_MS = 2_000;

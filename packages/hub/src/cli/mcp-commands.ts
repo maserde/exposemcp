@@ -1,3 +1,4 @@
+import { MCPS_PATH, TOOLS_PATH } from '../access/access-constants.ts';
 import type { McpResponse, ToolResponse } from '../access/mcp-routes.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, type CommandResult, findOne, table } from './command.ts';
@@ -5,7 +6,7 @@ import { type Command, type CommandInput, type CommandResult, findOne, table } f
 export type Mcp = McpResponse;
 export type Tool = ToolResponse;
 
-export const listMcps = ({ api }: CommandInput): Promise<Mcp[]> => api.list<Mcp>('/api/v1/mcps');
+export const listMcps = ({ api }: CommandInput): Promise<Mcp[]> => api.list<Mcp>(MCPS_PATH);
 const findMcp = async (input: CommandInput): Promise<Mcp> => findOne(await listMcps(input), 'MCP', input.args[0]);
 
 async function updateMcp(
@@ -14,7 +15,7 @@ async function updateMcp(
   describe: (mcp: Mcp) => string,
 ): Promise<CommandResult<Mcp>> {
   const { id } = await findMcp(input);
-  const data = await input.api.call<Mcp>('PATCH', `/api/v1/mcps/${id}`, change);
+  const data = await input.api.call<Mcp>('PATCH', `${MCPS_PATH}/${id}`, change);
   return { data, text: describe(data) };
 }
 
@@ -71,7 +72,7 @@ export const mcpCommands: Record<string, Command> = {
     help: 'Forget an MCP that its Relay no longer offers, with all access to it',
     run: async (input: CommandInput): Promise<CommandResult<Mcp>> => {
       const data = await findMcp(input);
-      await input.api.call('DELETE', `/api/v1/mcps/${data.id}`);
+      await input.api.call('DELETE', `${MCPS_PATH}/${data.id}`);
       return { data, text: `Removed the MCP "${data.name}".` };
     },
   },
@@ -80,7 +81,7 @@ export const mcpCommands: Record<string, Command> = {
     usage: '<mcp>',
     help: 'Show the tools of an MCP',
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
-      const data = await input.api.list<Tool>(`/api/v1/mcps/${(await findMcp(input)).id}/tools`);
+      const data = await input.api.list<Tool>(`${MCPS_PATH}/${(await findMcp(input)).id}/tools`);
       return {
         data,
         text: table(
@@ -96,7 +97,7 @@ export const mcpCommands: Record<string, Command> = {
     help: 'Show new and changed tools that nobody has looked at yet',
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
-      const data = (await input.api.list<Tool>('/api/v1/tools')).filter(({ review }) => review !== 'reviewed');
+      const data = (await input.api.list<Tool>(TOOLS_PATH)).filter(({ review }) => review !== 'reviewed');
       const rows = data.map(({ mcpId, name, review }) => [names.get(mcpId) ?? mcpId, name, review]);
       return { data, text: table(rows, 'There is nothing to review.') };
     },
@@ -106,11 +107,11 @@ export const mcpCommands: Record<string, Command> = {
     usage: '<mcp> [--tool <name>]...',
     help: 'Mark new and changed tools as reviewed. It does not give access to them',
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
-      const tools = await input.api.list<Tool>(`/api/v1/mcps/${(await findMcp(input)).id}/tools`);
+      const tools = await input.api.list<Tool>(`${MCPS_PATH}/${(await findMcp(input)).id}/tools`);
       const wanted = input.options.tool?.map((name) => findOne(tools, 'tool', name)) ?? tools;
       const data = wanted.filter(({ review }) => review !== 'reviewed');
       for (const { id } of data) {
-        await input.api.call('PATCH', `/api/v1/tools/${id}`, { review: 'reviewed' });
+        await input.api.call('PATCH', `${TOOLS_PATH}/${id}`, { review: 'reviewed' });
       }
       return { data, text: `Marked ${data.length} tools as reviewed.` };
     },

@@ -1,6 +1,6 @@
+import { ACCESS_GROUPS_PATH, MCPS_PATH } from '../access/access-constants.ts';
 import type { AccessGroupResponse } from '../access/access-group-routes.ts';
 import type { AccessResponse, CliAccessInput } from '../access/access-schemas.ts';
-import { GROUPS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
@@ -10,7 +10,7 @@ export type AccessGroup = AccessGroupResponse;
 
 export const GROUP_USAGE = '[--access-group <group>]...';
 
-export const listGroups = ({ api }: CommandInput): Promise<AccessGroup[]> => api.list<AccessGroup>(GROUPS);
+export const listGroups = ({ api }: CommandInput): Promise<AccessGroup[]> => api.list<AccessGroup>(ACCESS_GROUPS_PATH);
 
 export function groupLabels(groups: AccessGroup[], ids: string[]): string {
   return ids.map((id) => groups.find((group) => group.id === id)?.name ?? 'removed access group').join(', ');
@@ -56,7 +56,7 @@ export async function resolveCliAccessInput(
       if (!tool) {
         return { mcpId, includeFutureTools };
       }
-      const tools = await input.api.list<Tool>(`/api/v1/mcps/${mcpId}/tools`);
+      const tools = await input.api.list<Tool>(`${MCPS_PATH}/${mcpId}/tools`);
       return { mcpId, includeFutureTools, toolIds: tool.map((name) => findOne(tools, 'tool', name).id) };
     }),
   );

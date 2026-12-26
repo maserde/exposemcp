@@ -1,3 +1,11 @@
+export {
+  HUB_DATABASE_FILENAME,
+  HUB_ENCRYPTION_KEY_FILENAME,
+  HUB_IDENTITY_FILENAME,
+  RELAY_ENV_FILENAME,
+  RELAY_MCP_CONFIG_FILENAME,
+  RELAY_PAIRING_FILENAME,
+} from './backup-constants.ts';
 export * from './backup-format.ts';
 export * from './call-error.ts';
 export * from './cli/read-secret.ts';
@@ -18,7 +26,7 @@ export {
 export * from './connection/handshake.ts';
 export * from './connection/relay-http.ts';
 export * from './connection/socket.ts';
-export { fileSystemErrorCodes } from './file-system-constants.ts';
+export { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 export { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
 export * from './identity/hub-key-change.ts';
 export { HUB_IDENTITY, MAX_HUB_KEY_CHANGES } from './identity/identity-constants.ts';
@@ -33,4 +41,5 @@ export { startLogCleanup } from './logging/scheduled-cleanup.ts';
 export * from './private-file.ts';
 export * from './protocol.ts';
 export * from './restore-files.ts';
-export { DAY_MS } from './time-constants.ts';
+export { MIB_BYTES } from './size-constants.ts';
+export { DAY_MS, HOUR_MS, MINUTE_MS, SECOND_MS } from './time-constants.ts';

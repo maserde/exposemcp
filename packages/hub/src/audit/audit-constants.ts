@@ -23,3 +23,6 @@ export const auditFileLogEvents = {
 } as const;
 
 export const MAX_AUDIT_INPUT_BYTES = 16 * 1024;
+
+export const UTF8_CONTINUATION_MASK = 0xc0;
+export const UTF8_CONTINUATION_PREFIX = 0x80;

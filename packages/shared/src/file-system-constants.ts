@@ -6,4 +6,7 @@ export const fileSystemErrorCodes = {
 
 export const fileSystemModes = {
   ownerOnlyFileMode: 0o600,
+  ownerOnlyDirectoryMode: 0o700,
+  ownerOnlyUmask: 0o077,
+  permissionBitsMask: 0o777,
 } as const;

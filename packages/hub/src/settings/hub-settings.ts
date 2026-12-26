@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type { Encryption } from './encryption.ts';
-import { HUB_SETTINGS_NAME } from './settings-constants.ts';
+import { HUB_SETTINGS_NAME, SESSION_PASSWORD_RANDOM_BYTES } from './settings-constants.ts';
 import type { SettingsRepository } from './settings-repository.ts';
 
 const savedSchema = z.object({
@@ -36,7 +36,7 @@ export class HubSettingsStore {
       publicUrl,
       ownerEmail: ownerEmail.toLowerCase(),
       ownerUserId: null,
-      sessionPassword: randomBytes(32).toString('base64url'),
+      sessionPassword: randomBytes(SESSION_PASSWORD_RANDOM_BYTES).toString('base64url'),
     });
   }
 

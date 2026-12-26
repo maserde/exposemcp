@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { hubKeyChangeSchema } from '../identity/hub-key-change.ts';
-import { MAX_HUB_KEY_CHANGES } from '../identity/identity-constants.ts';
+import { MAX_HUB_KEY_CHANGES, MAX_IDENTITY_PROOF_CHARS } from '../identity/identity-constants.ts';
+import { HANDSHAKE_NONCE_CHARS, MAX_HANDSHAKE_RELAY_ID_CHARS } from './connection-constants.ts';
 
-const nonce = z.string().length(43);
-const proof = z.string().max(2000);
+const nonce = z.string().length(HANDSHAKE_NONCE_CHARS);
+const proof = z.string().max(MAX_IDENTITY_PROOF_CHARS);
 
 /** 1. The Hub sends a random value. */
 export const challengeSchema = z.object({ type: z.literal('challenge'), protocolVersion: z.number().int(), nonce });
@@ -12,7 +13,7 @@ export const challengeSchema = z.object({ type: z.literal('challenge'), protocol
 export const authenticateSchema = z.object({
   type: z.literal('authenticate'),
   protocolVersion: z.number().int(),
-  relayId: z.string().min(1).max(100),
+  relayId: z.string().min(1).max(MAX_HANDSHAKE_RELAY_ID_CHARS),
   nonce,
   proof,
 });

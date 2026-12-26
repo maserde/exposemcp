@@ -1,11 +1,11 @@
 import { readSecret } from '@exposemcp/shared';
 import { z } from 'zod';
+import { PUBLIC_ADDRESSES_PATH } from '../external-resources/external-resources-constants.ts';
 import type { PublicAddressResponse } from '../external-resources/public-address-routes.ts';
 import { httpsUrl } from '../http/schemas.ts';
 import type { IntegrationResponse } from '../settings/integration-routes.ts';
 import { integrationSchemas } from '../settings/integrations.ts';
 import { replaceEncryptionKey, setUpHub } from '../setup/set-up-hub.ts';
-import { ADDRESSES } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult, CommandStatus } from './command.ts';
 import { type Command, type CommandInput, required, table } from './command.ts';
@@ -178,7 +178,7 @@ export const setupCommands: Record<string, Command> = {
     usage: '',
     help: 'Compare the tunnel, DNS records and WorkOS addresses with what the Hub needs',
     run: async ({ api }: CommandInput): Promise<CommandResult<PublicAddress[]>> => {
-      const data = await api.list<PublicAddress>(ADDRESSES);
+      const data = await api.list<PublicAddress>(PUBLIC_ADDRESSES_PATH);
       return { data, text: addressTable(data) };
     },
   },
@@ -187,7 +187,7 @@ export const setupCommands: Record<string, Command> = {
     usage: '',
     help: 'Finish failed steps, and restore what was changed or deleted outside of the Hub',
     run: async ({ api }: CommandInput): Promise<CommandResult<PublicAddress[]>> => {
-      const { items } = await api.call<PublicAddressRepairResponse>('POST', `${ADDRESSES}/repairs`);
+      const { items } = await api.call<PublicAddressRepairResponse>('POST', `${PUBLIC_ADDRESSES_PATH}/repairs`);
       return { data: items, text: addressTable(items) };
     },
   },

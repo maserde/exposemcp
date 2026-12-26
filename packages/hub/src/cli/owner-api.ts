@@ -1,4 +1,5 @@
 import { request } from 'node:http';
+import { MAX_OWNER_API_PAGE_ROWS } from '../http/http-constants.ts';
 import type { Page } from '../http/schemas.ts';
 import { cliErrors } from './cli-errors.ts';
 
@@ -32,7 +33,7 @@ export class OwnerApi {
     const items: T[] = [];
     let cursor: string | null = null;
     do {
-      const query: string = `limit=100${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
+      const query: string = `limit=${MAX_OWNER_API_PAGE_ROWS}${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`;
       const page: Page<T> = await this.call('GET', `${path}?${query}`);
       items.push(...page.items);
       cursor = page.nextCursor;

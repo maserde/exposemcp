@@ -1,5 +1,6 @@
 import { HOSTNAME_LABEL_PATTERN } from '@exposemcp/shared';
 import { z } from 'zod';
+import { DEFAULT_OWNER_API_PAGE_ROWS, MAX_OWNER_API_PAGE_ROWS } from './http-constants.ts';
 
 export interface Page<Item> {
   items: Item[];
@@ -47,7 +48,7 @@ export type ProblemDetails = Omit<z.infer<typeof problemSchema>, 'type' | 'reque
 export const noContent = z.null().describe('Done');
 
 export const pageQuery = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: z.coerce.number().int().min(1).max(MAX_OWNER_API_PAGE_ROWS).default(DEFAULT_OWNER_API_PAGE_ROWS),
   cursor: z.string().optional(),
 });
 

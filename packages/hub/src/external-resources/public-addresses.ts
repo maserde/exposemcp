@@ -1,4 +1,5 @@
 import { rename, writeFile } from 'node:fs/promises';
+import { fileSystemModes } from '@exposemcp/shared';
 import type { WorkOS } from '@workos-inc/node';
 import type { Logger } from 'pino';
 import type { McpRepository } from '../access/mcp-repository.ts';
@@ -274,7 +275,7 @@ export class PublicAddresses {
   /** The container of the tunnel reads this file. It never sees a file that is only half written. */
   private async saveToken(token: string): Promise<void> {
     const file = this.options.tunnelTokenFile;
-    await writeFile(`${file}.new`, token, { mode: 0o600 });
+    await writeFile(`${file}.new`, token, { mode: fileSystemModes.ownerOnlyFileMode });
     await rename(`${file}.new`, file);
   }
 

@@ -46,3 +46,24 @@ export const API_KEY_PREFIX = 'mcpk_';
 export const AUTO_APPROVAL_SETTING = 'auto_approval';
 
 export const MAX_PENDING_CLIENTS = 100;
+
+export const MAX_GRANTED_TOOLS_PER_MCP = 1000;
+export const MAX_MCPS_PER_ACCESS_CHANGE = 100;
+export const MAX_GROUPS_PER_ACCESS_CHANGE = 100;
+export const API_KEY_RANDOM_BYTES = 32;
+export const MAX_AUTO_APPROVAL_MCPS = 100;
+export const MAX_CREDENTIAL_NAME_CHARS = 100;
+export const TOOL_GRANT_INSERT_BATCH_ROWS = 400;
+export const CREDENTIAL_LAST_USED_INTERVAL_MS = 5 * 60_000;
+export const MAX_MCP_HOSTNAME_CHARS = 253;
+export const MAX_DIRECT_USER_MCPS = 100;
+
+export const CREDENTIAL_ID_PREFIX = 'crd_';
+export const MCP_ID_PREFIX = 'mcp_';
+export const ACCESS_GROUPS_PATH = '/api/v1/access-groups';
+export const AUTO_APPROVAL_PATH = '/api/v1/auto-approval';
+export const API_KEYS_PATH = '/api/v1/api-keys';
+export const CLIENTS_PATH = '/api/v1/clients';
+export const USERS_PATH = '/api/v1/users';
+export const MCPS_PATH = '/api/v1/mcps';
+export const TOOLS_PATH = '/api/v1/tools';

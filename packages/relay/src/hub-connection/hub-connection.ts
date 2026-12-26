@@ -94,8 +94,11 @@ export class HubConnection {
       if (this.closed) {
         return;
       }
-      const delayMs = Math.round(this.retryMs * (0.5 + Math.random() / 2));
-      this.retryMs = Math.min(this.retryMs * 2, hubConnectionLimits.maxRetryMs);
+      const delayMs = Math.round(
+        this.retryMs *
+          (hubConnectionLimits.minRetryDelayFactor + Math.random() / hubConnectionLimits.retryJitterDivisor),
+      );
+      this.retryMs = Math.min(this.retryMs * hubConnectionLimits.retryBackoffFactor, hubConnectionLimits.maxRetryMs);
       this.logger.warn(
         { event: hubConnectionLogEvents.disconnected.event, closeCode, reason: reason.toString(), delayMs },
         hubConnectionLogEvents.disconnected.message,
@@ -140,7 +143,7 @@ export class HubConnection {
     const { protocolVersion, nonce: hubNonce } = await receiveMessage(
       socket,
       challengeSchema,
-      HANDSHAKE_TIMEOUT_MS * 2,
+      HANDSHAKE_TIMEOUT_MS * hubConnectionLimits.handshakeReplyWaitFactor,
     );
     if (protocolVersion !== RELAY_PROTOCOL_VERSION) {
       throw hubConnectionErrors.unsupportedProtocolVersion(protocolVersion);

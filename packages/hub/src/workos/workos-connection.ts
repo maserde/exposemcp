@@ -8,7 +8,13 @@ import type { IntegrationSettings, Integrations } from '../settings/integrations
 import { settingsLogEvents } from '../settings/settings-constants.ts';
 import { integrationErrors } from '../settings/settings-errors.ts';
 import { setupErrors } from '../setup/setup-errors.ts';
-import { MAX_CLIENT_PAGES, WORKOS_TIMEOUT_MS, workosLogEvents } from './workos-constants.ts';
+import {
+  MAX_CLIENT_PAGES,
+  MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,
+  WORKOS_CLIENT_PAGE_SIZE,
+  WORKOS_TIMEOUT_MS,
+  workosLogEvents,
+} from './workos-constants.ts';
 import { workosErrors } from './workos-errors.ts';
 
 export interface AuthKitMcpIdentity {
@@ -86,7 +92,7 @@ export class WorkOsConnection {
         algorithms: ['RS256'],
         issuer: settings.authkitUrl,
         audience,
-        clockTolerance: 30,
+        clockTolerance: MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,
         requiredClaims: ['exp', 'sub', 'client_id'],
       });
       // Tokens for AI agents come from the same issuer, but they do not belong to a person.
@@ -125,7 +131,12 @@ export class WorkOsConnection {
       for (let page = 0; page < MAX_CLIENT_PAGES; page++) {
         // The SDK has no option for `registration_types`, and leaves out these clients without it.
         const { data: body } = await sdk.get('/connect/applications', {
-          query: { registration_types: 'dynamic', limit: 100, order: 'desc', ...(after && { after }) },
+          query: {
+            registration_types: 'dynamic',
+            limit: WORKOS_CLIENT_PAGE_SIZE,
+            order: 'desc',
+            ...(after && { after }),
+          },
         });
         const { data, list_metadata } = clientAppsSchema.parse(body);
         const app = data.find(({ client_id }) => client_id === clientId);

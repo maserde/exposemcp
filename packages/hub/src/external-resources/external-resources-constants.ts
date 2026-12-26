@@ -7,3 +7,5 @@ export const externalResourcesLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const TUNNEL_SETTING = 'tunnel_name';
+
+export const PUBLIC_ADDRESSES_PATH = '/api/v1/public-addresses';

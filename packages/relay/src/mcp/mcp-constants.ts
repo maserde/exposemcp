@@ -15,6 +15,10 @@ export const mcpLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const mcpLimits = {
+  healthCheckIntervalMs: 15_000,
+  healthCheckTimeoutMs: 10_000,
+  retryBackoffFactor: 2,
+  retryJitterDivisor: 4,
   firstRetryMs: 1_000,
   maxRetryMs: 30_000,
   maxOutputLines: 10,

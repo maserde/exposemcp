@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../db/database.ts';
+import { TOOL_GRANT_INSERT_BATCH_ROWS } from './access-constants.ts';
 import { mcpAccessErrors } from './access-errors.ts';
 
 export interface McpAccess {
@@ -134,8 +135,8 @@ export async function addAccess(
       .values({ [key]: id, mcp_id: mcpId, include_future_tools: Number(includeFutureTools) })
       .onConflict((conflict) => conflict.doNothing())
       .execute();
-    for (let start = 0; start < toolIds.length; start += 400) {
-      const batch = toolIds.slice(start, start + 400);
+    for (let start = 0; start < toolIds.length; start += TOOL_GRANT_INSERT_BATCH_ROWS) {
+      const batch = toolIds.slice(start, start + TOOL_GRANT_INSERT_BATCH_ROWS);
       await db
         .insertInto(tools)
         .values(batch.map((tool_id) => ({ [key]: id, tool_id })))

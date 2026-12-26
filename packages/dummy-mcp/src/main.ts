@@ -1,7 +1,8 @@
+import { MAX_TCP_PORT } from './dummy-mcp-constants.ts';
 import { startDummyMcp } from './start-dummy-mcp.ts';
 
 const port = Number(process.env.PORT ?? '9100');
-if (!Number.isInteger(port) || port < 0 || port > 65_535) {
+if (!Number.isInteger(port) || port < 0 || port > MAX_TCP_PORT) {
   throw new Error('PORT must be an integer from 0 to 65535.');
 }
 

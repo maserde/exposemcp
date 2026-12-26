@@ -61,10 +61,10 @@ export class LogFollower {
   constructor(config: LogFollowerConfig) {
     this.config = config;
     this.limits = {
-      maxLines: config.maxLines ?? 250,
-      maxBytes: config.maxBytes ?? 1024 * 1024,
+      maxLines: config.maxLines ?? loggingLimits.batchLines,
+      maxBytes: config.maxBytes ?? loggingLimits.batchBytes,
     };
-    this.interval = config.pollIntervalMs ?? 1000;
+    this.interval = config.pollIntervalMs ?? loggingLimits.pollIntervalMs;
     for (const [name, value] of Object.entries({ ...this.limits, pollIntervalMs: this.interval })) {
       if (!Number.isSafeInteger(value) || value <= 0) {
         throw loggingErrors.invalidPositiveInteger(name);
@@ -202,7 +202,7 @@ export class LogFollower {
           failed = true;
         }
         await this.wait(backoff, signal);
-        backoff = Math.min(backoff * 2, loggingLimits.maxBackoffMs);
+        backoff = Math.min(backoff * loggingLimits.backoffFactor, loggingLimits.maxBackoffMs);
       }
     } while (!signal.aborted);
     return undefined;

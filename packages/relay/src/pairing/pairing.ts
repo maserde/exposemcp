@@ -14,6 +14,7 @@ import {
   signProof,
 } from '@exposemcp/shared';
 import { z } from 'zod';
+import { PAIRING_HTTP_TIMEOUT_MS } from './pairing-constants.ts';
 import { pairingErrors } from './pairing-errors.ts';
 
 const pairingSchema = z.object({
@@ -103,7 +104,7 @@ async function send(
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(PAIRING_HTTP_TIMEOUT_MS),
     });
   } catch (cause) {
     throw pairingErrors.hubUnreachable(hub.origin, cause);

@@ -5,7 +5,7 @@ import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { AuthKitMcpIdentity, WorkOsConnection } from '../workos/workos-connection.ts';
-import { accessLogEvents, MAX_PENDING_CLIENTS } from './access-constants.ts';
+import { accessLogEvents, CREDENTIAL_LAST_USED_INTERVAL_MS, MAX_PENDING_CLIENTS } from './access-constants.ts';
 import { mcpAccessErrors } from './access-errors.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
 import type { AutoApproval } from './auto-approval.ts';
@@ -101,7 +101,7 @@ export class McpAuthorizer {
       throw mcpAccessErrors.credentialAccessDenied();
     }
     const now = Date.now();
-    const cutoff = new Date(now - 5 * 60_000).toISOString();
+    const cutoff = new Date(now - CREDENTIAL_LAST_USED_INTERVAL_MS).toISOString();
     if (credential.lastUsedAt === null || credential.lastUsedAt <= cutoff) {
       try {
         await credentials.markUsed(credential.id, new Date(now).toISOString(), cutoff);

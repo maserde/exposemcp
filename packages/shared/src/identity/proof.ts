@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { importJWK, jwtVerify, SignJWT } from 'jose';
-import { identityConstants } from './identity-constants.ts';
+import { IDENTITY_NONCE_RANDOM_BYTES, identityConstants } from './identity-constants.ts';
 import { identityErrors } from './identity-errors.ts';
 import type { KeyPair, PublicKey } from './key-pair.ts';
 
@@ -18,7 +18,7 @@ export interface ProofSubject {
 }
 
 export function createNonce(): string {
-  return randomBytes(32).toString('base64url');
+  return randomBytes(IDENTITY_NONCE_RANDOM_BYTES).toString('base64url');
 }
 
 /** A signed token that shows that the sender has the private key. It is short-lived, unless `permanent` is set. */

@@ -1,8 +1,7 @@
 import { z } from 'zod';
+import { MAX_IDENTITY_PROOF_CHARS } from '../identity/identity-constants.ts';
 import { publicKeySchema } from '../identity/key-pair.ts';
-
-const MAX_PAIRING_TOKEN_CHARS = 200;
-const MAX_RELAY_KEY_PROOF_CHARS = 2000;
+import { MAX_PAIRING_TOKEN_CHARS } from './connection-constants.ts';
 
 /** Builds the key-change path from either a Relay ID or the router parameter. */
 export function relayPublicKeyPath(relayId: string): string {
@@ -19,6 +18,6 @@ export const relayPairingResponseSchema = z.object({ relayId: z.string(), hubPub
 
 export const relayKeyChangeRequestSchema = z.strictObject({
   publicKey: publicKeySchema,
-  proof: z.string().max(MAX_RELAY_KEY_PROOF_CHARS),
+  proof: z.string().max(MAX_IDENTITY_PROOF_CHARS),
 });
 export type RelayKeyChangeRequest = z.infer<typeof relayKeyChangeRequestSchema>;
