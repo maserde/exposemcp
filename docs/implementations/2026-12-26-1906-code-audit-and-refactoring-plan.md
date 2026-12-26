@@ -13,7 +13,7 @@ The audit read the code in four parts. "Reproduced" means that a small program w
 
 ## Phases
 
-Each phase is finished, tested, inspected (ENG-09) and committed before the next one starts. Every bug gets a test that fails without the fix. Phases R3 to R5 do not change what the user sees.
+Each phase is finished, tested, inspected (ENG-09) and committed before the next one starts. Every bug gets a test that fails without the fix. Phases R3 to R5, with R3b, do not change what the user sees.
 
 ### R1: secrets, restore and log delivery
 
@@ -62,6 +62,20 @@ Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messag
 - One place each for: the address of an MCP, the path and messages between Hub and Relay, the name rule, and the errors of a tool call.
 - The dummy MCP gets an official export for tests.
 - GitHub also runs the database tests on PostgreSQL (BE-31). Today they run only by hand.
+
+### R3b: TypeScript conventions
+
+Added on 2026-12-26 at the owner's request. It comes before R4, because its rules decide how R4 writes types.
+
+1. **Audit, without changes:** compare the code with TypeScript conventions and best practices. Each finding needs a place in the code and a reason (ENG-13). It covers:
+   - class members: one way to write private members, `readonly`, and when `public` and `protected` are useful
+   - type casts, `!`, `unknown` at the borders of the program, and narrowing instead of casts
+   - `interface` or `type`, unions, generics, `satisfies`, and type-only imports
+   - stricter compiler options and Biome rules. An option is turned on only if its findings are real problems
+2. **Rules:** the owner confirms the conventions. They are recorded as an engineering decision and checked by the compiler or Biome where possible.
+3. **Changes:** fix the findings. Types and names that R4 changes anyway are fixed there, so no line changes twice.
+
+First measurement: 36 of the 38 classes with private members use `#name` for private members, and `AuditLog` and `LogFollower` use the keyword `private`. No `any`, `enum` or `namespace` exists outside of tests. `noImplicitOverride`, `noImplicitReturns` and `noFallthroughCasesInSwitch` report nothing, so they can be turned on without a change. `exactOptionalPropertyTypes` reports 24 places.
 
 ### R4: types and names
 
