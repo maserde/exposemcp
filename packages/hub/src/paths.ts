@@ -4,6 +4,7 @@ import { join } from 'node:path';
 export function hubPaths(dataDir: string, tunnelDir = dataDir) {
   return {
     database: join(dataDir, 'hub.sqlite'),
+    activity: join(dataDir, 'activity.sqlite'),
     backups: join(dataDir, 'backups'),
     identity: join(dataDir, 'hub-identity.json'),
     encryptionKey: join(dataDir, 'encryption-key.json'),

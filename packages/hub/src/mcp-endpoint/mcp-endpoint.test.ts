@@ -50,13 +50,24 @@ async function setup(t: TestContext) {
   registerMcpEndpoint(app, {
     relays,
     logger,
+    activity: undefined,
     audit: { record: async (entry) => void recorded.push(entry) },
     authorize: async ({ headers }) => {
       const credentialId = /^Bearer key_(\w+)$/.exec(headers.authorization ?? '')?.[1];
       if (!credentialId) {
         throw new HttpProblem(401, 'unauthenticated', 'A valid credential is needed.');
       }
-      return { ...target, credentialId, credentialName: 'test', clientId: null, logInputs: false, allows: () => true };
+      return {
+        ...target,
+        credentialId,
+        credentialName: 'test',
+        credentialType: 'api_key',
+        userEmail: null,
+        mcpId: 'mcp_test',
+        clientId: null,
+        logInputs: false,
+        allows: () => true,
+      };
     },
   });
   const webSockets = new WebSocketServer({ server: app.server });

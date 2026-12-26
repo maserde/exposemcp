@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { appendLogLine } from '@exposemcp/shared';
+import Sqlite from 'better-sqlite3';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 
 async function setup(t: TestContext) {
@@ -219,7 +221,7 @@ test('group changes preserve other MCPs and assignments, including group-only AP
   assert.deepEqual(key.access, []);
   assert.deepEqual(key.accessGroupIds, [a.id]);
   assert.equal((await list(key.key)).status, 200);
-  assert.match(await run('keys list'), /\talpha$/m);
+  assert.match(await run('keys list'), /\talpha\t\d{4}-\d{2}-\d{2}T[^\t\n]+Z$/m);
   const withBoth = JSON.parse(await run('access-groups assign beta --key script --json'));
   assert.deepEqual(withBoth.accessGroupIds.sort(), [a.id, b.id].sort());
   const withOne = JSON.parse(await run('access-groups unassign beta --key script --json'));
@@ -334,15 +336,15 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const userList = await run('users list');
   const keyList = await run('keys list');
   const clientList = await run('clients list');
-  for (const [text, width, values] of [
-    [userList, 5, ['direct', 'no access group']],
-    [keyList, 6, ['direct', 'no access group']],
-    [clientList, 8, ['follows the user', '-']],
+  for (const [text, width, groupColumn, values] of [
+    [userList, 5, 4, ['direct', 'no access group']],
+    [keyList, 7, 5, ['direct', 'no access group']],
+    [clientList, 9, 7, ['follows the user', '-']],
   ] as const) {
     const rows = text.split('\n').map((line) => line.split('\t'));
     assert.ok(rows.every((row) => row.length === width));
     for (const value of values) {
-      assert.ok(rows.some((row) => row.at(-1) === value));
+      assert.ok(rows.some((row) => row[groupColumn] === value));
     }
   }
   const help = await run('help');
@@ -372,4 +374,171 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   ]) {
     t.diagnostic(`${command}\n${text}`);
   }
+});
+
+test('activity CLI filters history by name or ID and keeps unsafe characters out of text tables', async (t) => {
+  const h = await setup(t);
+  await h.connectRelay('demo', [online('files', ['read'])]);
+  const mcp = await h.expose('files');
+  h.workos.state.apps.push({
+    client_id: 'client_sample',
+    name: 'DemoClient',
+    redirect_uris: [{ uri: 'https://app.example.com/callback' }],
+  });
+  const token = await h.workos.mcpToken(mcp.hostname, { client_id: 'client_sample' });
+  await h.mcp(mcp.hostname, token, 'tools/list');
+  const {
+    items: [client],
+  } = (await h.owner('GET', '/api/v1/clients')).body;
+  const cli = async (args: string) => {
+    const result = await h.cli(args);
+    assert.equal(result.code, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  await cli(`clients approve ${client.id}`);
+  const { key, id } = JSON.parse(await cli('keys create sample --days 1 --mcp files --json'));
+  await cli('keys create unused --days 1 --mcp files --json');
+  assert.equal((await h.mcp(mcp.hostname, key, 'tools/call', { name: 'read' })).status, 200);
+  const bad = 'no\nrow\t\u001b[31mred\u001b[0m';
+  await h.mcp(mcp.hostname, token, 'tools/call', { name: bad });
+  const activity = await cli('activity list');
+  const clients = await cli('clients list');
+  const keys = await cli('keys list');
+  assert.match(activity, /\tno row red\tdenied \(tool_not_found\)\t\d+ ms\t/);
+  assert.ok(activity.split('\n').every((line) => line.split('\t').length === 8));
+  assert.equal(activity.includes('\u001b'), false);
+  assert.match(clients, /\t20\d\d-.*Z$/m);
+  assert.match(keys, /^unused\t.*\tnever used$/m);
+  assert.match(keys, /^sample\t.*\t20\d\d-.*Z$/m);
+  const combined = JSON.parse(
+    await cli(
+      'activity list --user OWNER@example.com --client DemoClient --mcp files --result denied --since 2h --until 2090-01-01T00:00:00Z --limit 1 --json',
+    ),
+  );
+  assert.equal(combined.length, 1);
+  assert.equal(combined[0].tool, bad);
+  assert.equal(combined[0].credentialId, client.id);
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.parse(today) + 86_400_000).toISOString().slice(0, 10);
+  assert.equal(
+    JSON.parse(await cli(`activity list --key sample --since ${today} --until ${tomorrow} --json`))[0].credentialId,
+    id,
+  );
+  assert.deepEqual(JSON.parse(await cli(`activity list --until ${today} --json`)), []);
+  assert.equal((await h.owner('DELETE', `/api/v1/clients/${client.id}`)).status, 204);
+  await cli('keys remove sample');
+  assert.equal(JSON.parse(await cli(`activity list --client ${client.id} --mcp ${mcp.id} --json`)).length, 1);
+  assert.equal(JSON.parse(await cli(`activity list --key ${id} --json`)).length, 1);
+  assert.deepEqual(JSON.parse(await cli('activity list --mcp mcp_deleted --json')), []);
+  const db = new Sqlite(h.paths.activity);
+  try {
+    db.exec(
+      'INSERT INTO activity (time,userEmail,credentialId,credentialName,credentialType,mcpId,mcp,tool,result,code,durationMs,requestId) ' +
+        'SELECT time,userEmail,credentialId,credentialName,credentialType,mcpId,mcp,tool,result,code,durationMs,requestId FROM activity CROSS JOIN (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<60) SELECT i FROM n)',
+    );
+  } finally {
+    db.close();
+  }
+  assert.equal(JSON.parse(await cli('activity list --json')).length, 50);
+  const pages = JSON.parse(await cli('activity list --limit 101 --json'));
+  assert.equal(pages.length, 101);
+  assert.equal(new Set(pages.map(({ id }: { id: string }) => id)).size, 101);
+  for (const [args, error] of [
+    ['--client DemoClient --key sample', /not both/],
+    ['--client missing', /client/i],
+    ['--key missing', /API key/i],
+    ['--mcp missing', /MCP/],
+    ['--mcp files --mcp other', /at most one/],
+    ['--result missing', /must be success/],
+    ['--since 1w', /--since/],
+    ['--until 2026-02-30', /--until/],
+    ['--user invalid', /userEmail/],
+    ['--limit 0', /whole number/],
+    ['--limit 1.5', /whole number/],
+    ['--limit 1001', /whole number/],
+  ] as const) {
+    const result = await h.cli(`activity list ${args}`);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, error);
+  }
+  t.diagnostic(`activity list\n${activity}`);
+  t.diagnostic(`clients list\n${clients}`);
+  // The samples only need status and last use; don't print even a test key hint.
+  t.diagnostic(`keys list (key hints omitted)\n${keys.replace(/••••\S+/g, '[masked]')}`);
+});
+
+test('client messages and the replacedAccess warning cannot inject terminal controls', async (t) => {
+  const { run, list, workos } = await setupGroups(t);
+  const name = 'Demo\nClient\t\u001b[31mred\u001b[0m';
+  workos.state.apps[0]!.name = name;
+  const reader = workos.state.users.find(({ id }) => id === 'user_reader');
+  assert.ok(reader);
+  Object.assign(reader, { first_name: name, last_name: null });
+  assert.equal((await list()).body.code, 'client_not_approved');
+  const [pending] = JSON.parse(await run('clients list --json'));
+  assert.equal(pending.name, name);
+  for (const [command, expected] of [
+    [`clients approve ${pending.id} --mcp files`, 'Approved "Demo Client red" for Reader@example.com.'],
+    [`clients access ${pending.id} --mcp files`, 'Changed the access of "Demo Client red".'],
+    [`clients revoke ${pending.id}`, '"Demo Client red" is blocked now.'],
+    [`clients approve ${pending.id} --mcp files`, 'Approved "Demo Client red" for Reader@example.com.'],
+  ] as const) {
+    assert.equal(await run(command), expected);
+  }
+  const allowed = await run('users allow reader@example.com --mcp files --tool read');
+  assert.equal(allowed.split('\n').at(-1), 'Warning: client "Demo Client red" lost tools on MCP "files": write.');
+  assert.equal(allowed.split('\n').length, 5);
+  assert.equal((await list()).status, 200);
+  assert.match(await run('users show reader@example.com'), /^Name: Demo Client red$/m);
+  assert.equal(JSON.parse(await run('users show reader@example.com --json')).user.name, name);
+  assert.equal(await run(`clients remove ${pending.id}`), 'Removed "Demo Client red".');
+});
+
+test('hub logs cleans every terminal field but leaves JSON intact', async (t) => {
+  const h = await setup(t);
+  await h.connectRelay('home', [online('files', ['read'])]);
+  const { hostname, id } = await h.expose('files');
+  const {
+    body: { key },
+  } = await h.owner('POST', '/api/v1/api-keys', {
+    body: {
+      name: 'sample',
+      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+      access: [{ mcpId: id }],
+    },
+  });
+  const tool = 'no\nrow\t\u001b[31mred\u001b[0m';
+  const call = await h.mcp(hostname, key, 'tools/call', { name: tool });
+  const requestId = String(call.headers['x-request-id']);
+  const time = new Date().toISOString();
+  appendLogLine(
+    h.paths.logs,
+    'app',
+    time,
+    JSON.stringify({
+      time,
+      requestId,
+      level: 'info\t',
+      service: 'demo\rservice',
+      event: '\u001b[31mfixture\u001b[0m',
+      message: 'one\nline',
+      'extra\tkey': 'extra\nvalue',
+    }),
+  );
+  const text = await h.cli(`logs --request ${requestId}`);
+  assert.equal(text.code, 0, text.stderr);
+  assert.ok(text.stdout.split('\n').some((line) => line.includes('tool=no row red')));
+  assert.ok(
+    text.stdout
+      .split('\n')
+      .some((line) => line.includes('info   demo service  fixture  one line  extra key=extra value')),
+  );
+  for (const control of ['\u001b', '\t', '\r']) {
+    assert.equal(text.stdout.includes(control), false);
+  }
+  const json = await h.cli(`logs --request ${requestId} --json`);
+  assert.equal(json.code, 0, json.stderr);
+  const rows = JSON.parse(json.stdout);
+  assert.ok(rows.some((entry: { tool?: string }) => entry.tool === tool));
+  assert.ok(rows.some((entry: { message?: string }) => entry.message === 'one\nline'));
 });

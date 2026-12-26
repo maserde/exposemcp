@@ -11,6 +11,7 @@ import {
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import type { ActivityStore } from '../activity/activity-store.ts';
 import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import { OpenCalls } from './open-calls.ts';
@@ -33,6 +34,9 @@ export interface McpTarget {
 export interface CallAccess extends McpTarget {
   credentialId: string;
   credentialName: string;
+  credentialType: 'oauth_grant' | 'api_key';
+  userEmail: string | null;
+  mcpId: string;
   /** Null for an API key. */
   clientId: string | null;
   /** Whether the inputs of calls are written to the audit log (BE-22). */
@@ -45,6 +49,7 @@ export interface McpEndpointOptions {
   /** Finds the MCP and checks the credential of a request, or throws an `HttpProblem`. */
   authorize: (request: FastifyRequest) => Promise<CallAccess>;
   audit: Pick<AuditLog, 'record'>;
+  activity: Pick<ActivityStore, 'record'> | undefined;
   logger: Logger;
 }
 
@@ -57,7 +62,7 @@ interface CallContext extends CallAccess {
 /** Serves `/mcp` as Streamable HTTP, for clients on old and new protocol revisions (BE-07, BE-28). */
 export function registerMcpEndpoint(
   app: FastifyInstance,
-  { relays, authorize, audit, logger }: McpEndpointOptions,
+  { relays, authorize, audit, activity, logger }: McpEndpointOptions,
 ): void {
   const openCalls = new OpenCalls();
 
@@ -183,18 +188,42 @@ export function registerMcpEndpoint(
     const started = performance.now();
     const durationMs = () => Math.round(performance.now() - started);
     const time = new Date().toISOString();
-    const record = (result: AuditToolCall['result'], code: string | null) =>
-      audit.record({
-        time,
-        message: 'A client called a tool',
-        ...log,
-        credentialName,
-        clientId,
-        result,
-        code,
-        durationMs: durationMs(),
-        ...(logInputs && { inputs: args }),
-      });
+    const record = async (result: AuditToolCall['result'], code: string | null) => {
+      const duration = durationMs();
+      try {
+        activity?.record({
+          time,
+          userEmail: context.userEmail,
+          credentialId,
+          credentialName,
+          credentialType: context.credentialType,
+          mcpId: context.mcpId,
+          mcp,
+          tool,
+          result,
+          code,
+          durationMs: duration,
+          requestId,
+        });
+      } catch (error) {
+        logger.error({ event: 'activity_save_failed', requestId, error }, 'Could not save tool call activity');
+      }
+      try {
+        await audit.record({
+          time,
+          message: 'A client called a tool',
+          ...log,
+          credentialName,
+          clientId,
+          result,
+          code,
+          durationMs: duration,
+          ...(logInputs && { inputs: args }),
+        });
+      } catch (error) {
+        logger.error({ event: 'tool_audit_failed', requestId, error }, 'Could not audit the tool call');
+      }
+    };
     logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
     try {
       checkTool(context, tool);

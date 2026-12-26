@@ -35,6 +35,7 @@ export interface CredentialMetadata {
   rememberApp: boolean;
   createdAt: string;
   updatedAt: string;
+  lastUsedAt: string | null;
 }
 
 export interface Credential extends CredentialMetadata {
@@ -76,7 +77,7 @@ export interface Admission {
   rememberApp: boolean;
 }
 
-type NewRow = Omit<CredentialTable, 'id' | 'remember_app' | 'created_at' | 'updated_at'>;
+type NewRow = Omit<CredentialTable, 'id' | 'remember_app' | 'created_at' | 'updated_at' | 'last_used_at'>;
 
 const emptyRow = {
   key_hash: null,
@@ -400,7 +401,7 @@ export class CredentialRepository {
           ),
       )
       .where('credential.id', '=', id)
-      .select(['credential.status', 'listed.id as listedId', 'tool.name'])
+      .select(['credential.status', 'listed.id as listedId', 'listed.email as listedEmail', 'tool.name'])
       .select((eb) =>
         eb
           .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
@@ -435,6 +436,16 @@ export class CredentialRepository {
       return null;
     }
     return { ...first, names: rows.flatMap(({ name }) => (name === null ? [] : [name])) };
+  }
+
+  /** The write guard also covers concurrent requests that read the same old timestamp. */
+  async markUsed(id: string, time: string, cutoff: string): Promise<void> {
+    await this.#db
+      .updateTable('credentials')
+      .set({ last_used_at: time })
+      .where('id', '=', id)
+      .where((eb) => eb.or([eb('last_used_at', 'is', null), eb('last_used_at', '<=', cutoff)]))
+      .execute();
   }
 
   async delete(id: string): Promise<boolean> {
@@ -516,5 +527,6 @@ function toMetadata(row: Selectable<CredentialTable>): CredentialMetadata {
     rememberApp: row.remember_app === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    lastUsedAt: row.last_used_at,
   };
 }

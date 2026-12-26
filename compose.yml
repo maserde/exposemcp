@@ -15,6 +15,8 @@ services:
       # How long audit files stay while Loki is not set up.
       AUDIT_DAYS: ${AUDIT_DAYS:-90}
       AUDIT_INPUTS_DAYS: ${AUDIT_INPUTS_DAYS:-30}
+      # How long "hub activity list" can show a tool call.
+      ACTIVITY_DAYS: ${ACTIVITY_DAYS:-30}
     volumes:
       - hub-data:/data
       - tunnel:/tunnel

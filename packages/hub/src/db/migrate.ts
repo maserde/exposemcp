@@ -232,6 +232,15 @@ const accessGroups: Migration = {
   },
 };
 
+const lastUsed: Migration = {
+  async up(db) {
+    await db.schema.alterTable('credentials').addColumn('last_used_at', 'text').execute();
+  },
+  async down(db) {
+    await db.schema.alterTable('credentials').dropColumn('last_used_at').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -239,6 +248,7 @@ const migrations = {
   '004_external_resources': externalResources,
   '005_users': users,
   '006_access_groups': accessGroups,
+  '007_credential_last_used': lastUsed,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */
