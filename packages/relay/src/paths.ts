@@ -8,6 +8,9 @@ export function relayPaths(dataDir: string) {
     backups: join(dataDir, 'backups'),
     /** The running Relay reloads after every restored file is in place. */
     restoreMarker: join(dataDir, 'backups', '.restored'),
+    restoreInProgress: join(dataDir, 'backups', '.restore-in-progress'),
+    /** The last completed attempt, successful or rolled back. */
+    restoreFinished: join(dataDir, 'backups', '.restore-finished'),
     /** Secrets for references such as ${GRAFANA_TOKEN} in mcp.json. */
     env: join(dataDir, '.env'),
     pairing: join(dataDir, 'relay.json'),

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { getEventListeners, once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -346,3 +346,56 @@ test('the Relay follows a planned change of the Hub key, and refuses one that is
   assert.equal(relays.isOnline('rly_1'), false);
   assert.equal(savedHubKeys.length, 1);
 });
+
+test('completed retries leave no abort listeners and closing cancels the pending retry', async (t) => {
+  const { relay, relays, sockets, events } = await setup(t);
+  const connected = (): number => events.filter(({ event }) => event === 'hub_connected').length;
+  const disconnected = (): number => events.filter(({ event }) => event === 'hub_disconnected').length;
+  await waitFor(() => connected() === 1);
+  const signals = new Set<AbortSignal>();
+  const original = AbortSignal.prototype.addEventListener;
+  t.mock.method(
+    AbortSignal.prototype,
+    'addEventListener',
+    function (this: AbortSignal, ...args: Parameters<typeof original>): void {
+      if (args[0] === 'abort' && new Error().stack?.includes('/hub-connection.ts:')) {
+        signals.add(this);
+      }
+      original.apply(this, args);
+    },
+  );
+  t.mock.method(Math, 'random', (): number => 0);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const starts = t.mock.method(relay, 'start');
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    sockets.at(-1)!.terminate();
+    await spinUntil(() => disconnected() === attempt);
+    assert.equal(events.findLast(({ event }) => event === 'hub_disconnected')?.delayMs, 250, 'login resets the delay');
+    t.mock.timers.tick(249);
+    assert.equal(sockets.length, attempt);
+    t.mock.timers.tick(1);
+    await spinUntil(() => connected() === attempt + 1 && relays.isOnline('rly_1'));
+    assert.equal(sockets.length, attempt + 1);
+    assert.ok(relays.isOnline('rly_1'));
+    assert.equal(
+      [...signals].reduce((count, signal) => count + getEventListeners(signal, 'abort').length, 0),
+      0,
+    );
+  }
+  sockets.at(-1)!.terminate();
+  await spinUntil(() => disconnected() === 13);
+  relay.close();
+  t.mock.timers.tick(30_000);
+  assert.equal(sockets.length, 13);
+  assert.equal(disconnected(), 13);
+  assert.equal(starts.mock.callCount(), 12);
+});
+
+/** Lets the actual loopback handshake progress while reconnect timers use a controlled clock. */
+async function spinUntil(check: () => boolean): Promise<void> {
+  const deadline = performance.now() + 3_000;
+  while (!check()) {
+    assert.ok(performance.now() < deadline, 'Expected a socket lifecycle event');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}

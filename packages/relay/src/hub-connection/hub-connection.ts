@@ -59,7 +59,8 @@ export interface HubConnectionOptions {
 export class HubConnection {
   readonly #options: HubConnectionOptions;
   readonly #logger: Logger;
-  readonly #stop = new AbortController();
+  #closed = false;
+  #retryTimer: ReturnType<typeof setTimeout> | undefined;
   #socket: WebSocket | undefined;
   #ready = false;
   #hubPublicKey: PublicKey;
@@ -72,7 +73,7 @@ export class HubConnection {
   }
 
   start(): void {
-    if (this.#stop.signal.aborted) {
+    if (this.#closed || this.#socket || this.#retryTimer) {
       return;
     }
     const socket = new WebSocket(this.#options.url, {
@@ -88,8 +89,9 @@ export class HubConnection {
       ),
     );
     socket.once('close', (closeCode, reason) => {
+      this.#socket = undefined;
       this.#ready = false;
-      if (this.#stop.signal.aborted) {
+      if (this.#closed) {
         return;
       }
       const delayMs = Math.round(this.#retryMs * (0.5 + Math.random() / 2));
@@ -98,8 +100,10 @@ export class HubConnection {
         { event: hubConnectionLogEvents.disconnected.event, closeCode, reason: reason.toString(), delayMs },
         hubConnectionLogEvents.disconnected.message,
       );
-      const timer = setTimeout(() => this.start(), delayMs);
-      this.#stop.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
+      this.#retryTimer = setTimeout((): void => {
+        this.#retryTimer = undefined;
+        this.start();
+      }, delayMs);
     });
     let reached = false;
     socket.once('open', () => {
@@ -125,7 +129,9 @@ export class HubConnection {
   }
 
   close(): void {
-    this.#stop.abort();
+    this.#closed = true;
+    clearTimeout(this.#retryTimer);
+    this.#retryTimer = undefined;
     this.#socket?.terminate();
   }
 
@@ -168,6 +174,9 @@ export class HubConnection {
       await onHubKeyChange(hubPublicKey);
       this.#hubPublicKey = hubPublicKey;
       this.#logger.info({ event: hubConnectionLogEvents.keyChanged.event }, hubConnectionLogEvents.keyChanged.message);
+    }
+    if (this.#socket !== socket || this.#closed) {
+      return;
     }
     this.#listen(socket);
     this.#ready = true;

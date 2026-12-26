@@ -118,11 +118,23 @@ export async function restoreRelay(
       staged.set(filesByName[name], next);
     }
     const marker = join(stage, '.restored');
-    await writeFile(marker, randomUUID(), { flag: 'wx', mode: 0o600 });
-    const saved = await restoreFiles(paths.backups, destinations, staged, replace, () =>
-      rename(marker, paths.restoreMarker),
-    );
-    return { saved, warnings };
+    const generation = randomUUID();
+    await writeFile(marker, generation, { flag: 'wx', mode: 0o600 });
+    await writeFile(paths.restoreInProgress, generation, { flag: 'wx', mode: 0o600 }).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === fileSystemErrorCodes.alreadyExists) {
+        throw cliErrors.restoreInProgress(resolve(paths.restoreInProgress));
+      }
+      throw error;
+    });
+    try {
+      const saved = await restoreFiles(paths.backups, destinations, staged, replace, () =>
+        rename(marker, paths.restoreMarker),
+      );
+      return { saved, warnings };
+    } finally {
+      // Atomically end the attempt and leave its generation for readers that overlapped a rollback.
+      await rename(paths.restoreInProgress, paths.restoreFinished);
+    }
   } finally {
     await rm(stage, { recursive: true, force: true });
   }

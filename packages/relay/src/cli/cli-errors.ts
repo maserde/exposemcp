@@ -1,4 +1,9 @@
 export const cliErrors = {
+  /** Another restore owns the active-file marker, or was interrupted before removing it. */
+  restoreInProgress: (marker: string): Error =>
+    new Error(
+      `A Relay restore marker already exists at "${marker}". Check that no restore is running, delete this file, and run the restore again.`,
+    ),
   /** The Relay has no data to export. */
   noRelayDataToExport: (): Error => new Error('There is no Relay data to export.'),
   /** An exported file could not be decoded or contains a NUL. */
