@@ -56,7 +56,7 @@ test('manages Relays from the command line, and finds a failed request in the lo
   assert.equal(taken.code, 1);
   const requestId = /relay_name_taken, requestId ([\w-]+)/.exec(taken.stderr)?.[1];
   assert.match((await hub('logs', '--request', requestId!)).stdout, /http_request_failed.*already exists/);
-  assert.match((await hub('identity', 'create')).stderr, /still has its key/);
+  assert.match((await hub('identity', 'create')).stderr, /still has its key.+If the key was stolen, do not rotate it/);
   child.kill('SIGTERM');
   const [code] = await once(child, 'exit');
   assert.equal(code, 0);

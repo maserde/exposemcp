@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hubKeyChangeSchema } from '../identity/hub-key-change.ts';
+import { MAX_HUB_KEY_CHANGES } from '../identity/identity-constants.ts';
 
 const nonce = z.string().length(43);
 const proof = z.string().max(2000);
@@ -20,6 +21,6 @@ export const authenticateSchema = z.object({
 export const authenticatedSchema = z.object({
   type: z.literal('authenticated'),
   proof,
-  /** Every planned change of the Hub key, oldest first, so a Relay that was offline can follow them (BE-27). */
-  keyChanges: z.array(hubKeyChangeSchema).max(100),
+  /** The newest planned changes of the Hub key, oldest first, so a Relay that was offline can follow them (BE-27, BE-73). */
+  keyChanges: z.array(hubKeyChangeSchema).max(MAX_HUB_KEY_CHANGES),
 });

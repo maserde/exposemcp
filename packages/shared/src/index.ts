@@ -17,7 +17,7 @@ export * from './connection/handshake.ts';
 export * from './connection/socket.ts';
 export { fileSystemErrorCodes } from './file-system-constants.ts';
 export * from './identity/hub-key-change.ts';
-export { HUB_IDENTITY } from './identity/identity-constants.ts';
+export { HUB_IDENTITY, MAX_HUB_KEY_CHANGES } from './identity/identity-constants.ts';
 export * from './identity/key-pair.ts';
 export * from './identity/proof.ts';
 export { appendLogLine } from './logging/daily-file.ts';

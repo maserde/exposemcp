@@ -11,7 +11,9 @@ export const cliErrors = {
   unknownIntegration: (): Error => new Error('Add "workos", "cloudflare" or "loki".'),
   /** The Hub already has an identity key. */
   hubIdentityAlreadyExists: (): Error =>
-    new Error('The Hub still has its key. Use "hub identity rotate" to change it.'),
+    new Error(
+      'The Hub still has its key. For a planned change, use "hub identity rotate". If the key was stolen, do not rotate it: move hub-identity.json out of the data folder, and run this command again.',
+    ),
   /** The owner API returned a failed response. */
   ownerRequestFailed: (detail: unknown, fields: string, code: unknown, requestId: unknown): Error =>
     new Error(`${detail}${fields} (${code}, requestId ${requestId})`),

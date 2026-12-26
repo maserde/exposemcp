@@ -6,6 +6,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   CallError,
   createKeyPair,
+  type HubKeyChange,
+  MAX_HUB_KEY_CHANGES,
   MAX_MESSAGE_BYTES,
   MAX_OPEN_CALLS,
   type McpSummary,
@@ -36,18 +38,22 @@ async function waitFor(condition: () => boolean): Promise<void> {
 interface Setup {
   pairedKey?: PublicKey | null;
   trustedHubKey?: PublicKey;
+  hubIdentity?: HubIdentity;
   heartbeatIntervalMs?: number;
   callTool?: (call: ToolCall) => Promise<ReturnType<typeof text>>;
 }
 
-async function setup(t: TestContext, { pairedKey, trustedHubKey, heartbeatIntervalMs, callTool }: Setup = {}) {
+async function setup(
+  t: TestContext,
+  { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool }: Setup = {},
+) {
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
   const events: Record<string, unknown>[] = [];
   const logger = pino(
     { level: 'debug', serializers: { error: pino.stdSerializers.err } },
     { write: (line: string) => void events.push(JSON.parse(line)) },
   );
-  const identity: HubIdentity = { keyPair: hubKeys, keyChanges: [] };
+  const identity: HubIdentity = hubIdentity ?? { keyPair: hubKeys, keyChanges: [] };
   const savedHubKeys: PublicKey[] = [];
   let paired: PublicKey | null = pairedKey === undefined ? relayKeys.publicKey : pairedKey;
   const relays = new RelayConnections({
@@ -345,6 +351,34 @@ test('the Relay follows a planned change of the Hub key, and refuses one that is
   await waitFor(() => has('hub_authentication_failed'));
   assert.equal(relays.isOnline('rly_1'), false);
   assert.equal(savedHubKeys.length, 1);
+});
+
+test('after more key changes than the limit, only a Relay that missed too many must be paired again', async (t) => {
+  const first = await createKeyPair();
+  let current = first;
+  let second: PublicKey | undefined;
+  const keyChanges: HubKeyChange[] = [];
+  for (let change = 0; change <= MAX_HUB_KEY_CHANGES; change++) {
+    const next = await createKeyPair();
+    keyChanges.push(await signHubKeyChange(current, next.publicKey));
+    second ??= next.publicKey;
+    current = next;
+  }
+  const hubIdentity: HubIdentity = { keyPair: current, keyChanges };
+
+  const upToDate = await setup(t, { hubIdentity, trustedHubKey: current.publicKey });
+  await waitFor(() => upToDate.has('hub_connected'));
+  assert.deepEqual(upToDate.savedHubKeys, []);
+
+  const missedLimit = await setup(t, { hubIdentity, trustedHubKey: second! });
+  await waitFor(() => missedLimit.has('hub_connected'));
+  assert.deepEqual(missedLimit.savedHubKeys, [current.publicKey]);
+
+  const missedMore = await setup(t, { hubIdentity, trustedHubKey: first.publicKey });
+  await waitFor(() => missedMore.has('hub_authentication_failed'));
+  assert.equal(missedMore.has('hub_connected'), false);
+  assert.deepEqual(missedMore.savedHubKeys, []);
+  assert.equal(keyChanges.length, MAX_HUB_KEY_CHANGES + 1, 'the Hub keeps the full list');
 });
 
 test('completed retries leave no abort listeners and closing cancels the pending retry', async (t) => {

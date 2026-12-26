@@ -6,6 +6,7 @@ import {
   createNonce,
   HANDSHAKE_TIMEOUT_MS,
   HUB_IDENTITY,
+  MAX_HUB_KEY_CHANGES,
   MAX_OPEN_CALLS,
   type McpSummary,
   type Progress,
@@ -187,7 +188,11 @@ export class RelayConnections {
       throw relayErrors.closedDuringIdentityCheck();
     }
     this.#listen(socket, relayId);
-    sendMessage(socket, { type: 'authenticated', proof: hubProof, keyChanges });
+    sendMessage(socket, {
+      type: 'authenticated',
+      proof: hubProof,
+      keyChanges: keyChanges.slice(-MAX_HUB_KEY_CHANGES),
+    });
     return relayId;
   }
 
