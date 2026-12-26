@@ -7,7 +7,7 @@
 
 **Not built yet.** In version 0.2.0, only the owner can log in.
 
-> **Superseded by BE-74 to BE-78 (2026-12-27):** It is built, but not released. In version 0.3.0, only the owner can log in.
+> **Superseded by BE-74 to BE-78 (2026-12-27):** It is built, and part of version 0.4.0.
 
 ## Decision
 
