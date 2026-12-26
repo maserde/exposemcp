@@ -16,14 +16,25 @@
 - **Written types:** parameters and return values have a written type. Structured data has a named type that says what it is, such as `CreateApiKeyInput`. Unknown input from outside is checked before it is used.
 - **Descriptions:** each named function and method has one short sentence that says what it does, also private ones. Comments inside a function only explain a reason that the code cannot show.
 
+**When a value needs a name (Accepted 2026-12-26):**
+
+| Value | Name? | Example |
+|---|---|---|
+| Its meaning is not clear from the value itself | Yes | `4` becomes `MIN_VARIABLE_SECRET_CHARS` |
+| It is used in more than one place and must stay the same | Yes, one name next to its owner | the path between Hub and Relay |
+| A limit, time, size, file right or code of another system | Yes | `RETRY_LIMIT`, `'23505'` |
+| Text that explains itself and is used once | No | `event: 'tool_call_failed'` |
+| Text that TypeScript checks against a named type, and standard HTTP numbers | No | `status === 'active'`, `404` |
+
+A name that only repeats the value, such as `ERROR_LEVEL = 'error'`, is not allowed. The reader has to look at a second place and learns nothing.
+
 **Why:** A developer can understand and change a rule without reading all code around it.
 
-**Exceptions (Proposed, to be confirmed before phase R4):**
+**Other exceptions (Proposed, to be confirmed before phase R4):**
 
 | Exception | Why |
 |---|---|
 | Small inline callbacks, such as `users.map((user) => user.id)`, need no written types | It concerns 568 places. TypeScript already knows and checks these types, and the code becomes longer |
-| Fixed text that TypeScript checks against a named type, such as `status === 'active'`, and standard HTTP numbers such as 404 | A typing mistake already fails the check. A constant would only repeat the word |
 | Tests need no descriptions, and keep expected values as plain values | A test that uses the constant of the code cannot find a wrong constant |
 
 ### ENG-13. A refactoring needs a reason in the code
