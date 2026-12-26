@@ -88,7 +88,7 @@ First measurement: 36 of the 38 classes with private members use `#name` for pri
 
 - 333 of 603 named functions get a description in one sentence.
 - Limits, times, sizes and file rights that have no name yet get one with their unit, in the constants file of their domain (ENG-14).
-- The rules of ENG-12 go into `AGENTS.md`. If Biome can check a rule, it is turned on.
+- The rules of ENG-12 are in `AGENTS.md` since 2026-12-26. If Biome can check a rule, it is turned on.
 
 ### R6: final check
 

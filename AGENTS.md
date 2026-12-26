@@ -11,19 +11,34 @@ Guide for AI agents working on this project. This file is the single source of r
 
 The code is in `packages/`: `hub` (runs in Docker), `relay` (a normal program on the host that starts the MCPs directly, BE-53), `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Only the Relay is also built into one file for npm, with `npm run build -w @exposemcp/relay` (BE-54). Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
 
-## Engineering principles
+## Engineering standards
 
-These apply to all code. Details and reasons are in [docs/requirements/2026-12-25-1837-engineering-principles.md](docs/requirements/2026-12-25-1837-engineering-principles.md). Read it before you write code.
+**These are mandatory for every change, by every agent, also for a small fix, a test or a delegated task.** The list is a summary. Before you write code, read the linked document of each standard that your change touches: it has the exact rules, exceptions and examples. The first three are in [docs/requirements/2026-12-25-1837-engineering-principles.md](docs/requirements/2026-12-25-1837-engineering-principles.md).
+
+- **Existing code is not proof of a standard.** Some older code does not follow the newer ones yet, and changes in the phases of [the refactoring plan](docs/implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md). New code follows the standards. Do not rewrite old code in passing.
+- **If you delegate work,** tell the other agent to read this file and the documents for its task, and check the result against them yourself.
+- **If a standard does not fit your case,** ask the user. Do not make your own exception.
+
+### How to write code
 
 - **Simple and small (ENG-01):** follow KISS and DRY. Keep code readable, reusable and maintainable. Do not build for needs that do not exist yet.
 - **Library first (ENG-02):** before you build something, look for existing project code, a built-in feature, an official SDK or a trusted library, in this order. Write your own only when necessary, and record why.
 - **No own security code (ENG-03):** use trusted libraries for encryption, hashing, signatures, tokens, login, sessions and input validation. If none fits, ask the user.
 - **REST API (BE-30):** the API for the frontend follows REST conventions. Read [docs/requirements/2026-12-25-1838-backend-rest-api.md](docs/requirements/2026-12-25-1838-backend-rest-api.md) before you add or change a route.
 - **Consistent names and shapes (ENG-04):** before you decide a name, or a request or response shape, read the existing code for the same or similar resources and reuse it. Use the terms and base shapes in [docs/requirements/2026-12-25-1840-engineering-consistency.md](docs/requirements/2026-12-25-1840-engineering-consistency.md). If the existing code is inconsistent, tell the user.
+- **Named values, written types, descriptions (ENG-12):** a value with a meaning, limit, time or size has a name with its unit. Parameters and return values have written, named types. Each named function has one sentence that says what it does. Which values need no name, and two exceptions that are still Proposed: [docs/requirements/2026-12-26-1909-engineering-code-quality.md](docs/requirements/2026-12-26-1909-engineering-code-quality.md).
+- **Errors, messages and log events per domain (ENG-14):** they are never written inside the logic. They are in `<domain>-errors.ts` and `<domain>-constants.ts` of their domain folder, and each has one owner. Read [docs/requirements/2026-12-26-1929-engineering-errors-and-messages.md](docs/requirements/2026-12-26-1929-engineering-errors-and-messages.md) before you add one.
+- **TypeScript class members (ENG-15):** use `private`, not `#name`. Use `protected` only when a subclass needs the member, and do not write `public`. Never log or send a whole object of a class, because its private values are visible. Do not mix both forms in a class that still uses `#name`. Details: [docs/requirements/2026-12-26-2130-engineering-typescript-conventions.md](docs/requirements/2026-12-26-2130-engineering-typescript-conventions.md).
 - **Easy to debug (ENG-05):** a developer who did not write the code must be able to find a problem from the logs. Log the start, result and real cause of failures for every flow, with the `requestId`. Never log secrets. Read [docs/requirements/2026-12-25-1848-backend-observability.md](docs/requirements/2026-12-25-1848-backend-observability.md).
+- **Public repository (INF-06):** everything here is public. Never write secrets, real hostnames, personal data, or details about the owner's own machine and accounts into code, documents or commit messages.
+
+### How to change, test and commit
+
+- **A refactoring needs a reason (ENG-13):** solve a problem that you can show in the code, with the smallest change, and keep what users, clients and stored data see. Do not claim that something is faster without a measurement. It is in the same document as ENG-12.
+- **Tests (ENG-07):** use `node:test` and `node:assert`. Every bug fix has a test that fails without the fix. Tests write expected codes and messages as plain values (ENG-14). Database code is tested on SQLite and PostgreSQL (BE-31): set `TEST_POSTGRES_URL` to a test database, otherwise the PostgreSQL tests are skipped.
+- **Repository and commits (ENG-06, ENG-08):** code that the Hub and the Relay share is in `packages/shared`. A commit contains only finished work that builds and passes its tests, and its message has no AI attribution. Details: [docs/requirements/2026-12-25-1917-engineering-repository.md](docs/requirements/2026-12-25-1917-engineering-repository.md).
 - **Formatter and linter (ENG-10):** run `npm run format` and `npm run check` before every commit. Biome sets the style, not the author. Details: [docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md](docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md).
 - **Inspection after every phase (ENG-09):** a phase is finished only after its code was inspected with WebStorm and cleaned up. Follow the steps in [docs/requirements/2026-12-25-1953-engineering-code-inspection.md](docs/requirements/2026-12-25-1953-engineering-code-inspection.md).
-- **Public repository (INF-06):** everything here is public. Never write secrets, real hostnames, personal data, or details about the owner's own machine and accounts into code, documents or commit messages.
 
 ## Decision records
 
@@ -31,6 +46,7 @@ Every document in `docs/` is treated as an Architecture Decision Record (ADR). T
 
 - `docs/requirements/`: decisions, meaning what we build and why.
 - `docs/implementations/`: implementation plans, meaning in which order we build. File name: `<YYYY-MM-DD-HHmm>-<name>.md`. If a plan and a decision differ, the decision is right.
+- `docs/concepts/`: explanations of how something works, such as [the credentials](docs/concepts/2026-12-26-2114-credentials-and-usages.md). They decide nothing. If an explanation and a decision differ, the decision is right. Update the explanation when the behavior changes.
 
 ### Before you work
 
@@ -49,6 +65,7 @@ Record it in the same session. A decision that exists only in a conversation is 
 - **IDs:** area prefix and number, such as `BE-01` (backend), `FE-01` (frontend), `INF-01` (infrastructure) and `ENG-01` (engineering principles). Continue the numbering across files and never reuse an ID.
 - **Status:** `Proposed`, `Accepted`, `Rejected` or `Superseded by <ID>`.
 - Mark a decision as Accepted only when the user agreed to it.
+- An accepted engineering decision (`ENG`) is also added to "Engineering standards" in this file, in the same commit, with a link. When it changes, change the summary here too.
 - Separate checked facts from assumptions, and link the source of external facts.
 - Never write secrets, tokens or `.env` values in a document.
 
@@ -73,7 +90,8 @@ These other edits to an existing document are allowed: status changes, closing o
 
 This is the last step of every task that changed code, configuration or a decision:
 
-1. Compare the final result with every decision it touches, in all documents, not only the newest one.
-2. Search `docs/` for other statements that are no longer true, including requirements, tables, risks and open items.
-3. Mark each one as superseded, as described above.
-4. Tell the user which statements were superseded and by which ID, or say that none were.
+1. Read your complete diff again and compare it with each point in "Engineering standards". Fix what does not follow them.
+2. Compare the final result with every decision it touches, in all documents, not only the newest one.
+3. Search `docs/` for other statements that are no longer true, including requirements, tables, risks and open items.
+4. Mark each one as superseded, as described above.
+5. Tell the user which statements were superseded and by which ID, or say that none were.
