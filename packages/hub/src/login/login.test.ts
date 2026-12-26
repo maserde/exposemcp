@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
+import type { HTTPMethods } from 'fastify';
+import { openDatabase } from '../db/database.ts';
 import { API_KEY } from '../testing/fake-workos.ts';
-import { startTestHub } from '../testing/start-test-hub.ts';
+import { online, startTestHub } from '../testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
@@ -22,13 +24,16 @@ interface LoginFixture extends TestHub {
   cookieHeader: (cookies: FixtureCookie[]) => string;
 }
 
-async function setup(t: TestContext): Promise<LoginFixture> {
-  const hub = await startTestHub(t);
+/** Starts the test Hub and adds browser login and cookie helpers. */
+async function setup(t: TestContext, options?: Parameters<typeof startTestHub>[1]): Promise<LoginFixture> {
+  const hub = await startTestHub(t, options);
+  /** Encodes cookie values in the same form the browser sends them. */
   const cookieHeader = (cookies: FixtureCookie[]): string =>
     cookies
       .filter(({ value }) => value)
       .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
       .join('; ');
+  /** Follows the login start and sends a callback using that browser attempt. */
   const login = async (code: string = 'good'): Promise<LoginResult> => {
     const started = await hub.visitor('GET', '/auth/login');
     const target = new URL(String(started.headers.location));
@@ -40,11 +45,13 @@ async function setup(t: TestContext): Promise<LoginFixture> {
   return { ...hub, login, cookieHeader };
 }
 
-test('the owner logs in with Google, uses the API and logs out', async (t) => {
+test('the owner logs in with AuthKit, uses the API and logs out', async (t) => {
   const { login, visitor, url, workos } = await setup(t);
   assert.equal((await visitor('GET', '/api/v1/relays')).status, 401);
   const { target, finished, cookie } = await login();
-  assert.equal(target.searchParams.get('provider'), 'GoogleOAuth');
+  assert.equal(target.searchParams.get('provider'), 'authkit');
+  assert.equal(target.searchParams.get('max_age'), '0');
+  assert.equal(target.searchParams.has('login_hint'), false);
   assert.equal(target.searchParams.get('redirect_uri'), `${url}/auth/callback`);
   assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
   assert.doesNotMatch(decodeURIComponent(target.href), /owner@example\.com/i);
@@ -53,7 +60,13 @@ test('the owner logs in with Google, uses the API and logs out', async (t) => {
   assert.deepEqual([session.httpOnly, session.secure, session.sameSite, session.path], [true, true, 'Lax', '/']);
 
   const headers = { cookie, origin: url };
-  assert.equal((await visitor('GET', '/api/v1/session', { headers })).body.email, 'Owner@example.com');
+  const read = await visitor('GET', '/api/v1/session', { headers });
+  assert.deepEqual(read.body, {
+    userId: 'user_owner',
+    email: 'Owner@example.com',
+    authenticatedAt: new Date(workos.state.authTime * 1000).toISOString(),
+    role: 'owner',
+  });
   assert.equal((await visitor('GET', '/api/v1/relays', { headers })).status, 200);
   const created = await visitor('POST', '/api/v1/relays', { headers, body: { name: 'home' } });
   assert.equal(created.status, 201);
@@ -67,17 +80,20 @@ test('the owner logs in with Google, uses the API and logs out', async (t) => {
   assert.ok(workos.state.requests.some(({ body }) => body.code_verifier));
 });
 
-test('only the owner can log in, also when another account gets the same email later', async (t) => {
-  const { login, workos } = await setup(t);
+test('the owner must verify the initial email and is recognized by ID on later logins', async (t) => {
+  const { login, visitor, workos } = await setup(t);
   const owner = workos.state.user;
   workos.state.user = { id: 'user_other', email: 'other@example.com', email_verified: true };
-  assert.equal((await login()).finished.body.code, 'not_the_owner');
+  assert.equal((await login()).finished.body.code, 'login_not_allowed');
   workos.state.user = { ...owner, email_verified: false };
-  assert.equal((await login()).finished.body.code, 'not_the_owner');
+  assert.equal((await login()).finished.body.code, 'login_not_allowed');
   workos.state.user = owner;
   assert.equal((await login()).finished.status, 302);
   workos.state.user = { ...owner, id: 'user_new' };
-  assert.equal((await login()).finished.body.code, 'not_the_owner');
+  assert.equal((await login()).finished.body.code, 'login_not_allowed');
+  workos.state.user = { ...owner, email: 'changed@example.com' };
+  const { cookie } = await login();
+  assert.equal((await visitor('GET', '/api/v1/session', { headers: { cookie } })).body.role, 'owner');
 });
 
 test('a login answer works only in the browser that started it', async (t) => {
@@ -90,6 +106,23 @@ test('a login answer works only in the browser that started it', async (t) => {
   assert.equal((await callback('code=good&state=wrong', cookieHeader(started.cookies))).body.code, 'login_expired');
   assert.equal((await callback('error=access_denied')).body.code, 'login_failed');
   assert.equal((await login('wrong')).finished.body.code, 'login_failed');
+});
+
+test('logs WorkOS verification errors without the pending token or email', async (t) => {
+  const { events, login, workos } = await setup(t);
+  workos.state.user = { id: 'user_unverified', email: 'unverified@example.com', email_verified: false };
+  const { finished } = await login('verify-email');
+  assert.deepEqual([finished.status, finished.body.code], [502, 'login_failed']);
+  const log = events.find(({ event, requestId }) => event === 'login_failed' && requestId === finished.body.requestId);
+  assert.deepEqual(log?.error, {
+    type: 'Object',
+    name: 'AuthenticationException',
+    code: 'email_verification_required',
+    message: 'Verify [Redacted] with [Redacted] before signing in',
+    status: 400,
+    requestID: 'request_verify_email',
+  });
+  assert.doesNotMatch(JSON.stringify(events), /pending_test_token|unverified@example\.com/i);
 });
 
 test('renews a session that expired, and refuses a changed cookie', async (t) => {
@@ -126,4 +159,321 @@ test('changing a secret needs a login from the last minutes, and the secret neve
   const wrong = await put(cookie, { ...body, apiKey: 'sk_wrong' });
   assert.deepEqual([wrong.status, wrong.body.code], [422, 'integration_test_failed']);
   assert.equal((await visitor('GET', '/api/v1/session', { headers: { cookie } })).status, 200, 'the old key stays');
+});
+
+/** Adds a user through the local owner API and returns the list entry ID. */
+async function addUser(owner: TestHub['owner'], email: string): Promise<string> {
+  const groups = await owner('GET', '/api/v1/access-groups');
+  assert.equal(groups.status, 200);
+  const group =
+    groups.body.items[0] ?? (await owner('POST', '/api/v1/access-groups', { body: { name: 'login-fixture' } })).body;
+  const created = await owner('POST', '/api/v1/users', { body: { email, accessGroupIds: [group.id] } });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(typeof created.body.id, 'string');
+  return created.body.id;
+}
+
+test('simultaneous listed logins link one account and later logins update only changed profile fields', async (t) => {
+  const { login, owner, paths, visitor, workos, url } = await setup(t);
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  const ownerAccount = workos.state.user;
+  const id = await addUser(owner, 'listed@example.com');
+  workos.state.authTime = Math.floor(Date.now() / 1000);
+  workos.state.user = {
+    id: 'user_listed',
+    email: 'Listed@example.com',
+    email_verified: true,
+    first_name: 'Listed',
+    last_name: 'Person',
+    profile_picture_url: 'https://example.com/first.png',
+  };
+  const first = await Promise.all([login(), login()]);
+  assert.deepEqual(
+    first.map(({ finished }) => finished.status),
+    [302, 302],
+  );
+  for (const { cookie, finished } of first) {
+    assert.match(finished.cookies.find(({ name }) => name === '__Host-hub_session')?.value ?? '', /^Fe26\.2\*/);
+    const response = await visitor('GET', '/api/v1/session', { headers: { cookie } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, {
+      userId: 'user_listed',
+      email: 'Listed@example.com',
+      authenticatedAt: new Date(workos.state.authTime * 1000).toISOString(),
+      role: 'user',
+    });
+  }
+  const saved = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
+  assert.deepEqual(
+    [saved.workos_user_id, saved.email, saved.name, saved.picture_url],
+    ['user_listed', 'listed@example.com', 'Listed Person', 'https://example.com/first.png'],
+  );
+  const settings = await db.selectFrom('settings').select('value').where('name', '=', 'hub').executeTakeFirstOrThrow();
+  assert.equal(JSON.parse(settings.value).ownerUserId, null);
+  assert.equal((await login()).finished.status, 302);
+  assert.deepEqual(await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow(), saved);
+
+  workos.state.user = ownerAccount;
+  assert.equal((await login()).finished.status, 302);
+  workos.state.user = {
+    id: 'user_listed',
+    email: 'changed@example.com',
+    email_verified: false,
+    first_name: 'Changed',
+    profile_picture_url: null,
+  };
+  const { cookie, finished } = await login();
+  assert.equal(finished.status, 302);
+  const profile = await owner('GET', `/api/v1/users/${id}`);
+  assert.deepEqual(
+    [profile.body.email, profile.body.name, profile.body.pictureUrl],
+    ['listed@example.com', 'Changed', null],
+  );
+  const currentSettings = await db
+    .selectFrom('settings')
+    .select('value')
+    .where('name', '=', 'hub')
+    .executeTakeFirstOrThrow();
+  assert.equal(JSON.parse(currentSettings.value).ownerUserId, 'user_owner');
+  assert.equal(
+    workos.state.requests.some(({ path }) => path.startsWith('GET /user_management/users/')),
+    false,
+  );
+
+  const foreign = await visitor('DELETE', '/api/v1/session', { headers: { cookie, origin: 'https://example.com' } });
+  assert.deepEqual([foreign.status, foreign.body.code], [403, 'wrong_origin']);
+  const out = await visitor('DELETE', '/api/v1/session', { headers: { cookie, origin: url } });
+  assert.equal(out.status, 200);
+  assert.match(out.body.logoutUrl, /logout/);
+  assert.equal(out.cookies[0]!.value, '');
+});
+
+test('unverified, unlisted and conflicting accounts receive the same refusal', async (t) => {
+  const { events, login, owner, workos } = await setup(t);
+  await addUser(owner, 'listed@example.com');
+  for (const [email, verified, reason] of [
+    ['missing@example.com', true, 'unlisted_email'],
+    ['listed@example.com', false, 'unverified_email'],
+  ] as const) {
+    workos.state.user = { id: 'user_unlinked', email, email_verified: verified };
+    const { finished } = await login();
+    assert.deepEqual(
+      [finished.status, finished.body.code, finished.body.detail],
+      [403, 'login_not_allowed', 'This account is not on the users list. Ask the Hub owner for access.'],
+    );
+    const log = events.find(
+      ({ requestId, event }) => requestId === finished.body.requestId && event === 'login_refused',
+    );
+    assert.equal(log?.reason, reason);
+    assert.equal(log?.email, undefined);
+  }
+  workos.state.authTime = Math.floor(Date.now() / 1000);
+  workos.state.user = { id: 'user_linked', email: 'listed@example.com', email_verified: true };
+  assert.equal((await login()).finished.status, 302);
+  workos.state.user = { ...workos.state.user, id: 'user_conflict' };
+  const { finished } = await login();
+  assert.deepEqual(
+    [finished.status, finished.body.code, finished.body.detail],
+    [403, 'login_not_allowed', 'This account is not on the users list. Ask the Hub owner for access.'],
+  );
+  assert.ok(
+    events.some(
+      ({ requestId, reason }) => requestId === finished.body.requestId && reason === 'linked_to_another_account',
+    ),
+  );
+});
+
+test('a removed or replaced entry refuses old console logins, including renewed cookies', async (t) => {
+  const { login, owner, visitor, workos, paths, cookieHeader } = await setup(t);
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  const email = 'listed@example.com';
+  const id = await addUser(owner, email);
+  await db.updateTable('users').set({ created_at: '2026-01-01T00:00:00.950Z' }).where('id', '=', id).execute();
+  workos.state.user = { id: 'user_listed', email, email_verified: true };
+  workos.state.authTime = 1767225599;
+  const staleFirstLogin = await login();
+  assert.deepEqual(
+    [staleFirstLogin.finished.status, staleFirstLogin.finished.body.code, staleFirstLogin.cookie],
+    [403, 'login_not_allowed', ''],
+  );
+  assert.equal(
+    (await db.selectFrom('users').select('workos_user_id').where('id', '=', id).executeTakeFirstOrThrow())
+      .workos_user_id,
+    null,
+  );
+  workos.state.authTime = 1767225600;
+  workos.state.accessTokenSeconds = -10;
+  const { cookie, finished } = await login();
+  assert.equal(finished.status, 302);
+  workos.state.accessTokenSeconds = 300;
+  const renewed = await visitor('GET', '/api/v1/session', { headers: { cookie } });
+  assert.equal(renewed.body.role, 'user');
+  assert.equal(renewed.body.authenticatedAt, '2026-01-01T00:00:00.000Z');
+  const renewedCookie = cookieHeader(renewed.cookies);
+  assert.ok(renewedCookie);
+  /** Reads the same renewed session cookie before and after the list entry changes. */
+  const session = (): Promise<TestResponse> =>
+    visitor('GET', '/api/v1/session', { headers: { cookie: renewedCookie } });
+  assert.equal((await session()).status, 200);
+  assert.equal((await owner('DELETE', `/api/v1/users/${id}`)).status, 204);
+  assert.equal((await session()).status, 401);
+  const readded = await addUser(owner, email);
+  assert.notEqual(readded, id);
+  assert.equal((await session()).status, 401);
+  // An MCP client may link the new row before a fresh console login.
+  await db
+    .updateTable('users')
+    .set({ workos_user_id: 'user_listed', created_at: '2026-01-01T00:00:01.950Z' })
+    .where('id', '=', readded)
+    .execute();
+  assert.equal((await session()).status, 401);
+  const staleLinkedLogin = await login();
+  assert.deepEqual(
+    [staleLinkedLogin.finished.status, staleLinkedLogin.finished.body.code, staleLinkedLogin.cookie],
+    [403, 'login_not_allowed', ''],
+  );
+  workos.state.authTime = 1767225601;
+  const replacement = await login();
+  assert.equal(replacement.finished.status, 302);
+  assert.equal((await session()).status, 401);
+  const current = { headers: { cookie: replacement.cookie } };
+  assert.equal((await visitor('GET', '/api/v1/session', current)).body.role, 'user');
+  await db.updateTable('users').set({ workos_user_id: 'user_replacement' }).where('id', '=', readded).execute();
+  assert.equal((await visitor('GET', '/api/v1/session', current)).status, 401);
+});
+
+test('every registered public-server owner route denies a listed user before validation', async (t) => {
+  const routes = new Map<string, [HTTPMethods, string]>();
+  const { login, owner, visitor, workos, url, paths } = await setup(t, {
+    onPublicRoute: (route) => {
+      for (const method of [route.method].flat()) {
+        routes.set(`${method} ${route.url}`, [method, route.url]);
+      }
+    },
+  });
+  assert.ok(routes.has('POST /api/v1/users/:userId/invitations'));
+  // Only intentional public and shared routes (including their Fastify-generated HEAD routes).
+  const exceptions = new Set([
+    'GET /health',
+    'HEAD /health',
+    'GET /mcp',
+    'HEAD /mcp',
+    'POST /mcp',
+    'DELETE /mcp',
+    'GET /.well-known/oauth-protected-resource',
+    'HEAD /.well-known/oauth-protected-resource',
+    'GET /.well-known/oauth-protected-resource/mcp',
+    'HEAD /.well-known/oauth-protected-resource/mcp',
+    'GET /.well-known/oauth-authorization-server',
+    'HEAD /.well-known/oauth-authorization-server',
+    'GET /.well-known/oauth-authorization-server/mcp',
+    'HEAD /.well-known/oauth-authorization-server/mcp',
+    'POST /api/v1/pairings',
+    'PUT /api/v1/relays/:relayId/public-key',
+    'GET /auth/login',
+    'HEAD /auth/login',
+    'GET /auth/callback',
+    'HEAD /auth/callback',
+    'GET /api/v1/session',
+    'HEAD /api/v1/session',
+    'DELETE /api/v1/session',
+    'GET /api/v1/me',
+    'HEAD /api/v1/me',
+    'GET /api/v1/me/mcps',
+    'HEAD /api/v1/me/mcps',
+    'GET /api/v1/me/clients',
+    'HEAD /api/v1/me/clients',
+    'DELETE /api/v1/me/clients/:clientId',
+  ]);
+  assert.deepEqual(
+    [...exceptions].filter((route) => !routes.has(route)),
+    [],
+    'missing known public or shared routes',
+  );
+  const id = await addUser(owner, 'listed@example.com');
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  await db.updateTable('users').set({ created_at: '2026-01-01T00:00:00.000Z' }).where('id', '=', id).execute();
+  workos.state.user = { id: 'user_listed', email: 'listed@example.com', email_verified: true };
+  workos.state.authTime = 1767225600;
+  const { cookie, finished } = await login();
+  assert.equal(finished.status, 302);
+  const headers = { cookie, origin: url };
+  let count = 0;
+  let heads = 0;
+  for (const [key, [method, pattern]] of routes) {
+    if (exceptions.has(key)) {
+      continue;
+    }
+    const path = pattern.replace(/:\w+|\*/g, 'fixture');
+    const response = await visitor(method, path, { headers });
+    assert.equal(response.status, 403, key);
+    if (method === 'HEAD') {
+      assert.equal(response.body, '', key);
+      heads++;
+    } else {
+      assert.equal(response.body.code, 'owner_required', key);
+    }
+    count++;
+  }
+  assert.ok(count > 0);
+  t.diagnostic(`Checked ${count} owner routes (${heads} HEAD responses have no body).`);
+});
+
+test('the owner remains the owner when their WorkOS ID is also in the users list', async (t) => {
+  const { login, owner, paths, visitor } = await setup(t);
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  const id = await addUser(owner, 'old-address@example.com');
+  await db.updateTable('users').set({ workos_user_id: 'user_owner' }).where('id', '=', id).execute();
+  const { cookie, finished } = await login();
+  assert.equal(finished.status, 302);
+  const headers = { cookie };
+  assert.equal((await visitor('GET', '/api/v1/session', { headers })).body.role, 'owner');
+  assert.equal((await visitor('GET', '/api/v1/relays', { headers })).status, 200);
+});
+
+test('console linking clears legacy app grants once, but profile updates leave grants alone', async (t) => {
+  const { connectRelay, login, owner, paths, workos } = await setup(t);
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  await addUser(owner, 'listed@example.com');
+  await connectRelay('fixture', [online('files', ['read'])]);
+  const mcp = await db.selectFrom('mcps').select('id').executeTakeFirstOrThrow();
+  const tool = await db.selectFrom('tools').select('id').executeTakeFirstOrThrow();
+  const credentialId = 'crd_legacy';
+  const now = new Date().toISOString();
+  await db
+    .insertInto('credentials')
+    .values({
+      id: credentialId,
+      type: 'oauth_grant',
+      status: 'active',
+      name: 'legacy',
+      user_id: 'user_listed',
+      user_email: 'old-address@example.com',
+      client_id: 'client_legacy',
+      created_at: now,
+      updated_at: now,
+    })
+    .execute();
+  const mcpGrant = { credential_id: credentialId, mcp_id: mcp.id, include_future_tools: 0 };
+  const toolGrant = { credential_id: credentialId, tool_id: tool.id };
+  await db.insertInto('credential_mcps').values(mcpGrant).execute();
+  await db.insertInto('credential_tools').values(toolGrant).execute();
+  workos.state.authTime = Math.floor(Date.now() / 1000);
+  workos.state.user = { id: 'user_listed', email: 'listed@example.com', email_verified: true };
+  assert.equal((await login()).finished.status, 302);
+  const savedMcps = db.selectFrom('credential_mcps').selectAll().where('credential_id', '=', credentialId);
+  const savedTools = db.selectFrom('credential_tools').selectAll().where('credential_id', '=', credentialId);
+  assert.deepEqual(await savedMcps.execute(), []);
+  assert.deepEqual(await savedTools.execute(), []);
+  await db.insertInto('credential_mcps').values(mcpGrant).execute();
+  await db.insertInto('credential_tools').values(toolGrant).execute();
+  workos.state.user = { ...workos.state.user, first_name: 'Updated' };
+  assert.equal((await login()).finished.status, 302);
+  assert.deepEqual(await savedMcps.execute(), [mcpGrant]);
+  assert.deepEqual(await savedTools.execute(), [toolGrant]);
 });

@@ -203,6 +203,49 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('adds and rolls back the disconnect cutoff without changing existing clients', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const id = 'crd_before_disconnect';
+      const stamp = '2026-01-01T00:00:00.000Z';
+      assert.equal((await migrator.migrateTo('007_credential_last_used')).error, undefined);
+      try {
+        await scoped
+          .insertInto('credentials')
+          .values({
+            id,
+            name: 'Fixture',
+            type: 'oauth_grant',
+            status: 'active',
+            user_id: 'user_fixture',
+            client_id: 'client_fixture',
+            remember_app: 1,
+            created_at: stamp,
+            updated_at: stamp,
+            last_used_at: stamp,
+          })
+          .execute();
+        assert.equal((await migrator.migrateUp()).error, undefined);
+        const saved = await credentials.findClient('user_fixture', 'client_fixture');
+        assert.deepEqual(
+          [saved?.disconnectedAt, saved?.lastUsedAt, saved?.rememberApp, saved?.status],
+          [null, stamp, true, 'active'],
+        );
+        await scoped.updateTable('credentials').set({ disconnected_at: stamp }).where('id', '=', id).execute();
+        assert.equal((await migrator.migrateDown()).error, undefined);
+        assert.equal(
+          (await scoped.selectFrom('credentials').select('id').where('id', '=', id).executeTakeFirst())?.id,
+          id,
+        );
+        await assert.rejects(scoped.selectFrom('credentials').select('disconnected_at').where('id', '=', id).execute());
+        assert.equal((await migrator.migrateUp()).error, undefined);
+        assert.equal((await credentials.findClient('user_fixture', 'client_fixture'))?.disconnectedAt, null);
+      } finally {
+        await migrateToLatest(db, schema);
+        await scoped.deleteFrom('credentials').where('id', '=', id).execute();
+      }
+    });
+
     test('creates, finds, lists by name, pairs, and deletes Relays', async () => {
       const relay = await relays.create({ id: 'relay-1', name: 'office' });
       const depot = await relays.create({ id: 'relay-4', name: 'depot' });

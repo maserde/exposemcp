@@ -1,4 +1,4 @@
-import { CLIENTS_PATH, TOOLS_PATH, USERS_PATH } from '../access/access-constants.ts';
+import { CLIENTS_PATH, TOOLS_PATH, USER_INVITATIONS_SEGMENT, USERS_PATH } from '../access/access-constants.ts';
 import type { ClientResponse } from '../access/credential-routes.ts';
 import type {
   CreateUserResponse,
@@ -6,6 +6,7 @@ import type {
   UserResponse,
   UserToolResponse,
 } from '../access/user-routes.ts';
+import type { SentInvitation } from '../access/user-service.ts';
 import type { AccessGroup } from './access-options.ts';
 import {
   GROUP_USAGE,
@@ -21,6 +22,7 @@ import { listMcps, type Tool } from './mcp-commands.ts';
 
 interface UpdatedUserResponse extends UserResponse {
   replacedAccess?: never;
+  invitation?: never;
 }
 
 interface UserDetails {
@@ -67,6 +69,17 @@ async function replacedWarning(input: CommandInput, lost: ReplacedAccessResponse
     .join('\n')}`;
 }
 
+/** Formats invitation delivery for a newly listed user without treating a delivery failure as a save failure. */
+function invitationText(email: string, invitation: CreateUserResponse['invitation'] | undefined): string {
+  if (!invitation) {
+    return '';
+  }
+  if (invitation.status === 'sent') {
+    return '\nInvitation sent.';
+  }
+  return `\nInvitation not sent: ${terminalText(invitation.reason)}\nTo try again: hub users invite ${terminalText(email)}`;
+}
+
 export const userCommands: Record<string, Command> = {
   'users list': {
     input: { maxArgs: 0, options: [] },
@@ -90,7 +103,7 @@ export const userCommands: Record<string, Command> = {
   'users allow': {
     input: { maxArgs: 1, options: ['access-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<email> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
-    help: '--mcp replaces all direct access and keeps the groups. --access-group adds groups and keeps direct access',
+    help: 'Invite a new user or update access. --mcp replaces all direct access and keeps the groups. --access-group adds groups and keeps direct access',
     run: async (input: CommandInput): Promise<CommandResult<UpdatedUserResponse | CreateUserResponse>> => {
       const email = required(input.args[0], 'the email of the person').toLowerCase();
       requireAccessChoice(input);
@@ -108,8 +121,18 @@ export const userCommands: Record<string, Command> = {
       const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? REMOVED_MCP);
       return {
         data,
-        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nAccess groups: ${groupLabels(groups, data.accessGroupIds) || NO_LABELS}.\nClients that already wait must connect again. Blocked clients stay blocked.${await replacedWarning(input, data.replacedAccess ?? [])}`,
+        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nAccess groups: ${groupLabels(groups, data.accessGroupIds) || NO_LABELS}.\nClients that already wait must connect again. Blocked clients stay blocked.${invitationText(email, data.invitation)}${await replacedWarning(input, data.replacedAccess ?? [])}`,
       };
+    },
+  },
+  'users invite': {
+    input: { maxArgs: 1, options: [] },
+    usage: '<email>',
+    help: 'Send or resend an invitation to a listed user who has not connected their WorkOS account',
+    run: async (input: CommandInput): Promise<CommandResult<SentInvitation>> => {
+      const user = await findUser(input);
+      const data = await input.api.call<SentInvitation>('POST', `${USERS_PATH}/${user.id}/${USER_INVITATIONS_SEGMENT}`);
+      return { data, text: `Invitation sent to ${terminalText(user.email)}.` };
     },
   },
   'users show': {

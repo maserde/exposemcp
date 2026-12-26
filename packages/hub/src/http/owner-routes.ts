@@ -54,7 +54,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
     const route = request.routeOptions.url ?? request.url;
     const [pathId] = Object.values(request.params as Record<string, string>);
     const createdId = reply.getHeader('location')?.toString().split('/').at(-1);
-    services.audit.recordOwnerChange({
+    services.audit.recordChange({
       event: ownerAuditEvents.ownerChange,
       requestId: request.id,
       actor: request.actor,

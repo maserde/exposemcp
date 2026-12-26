@@ -45,7 +45,7 @@ export function createRestApp(logger: Logger): RestApp {
   app.setNotFoundHandler((request, reply) => sendProblem(httpErrors.addressNotFound(), request, reply));
   app.decorateRequest('actor', null);
   app.decorateRequest('ownerChangeSaved', false);
-  app.decorateRequest('ownerSession', null);
+  app.decorateRequest('consoleSession', null);
   app.register(cookie);
   app.register(swagger, {
     openapi: { openapi: '3.1.0', info: { title: 'Hub API', version: '1' } },

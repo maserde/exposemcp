@@ -2,7 +2,9 @@ import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.ts';
+import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
+import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { mcpAccessErrors, userErrors } from './access-errors.ts';
 import { type AccessInput, type McpAccess, resolveAccess } from './mcp-access.ts';
@@ -22,7 +24,19 @@ export interface UserServiceOptions {
   users: UserRepository;
   db: Kysely<Database>;
   hubSettings: HubSettingsStore;
+  workos: WorkOsConnection;
   logger: Logger;
+}
+
+export interface SentInvitation {
+  status: 'sent';
+  reason: null;
+}
+
+type InvitationResult = SentInvitation | { status: 'failed'; reason: string };
+
+interface CreatedUserWithInvitation extends CreatedUser {
+  invitation: InvitationResult;
 }
 
 interface UserInput {
@@ -54,8 +68,8 @@ export class UserService {
     return user;
   }
 
-  /** Creates a listed user with direct access or an access group, rejecting the owner's email. */
-  async create({ email, ...input }: CreateUserInput): Promise<CreatedUser> {
+  /** Saves a listed user before asking WorkOS to send their invitation. */
+  async create({ email, ...input }: CreateUserInput, requestId: string): Promise<CreatedUserWithInvitation> {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
     const settings = await this.options.hubSettings.find();
     if (email === settings?.ownerEmail) {
@@ -69,8 +83,35 @@ export class UserService {
     if (!user) {
       throw userErrors.alreadyExists(email);
     }
-    this.log(accessLogEvents.userCreated, user);
-    return user;
+    this.log(accessLogEvents.userCreated, user, requestId);
+    let invitation: InvitationResult;
+    try {
+      invitation = await this.sendInvitation(email, requestId);
+    } catch (error) {
+      if (!(error instanceof HttpProblem)) {
+        throw error;
+      }
+      invitation = { status: 'failed', reason: error.message };
+    }
+    return { ...user, invitation };
+  }
+
+  /** Sends another invitation only to a listed user who has not yet linked an account. */
+  async invite(id: string, requestId: string): Promise<SentInvitation> {
+    const user = await this.options.users.findInvitationRecipient(id);
+    if (!user) {
+      throw userErrors.userNotFound(id);
+    }
+    if (user.workosUserId !== null) {
+      throw userErrors.invitationNotNeeded();
+    }
+    return this.sendInvitation(user.email, requestId);
+  }
+
+  /** Sends the invitation through WorkOS and maps success to the public response shape. */
+  private async sendInvitation(email: string, requestId: string): Promise<SentInvitation> {
+    await this.options.workos.invite(email, requestId);
+    return { status: 'sent', reason: null };
   }
 
   /** Updates a listed user's grants or group memberships, changing the access their client apps inherit. */
@@ -125,7 +166,10 @@ export class UserService {
   }
 
   /** Logs which listed user changed and the resulting MCP and access group IDs. */
-  private log(logEvent: LogEvent, { email, mcpIds, accessGroupIds }: User): void {
-    this.options.logger.warn({ event: logEvent.event, userEmail: email, mcpIds, accessGroupIds }, logEvent.message);
+  private log(logEvent: LogEvent, { email, mcpIds, accessGroupIds }: User, requestId?: string): void {
+    this.options.logger.warn(
+      { event: logEvent.event, requestId, userEmail: email, mcpIds, accessGroupIds },
+      logEvent.message,
+    );
   }
 }

@@ -7,12 +7,17 @@ export const loginErrors = {
   /** WorkOS did not accept the login. */
   workosRejectedLogin: (): HttpProblem =>
     new HttpProblem(502, httpProblemCodes.loginFailed, 'WorkOS did not accept the login. Start again.'),
-  /** The authenticated account is not the Hub owner. */
-  ownerRequired: (): HttpProblem => new HttpProblem(403, 'not_the_owner', 'Only the owner of this Hub can log in.'),
+  /** The account cannot be admitted to the Hub. */
+  loginNotAllowed: (): HttpProblem =>
+    new HttpProblem(403, 'login_not_allowed', 'This account is not on the users list. Ask the Hub owner for access.'),
+  /** The session cannot use a route reserved for the owner. */
+  ownerRequired: (): HttpProblem => new HttpProblem(403, 'owner_required', 'Only the Hub owner can use this route.'),
+  /** The session cannot use a route reserved for listed users. */
+  userRequired: (): HttpProblem => new HttpProblem(403, 'user_required', 'Only a listed user can use this route.'),
   /** The login callback has no usable code. */
   loginCancelledOrFailed: (): HttpProblem =>
     new HttpProblem(400, httpProblemCodes.loginFailed, 'The login was cancelled or did not work. Start again.'),
-  /** The owner is not logged in. */
+  /** No valid login session was found. */
   loginRequired: (): HttpProblem => new HttpProblem(401, httpProblemCodes.unauthenticated, 'Log in first.'),
   /** The request did not originate at the Hub. */
   wrongOrigin: (): HttpProblem =>

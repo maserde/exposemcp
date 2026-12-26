@@ -3,9 +3,11 @@
 - **Date:** 2026-12-26 12:02 WIB
 - **Scope:** Who can log in to the dashboard, and what they can see
 - **Supersedes:** BE-63 and BE-64 in [2026-12-26-1158-backend-dashboard-login.md](2026-12-26-1158-backend-dashboard-login.md), parts of R4 and BE-10 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md), and of BE-60 in [2026-12-26-1044-backend-users.md](2026-12-26-1044-backend-users.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-27-0005-backend-user-login-details.md](2026-12-27-0005-backend-user-login-details.md) (only the note "Not built yet")
 
 **Not built yet.** In version 0.2.0, only the owner can log in.
+
+> **Superseded by BE-74 to BE-78 (2026-12-27):** It is built, but not released. In version 0.3.0, only the owner can log in.
 
 ## Decision
 

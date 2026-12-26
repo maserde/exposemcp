@@ -1,6 +1,6 @@
 import type { LogEntry } from '@exposemcp/shared';
 import type { Logger } from 'pino';
-import { type AuditActor, auditAppLogEvents, auditFileLogEvents } from './audit-constants.ts';
+import { type AuditActor, auditActors, auditAppLogEvents, auditFileLogEvents } from './audit-constants.ts';
 import { auditErrors } from './audit-errors.ts';
 import { formatAuditInputs, redactAuditJson } from './audit-json.ts';
 
@@ -30,7 +30,7 @@ export interface AuditToolCall extends Pick<LogEntry, 'time' | 'message'> {
   inputs?: Record<string, unknown>;
 }
 
-export interface AuditOwnerChange {
+export interface AuditChange {
   time?: string;
   /** Missing for commands that work without a running Hub. */
   requestId?: string;
@@ -122,15 +122,8 @@ export class AuditLog {
     await pending;
   }
 
-  /** Records an owner or local CLI change with caller-selected, redacted details. */
-  recordOwnerChange({
-    time = new Date().toISOString(),
-    requestId,
-    event,
-    actor,
-    resourceId,
-    details,
-  }: AuditOwnerChange): void {
+  /** Records a change with caller-selected, redacted details. */
+  recordChange({ time = new Date().toISOString(), requestId, event, actor, resourceId, details }: AuditChange): void {
     let safeDetails: unknown = null;
     if (details !== undefined) {
       try {
@@ -150,7 +143,8 @@ export class AuditLog {
         service: 'hub',
         level: 'info',
         event,
-        message: auditFileLogEvents.ownerChangeMessage,
+        message:
+          actor === auditActors.user ? auditFileLogEvents.userChangeMessage : auditFileLogEvents.ownerChangeMessage,
         requestId,
         actor,
         resourceId,

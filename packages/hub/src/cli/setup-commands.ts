@@ -68,14 +68,16 @@ function checklist(publicUrl: string, ownerEmail: string): string {
 
   1. Authentication: turn on Google
   2. Connect, Configuration: turn on "Client ID Metadata Document" and "Dynamic Client Registration"
+  3. Applications, your application, Redirects: set "Initiate login URI" to ${publicUrl}/auth/login
+     and the default redirect URI to ${publicUrl}/auth/callback. Without the first one, invitation links do not work
 
 Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addresses itself:
 
-  3. Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for ${domain}:
+  4. Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for ${domain}:
      Account, Cloudflare One Connector: cloudflared, Edit (or the older name: Cloudflare Tunnel)
      Zone, DNS, Edit
      Zone, Zone, Read
-  4. Run "hub integrations set cloudflare" and enter the token
+  5. Run "hub integrations set cloudflare" and enter the token
 
 Then log in at ${publicUrl}/auth/login as ${ownerEmail}. The first login connects this account to the Hub.`;
 }

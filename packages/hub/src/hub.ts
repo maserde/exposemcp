@@ -10,6 +10,7 @@ import { CredentialService } from './access/credential-service.ts';
 import { McpAuthorizer } from './access/mcp-authorizer.ts';
 import { McpRepository } from './access/mcp-repository.ts';
 import { McpService } from './access/mcp-service.ts';
+import { MeService } from './access/me-service.ts';
 import { UserRepository } from './access/user-repository.ts';
 import { UserService } from './access/user-service.ts';
 import { openActivity } from './activity/activity-store.ts';
@@ -20,7 +21,7 @@ import { RelayRepository } from './db/relay-repository.ts';
 import { ExternalResourceRepository } from './external-resources/external-resource-repository.ts';
 import { PublicAddresses } from './external-resources/public-addresses.ts';
 import { registerLocalOwnerServer } from './http/owner-routes.ts';
-import { createPublicServer } from './http/public-server.ts';
+import { createPublicServer, type PublicServerOptions } from './http/public-server.ts';
 import { createRestApp } from './http/rest-app.ts';
 import {
   APP_LOG_DAYS,
@@ -33,7 +34,7 @@ import { hubErrors } from './hub-errors.ts';
 import type { HubIdentity } from './identity/hub-identity-store.ts';
 import { HubIdentityStore } from './identity/hub-identity-store.ts';
 import { identityErrors } from './identity/identity-errors.ts';
-import { OwnerLogin } from './login/owner-login.ts';
+import { ConsoleLogin } from './login/console-login.ts';
 import { LogDelivery } from './loki/log-delivery.ts';
 import type { HubPaths } from './paths.ts';
 import { RelayConnections } from './relays/relay-connections.ts';
@@ -54,6 +55,8 @@ export interface HubOptions {
   workosApi?: WorkOsApi;
   /** Another address of the Cloudflare API. Only used in tests. */
   cloudflareUrl?: string;
+  /** Observes routes before the public server starts, for coverage checks in tests. */
+  onPublicRoute?: PublicServerOptions['onPublicRoute'];
 }
 
 export interface Hub {
@@ -136,7 +139,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     mcpService,
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     autoApproval,
-    userService: new UserService({ users, db, hubSettings, logger }),
+    userService: new UserService({ users, db, hubSettings, workos, logger }),
     accessGroupService: new AccessGroupService(db, logger),
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,
@@ -144,11 +147,13 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   };
 
   const publicServer = createPublicServer({
+    me: new MeService({ users, credentials, mcps: mcpService, workos, audit, logger }),
     ...services,
     relays: connections,
     authorizer: new McpAuthorizer({ mcps, credentials, workos, autoApproval, users, hubSettings, logger }),
     workos,
-    login: new OwnerLogin({ hubSettings, encryption, workos, logger }),
+    login: new ConsoleLogin({ hubSettings, encryption, workos, logger, users }),
+    onPublicRoute: options.onPublicRoute,
     hubSettings,
     logger,
   });

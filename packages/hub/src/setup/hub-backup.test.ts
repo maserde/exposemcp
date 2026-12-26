@@ -428,6 +428,47 @@ test('restores an older SQLite backup that predates the settings table without m
   assert.deepEqual(applied(paths.database), migrationNames().slice(0, INITIAL_MIGRATION_COUNT));
 });
 
+test('restores a pre-disconnect backup with its client and migrates it on startup', async (t) => {
+  const { paths } = await setup(t);
+  const { paths: origin } = await setup(t);
+  await (await createHub({ paths, logger })).close();
+  const db = openDatabase(origin.database);
+  const stamp = '2026-01-01T00:00:00.000Z';
+  try {
+    assert.equal((await createMigrator(db).migrateTo('007_credential_last_used')).error, undefined);
+    await db
+      .insertInto('credentials')
+      .values({
+        id: 'crd_backup',
+        name: 'Fixture',
+        type: 'oauth_grant',
+        status: 'active',
+        user_id: 'user_fixture',
+        client_id: 'client_fixture',
+        remember_app: 1,
+        last_used_at: stamp,
+        created_at: stamp,
+        updated_at: stamp,
+      })
+      .execute();
+  } finally {
+    await db.destroy();
+  }
+  assert.ok(await restoreHub(paths, origin.database, true));
+  assert.equal(applied(paths.database).at(-1), '007_credential_last_used');
+  await (await createHub({ paths, logger })).close();
+  const restored = openDatabase(paths.database);
+  try {
+    const client = await new CredentialRepository(restored).findClient('user_fixture', 'client_fixture');
+    assert.deepEqual(
+      [client?.id, client?.disconnectedAt, client?.lastUsedAt, client?.rememberApp],
+      ['crd_backup', null, stamp, true],
+    );
+  } finally {
+    await restored.destroy();
+  }
+});
+
 test('the Hub CLI restores with a nonexistent TMPDIR and removes staging after a refusal', async (t) => {
   const { dir, paths } = await setup(t);
   const { paths: target } = await setup(t);

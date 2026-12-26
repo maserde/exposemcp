@@ -1,13 +1,15 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
 import { MAX_MESSAGE_BYTES, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest, onRouteHookHandler } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
 import type { McpAuthorizer } from '../access/mcp-authorizer.ts';
+import { registerMeRoutes } from '../access/me-routes.ts';
+import type { MeService } from '../access/me-service.ts';
 import { registerOAuthMetadataRoutes } from '../access/oauth-metadata-routes.ts';
-import { registerLoginRoutes, registerSessionRoutes, requireOwner } from '../login/login-routes.ts';
-import type { OwnerLogin } from '../login/owner-login.ts';
+import type { ConsoleLogin } from '../login/console-login.ts';
+import { consoleSessionHook, registerLoginRoutes, registerSessionRoutes } from '../login/login-routes.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import { registerMcpEndpoint } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
@@ -24,7 +26,9 @@ export interface PublicServerOptions extends OwnerServices {
   relays: RelayConnections;
   authorizer: McpAuthorizer;
   workos: WorkOsConnection;
-  login: OwnerLogin;
+  login: ConsoleLogin;
+  me: MeService;
+  onPublicRoute?: onRouteHookHandler;
   hubSettings: HubSettingsStore;
   logger: Logger;
 }
@@ -33,6 +37,9 @@ export interface PublicServerOptions extends OwnerServices {
 export function createPublicServer(options: PublicServerOptions): FastifyInstance {
   const { relays, authorizer, workos, login, hubSettings, audit, logger } = options;
   const app = createRestApp(logger);
+  if (options.onPublicRoute) {
+    app.addHook('onRoute', options.onPublicRoute);
+  }
   app.get('/health', { schema: { hide: true } }, async () => ({ status: 'ok' }));
 
   registerMcpEndpoint(app as unknown as FastifyInstance, {
@@ -57,9 +64,16 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
     });
     registerRelayPublicRoutes(hub, options.relayService, audit);
     registerLoginRoutes(hub, login);
+    hub.register(async (shared) => {
+      shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
+      registerSessionRoutes(shared, login);
+    });
+    hub.register(async (listed) => {
+      listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
+      registerMeRoutes(listed, options.me);
+    });
     hub.register(async (owner) => {
-      owner.addHook('onRequest', requireOwner(login, hubSettings));
-      registerSessionRoutes(owner, login);
+      owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'owner'));
       registerOwnerRoutes(owner, options);
     });
   });

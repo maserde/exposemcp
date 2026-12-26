@@ -70,6 +70,20 @@ export class McpRepository {
     this.db = db;
   }
 
+  /** Reads names for explicitly granted tools without loading definitions. */
+  async listToolLabels(ids: string[]): Promise<Pick<Tool, 'id' | 'mcpId' | 'name'>[]> {
+    if (!ids.length) {
+      return [];
+    }
+    return this.db
+      .selectFrom('tools')
+      .select(['id', 'mcp_id as mcpId', 'name'])
+      .where('id', 'in', ids)
+      .orderBy('name')
+      .orderBy('id')
+      .execute();
+  }
+
   /** Returns all saved MCPs sorted by name and then ID. */
   async list(): Promise<Mcp[]> {
     return (await this.db.selectFrom('mcps').selectAll().orderBy('name').orderBy('id').execute()).map(toMcp);

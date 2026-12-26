@@ -23,7 +23,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose up -d --no-build
    ```
 
-2. **Set up login and the tunnel.** Replace the example URLs, email, and client ID. Enter the WorkOS API key when asked. Follow the printed checklist to enable Google, Client ID Metadata Documents, and Dynamic Client Registration in WorkOS, then create the scoped Cloudflare API token. Enter that token in the second command. The Hub creates the tunnel and DNS records.
+2. **Set up login and the tunnel.** Replace the example URLs, email, and client ID. Enter the WorkOS API key when asked. Follow the printed checklist to enable Google, Client ID Metadata Documents, and Dynamic Client Registration in WorkOS, and to set its two redirect addresses. Then create the scoped Cloudflare API token. Enter that token in the second command. The Hub creates the tunnel and DNS records.
 
    ```sh
    docker compose exec hub hub setup --url https://hub.example.com \
@@ -98,9 +98,12 @@ Now `hub clients list` works from every folder. The alias needs a running Hub, s
 
 Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
 
+**Adding a person sends them an invitation email from WorkOS.** Check first that the two redirect addresses from the setup checklist are set, so that the link leads to your Hub. If it cannot be sent, the person stays on the list and you see the reason. `users invite` sends it again. The person must log in with exactly this email.
+
 ```sh
 docker compose exec hub hub users allow person@example.com --mcp time
 docker compose exec hub hub users show person@example.com
+docker compose exec hub hub users invite person@example.com
 docker compose exec hub hub users remove person@example.com
 ```
 
@@ -176,7 +179,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 - **No isolation.** The Relay starts command MCPs with your user rights. They can read or change anything you can, including files, keys, and other MCP secrets. Run only code you trust and pin package versions.
 - **Terminal MCPs give anyone with access full control of your computer as your user.** Keep them hidden. If that user can manage Docker on the Hub host, a terminal MCP can also change the Hub.
 - **Keep auto-approval off.** While it is on, a new app you sign in to as the owner can get access without review. If you need it, limit it to one MCP and turn it off immediately after connecting.
-- **Allow only people you trust.** Apps of an allowed user get access without review. Never allow a terminal MCP for another person. Also turn off sign-up in WorkOS and invite people there.
+- **Allow only people you trust.** Apps of an allowed user get access without review. Never allow a terminal MCP for another person. Also turn off sign-up in WorkOS. The Hub sends the invitations.
 - **Cloudflare can read the traffic.** Cloudflare terminates HTTPS on the public connection. The tunnel does not hide requests or tool results from Cloudflare.
 - Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/maserde/exposemcp/security/advisories/new), not a public issue.
 

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
-import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
+import { listOf, noContent, pageQuery, problemSchema, timestamp, toPage } from '../http/schemas.ts';
 import { requireFreshLogin } from '../login/login-routes.ts';
-import { MAX_DIRECT_USER_MCPS, USERS_PATH } from './access-constants.ts';
+import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from './access-constants.ts';
 import { accessGroupIds, accessInput, accessSchema } from './access-schemas.ts';
 import type { UserService } from './user-service.ts';
 
@@ -14,7 +14,7 @@ const change = {
   access: accessInput.optional(),
   accessGroupIds: accessGroupIds.optional(),
 };
-const userSchema = z.object({
+export const userSchema = z.object({
   id: z.string(),
   email: z.string(),
   mcpIds: z.array(z.string()),
@@ -32,7 +32,14 @@ const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(
 
 export type ReplacedAccessResponse = z.infer<typeof replacedAccess>;
 
-export type CreateUserResponse = UserResponse & { replacedAccess: ReplacedAccessResponse };
+const sentInvitation = z.object({ status: z.literal('sent'), reason: z.null() });
+const invitation = z.discriminatedUnion('status', [
+  sentInvitation,
+  z.object({ status: z.literal('failed'), reason: z.string() }),
+]);
+const createdUser = userSchema.extend({ replacedAccess, invitation });
+
+export type CreateUserResponse = z.infer<typeof createdUser>;
 
 const tool = z.object({
   id: z.string(),
@@ -70,13 +77,31 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
       schema: {
         tags,
         body: z.strictObject({ email: z.email().toLowerCase(), ...change }),
-        response: { 201: userSchema.extend({ replacedAccess }) },
+        response: { 201: createdUser },
       },
     },
-    async ({ body }, reply) => {
-      const user = await service.create(body);
+    async ({ body, id }, reply) => {
+      const user = await service.create(body, id);
       return reply.code(201).header('location', `${path}/${user.id}`).send(user);
     },
+  );
+  app.post(
+    `${path}/:userId/${USER_INVITATIONS_SEGMENT}`,
+    {
+      schema: {
+        tags,
+        params,
+        response: {
+          200: sentInvitation,
+          404: problemSchema,
+          409: problemSchema,
+          422: problemSchema,
+          502: problemSchema,
+          503: problemSchema,
+        },
+      },
+    },
+    async ({ params: { userId }, id }) => service.invite(userId, id),
   );
   app.patch(
     `${path}/:userId`,

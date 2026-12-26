@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:40 WIB
 - **Scope:** Names in all code and docs, and request and response shapes of the Hub API
 - **Supersedes:** none. Extends ENG-01 in [2026-12-25-1837-engineering-principles.md](2026-12-25-1837-engineering-principles.md) and BE-30 in [2026-12-25-1838-backend-rest-api.md](2026-12-25-1838-backend-rest-api.md)
-- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (three terms of the glossary)
+- **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (three terms of the glossary), [2026-12-26-2330-engineering-console-name.md](2026-12-26-2330-engineering-console-name.md) (the word "dashboard")
 
 ## Decisions
 
@@ -22,6 +22,9 @@
 
 **Rules:**
 - One thing has one name in the code, database, API, CLI, dashboard and docs.
+
+  > **Superseded by ENG-17 (2026-12-26):** The dashboard is now called "console".
+
 - The same field has the same name, type and meaning in every response.
 - A resource has the same shape in a list, a single read, a create and an update response.
 - Shared schemas are defined once and reused. TypeScript types are derived from them.
@@ -40,12 +43,15 @@ Use these terms. Add a term here when a new concept appears.
 | **Tool** | One function of an MCP | action, command |
 | **Client** | An app that calls MCPs, such as Claude | consumer, user, grant |
 | **User** | A person on the list, who can log in and whose clients get access without waiting (BE-60, BE-65) | allowed user, member |
-| **Role** | `owner` or `user`: what a person can do in the dashboard (BE-65) | permission, access group |
+| **Console** | The web interface of the Hub, for the owner and for users (ENG-17) | dashboard, platform, admin panel |
+| **Role** | `owner` or `user`: what a person can do in the console (BE-65) | permission, access group |
 | **Access group** | A named set of MCPs and tools for users and API keys (BE-62) | role, team, user group |
 | **Credential** | What a client uses to get access: an OAuth grant or an API key | token (for the general term) |
 | **API key** | A credential for scripts | static token, access key |
 | **Integration** | WorkOS, Cloudflare or Loki | provider, connector |
 | **Owner** | The person who manages the Hub | admin, user |
+| **Invite** | Ask WorkOS to send the invitation email to a user (BE-77) | add, allow |
+| **Disconnect** | A user ends the login of their own client. It can connect again with a new login (BE-75) | revoke, block |
 | **Expose / hide** | Make an MCP public, or private again | publish, enable |
 | **Approve** | Allow a host MCP or a new client | accept, confirm |
 | **Pair / unpair** | Connect a Relay to the Hub, or remove it | register, link |

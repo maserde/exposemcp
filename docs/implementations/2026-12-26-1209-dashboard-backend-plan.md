@@ -101,6 +101,8 @@ All of them also support `--json`, as the released commands do.
 
 > **Order changed by the owner (2026-12-26):** Version 0.3.0 is released before this phase, with phases 7 and 8 and the fixes of the [code audit](2026-12-26-1906-code-audit-and-refactoring-plan.md). The login of users comes with the next version.
 
+> **State (2026-12-27):** Built and tested with the owner, see the [result](2026-12-27-0010-phase-9-result.md). Two steps of the test were not done.
+
 **Result:** an invited person logs in with AuthKit, and the API gives them only their own data. Until the pages exist, they see no page after the login. This phase is therefore after the data, which is useful in the CLI at once.
 
 | # | Task | Main files in `packages/hub/src` |
@@ -119,7 +121,7 @@ All of them also support `--json`, as the released commands do.
 - A test finds all owner routes automatically, calls each one as a `user`, and gets 403. A new route without the check makes the test fail.
 - A user cannot read or change the client of another user, also with its correct ID.
 - A person who is not on the list, or has an email that is not verified, cannot log in.
-- After the removal of a user, their open dashboard session stops at the next request.
+- After the removal of a user, their open console session stops at the next request.
 - A disconnected app cannot come back with its old login.
 
 **Test with the owner:** a real second account accepts an invitation, logs in, connects an app and disconnects it. The owner login still works on the AuthKit page, also the "log in again" check before a secret is changed.

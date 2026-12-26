@@ -253,6 +253,17 @@ const lastUsed: Migration = {
   },
 };
 
+const disconnected: Migration = {
+  /** Adds the authentication cutoff for disconnected clients. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('credentials').addColumn('disconnected_at', 'text').execute();
+  },
+  /** Removes the authentication cutoff without removing clients. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('credentials').dropColumn('disconnected_at').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -261,6 +272,7 @@ const migrations = {
   '005_users': users,
   '006_access_groups': accessGroups,
   '007_credential_last_used': lastUsed,
+  '008_credential_disconnected_at': disconnected,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

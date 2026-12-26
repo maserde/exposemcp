@@ -81,7 +81,7 @@ export function recordChange(
     append: appendLogLine,
     encrypt: async (text: string): Promise<string> => text,
   });
-  audit.recordOwnerChange({ event, actor: auditActors.localCli, resourceId: 'hub', details });
+  audit.recordChange({ event, actor: auditActors.localCli, resourceId: 'hub', details });
 }
 
 /** Records an offline change without undoing it if the audit directory cannot be created. */

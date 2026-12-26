@@ -3,22 +3,25 @@ import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
 import { CREDENTIAL_ID_PREFIX } from './access-constants.ts';
 import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
+import { isClientDisconnected } from './client-connection.ts';
 
 import {
   addAccess,
   checkExpectedGroups,
   type McpAccess,
   readAccess,
+  readEffectiveUserAccess,
   readGroups,
   replaceAccess,
   replaceGroups,
-  unionAccess,
 } from './mcp-access.ts';
 
 import { clientsWithSavedEmail } from './user-repository.ts';
 
 interface CredentialCallAccess {
   allowedToolNames: string[];
+  disconnectedAt: string | null;
+  lastUsedAt: string | null;
   hasCredentialMcpGrant: SqlBool;
   listedEmail: string | null;
   listedId: string | null;
@@ -49,6 +52,7 @@ export interface CredentialMetadata {
   createdAt: string;
   updatedAt: string;
   lastUsedAt: string | null;
+  disconnectedAt: string | null;
 }
 
 export interface Credential extends CredentialMetadata {
@@ -91,7 +95,10 @@ export interface Admission {
   rememberApp: boolean;
 }
 
-type NewRow = Omit<CredentialTable, 'id' | 'remember_app' | 'created_at' | 'updated_at' | 'last_used_at'>;
+type NewRow = Omit<
+  CredentialTable,
+  'id' | 'remember_app' | 'created_at' | 'updated_at' | 'last_used_at' | 'disconnected_at'
+>;
 
 const emptyRow = {
   key_hash: null,
@@ -103,6 +110,18 @@ const emptyRow = {
   redirect_uris: null,
   requested_mcp_id: null,
 };
+
+export type OwnClient = Pick<CredentialMetadata, 'id' | 'name' | 'status' | 'lastUsedAt' | 'createdAt'>;
+
+export interface SignedInUser {
+  listedUserId: string;
+  userId: string;
+}
+
+interface DisconnectCandidate extends SignedInUser {
+  id: string;
+  disconnectedAt: string | null;
+}
 
 export class CredentialRepository {
   private readonly db: Kysely<Database>;
@@ -121,6 +140,78 @@ export class CredentialRepository {
       .orderBy('id')
       .execute();
     return hydrate(this.db, rows, ownerId);
+  }
+
+  /** Returns connected OAuth clients belonging to the current WorkOS account. */
+  async listOwnClients({ userId, listedUserId }: SignedInUser): Promise<OwnClient[]> {
+    const rows = await this.db
+      .selectFrom('credentials')
+      .select([
+        'id',
+        'name',
+        'status',
+        'created_at as createdAt',
+        'last_used_at as lastUsedAt',
+        'disconnected_at as disconnectedAt',
+      ])
+      .where('type', '=', 'oauth_grant')
+      .where('user_id', '=', userId)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+        ),
+      )
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.filter((row) => !isClientDisconnected(row));
+  }
+
+  /** Reads a credential only when it belongs to the current listed account. */
+  async findOwnClient({ userId, listedUserId }: SignedInUser, id: string): Promise<CredentialMetadata | null> {
+    const row = await this.db
+      .selectFrom('credentials')
+      .selectAll()
+      .where('id', '=', id)
+      .where('user_id', '=', userId)
+      .where('type', '=', 'oauth_grant')
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+        ),
+      )
+      .executeTakeFirst();
+    return row ? toMetadata(row) : null;
+  }
+
+  /** Reads all remembered registrations for this exact client and account. */
+  async registrationIds(id: string, userId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('credential_clients')
+      .select('client_id')
+      .where('credential_id', '=', id)
+      .where('user_id', '=', userId)
+      .execute();
+    return rows.map(({ client_id }) => client_id);
+  }
+
+  /** Sets the cutoff only if the same listed client is still eligible to disconnect. */
+  async disconnect({ id, userId, listedUserId, disconnectedAt }: DisconnectCandidate): Promise<boolean> {
+    const { numUpdatedRows } = await this.db
+      .updateTable('credentials')
+      .set({ disconnected_at: new Date().toISOString() })
+      .where('id', '=', id)
+      .where('type', '=', 'oauth_grant')
+      .where('user_id', '=', userId)
+      .where('status', '!=', 'revoked')
+      .where('disconnected_at', 'is not distinct from', disconnectedAt)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+        ),
+      )
+      .executeTakeFirst();
+    return numUpdatedRows > 0n;
   }
 
   /** Returns a credential with its access, or null when the ID is absent. */
@@ -436,7 +527,14 @@ export class CredentialRepository {
           ),
       )
       .where('credential.id', '=', id)
-      .select(['credential.status', 'listed.id as listedId', 'listed.email as listedEmail', 'tool.name'])
+      .select([
+        'credential.status',
+        'credential.disconnected_at as disconnectedAt',
+        'credential.last_used_at as lastUsedAt',
+        'listed.id as listedId',
+        'listed.email as listedEmail',
+        'tool.name',
+      ])
       .select((eb) =>
         eb
           .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
@@ -477,12 +575,25 @@ export class CredentialRepository {
   }
 
   /** The write guard also covers concurrent requests that read the same old timestamp. */
-  async markUsed(id: string, time: string, cutoff: string): Promise<void> {
+  async markUsed(id: string, time: string, cutoff: string, issuedAt: string | null = null): Promise<void> {
     await this.db
       .updateTable('credentials')
       .set({ last_used_at: time })
       .where('id', '=', id)
-      .where((eb) => eb.or([eb('last_used_at', 'is', null), eb('last_used_at', '<=', cutoff)]))
+      .where('status', '!=', 'revoked')
+      .where((eb) =>
+        eb.or([
+          eb('disconnected_at', 'is', null),
+          ...(issuedAt === null ? [] : [eb('disconnected_at', '<', issuedAt)]),
+        ]),
+      )
+      .where((eb) =>
+        eb.or([
+          eb('last_used_at', 'is', null),
+          eb('last_used_at', '<=', cutoff),
+          eb('last_used_at', '<=', eb.ref('disconnected_at')),
+        ]),
+      )
       .execute();
   }
 
@@ -531,24 +642,16 @@ async function hydrate(
   const userIds = [...users.values()];
   const ownIds = rows.filter((row) => !users.has(row.user_id)).map(({ id }) => id);
   const direct = await readAccess(db, 'credential', ownIds);
-  const userAccess = await readAccess(db, 'user', userIds);
+  const userAccess = await readEffectiveUserAccess(db, userIds);
   const keyGroups = await readGroups(
     db,
     'credential',
     rows.filter(({ type }) => type === 'api_key').map(({ id }) => id),
   );
-  const userGroups = await readGroups(db, 'user', userIds);
-  const groups = await readAccess(db, 'group', [...new Set([...keyGroups.values(), ...userGroups.values()].flat())]);
   return rows.map((row) => {
     const userId = users.get(row.user_id) ?? null;
     const ids = keyGroups.get(row.id) ?? [];
-    const access =
-      userId === null
-        ? (direct.get(row.id) ?? [])
-        : unionAccess([
-            ...(userAccess.get(userId) ?? []),
-            ...(userGroups.get(userId) ?? []).flatMap((id) => groups.get(id) ?? []),
-          ]);
+    const access = userId === null ? (direct.get(row.id) ?? []) : (userAccess.get(userId) ?? []);
     return { ...toMetadata(row), access, listedUserId: userId, accessGroupIds: ids };
   });
 }
@@ -571,5 +674,6 @@ function toMetadata(row: Selectable<CredentialTable>): CredentialMetadata {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastUsedAt: row.last_used_at,
+    disconnectedAt: row.disconnected_at,
   };
 }
