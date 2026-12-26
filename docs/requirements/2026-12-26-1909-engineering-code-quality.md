@@ -38,7 +38,7 @@ A name that only repeats the value, such as `ERROR_LEVEL = 'error'`, is not allo
 | Exception | Status | Why |
 |---|---|---|
 | Small inline callbacks, such as `users.map((user) => user.id)`, need no written types. Named functions, methods and exported functions always need them | Accepted 2026-12-26 | It concerns 568 places. TypeScript already knows and checks these types, and the code becomes longer |
-| Tests need no descriptions, and keep expected values as plain values | Proposed, to be confirmed before phase R4 | A test that uses the constant of the code cannot find a wrong constant |
+| Tests need no descriptions, because their title says what they check. They keep all expected values as plain values, also limits and paths. Shared test helpers in the `testing/` folders need a description | Accepted 2026-12-26 | A test that uses the constant of the code cannot find a wrong constant |
 
 ### ENG-13. A refactoring needs a reason in the code
 
