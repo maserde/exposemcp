@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
-import { MAX_MESSAGE_BYTES } from '@exposemcp/shared';
+import { MAX_MESSAGE_BYTES, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
@@ -13,7 +13,7 @@ import type { RelayConnections } from '../relays/relay-connections.ts';
 import { registerRelayPublicRoutes } from '../relays/relay-routes.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
-import { httpLogEvents, RELAY_CONNECTION_PATH } from './http-constants.ts';
+import { httpLogEvents } from './http-constants.ts';
 import { httpErrors } from './http-errors.ts';
 import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
 

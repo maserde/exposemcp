@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { httpErrors } from '../http/http-errors.ts';
+import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { McpUser, WorkOsConnection } from '../workos/workos-connection.ts';
@@ -127,7 +128,7 @@ export class McpAuthorizer {
     if (isApiKey(token)) {
       return { credential: await this.#findApiKey(token, mcp), isOwner: false, listedId: null, isNew: false };
     }
-    const user = await this.#options.workos.verifyMcpToken(token, resourceUrl(mcp));
+    const user = await this.#options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!));
     if (!user) {
       throw mcpAccessErrors.credentialRequired(mcp.hostname);
     }
@@ -233,9 +234,4 @@ export class McpAuthorizer {
       return existing;
     });
   }
-}
-
-/** The address of an MCP. It is also the audience of its tokens, so a token for one MCP does not work for another. */
-export function resourceUrl({ hostname }: Mcp): string {
-  return `https://${hostname}/mcp`;
 }

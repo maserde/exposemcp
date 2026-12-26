@@ -1,8 +1,9 @@
+import { HOSTNAME_LABEL_PATTERN } from '@exposemcp/shared';
 import { z } from 'zod';
 import { configErrors } from './config-errors.ts';
 
 /** The Hub uses the same rule, because the name can become part of a hostname. */
-const mcpNameSchema = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/);
+const mcpNameSchema = z.string().regex(HOSTNAME_LABEL_PATTERN);
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
 const stringMap = z.record(z.string(), z.string());
 const urlEntrySchema = z.strictObject({

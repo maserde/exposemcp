@@ -1,4 +1,10 @@
-import { publicKeySchema } from '@exposemcp/shared';
+import {
+  RELAY_PAIRING_PATH,
+  relayKeyChangeRequestSchema,
+  relayPairingRequestSchema,
+  relayPairingResponseSchema,
+  relayPublicKeyPath,
+} from '@exposemcp/shared';
 import { z } from 'zod';
 import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
@@ -24,23 +30,23 @@ export function registerRelayPublicRoutes(
   audit: Pick<AuditLog, 'recordOwnerChange'>,
 ): void {
   app.post(
-    '/api/v1/pairings',
+    RELAY_PAIRING_PATH,
     {
       schema: {
         tags: ['relays'],
-        body: z.strictObject({ token: z.string().min(1).max(200), publicKey: publicKeySchema }),
-        response: { 201: z.object({ relayId: z.string(), hubPublicKey: publicKeySchema }) },
+        body: relayPairingRequestSchema,
+        response: { 201: relayPairingResponseSchema },
       },
     },
     async ({ body }, reply) => reply.code(201).send(await service.pair(body.token, body.publicKey)),
   );
   app.put(
-    '/api/v1/relays/:relayId/public-key',
+    relayPublicKeyPath(':relayId'),
     {
       schema: {
         tags: ['relays'],
         params: relayParams,
-        body: z.strictObject({ publicKey: publicKeySchema, proof: z.string().max(2000) }),
+        body: relayKeyChangeRequestSchema,
         response: { 204: noContent },
       },
     },

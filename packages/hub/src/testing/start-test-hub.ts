@@ -7,7 +7,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
-import { RELAY_CONNECTION_PATH } from '../http/http-constants.ts';
 import { createHub } from '../hub.ts';
 import { hubPaths } from '../paths.ts';
 import { setUpHub } from '../setup/set-up-hub.ts';
@@ -105,7 +104,7 @@ export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudfla
       const paired = await visitor('POST', '/api/v1/pairings', { body: { token, publicKey: keyPair.publicKey } });
       const current = { mcps };
       const relay = new HubConnection({
-        url: `${url.replace('http', 'ws')}${RELAY_CONNECTION_PATH}`,
+        url: `${url.replace('http', 'ws')}/api/v1/relay-connection`,
         relayId: id,
         keyPair,
         hubPublicKey: paired.body.hubPublicKey,

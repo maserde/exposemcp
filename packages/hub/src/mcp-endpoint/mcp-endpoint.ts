@@ -17,6 +17,7 @@ import { auditFileLogEvents } from '../audit/audit-constants.ts';
 import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import { relayErrors } from '../relays/relays-errors.ts';
+import { MCP_PATH } from './mcp-address.ts';
 import { mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
 import { mcpEndpointErrors } from './mcp-endpoint-errors.ts';
 import { OpenCalls } from './open-calls.ts';
@@ -97,7 +98,7 @@ export function registerMcpEndpoint(
 
   app.route({
     method: ['GET', 'POST', 'DELETE'],
-    url: '/mcp',
+    url: MCP_PATH,
     handler: async (request, reply) => {
       const access = await authorize(request);
       const { credentialId } = access;

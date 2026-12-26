@@ -1,6 +1,7 @@
 import type { McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
+import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { setupErrors } from '../setup/setup-errors.ts';
@@ -166,7 +167,7 @@ export class McpService {
     const summary = this.#summary(mcp);
     return {
       ...mcp,
-      url: mcp.hostname && `https://${mcp.hostname}/mcp`,
+      url: mcp.hostname && mcpResourceUrl(mcp.hostname),
       status: summary?.status ?? ('offline' as const),
       protocolVersion: summary?.protocolVersion ?? null,
     };

@@ -2,7 +2,7 @@ import { unwatchFile, watchFile } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
-import { fileSystemErrorCodes } from '@exposemcp/shared';
+import { fileSystemErrorCodes, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { configLogEvents } from './config/config-constants.ts';
 import { parseMcpConfig } from './config/parse-mcp-config.ts';
@@ -253,7 +253,7 @@ export class Relay {
       }
       this.#pairing = pairing;
       this.#hub?.close();
-      const url = new URL(relayConstants.connectionPath, pairing.hubUrl);
+      const url = new URL(RELAY_CONNECTION_PATH, pairing.hubUrl);
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
       this.#hub = new HubConnection({
         ...pairing,

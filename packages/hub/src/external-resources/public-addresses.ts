@@ -3,6 +3,7 @@ import type { Logger } from 'pino';
 import type { McpRepository } from '../access/mcp-repository.ts';
 import { CloudflareApi, type Zone } from '../cloudflare/cloudflare-api.ts';
 import { CALLBACK_PATH } from '../login/login-constants.ts';
+import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
 import { settingsLogEvents } from '../settings/settings-constants.ts';
@@ -202,7 +203,7 @@ export class PublicAddresses {
       { type: 'redirect_uri', name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname },
       ...exposed.flatMap(({ hostname }) => [
         { type: 'dns_record' as const, name: hostname!, hostname: hostname! },
-        { type: 'oauth_resource' as const, name: `https://${hostname}/mcp`, hostname: hostname! },
+        { type: 'oauth_resource' as const, name: mcpResourceUrl(hostname!), hostname: hostname! },
       ]),
     ];
   }

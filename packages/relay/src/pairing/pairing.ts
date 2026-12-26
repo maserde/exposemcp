@@ -4,7 +4,12 @@ import {
   keyPairSchema,
   type PublicKey,
   publicKeySchema,
+  RELAY_PAIRING_PATH,
+  type RelayKeyChangeRequest,
+  type RelayPairingRequest,
   readPrivateFile,
+  relayPairingResponseSchema,
+  relayPublicKeyPath,
   replacePrivateFile,
   signProof,
 } from '@exposemcp/shared';
@@ -20,8 +25,6 @@ const pairingSchema = z.object({
   nextKeyPair: keyPairSchema.optional(),
 });
 export type Pairing = z.infer<typeof pairingSchema>;
-
-const pairedSchema = z.object({ relayId: z.string(), hubPublicKey: publicKeySchema });
 
 export function readPairing(file: string): Promise<Pairing | null> {
   return readPrivateFile(file, pairingSchema);
@@ -40,8 +43,8 @@ export function validatePairingBackup(text: string): void {
 export async function pairWithHub(file: string, hubUrl: string, token: string): Promise<Pairing> {
   const url = parseHubUrl(hubUrl);
   const keyPair = await createKeyPair();
-  const paired = pairedSchema.parse(
-    await send(url, 'POST', '/api/v1/pairings', { token, publicKey: keyPair.publicKey }),
+  const paired = relayPairingResponseSchema.parse(
+    await send(url, 'POST', RELAY_PAIRING_PATH, { token, publicKey: keyPair.publicKey }),
   );
   const pairing: Pairing = { ...paired, hubUrl: url.origin, keyPair };
   await replacePrivateFile(file, pairing);
@@ -64,7 +67,7 @@ export async function rotateRelayKey(file: string): Promise<void> {
     purpose: 'change_key',
     newKey: publicKey.x,
   });
-  await send(new URL(hubUrl), 'PUT', `/api/v1/relays/${relayId}/public-key`, { publicKey, proof });
+  await send(new URL(hubUrl), 'PUT', relayPublicKeyPath(relayId), { publicKey, proof });
   const { nextKeyPair: _done, ...current } = pairing;
   await replacePrivateFile(file, { ...current, keyPair: nextKeyPair });
 }
@@ -86,7 +89,13 @@ function parseHubUrl(text: string): URL {
   return url;
 }
 
-async function send(hub: URL, method: string, path: string, body: object): Promise<unknown> {
+/** Sends a pairing or key-change request and translates the Hub's error reply. */
+async function send(
+  hub: URL,
+  method: 'POST' | 'PUT',
+  path: string,
+  body: RelayPairingRequest | RelayKeyChangeRequest,
+): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(new URL(path, hub), {

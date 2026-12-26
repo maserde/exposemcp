@@ -11,7 +11,6 @@ export const relayLogEvents = {
 } as const satisfies Record<string, LogEvent>;
 
 export const relayConstants = {
-  connectionPath: '/api/v1/relay-connection',
   restorePollIntervalMs: 25,
   restoreWaitMs: 2_000,
 } as const;

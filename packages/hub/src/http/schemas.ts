@@ -1,3 +1,4 @@
+import { HOSTNAME_LABEL_PATTERN } from '@exposemcp/shared';
 import { z } from 'zod';
 
 /** Schemas that several routes share (ENG-04). */
@@ -17,7 +18,7 @@ export const timestamp = z.iso.datetime();
 /** A name that also works as a part of a hostname. */
 export const resourceName = z
   .string()
-  .regex(/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/, 'Use 1 to 40 lowercase letters, digits or hyphens.');
+  .regex(HOSTNAME_LABEL_PATTERN, 'Use 1 to 40 lowercase letters, digits or hyphens.');
 
 export const problemSchema = z
   .object({

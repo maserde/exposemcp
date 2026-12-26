@@ -12,6 +12,11 @@ export const MAX_ERROR_MESSAGE_CHARS = 500;
 
 export const HANDSHAKE_TIMEOUT_MS = 10_000;
 
+/** WebSocket path the Relay uses to connect to the Hub. */
+export const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
+/** HTTP path the Relay uses to pair with the Hub. */
+export const RELAY_PAIRING_PATH = '/api/v1/pairings';
+
 /** WebSocket close codes from 4000 are free for applications. */
 export const CLOSE_CODES = { replaced: 4000, refused: 4001, unpaired: 4003, protocolError: 4400 } as const;
 

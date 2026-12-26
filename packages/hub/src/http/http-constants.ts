@@ -19,8 +19,6 @@ export const ownerAuditEvents = { ownerChange: 'owner_change' } as const;
 
 export const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
-export const RELAY_CONNECTION_PATH = '/api/v1/relay-connection';
-
 export const fallbackHttpProblems = {
   requestFailedTitle: 'Request failed',
   invalidFieldMessage: 'Not valid.',

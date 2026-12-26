@@ -10,12 +10,16 @@ export {
   MAX_LOG_TOOL_NAME_CHARS,
   MAX_MESSAGE_BYTES,
   MAX_OPEN_CALLS,
+  RELAY_CONNECTION_PATH,
+  RELAY_PAIRING_PATH,
   RELAY_PROTOCOL_VERSION,
   toolCallLogEvents,
 } from './connection/connection-constants.ts';
 export * from './connection/handshake.ts';
+export * from './connection/relay-http.ts';
 export * from './connection/socket.ts';
 export { fileSystemErrorCodes } from './file-system-constants.ts';
+export { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
 export * from './identity/hub-key-change.ts';
 export { HUB_IDENTITY, MAX_HUB_KEY_CHANGES } from './identity/identity-constants.ts';
 export * from './identity/key-pair.ts';
