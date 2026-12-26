@@ -33,12 +33,12 @@ A name that only repeats the value, such as `ERROR_LEVEL = 'error'`, is not allo
 
 **Why:** A developer can understand and change a rule without reading all code around it.
 
-**Other exceptions (Proposed, to be confirmed before phase R4):**
+**Other exceptions:**
 
-| Exception | Why |
-|---|---|
-| Small inline callbacks, such as `users.map((user) => user.id)`, need no written types | It concerns 568 places. TypeScript already knows and checks these types, and the code becomes longer |
-| Tests need no descriptions, and keep expected values as plain values | A test that uses the constant of the code cannot find a wrong constant |
+| Exception | Status | Why |
+|---|---|---|
+| Small inline callbacks, such as `users.map((user) => user.id)`, need no written types. Named functions, methods and exported functions always need them | Accepted 2026-12-26 | It concerns 568 places. TypeScript already knows and checks these types, and the code becomes longer |
+| Tests need no descriptions, and keep expected values as plain values | Proposed, to be confirmed before phase R4 | A test that uses the constant of the code cannot find a wrong constant |
 
 ### ENG-13. A refactoring needs a reason in the code
 
