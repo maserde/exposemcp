@@ -25,6 +25,7 @@ export async function startFakeWorkOs(t: TestContext) {
     redirectUris: [] as FakeResource[],
     pageSize: 10,
     failNext: null as { path: string; status: number } | null,
+    beforeFindUser: null as ((id: string) => Promise<void>) | null,
     requests: [] as { path: string; body: Record<string, unknown> }[],
   };
 
@@ -64,6 +65,7 @@ export async function startFakeWorkOs(t: TestContext) {
     }
     const user = state.users.find(({ id }) => pathname === `/user_management/users/${id}`);
     if (user) {
+      await state.beforeFindUser?.(user.id);
       return send(response, toUser(user));
     }
     if (pathname === '/connect/applications') {

@@ -1,14 +1,22 @@
+import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
+import type { Database } from '../db/database.ts';
 import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import type { McpRepository } from './mcp-repository.ts';
+import { type AccessInput, invalidAccess, resolveAccess } from './mcp-access.ts';
 import type { User, UserRepository } from './user-repository.ts';
 
 export interface UserServiceOptions {
   users: UserRepository;
-  mcps: McpRepository;
+  db: Kysely<Database>;
   hubSettings: HubSettingsStore;
   logger: Logger;
+}
+
+interface UserInput {
+  mcpIds?: string[] | undefined;
+  access?: AccessInput[] | undefined;
+  accessGroupIds?: string[] | undefined;
 }
 
 /** The people whose clients get access without waiting, and to which MCPs (BE-60). */
@@ -31,13 +39,17 @@ export class UserService {
     return user;
   }
 
-  async create({ email, mcpIds }: { email: string; mcpIds: string[] }): Promise<User> {
+  async create({ email, ...input }: UserInput & { email: string }) {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
-    if (email === (await this.#options.hubSettings.find())?.ownerEmail) {
-      throw invalid('email', 'This is the owner. Use the auto-approval of the owner instead.');
+    const settings = await this.#options.hubSettings.find();
+    if (email === settings?.ownerEmail) {
+      throw invalidAccess('email', 'This is the owner. Use the auto-approval of the owner instead.');
     }
-    await this.#checkMcps(mcpIds);
-    const user = await this.#options.users.create(email, mcpIds);
+    const change = await this.#resolve(input);
+    if (!change.access?.length && !change.accessGroupIds?.length) {
+      throw invalidAccess('access', 'Choose at least one MCP or access group.');
+    }
+    const user = await this.#options.users.create(email, change, settings?.ownerUserId ?? null);
     if (!user) {
       throw new HttpProblem(409, 'user_exists', `"${email}" is already on the list.`);
     }
@@ -45,9 +57,8 @@ export class UserService {
     return user;
   }
 
-  async update(id: string, { mcpIds }: { mcpIds: string[] }): Promise<User> {
-    await this.#checkMcps(mcpIds);
-    const user = await this.#options.users.update(id, mcpIds);
+  async update(id: string, input: UserInput): Promise<User> {
+    const user = await this.#options.users.update(id, await this.#resolve(input));
     if (!user) {
       throw notFound(id);
     }
@@ -57,7 +68,10 @@ export class UserService {
 
   async delete(id: string): Promise<void> {
     const user = await this.get(id);
-    const credentialIds = await this.#options.users.delete(id);
+    const credentialIds = await this.#options.users.delete(
+      id,
+      (await this.#options.hubSettings.find())?.ownerUserId ?? null,
+    );
     if (!credentialIds) {
       throw notFound(id);
     }
@@ -67,26 +81,31 @@ export class UserService {
     );
   }
 
-  async #checkMcps(mcpIds: string[]): Promise<void> {
-    for (const id of mcpIds) {
-      if (!(await this.#options.mcps.findById(id))) {
-        throw invalid('mcpIds', `There is no MCP with the ID "${id}".`);
-      }
-    }
+  /** Returns effective tools and their grant sources for a listed person. */
+  async tools(id: string) {
+    await this.get(id);
+    return this.#options.users.tools(id);
   }
 
-  #log(event: string, { email, mcpIds }: User): void {
+  /** Translates the released MCP shorthand into direct snapshot access. */
+  async #resolve({ mcpIds, access, accessGroupIds }: UserInput) {
+    if (mcpIds !== undefined && access !== undefined) {
+      throw invalidAccess('access', 'Use either mcpIds or access, not both.');
+    }
+    const input =
+      mcpIds === undefined ? access : [...new Set(mcpIds)].map((mcpId) => ({ mcpId, includeFutureTools: false }));
+    return {
+      accessGroupIds,
+      access: input && (await resolveAccess(this.#options.db, input, mcpIds === undefined ? 'access' : 'mcpIds')),
+    };
+  }
+
+  #log(event: string, { email, mcpIds, accessGroupIds }: User): void {
     this.#options.logger.warn(
-      { event, userEmail: email, mcpIds },
-      'New clients of this user get access without waiting',
+      { event, userEmail: email, mcpIds, accessGroupIds },
+      'Changed a listed user and their access',
     );
   }
-}
-
-function invalid(field: string, message: string): HttpProblem {
-  return new HttpProblem(422, 'validation_failed', 'One or more fields are not valid.', {
-    errors: [{ field, message }],
-  });
 }
 
 function notFound(id: string): HttpProblem {

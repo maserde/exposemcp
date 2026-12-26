@@ -1,19 +1,25 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely, Selectable } from 'kysely';
+import { type Kysely, type Selectable, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
-import { isAllowed } from './user-repository.ts';
+import { HttpProblem } from '../http/problem.ts';
+import {
+  addAccess,
+  type McpAccess,
+  readAccess,
+  readGroups,
+  replaceAccess,
+  replaceGroups,
+  unionAccess,
+} from './mcp-access.ts';
+
+import { clientsWithSavedEmail } from './user-repository.ts';
+
+export type { McpAccess } from './mcp-access.ts';
 
 export type CredentialType = CredentialTable['type'];
 export type CredentialStatus = CredentialTable['status'];
 
-/** Which tools of one MCP a credential can use. */
-export interface McpAccess {
-  mcpId: string;
-  includeFutureTools: boolean;
-  toolIds: string[];
-}
-
-export interface Credential {
+export interface CredentialMetadata {
   id: string;
   type: CredentialType;
   name: string;
@@ -27,9 +33,14 @@ export interface Credential {
   requestedMcpId: string | null;
   /** New registrations of the same app use this access too (BE-46). */
   rememberApp: boolean;
-  access: McpAccess[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Credential extends CredentialMetadata {
+  access: McpAccess[];
+  accessGroupIds: string[];
+  listedUserId: string | null;
 }
 
 export interface NewApiKey {
@@ -38,6 +49,7 @@ export interface NewApiKey {
   keyHint: string;
   expiresAt: string;
   access: McpAccess[];
+  accessGroupIds?: string[] | undefined;
 }
 
 export interface NewClient {
@@ -47,6 +59,7 @@ export interface NewClient {
   clientId: string;
   redirectUris: string[];
   requestedMcpId: string;
+  listedUserId?: string | undefined;
 }
 
 export interface CredentialChange {
@@ -54,14 +67,13 @@ export interface CredentialChange {
   status?: CredentialStatus | undefined;
   rememberApp?: boolean | undefined;
   access?: McpAccess[] | undefined;
+  accessGroupIds?: string[] | undefined;
 }
 
 export interface Admission {
   mcpId: string;
   toolIds: string[];
   rememberApp: boolean;
-  /** The verified email of a user on the list (BE-60). Null for the owner. */
-  allowedEmail: string | null;
 }
 
 type NewRow = Omit<CredentialTable, 'id' | 'remember_app' | 'created_at' | 'updated_at'>;
@@ -84,7 +96,7 @@ export class CredentialRepository {
     this.#db = db;
   }
 
-  async list(type: CredentialType): Promise<Credential[]> {
+  async list(type: CredentialType, ownerId: string | null = null): Promise<Credential[]> {
     const rows = await this.#db
       .selectFrom('credentials')
       .selectAll()
@@ -92,21 +104,28 @@ export class CredentialRepository {
       .orderBy('created_at')
       .orderBy('id')
       .execute();
-    return Promise.all(rows.map((row) => this.#toCredential(this.#db, row)));
+    return hydrate(this.#db, rows, ownerId);
   }
 
-  findById(id: string): Promise<Credential | null> {
-    return this.#findWhere({ id });
+  async findById(id: string, ownerId: string | null = null): Promise<Credential | null> {
+    const row = await this.#findWhere({ id });
+    return row ? (await hydrate(this.#db, [row], ownerId))[0]! : null;
   }
 
-  findByKeyHash(keyHash: string): Promise<Credential | null> {
-    return this.#findWhere({ key_hash: keyHash });
+  async findByKeyHash(keyHash: string): Promise<Credential | null> {
+    const row = await this.#findWhere({ key_hash: keyHash });
+    return row ? (await hydrate(this.#db, [row]))[0]! : null;
   }
 
-  async findClient(userId: string, clientId: string): Promise<Credential | null> {
-    const client = await this.#findWhere({ user_id: userId, client_id: clientId });
-    if (client) {
-      return client;
+  async findKeyMetadata(keyHash: string): Promise<CredentialMetadata | null> {
+    const row = await this.#findWhere({ key_hash: keyHash });
+    return row ? toMetadata(row) : null;
+  }
+
+  async findClient(userId: string, clientId: string): Promise<CredentialMetadata | null> {
+    const direct = await this.#findWhere({ user_id: userId, client_id: clientId });
+    if (direct) {
+      return toMetadata(direct);
     }
     const registration = await this.#db
       .selectFrom('credential_clients')
@@ -114,18 +133,19 @@ export class CredentialRepository {
       .where('user_id', '=', userId)
       .where('client_id', '=', clientId)
       .executeTakeFirst();
-    return registration ? this.findById(registration.credential_id) : null;
+    const registered = registration && (await this.#findWhere({ id: registration.credential_id }));
+    return registered ? toMetadata(registered) : null;
   }
 
-  /** The apps of this user that keep their access when they register again. */
-  async listRemembered(userId: string): Promise<Credential[]> {
+  /** The apps of this user that keep their access when they register again (BE-46). */
+  async listRemembered(userId: string): Promise<CredentialMetadata[]> {
     const rows = await this.#db
       .selectFrom('credentials')
       .selectAll()
       .where('user_id', '=', userId)
       .where('remember_app', '=', 1)
       .execute();
-    return Promise.all(rows.map((row) => this.#toCredential(this.#db, row)));
+    return rows.map(toMetadata);
   }
 
   async addRegistration(credentialId: string, userId: string, clientId: string): Promise<void> {
@@ -145,9 +165,9 @@ export class CredentialRepository {
     return Number(count);
   }
 
-  createApiKey({ name, keyHash, keyHint, expiresAt, access }: NewApiKey): Promise<Credential> {
-    return this.#create(
-      {
+  createApiKey({ name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey): Promise<Credential> {
+    return this.#db.transaction().execute(async (db) => {
+      const created = await insertCredential(db, {
         ...emptyRow,
         type: 'api_key',
         status: 'active',
@@ -155,12 +175,16 @@ export class CredentialRepository {
         key_hash: keyHash,
         key_hint: keyHint,
         expires_at: expiresAt,
-      },
-      access,
-    );
+      });
+      await addAccess(db, 'credential', created.id, access);
+      if (accessGroupIds !== undefined) {
+        await replaceGroups(db, 'credential', created.id, accessGroupIds);
+      }
+      return (await hydrate(db, [created]))[0]!;
+    });
   }
 
-  /** A new app has no access until the owner approves it (BE-09). */
+  /** A new app has no access until it is admitted (BE-09, BE-62). */
   createPendingClient({
     name,
     userId,
@@ -168,24 +192,43 @@ export class CredentialRepository {
     clientId,
     redirectUris,
     requestedMcpId,
-  }: NewClient): Promise<Credential> {
-    return this.#create(
-      {
-        ...emptyRow,
-        type: 'oauth_grant',
-        status: 'pending',
-        name,
-        user_id: userId,
-        user_email: userEmail,
-        client_id: clientId,
-        redirect_uris: JSON.stringify(redirectUris),
-        requested_mcp_id: requestedMcpId,
-      },
-      [],
-    );
+    listedUserId,
+  }: NewClient): Promise<CredentialMetadata> {
+    return this.#db.transaction().execute(async (db) => {
+      if (listedUserId !== undefined) {
+        // Serialize with removal so a concurrent first registration cannot be left behind as pending (BE-60).
+        const listed = await db
+          .updateTable('users')
+          .set((eb) => ({ workos_user_id: eb.ref('workos_user_id') }))
+          .where('id', '=', listedUserId)
+          .where('workos_user_id', '=', userId)
+          .returning('id')
+          .executeTakeFirst();
+        if (!listed) {
+          throw new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.');
+        }
+      }
+      return toMetadata(
+        await insertCredential(db, {
+          ...emptyRow,
+          type: 'oauth_grant',
+          status: 'pending',
+          name,
+          user_id: userId,
+          user_email: userEmail,
+          client_id: clientId,
+          redirect_uris: JSON.stringify(redirectUris),
+          requested_mcp_id: requestedMcpId,
+        }),
+      );
+    });
   }
 
-  async update(id: string, { name, status, rememberApp, access }: CredentialChange): Promise<Credential | null> {
+  async update(
+    id: string,
+    { name, status, rememberApp, access, accessGroupIds }: CredentialChange,
+    ownerId: string | null = null,
+  ): Promise<Credential | null> {
     return this.#db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('credentials')
@@ -201,51 +244,197 @@ export class CredentialRepository {
       if (!row) {
         return null;
       }
-      if (access) {
-        await this.#saveAccess(db, id, access);
+      if (access !== undefined) {
+        if (
+          row.type === 'oauth_grant' &&
+          row.user_id &&
+          row.user_id !== ownerId &&
+          (await db.selectFrom('users').select('id').where('workos_user_id', '=', row.user_id).executeTakeFirst())
+        ) {
+          throw new HttpProblem(409, 'client_follows_user', 'Change the access of the listed user instead.');
+        }
+        await replaceAccess(db, 'credential', id, access);
       }
-      return this.#toCredential(db, row);
+      if (accessGroupIds !== undefined) {
+        await replaceGroups(db, 'credential', id, accessGroupIds);
+      }
+      return (await hydrate(db, [row], ownerId))[0]!;
     });
   }
 
-  /** Adds one MCP and keeps all other access. Returns null when the app or the person was blocked or removed in the meantime. */
-  async admit(id: string, { mcpId, toolIds, rememberApp, allowedEmail }: Admission): Promise<Credential | null> {
+  /** Adds the requested MCP for the owner, without changing other approvals (BE-57). */
+  async admit(id: string, { mcpId, toolIds, rememberApp }: Admission): Promise<CredentialMetadata | null> {
     return this.#db.transaction().execute(async (db) => {
-      // Checked in the same transaction, so a person who is removed at this moment cannot get in.
-      if (allowedEmail !== null && !(await isAllowed(db, allowedEmail, mcpId))) {
-        return null;
-      }
       const row = await db
         .updateTable('credentials')
-        .set({
-          status: 'active',
-          updated_at: new Date().toISOString(),
-          ...(rememberApp && { remember_app: 1 }),
-          // The person may have changed their email. Removing them from the list finds their apps by this one.
-          ...(allowedEmail !== null && { user_email: allowedEmail }),
-        })
+        .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
         .where('id', '=', id)
         .where('status', '!=', 'revoked')
+        .where((eb) =>
+          eb.or([
+            eb('status', '=', 'pending'),
+            eb.not(
+              eb.exists(
+                db
+                  .selectFrom('credential_mcps')
+                  .select('mcp_id')
+                  .where('credential_id', '=', id)
+                  .where('mcp_id', '=', mcpId),
+              ),
+            ),
+          ]),
+        )
         .returningAll()
         .executeTakeFirst();
       if (!row) {
         return null;
       }
-      // Several requests of the same app can arrive at the same time.
-      await db
-        .insertInto('credential_mcps')
-        .values({ credential_id: id, mcp_id: mcpId, include_future_tools: 0 })
-        .onConflict((conflict) => conflict.columns(['credential_id', 'mcp_id']).doNothing())
-        .execute();
-      for (const toolId of toolIds) {
-        await db
-          .insertInto('credential_tools')
-          .values({ credential_id: id, tool_id: toolId })
-          .onConflict((conflict) => conflict.columns(['credential_id', 'tool_id']).doNothing())
-          .execute();
-      }
-      return this.#toCredential(db, row);
+      await addAccess(db, 'credential', id, [{ mcpId, toolIds, includeFutureTools: false }]);
+      return toMetadata(row);
     });
+  }
+
+  /** Only a still-listed user can activate a waiting app, without a copy of its grants. */
+  async admitListed(
+    id: string,
+    listedId: string,
+    email: string,
+    rememberApp: boolean,
+  ): Promise<CredentialMetadata | null> {
+    const row = await this.#db
+      .updateTable('credentials')
+      .set({
+        status: 'active',
+        user_email: email,
+        updated_at: new Date().toISOString(),
+        ...(rememberApp && { remember_app: 1 }),
+      })
+      .where('id', '=', id)
+      .where('status', '=', 'pending')
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('users')
+            .select('id')
+            .where('id', '=', listedId)
+            .whereRef('workos_user_id', '=', 'credentials.user_id'),
+        ),
+      )
+      .returningAll()
+      .executeTakeFirst();
+    return row ? toMetadata(row) : null;
+  }
+
+  /** Reads status and effective tool names for one MCP in one statement (BE-62). */
+  async callAccess(id: string, mcpId: string, isOwner: boolean) {
+    const db = this.#db;
+    const credentialMcp = db
+      .selectFrom('credential_mcps')
+      .select('mcp_id')
+      .where('credential_id', '=', id)
+      .where('mcp_id', '=', mcpId);
+    const groupMcp = db
+      .selectFrom('credential_access_groups as membership')
+      .innerJoin('access_group_mcps as grant', 'grant.access_group_id', 'membership.access_group_id')
+      .select('grant.mcp_id')
+      .where('credential_id', '=', id)
+      .where('grant.mcp_id', '=', mcpId);
+    const rows = await db
+      .selectFrom('credentials as credential')
+      .leftJoin('users as listed', (join) =>
+        join
+          .onRef('listed.workos_user_id', '=', 'credential.user_id')
+          .on('credential.type', '=', 'oauth_grant')
+          // An owner app never joins to a listed identity, even after the owner changes (BE-62).
+          .on(sql.lit(!isOwner)),
+      )
+      .leftJoin('tools as tool', (join) =>
+        join
+          .on('tool.mcp_id', '=', mcpId)
+          .on((eb) =>
+            eb.or([
+              eb.and([
+                eb('listed.id', 'is not', null),
+                eb.or([
+                  eb.exists(
+                    eb
+                      .selectFrom('user_tools as direct')
+                      .select('direct.tool_id')
+                      .whereRef('direct.user_id', '=', 'listed.id')
+                      .whereRef('direct.tool_id', '=', 'tool.id'),
+                  ),
+                  eb.exists(
+                    eb
+                      .selectFrom('user_access_groups as membership')
+                      .innerJoin('access_group_tools as grant', 'grant.access_group_id', 'membership.access_group_id')
+                      .select('grant.tool_id')
+                      .whereRef('membership.user_id', '=', 'listed.id')
+                      .whereRef('grant.tool_id', '=', 'tool.id'),
+                  ),
+                ]),
+              ]),
+              eb.and([
+                eb('listed.id', 'is', null),
+                eb.or([
+                  eb.exists(
+                    eb
+                      .selectFrom('credential_tools as direct')
+                      .select('direct.tool_id')
+                      .where('direct.credential_id', '=', id)
+                      .whereRef('direct.tool_id', '=', 'tool.id'),
+                  ),
+                  eb.and([
+                    eb('credential.type', '=', 'api_key'),
+                    eb.exists(
+                      eb
+                        .selectFrom('credential_access_groups as membership')
+                        .innerJoin('access_group_tools as grant', 'grant.access_group_id', 'membership.access_group_id')
+                        .select('grant.tool_id')
+                        .where('membership.credential_id', '=', id)
+                        .whereRef('grant.tool_id', '=', 'tool.id'),
+                    ),
+                  ]),
+                ]),
+              ]),
+            ]),
+          ),
+      )
+      .where('credential.id', '=', id)
+      .select(['credential.status', 'listed.id as listedId', 'tool.name'])
+      .select((eb) =>
+        eb
+          .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
+          .as('configured'),
+      )
+      .select((eb) =>
+        eb
+          .and([
+            sql.lit(!isOwner),
+            eb('credential.type', '=', 'oauth_grant'),
+            eb('listed.id', 'is', null),
+            eb.exists(
+              eb
+                .selectFrom('users as by_email')
+                .select('by_email.id')
+                .where((byEmail) =>
+                  byEmail.exists(
+                    clientsWithSavedEmail(db, byEmail.ref('by_email.email')).where(
+                      'app.user_id',
+                      '=',
+                      byEmail.ref('credential.user_id'),
+                    ),
+                  ),
+                ),
+            ),
+          ])
+          .as('requiresLink'),
+      )
+      .execute();
+    const first = rows[0];
+    if (!first) {
+      return null;
+    }
+    return { ...first, names: rows.flatMap(({ name }) => (name === null ? [] : [name])) };
   }
 
   async delete(id: string): Promise<boolean> {
@@ -254,78 +443,78 @@ export class CredentialRepository {
     );
   }
 
-  #create(row: NewRow, access: McpAccess[]): Promise<Credential> {
-    return this.#db.transaction().execute(async (db) => {
-      const now = new Date().toISOString();
-      const created = await db
-        .insertInto('credentials')
-        .values({ id: `crd_${randomUUID()}`, ...row, created_at: now, updated_at: now })
-        .returningAll()
-        .executeTakeFirstOrThrow();
-      await this.#saveAccess(db, created.id, access);
-      return this.#toCredential(db, created);
-    });
-  }
-
-  async #saveAccess(db: Kysely<Database>, credentialId: string, access: McpAccess[]): Promise<void> {
-    await db.deleteFrom('credential_mcps').where('credential_id', '=', credentialId).execute();
-    await db.deleteFrom('credential_tools').where('credential_id', '=', credentialId).execute();
-    for (const { mcpId, includeFutureTools, toolIds } of access) {
-      await db
-        .insertInto('credential_mcps')
-        .values({ credential_id: credentialId, mcp_id: mcpId, include_future_tools: Number(includeFutureTools) })
-        .execute();
-      for (const toolId of toolIds) {
-        await db.insertInto('credential_tools').values({ credential_id: credentialId, tool_id: toolId }).execute();
-      }
-    }
-  }
-
-  async #findWhere(
-    where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>,
-  ): Promise<Credential | null> {
-    const row = await this.#db
+  #findWhere(where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>) {
+    return this.#db
       .selectFrom('credentials')
       .selectAll()
-      .where((expression) => expression.and(where))
+      .where((eb) => eb.and(where))
       .executeTakeFirst();
-    return row ? this.#toCredential(this.#db, row) : null;
   }
+}
 
-  async #toCredential(db: Kysely<Database>, row: Selectable<CredentialTable>): Promise<Credential> {
-    const mcps = await db
-      .selectFrom('credential_mcps')
-      .selectAll()
-      .where('credential_id', '=', row.id)
-      .orderBy('mcp_id')
-      .execute();
-    const tools = await db
-      .selectFrom('credential_tools')
-      .innerJoin('tools', 'tools.id', 'credential_tools.tool_id')
-      .select(['tools.id', 'tools.mcp_id'])
-      .where('credential_id', '=', row.id)
-      .orderBy('tools.name')
-      .execute();
-    return {
-      id: row.id,
-      type: row.type,
-      name: row.name,
-      status: row.status,
-      keyHint: row.key_hint,
-      expiresAt: row.expires_at,
-      userId: row.user_id,
-      userEmail: row.user_email,
-      clientId: row.client_id,
-      redirectUris: row.redirect_uris === null ? [] : JSON.parse(row.redirect_uris),
-      requestedMcpId: row.requested_mcp_id,
-      rememberApp: row.remember_app === 1,
-      access: mcps.map(({ mcp_id: mcpId, include_future_tools }) => ({
-        mcpId,
-        includeFutureTools: include_future_tools === 1,
-        toolIds: tools.filter((tool) => tool.mcp_id === mcpId).map(({ id }) => id),
-      })),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
-  }
+async function insertCredential(db: Kysely<Database>, row: NewRow) {
+  const now = new Date().toISOString();
+  return db
+    .insertInto('credentials')
+    .values({ id: `crd_${randomUUID()}`, ...row, created_at: now, updated_at: now })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** Batches the REST view of direct and inherited access. */
+async function hydrate(
+  db: Kysely<Database>,
+  rows: Selectable<CredentialTable>[],
+  ownerId: string | null = null,
+): Promise<Credential[]> {
+  const identities = [
+    ...new Set(rows.flatMap(({ user_id }) => (user_id === null || user_id === ownerId ? [] : [user_id]))),
+  ];
+  const linked = identities.length
+    ? await db.selectFrom('users').select(['id', 'workos_user_id']).where('workos_user_id', 'in', identities).execute()
+    : [];
+  const users = new Map(linked.map(({ id, workos_user_id }) => [workos_user_id, id]));
+  const userIds = [...users.values()];
+  const ownIds = rows.filter((row) => !users.has(row.user_id)).map(({ id }) => id);
+  const direct = await readAccess(db, 'credential', ownIds);
+  const userAccess = await readAccess(db, 'user', userIds);
+  const keyGroups = await readGroups(
+    db,
+    'credential',
+    rows.filter(({ type }) => type === 'api_key').map(({ id }) => id),
+  );
+  const userGroups = await readGroups(db, 'user', userIds);
+  const groups = await readAccess(db, 'group', [...new Set([...keyGroups.values(), ...userGroups.values()].flat())]);
+  return rows.map((row) => {
+    const userId = users.get(row.user_id) ?? null;
+    const ids = keyGroups.get(row.id) ?? [];
+    const access =
+      userId === null
+        ? (direct.get(row.id) ?? [])
+        : unionAccess([
+            ...(userAccess.get(userId) ?? []),
+            ...(userGroups.get(userId) ?? []).flatMap((id) => groups.get(id) ?? []),
+          ]);
+    return { ...toMetadata(row), access, listedUserId: userId, accessGroupIds: ids };
+  });
+}
+
+/** Maps public metadata without exposing key material. */
+function toMetadata(row: Selectable<CredentialTable>): CredentialMetadata {
+  return {
+    id: row.id,
+    type: row.type,
+    name: row.name,
+    status: row.status,
+    keyHint: row.key_hint,
+    expiresAt: row.expires_at,
+    userId: row.user_id,
+    userEmail: row.user_email,
+    clientId: row.client_id,
+    redirectUris: row.redirect_uris === null ? [] : JSON.parse(row.redirect_uris),
+    requestedMcpId: row.requested_mcp_id,
+    rememberApp: row.remember_app === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }

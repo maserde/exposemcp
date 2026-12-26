@@ -2,18 +2,40 @@ import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
 import { requireFreshLogin } from '../login/login-routes.ts';
+import { accessGroupIds, accessInput, accessSchema } from './access-schemas.ts';
 import type { UserService } from './user-service.ts';
 
 const path = '/api/v1/users';
 const tags = ['users'];
 const params = z.object({ userId: z.string() });
-const mcpIds = z.array(z.string()).min(1).max(100);
+const change = {
+  mcpIds: z.array(z.string()).min(1).max(100).optional(),
+  access: accessInput.optional(),
+  accessGroupIds: accessGroupIds.optional(),
+};
 const userSchema = z.object({
   id: z.string(),
   email: z.string(),
   mcpIds: z.array(z.string()),
+  name: z.string().nullable(),
+  pictureUrl: z.string().nullable(),
+  accessGroupIds,
+  access: accessSchema,
   createdAt: timestamp,
   updatedAt: timestamp,
+});
+
+const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(), toolIds: z.array(z.string()) }));
+const tool = z.object({
+  id: z.string(),
+  name: z.string(),
+  mcpId: z.string(),
+  sources: z.array(
+    z.discriminatedUnion('type', [
+      z.object({ type: z.literal('direct') }),
+      z.object({ type: z.literal('access_group'), accessGroupId: z.string() }),
+    ]),
+  ),
 });
 
 export function registerUserRoutes(app: RestApp, service: UserService): void {
@@ -25,14 +47,19 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.get(`${path}/:userId`, { schema: { tags, params, response: { 200: userSchema } } }, async (request) =>
     service.get(request.params.userId),
   );
+  app.get(
+    `${path}/:userId/tools`,
+    { schema: { tags, params, querystring: pageQuery, response: { 200: listOf(tool) } } },
+    async ({ params, query }) => toPage(await service.tools(params.userId), query),
+  );
   app.post(
     path,
     {
       preHandler: requireFreshLogin,
       schema: {
         tags,
-        body: z.strictObject({ email: z.email().toLowerCase(), mcpIds }),
-        response: { 201: userSchema },
+        body: z.strictObject({ email: z.email().toLowerCase(), ...change }),
+        response: { 201: userSchema.extend({ replacedAccess }) },
       },
     },
     async ({ body }, reply) => {
@@ -44,7 +71,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
     `${path}/:userId`,
     {
       preHandler: requireFreshLogin,
-      schema: { tags, params, body: z.strictObject({ mcpIds }), response: { 200: userSchema } },
+      schema: { tags, params, body: z.strictObject(change), response: { 200: userSchema } },
     },
     async (request) => service.update(request.params.userId, request.body),
   );

@@ -113,10 +113,12 @@ export class WorkOsConnection {
     });
   }
 
-  async findUser(userId: string): Promise<{ email: string; emailVerified: boolean }> {
+  /** Reads the verified email and the public profile used for the first local link. */
+  async findUser(userId: string) {
     return this.#ask('Could not read a user', async ({ sdk }) => {
-      const { email, emailVerified } = await sdk.userManagement.getUser(userId);
-      return { email, emailVerified };
+      const { email, emailVerified, firstName, lastName, profilePictureUrl } = await sdk.userManagement.getUser(userId);
+      const name = [firstName, lastName].filter(Boolean).join(' ');
+      return { email, emailVerified, name: name || null, pictureUrl: profilePictureUrl ?? null };
     });
   }
 

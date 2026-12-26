@@ -94,6 +94,9 @@ export interface UserTable {
   id: string;
   /** Always lowercase. WorkOS decides whether it is verified, so that is not saved here. */
   email: string;
+  workos_user_id: string | null;
+  name: string | null;
+  picture_url: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -101,6 +104,14 @@ export interface UserTable {
 export interface UserMcpTable {
   user_id: string;
   mcp_id: string;
+  include_future_tools: Generated<number>;
+}
+
+export interface AccessGroupTable {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
 }
 
 /** What the Hub created at Cloudflare and WorkOS (BE-18). */
@@ -123,6 +134,12 @@ export interface Database {
   credential_tools: CredentialToolTable;
   users: UserTable;
   user_mcps: UserMcpTable;
+  user_tools: { user_id: string; tool_id: string };
+  access_groups: AccessGroupTable;
+  access_group_mcps: { access_group_id: string; mcp_id: string; include_future_tools: number };
+  access_group_tools: { access_group_id: string; tool_id: string };
+  user_access_groups: { user_id: string; access_group_id: string };
+  credential_access_groups: { credential_id: string; access_group_id: string };
   external_resources: ExternalResourceTable;
 }
 

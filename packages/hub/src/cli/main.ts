@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
 import { DATA_DIR, hubPaths } from '../paths.ts';
+import { accessGroupCommands } from './access-group-commands.ts';
 import { backupCommands } from './backup-commands.ts';
 import { type Command, OPTIONS, required } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
@@ -18,6 +19,7 @@ const commands: Record<string, Command> = {
   ...mcpCommands,
   ...credentialCommands,
   ...userCommands,
+  ...accessGroupCommands,
   logs: {
     usage: '--request <id>',
     help: 'Show all log lines of one request in the Hub. For the other side, run "npx @exposemcp/relay logs" on the machine of the Relay',
@@ -34,11 +36,22 @@ async function run(): Promise<void> {
     throw new Error("Unknown option '--replace'");
   }
   const words = commands[positionals[0] ?? ''] ? 1 : 2;
-  const command = commands[positionals.slice(0, words).join(' ')];
+  const action = positionals.slice(0, words).join(' ');
+  const command = commands[action];
   if (!command || values.help) {
     console.log(help());
-    process.exitCode = positionals.length > 0 && !values.help ? 1 : 0;
+    process.exitCode = positionals.length > 0 && !values.help && action !== 'help' ? 1 : 0;
     return;
+  }
+  if (values['access-group'] && action !== 'users allow' && action !== 'keys create') {
+    throw new Error("Unknown option '--access-group' for this command");
+  }
+  if (
+    (values.user !== undefined || values.key !== undefined) &&
+    action !== 'access-groups assign' &&
+    action !== 'access-groups unassign'
+  ) {
+    throw new Error('Use --user or --key only with access-groups assign or unassign.');
   }
   // Files that a command creates contain keys and logs, so only the owner may read them.
   process.umask(0o077);

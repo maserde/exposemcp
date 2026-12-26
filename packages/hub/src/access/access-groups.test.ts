@@ -1,0 +1,459 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { openDatabase } from '../db/database.ts';
+import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+
+const groups = '/api/v1/access-groups';
+const users = '/api/v1/users';
+const keys = '/api/v1/api-keys';
+const clients = '/api/v1/clients';
+const expiresAt = '2099-01-01T00:00:00.000Z';
+
+/** Starts an isolated Hub with a real Relay connection and two known tools. */
+async function setup(t: TestContext) {
+  const hub = await startTestHub(t);
+  const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('empty', [])]);
+  const files = await hub.expose('files');
+  const empty = await hub.expose('empty');
+  const person = {
+    id: 'user_listed',
+    email: 'Listed@Example.com',
+    email_verified: true,
+    first_name: 'Listed',
+    last_name: 'Person',
+    profile_picture_url: 'https://example.com/avatar.png',
+  };
+  hub.workos.state.users.push(person);
+  const {
+    body: {
+      items: [read, write],
+    },
+  } = await hub.owner('GET', `/api/v1/mcps/${files.id}/tools`);
+  const groupsPost = (name: string, access?: object[]) => hub.owner('POST', groups, { body: { name, access } });
+  const addUser = (change: object = {}, email = person.email) =>
+    hub.owner('POST', users, { body: { email, ...change } });
+  const token = (clientId: string, sub = person.id) =>
+    hub.workos.mcpToken(files.hostname, { sub, client_id: clientId });
+  const list = (value: string) => hub.mcp(files.hostname, value, 'tools/list');
+  const call = (value: string, name: string) => hub.mcp(files.hostname, value, 'tools/call', { name, arguments: {} });
+  const clientRows = async () =>
+    (await hub.owner('GET', clients)).body.items as {
+      id: string;
+      clientId: string;
+      status: string;
+      listedUserId: string | null;
+      access: unknown[];
+    }[];
+  const profileReads = () =>
+    hub.workos.state.requests.filter(({ path }) => path === `GET /user_management/users/${person.id}`).length;
+  return {
+    ...hub,
+    relay,
+    files,
+    empty,
+    person,
+    read,
+    write,
+    groupsPost,
+    addUser,
+    token,
+    list,
+    call,
+    clientRows,
+    profileReads,
+  };
+}
+
+/** Extracts the visible names from an MCP response. */
+function names(response: { body: { result: { tools: { name: string }[] } } }): string[] {
+  return response.body.result.tools.map(({ name }) => name).sort();
+}
+
+test('both clients follow the union on the next list and call; overlapping grants survive one removal', async (t) => {
+  const h = await setup(t);
+  const grant = [{ mcpId: h.files.id, toolIds: [h.read.id] }];
+  const a = (await h.groupsPost('first', grant)).body.id;
+  const b = (await h.groupsPost('second', grant)).body.id;
+  const made = await h.addUser({ accessGroupIds: [a, b], access: [{ mcpId: h.files.id, toolIds: [h.write.id] }] });
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  const tokens = await Promise.all([h.token('one'), h.token('two')]);
+  for (const value of tokens) {
+    assert.deepEqual(names(await h.list(value)), ['read', 'write']);
+    assert.equal((await h.call(value, 'read')).body.result.content[0].text, 'ran read');
+  }
+  const sourcePage = await h.owner('GET', `${users}/${id}/tools?limit=1`);
+  const [read] = sourcePage.body.items;
+  assert.deepEqual([read.id, read.name, read.mcpId], [h.read.id, 'read', h.files.id]);
+  assert.deepEqual(
+    read.sources.map(({ accessGroupId }: { accessGroupId: string }) => accessGroupId).sort(),
+    [a, b].sort(),
+  );
+  const next = await h.owner('GET', `${users}/${id}/tools?limit=1&cursor=${sourcePage.body.nextCursor}`);
+  assert.deepEqual(next.body.items[0].sources, [{ type: 'direct' }]);
+  assert.equal((await h.owner('PATCH', `${groups}/${a}`, { body: { access: [] } })).status, 200);
+  for (const value of tokens) {
+    assert.deepEqual(names(await h.list(value)), ['read', 'write']);
+  }
+  assert.equal((await h.owner('PATCH', `${users}/${id}`, { body: { accessGroupIds: [a] } })).status, 200);
+  for (const value of tokens) {
+    assert.deepEqual(names(await h.list(value)), ['write']);
+    assert.equal((await h.call(value, 'read')).body.error.data.code, 'tool_not_found');
+    assert.equal((await h.call(value, 'write')).body.result.content[0].text, 'ran write');
+  }
+  assert.ok((await h.clientRows()).every((client) => client.status === 'active' && client.listedUserId === id));
+  assert.equal((await h.owner('PATCH', `${users}/${id}`, { body: { access: [] } })).status, 200);
+  for (const value of tokens) {
+    assert.equal((await h.list(value)).body.code, 'access_denied');
+  }
+});
+
+test('group CRUD, pagination, counts, group-only API keys, and owner-only routes', async (t) => {
+  const h = await setup(t);
+  const create = await h.groupsPost('one', [{ mcpId: h.files.id, toolIds: [h.read.id] }]);
+  assert.equal(create.status, 201);
+  const id = create.body.id;
+  assert.match(id, /^agr_/);
+  assert.equal(create.headers.location, `${groups}/${id}`);
+  assert.equal((await h.groupsPost('one')).body.code, 'access_group_exists');
+  const other = (await h.groupsPost('two')).body.id;
+  assert.equal((await h.owner('PATCH', `${groups}/${id}`, { body: { name: 'two' } })).body.code, 'access_group_exists');
+  const first = await h.owner('GET', `${groups}?limit=1`);
+  assert.equal(first.body.nextCursor, id);
+  assert.equal((await h.owner('GET', `${groups}?limit=1&cursor=${id}`)).body.items[0].id, other);
+  assert.equal((await h.visitor('GET', groups)).status, 401);
+  const api = await h.owner('POST', keys, { body: { name: 'scripts', expiresAt, accessGroupIds: [id] } });
+  assert.equal(api.status, 201);
+  assert.deepEqual(api.body.accessGroupIds, [id]);
+  assert.deepEqual(names(await h.list(api.body.key)), ['read']);
+  const person = await h.addUser({ accessGroupIds: [id] });
+  assert.equal(person.status, 201);
+  const group = (await h.owner('GET', `${groups}/${id}`)).body;
+  assert.deepEqual([group.userCount, group.apiKeyCount], [1, 1]);
+  assert.equal(
+    (
+      await h.owner('PATCH', `${keys}/${api.body.id}`, {
+        body: { access: [{ mcpId: h.files.id, toolIds: [h.write.id] }] },
+      })
+    ).status,
+    200,
+  );
+  assert.deepEqual(names(await h.list(api.body.key)), ['read', 'write']);
+  assert.equal((await h.owner('DELETE', `${groups}/${id}`)).status, 204);
+  assert.equal((await h.owner('GET', `${groups}/${id}`)).body.code, 'access_group_not_found');
+  assert.deepEqual((await h.owner('GET', `${users}/${person.body.id}`)).body.accessGroupIds, []);
+  assert.deepEqual((await h.owner('GET', `${keys}/${api.body.id}`)).body.accessGroupIds, []);
+  assert.deepEqual(names(await h.list(api.body.key)), ['write']);
+  const openapi = (await h.owner('GET', '/api/v1/openapi.json')).body;
+  assert.ok(openapi.paths[groups].post.requestBody);
+});
+
+test('every group mutation requires a fresh browser login', async (t) => {
+  const h = await setup(t);
+  const { body } = await h.groupsPost('existing');
+  h.workos.state.authTime -= 11 * 60;
+  const login = await h.logIn();
+  assert.equal(login.status, 302);
+  const cookie = login.cookies
+    .filter(({ value }) => value)
+    .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
+    .join('; ');
+  const headers = { cookie, origin: h.url };
+  const item = `${groups}/${body.id}`;
+  assert.equal((await h.visitor('GET', item, { headers })).status, 200);
+  for (const result of [
+    await h.visitor('POST', groups, { headers, body: { name: 'new' } }),
+    await h.visitor('PATCH', item, { headers, body: { name: 'renamed' } }),
+    await h.visitor('DELETE', item, { headers }),
+  ]) {
+    assert.deepEqual([result.status, result.body.code], [403, 'fresh_login_needed']);
+  }
+});
+
+test('shared access validation preserves the BE-59 explicit-empty exception', async (t) => {
+  const h = await setup(t);
+  const omitted = [{ mcpId: h.empty.id }];
+  const explicit = [{ mcpId: h.empty.id, toolIds: [] }];
+  assert.equal((await h.groupsPost('omit', omitted)).status, 422);
+  assert.equal((await h.groupsPost('explicit', explicit)).status, 201);
+  assert.equal((await h.groupsPost('future', [{ ...omitted[0], includeFutureTools: true }])).status, 201);
+  assert.equal((await h.addUser({ access: omitted })).status, 422);
+  assert.equal((await h.addUser({ access: explicit })).status, 201);
+  assert.equal((await h.addUser({ mcpIds: [h.files.id], access: [] })).status, 422);
+  assert.equal((await h.addUser({ accessGroupIds: ['missing'] }, 'new@example.com')).status, 422);
+  assert.equal((await h.addUser({}, 'new@example.com')).status, 422);
+  assert.equal((await h.owner('POST', keys, { body: { name: 'empty', expiresAt } })).status, 422);
+});
+
+test('links once across concurrent first requests, saves profile, and uses ID after email changes', async (t) => {
+  const h = await setup(t);
+  const created = await h.addUser({ mcpIds: [h.files.id] });
+  const release = Promise.withResolvers<void>();
+  let entered = 0;
+  h.workos.state.beforeFindUser = async () => {
+    if (++entered === 2) {
+      release.resolve();
+    }
+    await release.promise;
+  };
+  const values = await Promise.all([h.token('one'), h.token('two')]);
+  const timeout = setTimeout(release.resolve, 2_000);
+  t.after(() => clearTimeout(timeout));
+  await Promise.all(values.map(async (value) => assert.deepEqual(names(await h.list(value)), ['read', 'write'])));
+  h.workos.state.beforeFindUser = null;
+  assert.equal(entered, 2);
+  const user = (await h.owner('GET', `${users}/${created.body.id}`)).body;
+  assert.deepEqual([user.name, user.pictureUrl], ['Listed Person', 'https://example.com/avatar.png']);
+  assert.equal(h.events.filter(({ event }) => event === 'user_linked').length, 1);
+  assert.equal(h.events.filter(({ event }) => event === 'client_admitted').length >= 2, true);
+  const reads = h.profileReads();
+  h.person.email = 'changed@example.com';
+  h.person.email_verified = false;
+  assert.deepEqual(names(await h.list(await h.token('three'))), ['read', 'write']);
+  assert.equal(h.profileReads(), reads);
+  const existing = (await h.clientRows()).find(({ clientId }) => clientId === 'one')!;
+  const path = `${clients}/${existing.id}`;
+  assert.equal((await h.owner('PATCH', path, { body: { access: [] } })).body.code, 'client_follows_user');
+  assert.equal((await h.owner('PATCH', path, { body: { status: 'revoked', name: 'blocked' } })).status, 200);
+  assert.equal((await h.list(values[0]!)).body.code, 'access_denied');
+  assert.equal((await h.owner('PATCH', path, { body: { status: 'active' } })).status, 200);
+  assert.deepEqual(names(await h.list(values[0]!)), ['read', 'write']);
+  assert.equal((await h.owner('DELETE', `${users}/${created.body.id}`)).status, 204);
+  assert.ok((await h.clientRows()).every(({ status }) => status === 'revoked'));
+});
+
+test('removal during the first verified profile lookup fails closed', async (t) => {
+  const h = await setup(t);
+  const {
+    body: { id },
+  } = await h.addUser({ mcpIds: [h.files.id] });
+  const entered = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  t.after(() => resume.resolve());
+  h.workos.state.beforeFindUser = async () => {
+    entered.resolve();
+    await resume.promise;
+  };
+  const first = h.list(await h.token('first'));
+  await entered.promise;
+  try {
+    assert.equal((await h.owner('DELETE', `${users}/${id}`)).status, 204);
+  } finally {
+    resume.resolve();
+  }
+  assert.equal((await first).body.code, 'access_denied');
+  assert.equal(h.events.filter(({ event }) => event === 'user_linked').length, 0);
+  assert.ok((await h.clientRows()).every(({ status }) => status !== 'active'));
+});
+
+test('reports only lost client grants and does not recheck unrelated approved profiles', async (t) => {
+  const h = await setup(t);
+  const value = await h.token('manual');
+  assert.equal((await h.list(value)).body.code, 'client_not_approved');
+  const [manual] = await h.clientRows();
+  assert.equal(
+    (
+      await h.owner('PATCH', `${clients}/${manual!.id}`, {
+        body: { status: 'active', access: [{ mcpId: h.files.id }] },
+      })
+    ).status,
+    200,
+  );
+  await h.addUser({ mcpIds: [h.files.id] }, 'unrelated@example.com');
+  const reads = h.profileReads();
+  assert.deepEqual(names(await h.list(value)), ['read', 'write']);
+  assert.equal(h.profileReads(), reads);
+  const made = await h.addUser({ access: [{ mcpId: h.files.id, toolIds: [h.read.id] }] });
+  assert.equal(made.status, 201);
+  assert.deepEqual(made.body.replacedAccess, [{ clientId: manual!.id, mcpId: h.files.id, toolIds: [h.write.id] }]);
+  assert.deepEqual(names(await h.list(value)), ['read']);
+});
+
+test('newly reported tools go only to opted-in user and group grants', async (t) => {
+  const h = await setup(t);
+  const future = [{ mcpId: h.files.id, toolIds: [h.read.id], includeFutureTools: true }];
+  const fixed = [{ mcpId: h.files.id, toolIds: [h.read.id] }];
+  const [{ body: groupFuture }, { body: groupFixed }] = [
+    await h.groupsPost('future', future),
+    await h.groupsPost('fixed', fixed),
+  ];
+  const userFuture = (await h.addUser({ access: future })).body;
+  const userFixed = (await h.addUser({ access: fixed }, 'fixed@example.com')).body;
+  h.relay.report([online('files', ['read', 'write', 'added']), online('empty', [])]);
+  await waitFor(async () => (await h.owner('GET', `/api/v1/mcps/${h.files.id}/tools`)).body.items.length === 3);
+  const newId = (await h.owner('GET', `/api/v1/mcps/${h.files.id}/tools`)).body.items.find(
+    ({ name }: { name: string }) => name === 'added',
+  ).id;
+  for (const [path, expected] of [
+    [`${groups}/${groupFuture.id}`, true],
+    [`${groups}/${groupFixed.id}`, false],
+    [`${users}/${userFuture.id}`, true],
+    [`${users}/${userFixed.id}`, false],
+  ] as const) {
+    const result = await h.owner('GET', path);
+    assert.equal(result.body.access[0].toolIds.includes(newId), expected, path);
+  }
+});
+
+/** Recreates the saved copies and unlinked identity left by an upgrade from 005. */
+async function seedLegacyUser(h: Awaited<ReturnType<typeof setup>>) {
+  const db = openDatabase(h.paths.database);
+  const times = { created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+  try {
+    await db.transaction().execute(async (trx) => {
+      await trx
+        .insertInto('users')
+        .values({ id: 'usr_legacy', email: h.person.email.toLowerCase(), ...times })
+        .execute();
+      await trx.insertInto('user_mcps').values({ user_id: 'usr_legacy', mcp_id: h.files.id }).execute();
+      await trx.insertInto('user_tools').values({ user_id: 'usr_legacy', tool_id: h.read.id }).execute();
+      for (const app of ['legacy-one', 'legacy-two']) {
+        const id = `crd_${app}`;
+        await trx
+          .insertInto('credentials')
+          .values({
+            id,
+            type: 'oauth_grant',
+            status: 'active',
+            name: app,
+            user_id: h.person.id,
+            client_id: app,
+            user_email: app === 'legacy-one' ? h.person.email : 'older@example.com',
+            ...times,
+          })
+          .execute();
+        await trx
+          .insertInto('credential_mcps')
+          .values({ credential_id: id, mcp_id: h.files.id, include_future_tools: 0 })
+          .execute();
+        await trx.insertInto('credential_tools').values({ credential_id: id, tool_id: h.write.id }).execute();
+      }
+    });
+  } finally {
+    await db.destroy();
+  }
+}
+
+for (const reason of ['email changed', 'email unverified']) {
+  test(`legacy client cannot use its saved grants: ${reason}`, async (t) => {
+    const h = await setup(t);
+    await seedLegacyUser(h);
+    if (reason === 'email changed') {
+      h.person.email = 'changed@example.com';
+    } else {
+      h.person.email_verified = false;
+    }
+    const token = await h.token('legacy-one');
+    for (const result of [await h.list(token), await h.call(token, 'write')]) {
+      assert.deepEqual(
+        [result.status, result.body.code ?? (result.body.result && 'tool access granted')],
+        [403, 'access_denied'],
+      );
+    }
+  });
+}
+
+test('linking clears every legacy copy so a status-only unblock cannot restore old grants', async (t) => {
+  const h = await setup(t);
+  await seedLegacyUser(h);
+  const first = await h.token('legacy-one');
+  const second = await h.token('legacy-two');
+  assert.deepEqual(names(await h.list(first)), ['read']);
+  assert.deepEqual(names(await h.list(second)), ['read']);
+  const db = openDatabase(h.paths.database);
+  const legacyIds = ['crd_legacy-one', 'crd_legacy-two'];
+  try {
+    assert.deepEqual(
+      await db.selectFrom('credential_mcps').select('mcp_id').where('credential_id', 'in', legacyIds).execute(),
+      [],
+    );
+    assert.deepEqual(
+      await db.selectFrom('credential_tools').select('tool_id').where('credential_id', 'in', legacyIds).execute(),
+      [],
+    );
+  } finally {
+    await db.destroy();
+  }
+  assert.equal((await h.owner('DELETE', `${users}/usr_legacy`)).status, 204);
+  for (const [id, token] of [
+    ['crd_legacy-one', first],
+    ['crd_legacy-two', second],
+  ] as const) {
+    assert.equal((await h.list(token)).body.code, 'access_denied');
+    const unblocked = await h.owner('PATCH', `${clients}/${id}`, { body: { status: 'active' } });
+    assert.equal(unblocked.status, 200);
+    assert.deepEqual(unblocked.body.access, []);
+    assert.equal((await h.list(token)).body.code, 'access_denied');
+  }
+});
+
+test('a new client cannot inherit group-only grants from an unverified email', async (t) => {
+  const h = await setup(t);
+  const group = await h.groupsPost('verified-only', [{ mcpId: h.files.id, toolIds: [h.read.id] }]);
+  assert.equal(group.status, 201);
+  const { id } = group.body;
+  const created = await h.addUser({ accessGroupIds: [id] });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.mcpIds, []);
+  assert.equal((await h.owner('PATCH', `${users}/${created.body.id}`, { body: { accessGroupIds: [id] } })).status, 200);
+  for (const event of ['user_created', 'user_changed']) {
+    const entry = h.events.find((row) => row.event === event);
+    assert.deepEqual(entry?.accessGroupIds, [id]);
+    assert.deepEqual(entry?.mcpIds, []);
+  }
+  h.person.email_verified = false;
+  const value = await h.token('unverified-group-client');
+  const refused = await h.list(value);
+  assert.deepEqual([refused.status, refused.body.code], [403, 'client_not_approved']);
+  assert.equal((await h.clientRows())[0]?.listedUserId, null);
+  assert.equal(
+    h.events.some(({ event }) => event === 'user_linked'),
+    false,
+  );
+  h.person.email_verified = true;
+  assert.deepEqual(names(await h.list(value)), ['read']);
+});
+
+test('an unlisted client still waits, is approved, and uses only saved tools next to an unlinked user', async (t) => {
+  const h = await setup(t);
+  assert.equal((await h.addUser({ mcpIds: [h.files.id] }, 'unrelated@example.com')).status, 201);
+  const value = await h.token('manual-only');
+  const waiting = await h.list(value);
+  assert.deepEqual([waiting.status, waiting.body.code], [403, 'client_not_approved']);
+  const client = (await h.clientRows())[0]!;
+  const approved = await h.owner('PATCH', `${clients}/${client.id}`, {
+    body: {
+      status: 'active',
+      access: [{ mcpId: h.files.id, toolIds: [h.write.id] }],
+    },
+  });
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.listedUserId, null);
+  const reads = h.profileReads();
+  assert.deepEqual(names(await h.list(value)), ['write']);
+  assert.equal((await h.call(value, 'write')).body.result.content[0].text, 'ran write');
+  assert.equal((await h.call(value, 'read')).body.error.data.code, 'tool_not_found');
+  assert.equal(h.profileReads(), reads);
+});
+
+test('legacy sibling with an older email links when it calls first and WorkOS verifies the listed email', async (t) => {
+  const h = await setup(t);
+  await seedLegacyUser(h);
+  const token = await h.token('legacy-two');
+  const result = await h.list(token);
+  assert.equal(result.status, 200);
+  assert.deepEqual(names(result), ['read']);
+  assert.equal((await h.clientRows()).find(({ clientId }) => clientId === 'legacy-two')?.listedUserId, 'usr_legacy');
+});
+
+test('legacy sibling with an older email gets denied when it calls first and WorkOS has not verified the listed email', async (t) => {
+  const h = await setup(t);
+  await seedLegacyUser(h);
+  h.person.email_verified = false;
+  const token = await h.token('legacy-two');
+  const result = await h.list(token);
+  assert.deepEqual([result.status, result.body.code ?? (result.body.result && names(result))], [403, 'access_denied']);
+  const call = await h.call(token, 'write');
+  assert.deepEqual([call.status, call.body.code], [403, 'access_denied']);
+  assert.equal((await h.clientRows()).find(({ clientId }) => clientId === 'legacy-two')?.listedUserId, null);
+});

@@ -1,17 +1,34 @@
 import { randomUUID } from 'node:crypto';
-import type { Kysely, Selectable } from 'kysely';
+import { type Expression, type Kysely, type Selectable, sql } from 'kysely';
 import type { Database, UserTable } from '../db/database.ts';
+import { type McpAccess, readAccess, readGroups, replaceAccess, replaceGroups, unionAccess } from './mcp-access.ts';
 
-/** A person whose apps get access to these MCPs without waiting (BE-60). */
 export interface User {
   id: string;
-  /** Always lowercase. */
   email: string;
+  name: string | null;
+  pictureUrl: string | null;
   mcpIds: string[];
+  accessGroupIds: string[];
+  access: McpAccess[];
   createdAt: string;
   updatedAt: string;
 }
 
+interface UserChange {
+  access?: McpAccess[] | undefined;
+  accessGroupIds?: string[] | undefined;
+}
+
+interface ReplacedAccess {
+  clientId: string;
+  mcpId: string;
+  toolIds: string[];
+}
+
+export type ToolSource = { type: 'direct' } | { type: 'access_group'; accessGroupId: string };
+
+/** Stores the list of people whose clients follow user access (BE-60, BE-62). */
 export class UserRepository {
   readonly #db: Kysely<Database>;
 
@@ -20,26 +37,86 @@ export class UserRepository {
   }
 
   async list(): Promise<User[]> {
-    const rows = await this.#db.selectFrom('users').selectAll().orderBy('email').execute();
-    return Promise.all(rows.map((row) => toUser(this.#db, row)));
+    return toUsers(this.#db, await this.#db.selectFrom('users').selectAll().orderBy('email').execute());
   }
 
+  /** Reads the owner's list entry, not a WorkOS account. */
   async findById(id: string): Promise<User | null> {
     const row = await this.#db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
-    return row ? toUser(this.#db, row) : null;
+    return row ? (await toUsers(this.#db, [row]))[0]! : null;
   }
 
-  async hasMcp(mcpId: string): Promise<boolean> {
-    const row = await this.#db.selectFrom('user_mcps').select('mcp_id').where('mcp_id', '=', mcpId).executeTakeFirst();
-    return row !== undefined;
+  /** An existing link remains authoritative even when the provider email changes (BE-65). */
+  findLinked(workosId: string) {
+    return this.#db
+      .selectFrom('users')
+      .select(['id', 'email'])
+      .where('workos_user_id', '=', workosId)
+      .executeTakeFirst();
   }
 
-  isAllowed(email: string, mcpId: string): Promise<boolean> {
-    return isAllowed(this.#db, email, mcpId);
+  /** Captures candidates before contacting WorkOS so a removed entry cannot be linked later. */
+  unlinked(workosId?: string) {
+    const db = this.#db;
+    return db
+      .selectFrom('users')
+      .select(['id', 'email'])
+      .where('workos_user_id', 'is', null)
+      .$if(workosId !== undefined, (query) =>
+        query.where((eb) =>
+          eb.exists(clientsWithSavedEmail(db, eb.ref('users.email')).where('app.user_id', '=', workosId!)),
+        ),
+      )
+      .execute();
   }
 
-  /** Returns null when the email is already on the list. */
-  create(email: string, mcpIds: string[]): Promise<User | null> {
+  /** Saves the first verified link; a concurrent save or removal cannot overwrite it. */
+  async link(id: string, workosId: string, name: string | null, pictureUrl: string | null) {
+    try {
+      return await this.#db.transaction().execute(async (db) => {
+        const linked = await db
+          .updateTable('users')
+          .set({ workos_user_id: workosId, name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
+          .where('id', '=', id)
+          .where('workos_user_id', 'is', null)
+          .returning(['id', 'email'])
+          .executeTakeFirst();
+        if (linked) {
+          // Serialize with manual approvals before clearing old grants for every app of this WorkOS account.
+          const clients = await db
+            .updateTable('credentials')
+            .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+            .where('type', '=', 'oauth_grant')
+            .where('user_id', '=', workosId)
+            .returning('id')
+            .execute();
+          await clearClientAccess(
+            db,
+            clients.map(({ id }) => id),
+          );
+        }
+        return linked;
+      });
+    } catch (error) {
+      // Another candidate can only win if it has already linked this exact WorkOS account.
+      if (
+        (error as { code?: string }).code === '23505' ||
+        (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
+      ) {
+        if (await this.findLinked(workosId)) {
+          return undefined;
+        }
+      }
+      throw error;
+    }
+  }
+
+  /** Creates the list entry and replaces existing client grants in the same transaction. */
+  create(
+    email: string,
+    change: UserChange,
+    ownerId: string | null,
+  ): Promise<(User & { replacedAccess: ReplacedAccess[] }) | null> {
     return this.#db.transaction().execute(async (db) => {
       const now = new Date().toISOString();
       const row = await db
@@ -51,13 +128,25 @@ export class UserRepository {
       if (!row) {
         return null;
       }
-      await saveMcps(db, row.id, mcpIds);
-      return toUser(db, row);
+      await saveUserAccess(db, row.id, change);
+      const [user] = await toUsers(db, [row]);
+      const groups = await readAccess(db, 'group', user!.accessGroupIds);
+      const effective = unionAccess([...user!.access, ...groups.values()].flat());
+      const allowed = new Set(effective.flatMap(({ toolIds }) => toolIds));
+      const ids = await findCredentialIds(db, email, null, ownerId);
+      const old = await readAccess(db, 'credential', ids);
+      const replacedAccess = [...old].flatMap(([clientId, access]) =>
+        access.flatMap(({ mcpId, toolIds }) => {
+          const lost = toolIds.filter((id) => !allowed.has(id));
+          return lost.length ? [{ clientId, mcpId, toolIds: lost }] : [];
+        }),
+      );
+      await clearClientAccess(db, ids);
+      return { ...user!, replacedAccess };
     });
   }
 
-  /** Replaces the MCPs. The apps of this person also lose the MCPs that are no longer on the list. */
-  update(id: string, mcpIds: string[]): Promise<User | null> {
+  update(id: string, change: UserChange): Promise<User | null> {
     return this.#db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('users')
@@ -68,95 +157,129 @@ export class UserRepository {
       if (!row) {
         return null;
       }
-      const before = await toUser(db, row);
-      const removed = before.mcpIds.filter((mcpId) => !mcpIds.includes(mcpId));
-      const credentialIds = await findCredentialIds(db, row.email);
-      if (removed.length > 0 && credentialIds.length > 0) {
-        const tools = db.selectFrom('tools').select('id').where('mcp_id', 'in', removed);
-        await db
-          .deleteFrom('credential_tools')
-          .where('credential_id', 'in', credentialIds)
-          .where('tool_id', 'in', tools)
-          .execute();
-        await db
-          .deleteFrom('credential_mcps')
-          .where('credential_id', 'in', credentialIds)
-          .where('mcp_id', 'in', removed)
-          .execute();
-      }
-      await db.deleteFrom('user_mcps').where('user_id', '=', id).execute();
-      await saveMcps(db, id, mcpIds);
-      return toUser(db, row);
+      await saveUserAccess(db, id, change);
+      return (await toUsers(db, [row]))[0]!;
     });
   }
 
-  /** Removes the person and blocks all their apps in one step. Returns the IDs of these apps. */
-  delete(id: string): Promise<string[] | null> {
+  /** Removes the person and blocks their existing apps in one transaction. */
+  delete(id: string, ownerId: string | null): Promise<string[] | null> {
     return this.#db.transaction().execute(async (db) => {
-      const row = await db.deleteFrom('users').where('id', '=', id).returning('email').executeTakeFirst();
+      const row = await db
+        .deleteFrom('users')
+        .where('id', '=', id)
+        .returning(['email', 'workos_user_id'])
+        .executeTakeFirst();
       if (!row) {
         return null;
       }
-      const credentialIds = await findCredentialIds(db, row.email);
-      if (credentialIds.length > 0) {
+      const ids = await findCredentialIds(db, row.email, row.workos_user_id, ownerId);
+      if (ids.length) {
         await db
           .updateTable('credentials')
           .set({ status: 'revoked', updated_at: new Date().toISOString() })
-          .where('id', 'in', credentialIds)
+          .where('id', 'in', ids)
           .execute();
       }
-      return credentialIds;
+      return ids;
     });
+  }
+
+  /** Reads each tool once with all of its direct and inherited sources. */
+  async tools(id: string) {
+    const direct = this.#db
+      .selectFrom('user_tools')
+      .select(['tool_id', sql<string | null>`null`.as('groupId')])
+      .where('user_id', '=', id);
+    const inherited = this.#db
+      .selectFrom('user_access_groups as membership')
+      .innerJoin('access_group_tools as grants', 'grants.access_group_id', 'membership.access_group_id')
+      .select(['tool_id', 'membership.access_group_id as groupId'])
+      .where('user_id', '=', id);
+    const rows = await this.#db
+      .selectFrom(direct.unionAll(inherited).as('sources'))
+      .innerJoin('tools', 'tools.id', 'sources.tool_id')
+      .select(['tools.id', 'tools.name', 'tools.mcp_id as mcpId', 'groupId'])
+      .orderBy('tools.name')
+      .orderBy('tools.id')
+      .orderBy('groupId')
+      .execute();
+    const tools = new Map<string, { id: string; name: string; mcpId: string; sources: ToolSource[] }>();
+    for (const { groupId, ...tool } of rows) {
+      const item = tools.get(tool.id) ?? { ...tool, sources: [] };
+      if (groupId === null) {
+        item.sources.unshift({ type: 'direct' });
+      } else {
+        item.sources.push({ type: 'access_group', accessGroupId: groupId });
+      }
+      tools.set(tool.id, item);
+    }
+    return [...tools.values()];
   }
 }
 
-/** Also used inside the transaction that gives an app access. */
-export async function isAllowed(db: Kysely<Database>, email: string, mcpId: string): Promise<boolean> {
-  const row = await db
-    .selectFrom('users')
-    .innerJoin('user_mcps', 'user_mcps.user_id', 'users.id')
-    .select('users.id')
-    .where('email', '=', email)
-    .where('mcp_id', '=', mcpId)
-    .executeTakeFirst();
-  return row !== undefined;
+async function clearClientAccess(db: Kysely<Database>, ids: string[]): Promise<void> {
+  if (ids.length) {
+    await db.deleteFrom('credential_tools').where('credential_id', 'in', ids).execute();
+    await db.deleteFrom('credential_mcps').where('credential_id', 'in', ids).execute();
+  }
 }
 
-/** Goes through the user ID, so it also finds apps that were saved before the person changed their email. */
-async function findCredentialIds(db: Kysely<Database>, email: string): Promise<string[]> {
+/** The saved email of any OAuth app identifies the same WorkOS account for legacy grants (BE-62). */
+export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<string>) {
+  return db
+    .selectFrom('credentials as app')
+    .select('app.user_id')
+    .where('app.type', '=', 'oauth_grant')
+    .where((eb) => eb(eb.fn<string>('lower', ['app.user_email']), '=', email));
+}
+
+/** Finds all apps sharing the same WorkOS account as a previously saved email. */
+async function findCredentialIds(
+  db: Kysely<Database>,
+  email: string,
+  workosId: string | null,
+  ownerId: string | null = null,
+): Promise<string[]> {
   const rows = await db
     .selectFrom('credentials')
     .select('id')
     .where('type', '=', 'oauth_grant')
-    .where('user_id', 'in', (query) =>
-      query
-        .selectFrom('credentials')
-        .select('user_id')
-        .where('user_id', 'is not', null)
-        .where((expression) => expression(expression.fn<string>('lower', ['user_email']), '=', email)),
+    .$if(ownerId !== null, (query) => query.where('user_id', '!=', ownerId!))
+    .where((eb) =>
+      eb.or([
+        ...(workosId ? [eb('user_id', '=', workosId)] : []),
+        eb('user_id', 'in', clientsWithSavedEmail(db, eb.val(email))),
+      ]),
     )
+    .orderBy('id')
     .execute();
   return rows.map(({ id }) => id);
 }
 
-async function saveMcps(db: Kysely<Database>, id: string, mcpIds: string[]): Promise<void> {
-  for (const mcpId of new Set(mcpIds)) {
-    await db.insertInto('user_mcps').values({ user_id: id, mcp_id: mcpId }).execute();
+async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChange) {
+  if (change.access !== undefined) {
+    await replaceAccess(db, 'user', id, change.access);
+  }
+  if (change.accessGroupIds !== undefined) {
+    await replaceGroups(db, 'user', id, change.accessGroupIds);
   }
 }
 
-async function toUser(db: Kysely<Database>, row: Selectable<UserTable>): Promise<User> {
-  const mcps = await db
-    .selectFrom('user_mcps')
-    .select('mcp_id')
-    .where('user_id', '=', row.id)
-    .orderBy('mcp_id')
-    .execute();
-  return {
+/** Assembles responses from batched direct grants and memberships. */
+async function toUsers(db: Kysely<Database>, rows: Selectable<UserTable>[]): Promise<User[]> {
+  const ids = rows.map(({ id }) => id);
+  const access = await readAccess(db, 'user', ids);
+  const groups = await readGroups(db, 'user', ids);
+  return rows.map((row) => ({
     id: row.id,
     email: row.email,
-    mcpIds: mcps.map(({ mcp_id }) => mcp_id),
+    name: row.name,
+    pictureUrl: row.picture_url,
+    mcpIds: (access.get(row.id) ?? []).map(({ mcpId }) => mcpId),
+    access: access.get(row.id) ?? [],
+    accessGroupIds: groups.get(row.id) ?? [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-  };
+  }));
 }

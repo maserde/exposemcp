@@ -1,3 +1,5 @@
+import { registerAccessGroupRoutes } from '../access/access-group-routes.ts';
+import type { AccessGroupService } from '../access/access-group-service.ts';
 import type { AutoApproval } from '../access/auto-approval.ts';
 import { registerAutoApprovalRoutes } from '../access/auto-approval-routes.ts';
 import { registerCredentialRoutes } from '../access/credential-routes.ts';
@@ -21,6 +23,7 @@ export interface OwnerServices {
   credentialService: CredentialService;
   autoApproval: AutoApproval;
   userService: UserService;
+  accessGroupService: AccessGroupService;
   integrationService: IntegrationService;
   addresses: PublicAddresses;
   audit: AuditLog;
@@ -33,6 +36,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerCredentialRoutes(app, services.credentialService);
   registerAutoApprovalRoutes(app, services.autoApproval);
   registerUserRoutes(app, services.userService);
+  registerAccessGroupRoutes(app, services.accessGroupService);
   registerIntegrationRoutes(app, services.integrationService);
   registerPublicAddressRoutes(app, services.addresses);
   app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());

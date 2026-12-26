@@ -1,27 +1,18 @@
+import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
+import type { Database } from '../db/database.ts';
 import { HttpProblem } from '../http/problem.ts';
+import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { createApiKey, hashApiKey } from './api-key.ts';
 import { canRemember } from './client-app.ts';
-import type {
-  Credential,
-  CredentialChange,
-  CredentialRepository,
-  CredentialType,
-  McpAccess,
-} from './credential-repository.ts';
-import type { McpRepository } from './mcp-repository.ts';
-
-/** Without `toolIds`, all current tools of the MCP are allowed (BE-21). There must be at least one (BE-59). */
-export interface AccessInput {
-  mcpId: string;
-  includeFutureTools: boolean;
-  toolIds?: string[] | undefined;
-}
+import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';
+import { type AccessInput, invalidAccess as invalid, resolveAccess } from './mcp-access.ts';
 
 export interface CredentialServiceOptions {
   credentials: CredentialRepository;
-  mcps: McpRepository;
+  db: Kysely<Database>;
   logger: Logger;
+  hubSettings: HubSettingsStore;
 }
 
 /** API keys and clients, and which tools each of them can use (BE-09, BE-19). */
@@ -32,12 +23,15 @@ export class CredentialService {
     this.#options = options;
   }
 
-  list(type: CredentialType): Promise<Credential[]> {
-    return this.#options.credentials.list(type);
+  async list(type: CredentialType): Promise<Credential[]> {
+    return this.#options.credentials.list(type, type === 'oauth_grant' ? await this.#ownerId() : null);
   }
 
   async get(type: CredentialType, id: string): Promise<Credential> {
-    const credential = await this.#options.credentials.findById(id);
+    const credential = await this.#options.credentials.findById(
+      id,
+      type === 'oauth_grant' ? await this.#ownerId() : null,
+    );
     if (credential?.type !== type) {
       throw notFound(id);
     }
@@ -48,14 +42,19 @@ export class CredentialService {
   async createApiKey({
     name,
     expiresAt,
-    access,
+    access = [],
+    accessGroupIds = [],
   }: {
     name: string;
     expiresAt: string;
-    access: AccessInput[];
+    access?: AccessInput[] | undefined;
+    accessGroupIds?: string[] | undefined;
   }): Promise<Credential & { key: string }> {
     if (Date.parse(expiresAt) <= Date.now()) {
       throw invalid('expiresAt', 'Must be in the future.');
+    }
+    if (!access.length && !accessGroupIds.length) {
+      throw invalid('access', 'Choose at least one MCP or access group.');
     }
     const key = createApiKey();
     const credential = await this.#options.credentials.createApiKey({
@@ -63,7 +62,8 @@ export class CredentialService {
       keyHash: hashApiKey(key),
       keyHint: key.slice(-4),
       expiresAt,
-      access: await this.#resolveAccess(access),
+      access: await resolveAccess(this.#options.db, access),
+      accessGroupIds,
     });
     this.#log('api_key_created', credential);
     return { ...credential, key };
@@ -75,6 +75,9 @@ export class CredentialService {
     { access, ...change }: Omit<CredentialChange, 'access'> & { access?: AccessInput[] | undefined },
   ): Promise<Credential> {
     const current = await this.get(type, id);
+    if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
+      throw new HttpProblem(409, 'client_follows_user', 'Change the access of the listed user instead.');
+    }
     // A revoked API key may have leaked, so it can never become active again.
     if (type === 'api_key' && current.status === 'revoked' && change.status === 'active') {
       throw new HttpProblem(409, 'api_key_revoked', 'A revoked API key cannot be used again. Create a new one.');
@@ -82,10 +85,14 @@ export class CredentialService {
     if (change.rememberApp && !canRemember(current.redirectUris)) {
       throw invalid('rememberApp', 'Works only for apps whose redirect addresses are all public https:// addresses.');
     }
-    const updated = await this.#options.credentials.update(id, {
-      ...change,
-      access: access && (await this.#resolveAccess(access)),
-    });
+    const updated = await this.#options.credentials.update(
+      id,
+      {
+        ...change,
+        access: access && (await resolveAccess(this.#options.db, access)),
+      },
+      type === 'oauth_grant' ? await this.#ownerId() : null,
+    );
     if (!updated) {
       throw notFound(id);
     }
@@ -99,6 +106,11 @@ export class CredentialService {
     this.#log('credential_deleted', credential);
   }
 
+  /** Owner apps do not follow list entries, including after a setup change. */
+  async #ownerId(): Promise<string | null> {
+    return (await this.#options.hubSettings.find())?.ownerUserId ?? null;
+  }
+
   #log(event: string, { id, type, name, status, clientId, access }: Credential): void {
     const mcpIds = access.map(({ mcpId }) => mcpId);
     this.#options.logger.info(
@@ -106,38 +118,6 @@ export class CredentialService {
       'Changed a credential',
     );
   }
-
-  async #resolveAccess(access: AccessInput[]): Promise<McpAccess[]> {
-    if (new Set(access.map(({ mcpId }) => mcpId)).size < access.length) {
-      throw invalid('access', 'Contains the same MCP more than once.');
-    }
-    return Promise.all(
-      access.map(async ({ mcpId, includeFutureTools, toolIds }) => {
-        const mcp = await this.#options.mcps.findById(mcpId);
-        if (!mcp) {
-          throw invalid('access', `There is no MCP with the ID "${mcpId}".`);
-        }
-        const known = (await this.#options.mcps.listTools(mcpId)).map(({ id }) => id);
-        const unknown = toolIds?.find((id) => !known.includes(id));
-        if (unknown) {
-          throw invalid('access', `The MCP has no tool with the ID "${unknown}".`);
-        }
-        if (!toolIds && known.length === 0 && !includeFutureTools) {
-          throw invalid(
-            'access',
-            `The MCP "${mcp.name}" has no known tools yet. Wait until it is online, or also allow future tools.`,
-          );
-        }
-        return { mcpId, includeFutureTools, toolIds: [...new Set(toolIds ?? known)] };
-      }),
-    );
-  }
-}
-
-function invalid(field: string, message: string): HttpProblem {
-  return new HttpProblem(422, 'validation_failed', 'One or more fields are not valid.', {
-    errors: [{ field, message }],
-  });
 }
 
 function notFound(id: string): HttpProblem {

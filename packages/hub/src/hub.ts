@@ -2,6 +2,7 @@ import { rm } from 'node:fs/promises';
 import { appendLogLine, startLogCleanup } from '@exposemcp/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
+import { AccessGroupService } from './access/access-group-service.ts';
 import { AutoApproval } from './access/auto-approval.ts';
 import { CredentialRepository } from './access/credential-repository.ts';
 import { CredentialService } from './access/credential-service.ts';
@@ -107,8 +108,6 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     mcps,
     credentials,
     hubSettings,
-    users,
-    workos,
     audit,
     logger,
   });
@@ -122,9 +121,10 @@ export async function createHub(options: HubOptions): Promise<Hub> {
       logger,
     }),
     mcpService,
-    credentialService: new CredentialService({ credentials, mcps, logger }),
+    credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     autoApproval,
-    userService: new UserService({ users, mcps, hubSettings, logger }),
+    userService: new UserService({ users, db, hubSettings, logger }),
+    accessGroupService: new AccessGroupService(db, logger),
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,
     audit,
@@ -133,7 +133,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   const publicServer = createPublicServer({
     ...services,
     relays: connections,
-    authorizer: new McpAuthorizer({ mcps, credentials, workos, autoApproval, logger }),
+    authorizer: new McpAuthorizer({ mcps, credentials, workos, autoApproval, users, hubSettings, logger }),
     workos,
     login: new OwnerLogin({ hubSettings, encryption, workos, logger }),
     hubSettings,
