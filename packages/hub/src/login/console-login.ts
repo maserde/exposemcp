@@ -13,10 +13,10 @@ import type { Encryption } from '../settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '../settings/hub-settings.ts';
 import { setupErrors } from '../setup/setup-errors.ts';
 import { type WorkOsConnection, workOsUserProfile } from '../workos/workos-connection.ts';
+import { safeProviderError } from '../workos/workos-error-details.ts';
 import { workosErrors } from '../workos/workos-errors.ts';
 import {
   CALLBACK_PATH,
-  EMAIL_IN_PROVIDER_MESSAGE,
   LOGIN_MAX_AGE_SECONDS,
   LOGIN_TIME_LIMIT_MS,
   loginLogEvents,
@@ -39,16 +39,6 @@ interface LoginCallback {
 type WorkOsSessionResult = AuthenticateWithSessionCookieFailedResponse | AuthenticateWithSessionCookieSuccessResponse;
 
 const attemptSchema = z.object({ state: z.string(), codeVerifier: z.string(), startedAt: z.number() });
-const providerErrorSchema = z.object({
-  name: z.string().optional(),
-  code: z.string().optional(),
-  status: z.number().optional(),
-  message: z.string().optional(),
-  requestID: z.string().optional(),
-  pendingAuthenticationToken: z.string().optional(),
-});
-type ProviderError = Omit<z.infer<typeof providerErrorSchema>, 'pendingAuthenticationToken'>;
-
 export const sessionRoleSchema = z.enum(['owner', 'user']);
 export type SessionRole = z.infer<typeof sessionRoleSchema>;
 type LoginRefusalReason = (typeof loginRefusalReasons)[keyof typeof loginRefusalReasons];
@@ -298,19 +288,6 @@ function loginTimeMs(accessToken: string): number | null {
 function coversUserEntry(authenticatedAtMs: number | null, createdAt: string): boolean {
   const createdSecond = Math.floor(Date.parse(createdAt) / SECOND_MS) * SECOND_MS;
   return authenticatedAtMs !== null && authenticatedAtMs >= createdSecond;
-}
-
-/** Keeps WorkOS diagnostics while stripping the pending token and any email from its message. */
-function safeProviderError(error: unknown): ProviderError | undefined {
-  const parsed = providerErrorSchema.safeParse(error);
-  if (!parsed.success) {
-    return undefined;
-  }
-  const { pendingAuthenticationToken, message, ...details } = parsed.data;
-  const withoutToken = pendingAuthenticationToken
-    ? message?.replaceAll(pendingAuthenticationToken, '[Redacted]')
-    : message;
-  return { ...details, message: withoutToken?.replace(EMAIL_IN_PROVIDER_MESSAGE, '[Redacted]') };
 }
 
 /** Compares login state values using a timing-safe comparison for equal-length byte sequences. */

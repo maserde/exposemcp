@@ -34,6 +34,9 @@ interface FakeWorkOsState {
   apps: FakeWorkOsApp[];
   oauthResources: FakeResource[];
   redirectUris: FakeResource[];
+  invitations: FakeInvitation[];
+  invitationRefusals: Map<string, string>;
+  dropInvitationConnection: boolean;
   pageSize: number;
   failNext: { path: string; status: number } | null;
   beforeFindUser: ((id: string) => Promise<void>) | null;
@@ -66,6 +69,9 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     apps: [{ client_id: 'client_claude', name: 'Claude', redirect_uris: [{ uri: 'https://claude.ai/callback' }] }],
     oauthResources: [],
     redirectUris: [],
+    invitations: [],
+    invitationRefusals: new Map(),
+    dropInvitationConnection: false,
     pageSize: 10,
     failNext: null,
     beforeFindUser: null,
@@ -123,6 +129,13 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     if (user) {
       await state.beforeFindUser?.(user.id);
       return send(response, toUser(user));
+    }
+    if (pathname === '/user_management/invitations' || pathname.startsWith('/user_management/invitations/')) {
+      if (state.dropInvitationConnection) {
+        request.socket.destroy();
+        return;
+      }
+      return serveInvitations(response, request.method, pathname, searchParams, body, state);
     }
     if (pathname === '/connect/applications') {
       return send(response, { data: state.apps, list_metadata: { after: null } });
@@ -186,6 +199,85 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     /** Returns a fixture token for the given MCP hostname, with optional claim and lifetime overrides. */
     mcpToken: (hostname: string, claims: JWTPayload = {}, seconds: number = 300): Promise<string> =>
       sign({ aud: `https://${hostname}/mcp`, sub: 'user_owner', client_id: 'client_claude', ...claims }, seconds),
+  };
+}
+
+interface FakeInvitation {
+  id: string;
+  email: string;
+  state: 'pending' | 'accepted' | 'expired' | 'revoked';
+  organization_id: string | null;
+}
+
+/** Serves WorkOS-shaped invitation lists, creation, and resend responses. */
+function serveInvitations(
+  response: ServerResponse,
+  method: string | undefined,
+  path: string,
+  query: URLSearchParams,
+  body: Record<string, unknown>,
+  state: FakeWorkOsState,
+): void {
+  const [, , , id, action] = path.split('/');
+  if (method === 'GET' && !id) {
+    const matches = state.invitations.filter(({ email }) => email === query.get('email'));
+    const after = query.get('after');
+    const start = after === null ? 0 : matches.findIndex((entry) => entry.id === after) + 1;
+    if (after !== null && start === 0) {
+      send(response, { message: 'Unknown cursor' }, 400);
+      return;
+    }
+    const page = matches.slice(start, start + state.pageSize);
+    send(response, {
+      object: 'list',
+      data: page.map(toInvitation),
+      list_metadata: {
+        before: null,
+        after: start + page.length < matches.length ? page.at(-1)?.id : null,
+      },
+    });
+    return;
+  }
+  if (method === 'POST' && !id && typeof body.email === 'string') {
+    const reason = state.invitationRefusals.get(body.email);
+    if (reason) {
+      response.setHeader('x-request-id', 'request_invitation_refused');
+      send(response, { code: 'user_already_exists', message: reason }, 422);
+      return;
+    }
+    const invitation: FakeInvitation = {
+      id: `invitation_${state.invitations.length + 1}`,
+      email: body.email,
+      state: 'pending',
+      organization_id: null,
+    };
+    state.invitations.push(invitation);
+    send(response, toInvitation(invitation), 201);
+    return;
+  }
+  const invitation = state.invitations.find((entry) => entry.id === id);
+  if (method === 'POST' && action === 'resend' && invitation?.state === 'pending') {
+    send(response, toInvitation(invitation));
+    return;
+  }
+  send(response, { message: 'Invitation not found' }, 404);
+}
+
+/** Supplies the wire fields returned by WorkOS, including fixture-only acceptance credentials. */
+function toInvitation(invitation: FakeInvitation): object {
+  return {
+    ...invitation,
+    object: 'invitation',
+    accepted_at: null,
+    accepted_user_id: null,
+    revoked_at: null,
+    inviter_user_id: null,
+    role_slug: null,
+    expires_at: '2027-01-01T00:00:00.000Z',
+    created_at: '2026-12-26T00:00:00.000Z',
+    updated_at: '2026-12-26T00:00:00.000Z',
+    token: 'invitation_fixture_token',
+    accept_invitation_url: 'https://example.com/invitation_fixture_token',
   };
 }
 

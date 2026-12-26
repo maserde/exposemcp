@@ -138,7 +138,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     mcpService,
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     autoApproval,
-    userService: new UserService({ users, db, hubSettings, logger }),
+    userService: new UserService({ users, db, hubSettings, workos, logger }),
     accessGroupService: new AccessGroupService(db, logger),
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,

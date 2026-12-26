@@ -116,6 +116,54 @@ test('turns auto-approval on and off, and shows its state', async (t) => {
   assert.match((await cli('clients auto-approve off')).stdout, /is off/);
 });
 
+test('users allow reports invitations and users invite retries without changing access', async (t) => {
+  const { cli, connectRelay, workos } = await setup(t);
+  await connectRelay('fixture', [online('files', ['read'])]);
+  const success = await cli('users allow sent@example.com --mcp files');
+  assert.equal(success.code, 0);
+  assert.match(success.stdout, /^Invitation sent\.$/m);
+  const json = await cli('users allow json@example.com --mcp files --json');
+  assert.equal(json.code, 0);
+  assert.deepEqual(JSON.parse(json.stdout).invitation, { status: 'sent', reason: null });
+
+  const refusal = 'An account already exists.';
+  workos.state.invitationRefusals.set('failed@example.com', refusal);
+  workos.state.invitationRefusals.set('failed-json@example.com', refusal);
+  const failed = await cli('users allow failed@example.com --mcp files');
+  assert.equal(failed.code, 0);
+  assert.match(
+    failed.stdout,
+    /Invitation not sent: An account already exists\.\nTo try again: hub users invite failed@example\.com/,
+  );
+  const failedJson = await cli('users allow failed-json@example.com --mcp files --json');
+  assert.equal(failedJson.code, 0);
+  assert.deepEqual(JSON.parse(failedJson.stdout).invitation, { status: 'failed', reason: refusal });
+
+  const count = workos.state.requests.filter(({ path }) => path.includes('/invitations')).length;
+  const changed = await cli('users allow sent@example.com --mcp files');
+  const changedJson = await cli('users allow sent@example.com --mcp files --json');
+  assert.equal(changed.code, 0);
+  assert.equal(changedJson.code, 0);
+  assert.doesNotMatch(changed.stdout, /invitation/i);
+  assert.equal(Object.hasOwn(JSON.parse(changedJson.stdout), 'invitation'), false);
+  assert.equal(workos.state.requests.filter(({ path }) => path.includes('/invitations')).length, count);
+
+  const retryDenied = await cli('users invite failed@example.com --json');
+  assert.equal(retryDenied.code, 1);
+  assert.match(retryDenied.stderr, /An account already exists\. \(invitation_refused,/);
+  workos.state.invitationRefusals.delete('failed@example.com');
+  const retry = await cli('users invite failed@example.com');
+  assert.equal(retry.code, 0);
+  assert.equal(retry.stdout.trim(), 'Invitation sent to failed@example.com.');
+  const retryJson = await cli('users invite failed@example.com --json');
+  assert.equal(retryJson.code, 0);
+  assert.deepEqual(JSON.parse(retryJson.stdout), { status: 'sent', reason: null });
+  const unknown = await cli('users invite missing@example.com');
+  assert.equal(unknown.code, 1);
+  assert.equal(unknown.stderr, (await cli('users show missing@example.com')).stderr);
+  assert.match((await cli('help')).stdout, /users invite/);
+});
+
 test('lets the clients of a user on the list in, and blocks them after the removal', async (t) => {
   const { cli, connectRelay, expose, mcp, workos } = await setup(t);
   await connectRelay('home', [online('files', ['read'])]);
@@ -344,7 +392,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const allowed = await run('users allow reader@example.com --mcp files --future-tools --access-group direct');
   assert.match(
     allowed,
-    /^All clients of reader@example\.com can use now:\nDirect MCPs: files\.\nAccess groups: direct\.\nClients that already wait must connect again\. Blocked clients stay blocked\.$/,
+    /^All clients of reader@example\.com can use now:\nDirect MCPs: files\.\nAccess groups: direct\.\nClients that already wait must connect again\. Blocked clients stay blocked\.\nInvitation sent\.$/,
   );
   await run('users allow second@example.com --access-group direct');
   await run('users allow third@example.com --mcp files');
@@ -513,7 +561,7 @@ test('client messages and the replacedAccess warning cannot inject terminal cont
   }
   const allowed = await run('users allow reader@example.com --mcp files --tool read');
   assert.equal(allowed.split('\n').at(-1), 'Warning: client "Demo Client red" lost tools on MCP "files": write.');
-  assert.equal(allowed.split('\n').length, 5);
+  assert.equal(allowed.split('\n').length, 6);
   assert.equal((await list()).status, 200);
   assert.match(await run('users show reader@example.com'), /^Name: Demo Client red$/m);
   assert.equal(JSON.parse(await run('users show reader@example.com --json')).user.name, name);

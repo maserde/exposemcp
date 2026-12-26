@@ -53,6 +53,11 @@ export type UserProfile = Pick<User, 'name' | 'pictureUrl'>;
 
 type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
 
+interface InvitationRecipient {
+  email: string;
+  workosUserId: string | null;
+}
+
 interface LoginCandidate {
   id: string;
   workosUserId: string | null;
@@ -84,6 +89,15 @@ export class UserRepository {
   async findById(id: string): Promise<User | null> {
     const row = await this.db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
     return row ? (await toUsers(this.db, [row]))[0]! : null;
+  }
+
+  /** Reads the email and account link needed to send an invitation. */
+  findInvitationRecipient(id: string): Promise<InvitationRecipient | undefined> {
+    return this.db
+      .selectFrom('users')
+      .select(['email', 'workos_user_id as workosUserId'])
+      .where('id', '=', id)
+      .executeTakeFirst();
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */

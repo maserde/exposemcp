@@ -67,5 +67,6 @@ export const AUTO_APPROVAL_PATH = '/api/v1/auto-approval';
 export const API_KEYS_PATH = '/api/v1/api-keys';
 export const CLIENTS_PATH = '/api/v1/clients';
 export const USERS_PATH = '/api/v1/users';
+export const USER_INVITATIONS_SEGMENT = 'invitations';
 export const MCPS_PATH = '/api/v1/mcps';
 export const TOOLS_PATH = '/api/v1/tools';

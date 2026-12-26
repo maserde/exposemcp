@@ -21,8 +21,6 @@ export const loginRefusalReasons = {
 
 export const SESSION_COOKIE = '__Host-hub_session';
 
-export const EMAIL_IN_PROVIDER_MESSAGE = /[^\s<>"',;:()]+@[^\s<>"',;:()]+/g;
-
 export const ATTEMPT_COOKIE = '__Host-hub_login';
 
 export const FRESH_LOGIN_MS = 10 * 60_000;

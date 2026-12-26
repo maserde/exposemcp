@@ -117,6 +117,13 @@ export const userErrors = {
   /** This email is already on the user list. */
   alreadyExists: (email: string): HttpProblem =>
     new HttpProblem(409, 'user_exists', `"${email}" is already on the list.`),
+  /** A linked person can already sign in and needs no invitation. */
+  invitationNotNeeded: (): HttpProblem =>
+    new HttpProblem(
+      409,
+      'invitation_not_needed',
+      'This user is already linked to a WorkOS account and does not need an invitation.',
+    ),
   /** No user has this ID. */
   userNotFound: (id: string): HttpProblem =>
     new HttpProblem(404, 'user_not_found', `There is no user with the ID "${id}".`),

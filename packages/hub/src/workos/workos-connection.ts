@@ -4,7 +4,7 @@ import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { UserProfile } from '../access/user-repository.ts';
-import type { HttpProblem } from '../http/problem.ts';
+import { HttpProblem } from '../http/problem.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
 import { settingsLogEvents } from '../settings/settings-constants.ts';
 import { integrationErrors } from '../settings/settings-errors.ts';
@@ -16,6 +16,7 @@ import {
   WORKOS_TIMEOUT_MS,
   workosLogEvents,
 } from './workos-constants.ts';
+import { safeProviderError } from './workos-error-details.ts';
 import { workosErrors } from './workos-errors.ts';
 
 export interface AuthKitMcpIdentity {
@@ -161,6 +162,39 @@ export class WorkOsConnection {
       const user = await sdk.userManagement.getUser(userId);
       return { email: user.email, emailVerified: user.emailVerified, ...workOsUserProfile(user) };
     });
+  }
+
+  /** Resends an existing pending personal invitation or sends a new one without an organization. */
+  async invite(email: string, requestId: string): Promise<void> {
+    const { invitationStarted, invitationSent, invitationFailed } = workosLogEvents;
+    this.logger.info({ event: invitationStarted.event, requestId }, invitationStarted.message);
+    try {
+      const { userManagement } = await this.sdk();
+      const list = await userManagement.listInvitations({ email });
+      const pending = (await list.autoPagination()).find(
+        (invitation) =>
+          invitation.state === 'pending' &&
+          invitation.organizationId === null &&
+          invitation.email.toLowerCase() === email,
+      );
+      if (pending) {
+        await userManagement.resendInvitation(pending.id);
+      } else {
+        await userManagement.sendInvitation({ email });
+      }
+      this.logger.info({ event: invitationSent.event, requestId, resent: Boolean(pending) }, invitationSent.message);
+    } catch (cause) {
+      const error = safeProviderError(cause);
+      this.logger.warn({ event: invitationFailed.event, requestId, error }, invitationFailed.message);
+      if (cause instanceof HttpProblem) {
+        throw cause;
+      }
+      const status = error?.status;
+      if (status === undefined || status === 429 || status >= 500) {
+        throw workosErrors.unavailable();
+      }
+      throw workosErrors.invitationRefused(status === 401 || status === 403 ? 502 : 422, error?.message || undefined);
+    }
   }
 
   /** Tests new settings before they are saved (BE-11). */

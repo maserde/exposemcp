@@ -353,6 +353,7 @@ test('every registered public-server owner route denies a listed user before val
       }
     },
   });
+  assert.ok(routes.has('POST /api/v1/users/:userId/invitations'));
   // Only intentional public and shared routes (including their Fastify-generated HEAD routes).
   const exceptions = new Set([
     'GET /health',
