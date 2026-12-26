@@ -12,6 +12,11 @@ export interface LoggerConfig {
   toStdout?: boolean;
 }
 
+/** Serializes real exceptions while leaving already sanitized diagnostic objects intact. */
+function serializeError(error: unknown): unknown {
+  return error instanceof Error ? pino.stdSerializers.errWithCause(error) : error;
+}
+
 export function createLogger({ service, dir, level = 'info', now, toStdout = true }: LoggerConfig): Logger {
   const destination = {
     [pino.symbols.needsMetadataGsym]: true,
@@ -38,7 +43,7 @@ export function createLogger({ service, dir, level = 'info', now, toStdout = tru
       messageKey: 'message',
       errorKey: 'error',
       formatters: { level: (label) => ({ level: label }) },
-      serializers: { error: pino.stdSerializers.errWithCause },
+      serializers: { error: serializeError },
       redact,
     },
     destination,

@@ -16,8 +16,12 @@ const commandEntrySchema = z.strictObject({
   env: stringMap.optional(),
 });
 
-export type McpUrlEntry = { name: string } & z.output<typeof urlEntrySchema>;
-export type McpCommandEntry = { name: string } & z.output<typeof commandEntrySchema>;
+interface McpEntryIdentity {
+  name: string;
+  variableValues?: readonly string[];
+}
+export type McpUrlEntry = McpEntryIdentity & z.output<typeof urlEntrySchema>;
+export type McpCommandEntry = McpEntryIdentity & z.output<typeof commandEntrySchema>;
 export type McpEntry = McpUrlEntry | McpCommandEntry;
 export interface McpConfig {
   entries: McpEntry[];
@@ -25,14 +29,17 @@ export interface McpConfig {
 }
 
 type Environment = Record<string, string | undefined>;
+const VARIABLE_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)}/g;
+const JSON_ERROR_POSITION = / at position \d+ \(line (\d+) column (\d+)\)$/;
 
-/** Expand references once, without treating inherited properties as environment variables. */
-function resolveValue(value: string, env: Environment, name: string): string {
-  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)}/g, (_match: string, variable: string) => {
+/** Expands references once and records the values that need log masking. */
+function resolveValue(value: string, env: Environment, name: string, variableValues: Set<string>): string {
+  return value.replace(VARIABLE_REFERENCE, (_match: string, variable: string): string => {
     const resolved = Object.hasOwn(env, variable) ? env[variable] : undefined;
     if (resolved === undefined) {
       throw new Error(`Missing environment variable ${variable} for MCP ${name}.`);
     }
+    variableValues.add(resolved);
     return resolved;
   });
 }
@@ -54,7 +61,8 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
   if (isUrl === isCommand) {
     throw new Error('An MCP entry must be an object with exactly one of url or command.');
   }
-  const resolve = (text: string) => resolveValue(text, env, name);
+  const variableValues = new Set<string>();
+  const resolve = (text: string): string => resolveValue(text, env, name, variableValues);
   if (isUrl) {
     const parsed = urlEntrySchema.safeParse(value);
     if (!parsed.success) {
@@ -72,7 +80,13 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
         throw new Error('MCP headers contain an invalid name or value.', { cause });
       }
     }
-    return { name, url, type: parsed.data.type, ...(headers && { headers }) };
+    return {
+      name,
+      url,
+      type: parsed.data.type,
+      ...(headers && { headers }),
+      ...(variableValues.size > 0 && { variableValues: [...variableValues] }),
+    };
   }
   const parsed = commandEntrySchema.safeParse(value);
   if (!parsed.success) {
@@ -84,6 +98,7 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
     command,
     ...(args && { args: args.map(resolve) }),
     ...(values && { env: resolveMap(values, resolve) }),
+    ...(variableValues.size > 0 && { variableValues: [...variableValues] }),
   };
 }
 
@@ -92,8 +107,10 @@ export function parseMcpConfig(text: string, env: Environment): McpConfig {
   let value: unknown;
   try {
     value = JSON.parse(text);
-  } catch (cause) {
-    throw new Error('mcp.json is not valid JSON.', { cause });
+  } catch (error) {
+    const position = error instanceof SyntaxError ? JSON_ERROR_POSITION.exec(error.message) : null;
+    const location = position ? ` (line ${position[1]}, column ${position[2]})` : '';
+    throw new Error(`mcp.json is not valid JSON${location}.`);
   }
   const config = configSchema.safeParse(value);
   if (!config.success) {

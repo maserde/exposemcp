@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CallError } from '@exposemcp/shared';
 import { Client } from '@modelcontextprotocol/client';
 import pino from 'pino';
+import { parseMcpConfig } from './config/parse-mcp-config.ts';
+import { McpConnection } from './mcp/mcp-connection.ts';
 import { McpSession } from './mcp/mcp-session.ts';
 import { McpRegistry } from './mcp-registry.ts';
 
@@ -59,6 +61,40 @@ test('starts a command MCP as a normal program and stops it with the Relay', asy
   await assert.rejects(call('env', { name: 'TOKEN' }), { code: 'mcp_unavailable' });
 });
 
+/** Checks that the short resolved value does not appear in debug output or retained diagnostics. */
+test('masks a four-character variable in stdio output and disconnect logs', async (t: TestContext): Promise<void> => {
+  const token = 'pQ7x';
+  const maskedOutput = 'Starting with [redacted]';
+  const { registry, lines, online, call } = setup();
+  t.after((): Promise<void> => registry.close());
+  const { entries } = parseMcpConfig(
+    JSON.stringify({
+      mcpServers: {
+        stdio: {
+          command: process.execPath,
+          args: [server],
+          env: { TOKEN: '${TOKEN}' },
+        },
+      },
+    }),
+    { TOKEN: token },
+  );
+  registry.apply(entries);
+  await waitFor(online);
+  await waitFor((): boolean =>
+    lines.some(({ line }: (typeof lines)[number]): boolean => line?.startsWith('Starting with ') ?? false),
+  );
+  await assert.rejects(call('exit'), { code: 'mcp_unavailable' });
+  await waitFor((): boolean =>
+    lines.some(({ event }: (typeof lines)[number]): boolean => event === 'mcp_disconnected'),
+  );
+  assert.equal(JSON.stringify(lines).includes(token), false);
+  assert.ok(lines.some(({ line }: (typeof lines)[number]): boolean => line === maskedOutput));
+  assert.ok(
+    lines.some(({ lastOutput }: (typeof lines)[number]): boolean => lastOutput?.includes(maskedOutput) ?? false),
+  );
+});
+
 test('reports a stopped MCP with its last output, starts it again, and forwards a cancel', async (t) => {
   const { registry, lines, online, call } = setup();
   t.after(() => registry.close());
@@ -96,6 +132,26 @@ test('reports a command that does not exist, and an unknown MCP', async (t) => {
   assert.match(warning?.error?.message ?? '', /no-such-program ENOENT/);
   assert.deepEqual(registry.mcps(), [{ name: 'missing', status: 'offline', protocolVersion: null, tools: [] }]);
   await assert.rejects(call('env'), { code: 'mcp_not_found' });
+});
+
+/** Checks that removing an MCP emits real shutdown stack frames without the private message. */
+test('logs safe stack frames when an MCP fails to stop', async (t: TestContext): Promise<void> => {
+  const privateMessage = 'fixture private stop message';
+  const fakeFrame = 'fixturePrivateStopFrame';
+  const { registry, lines } = setup();
+  t.after((): Promise<void> => registry.close());
+  const close = McpConnection.prototype.close;
+  t.mock.method(McpConnection.prototype, 'close', async function (this: McpConnection): Promise<void> {
+    await close.call(this);
+    throw new Error(`${privateMessage}\n    at ${fakeFrame} (fixture.ts:1:2)`);
+  });
+  registry.apply([entry]);
+  registry.apply([]);
+  await waitFor((): boolean => lines.some(({ event }: (typeof lines)[number]): boolean => event === 'mcp_stop_failed'));
+  const serialized = JSON.stringify(lines);
+  assert.match(serialized, /at .*mcp-registry\.test\.ts:\d+:\d+/);
+  assert.equal(serialized.includes(privateMessage), false);
+  assert.equal(serialized.includes(fakeFrame), false);
 });
 
 test('gives a command MCP more time than a URL, because it may download a package first', async (t) => {

@@ -4,7 +4,7 @@ import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import { SdkError, SdkErrorCode } from '@modelcontextprotocol/client';
 import type { Logger } from 'pino';
 import type { McpEntry } from '../config/parse-mcp-config.ts';
-import { connectionClosed, mcpErrorForLog, stdioErrorForLog, stdioLogFilter } from './mcp-errors.ts';
+import { connectionClosed, connectionErrorForLog, mcpLogFilter } from './mcp-errors.ts';
 import { McpSession, type ToolCallOptions } from './mcp-session.ts';
 
 const FIRST_RETRY_MS = 1_000;
@@ -82,13 +82,14 @@ export class McpConnection {
   /** Runs one session until it ends, and returns if it was online. */
   async #runSession(earlierFailures: number): Promise<boolean> {
     const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.#options;
-    const filter = 'command' in this.#entry ? stdioLogFilter(this.#entry) : undefined;
+    const isStdio = 'command' in this.#entry;
+    const filter = mcpLogFilter(this.#entry);
     const lastOutput: string[] = [];
     const session = new McpSession(this.#entry, {
       healthCheckIntervalMs,
       healthCheckTimeoutMs,
-      onLog: (text) => {
-        const line = (filter ? filter(text) : text).slice(0, OUTPUT_LINE_LENGTH);
+      onLog: (text: string): void => {
+        const line = filter(text).slice(0, OUTPUT_LINE_LENGTH);
         logger.debug({ event: 'mcp_output', mcp: this.name, line }, 'MCP output');
         lastOutput.push(line);
         if (lastOutput.length > OUTPUT_LINES) {
@@ -100,12 +101,12 @@ export class McpConnection {
         this.#update({ ...this.#summary, tools });
       },
     });
-    const logEnd = (event: string, message: string, error: unknown, level: 'warn' | 'debug') => {
+    const logEnd = (event: string, message: string, error: unknown, level: 'warn' | 'debug'): void => {
       if (!this.#stop.signal.aborted) {
-        const diagnostic = filter
-          ? { error: stdioErrorForLog(error, filter), lastOutput }
-          : { error: mcpErrorForLog(error) };
-        logger[level]({ event, mcp: this.name, ...diagnostic }, message);
+        logger[level](
+          { event, mcp: this.name, error: connectionErrorForLog(error, filter), ...(isStdio && { lastOutput }) },
+          message,
+        );
       }
     };
     this.#session = session;

@@ -25,6 +25,7 @@ import {
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
+import { errorStackFrames, mcpErrorForLog } from '../mcp/mcp-errors.ts';
 
 const FIRST_RETRY_MS = 500;
 const MAX_RETRY_MS = 30_000;
@@ -194,6 +195,7 @@ export class HubConnection {
     });
   }
 
+  /** Runs one tool call and sends its result or platform error to the Hub. */
   async #run(socket: WebSocket, id: string, call: Omit<ToolCall, 'onProgress'>): Promise<void> {
     const started = performance.now();
     const log = { requestId: call.requestId, mcp: call.mcp, tool: call.tool };
@@ -209,10 +211,20 @@ export class HubConnection {
         'Finished a tool call',
       );
     } catch (error) {
-      const { code, message } =
-        error instanceof CallError ? error : new CallError('internal_error', 'The Relay could not run the call.');
+      const isCallError = error instanceof CallError;
+      const { code, message } = isCallError
+        ? error
+        : new CallError('internal_error', 'The Relay could not run the call.');
+      const diagnostic = mcpErrorForLog(isCallError ? error.cause : error);
+      const stack = isCallError ? undefined : errorStackFrames(error);
       this.#logger[code === 'cancelled' ? 'info' : 'error'](
-        { event: 'tool_call_failed', ...log, code, error, durationMs: duration(started) },
+        {
+          event: 'tool_call_failed',
+          ...log,
+          code,
+          error: { message, diagnostic, stack },
+          durationMs: duration(started),
+        },
         'A tool call failed',
       );
       this.#send(socket, { type: 'error', id, error: { code, message } });

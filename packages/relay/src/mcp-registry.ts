@@ -4,6 +4,7 @@ import type { Logger } from 'pino';
 import type { McpEntry } from './config/parse-mcp-config.ts';
 import type { ToolCall } from './hub-connection/hub-connection.ts';
 import { McpConnection } from './mcp/mcp-connection.ts';
+import { errorStackFrames, mcpErrorForLog } from './mcp/mcp-errors.ts';
 
 interface RegisteredMcp {
   entry: McpEntry;
@@ -81,10 +82,13 @@ export class McpRegistry {
     const mcp = connection.name;
     const stopping = connection
       .close()
-      .catch((error: unknown) => {
-        this.#logger.warn({ event: 'mcp_stop_failed', mcp, error }, 'Could not stop an MCP cleanly');
+      .catch((error: unknown): void => {
+        this.#logger.warn(
+          { event: 'mcp_stop_failed', mcp, error: { ...mcpErrorForLog(error), stack: errorStackFrames(error) } },
+          'Could not stop an MCP cleanly',
+        );
       })
-      .finally(() => {
+      .finally((): void => {
         if (this.#stopping.get(mcp) === stopping) {
           this.#stopping.delete(mcp);
         }

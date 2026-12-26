@@ -12,6 +12,7 @@ import {
   type PublicKey,
   signHubKeyChange,
 } from '@exposemcp/shared';
+import { SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { HubIdentity } from '../../../hub/src/identity/hub-identity-store.ts';
@@ -254,17 +255,71 @@ test('limits the size of messages and the number of open calls, and stays connec
   assert.equal(sockets.length, 1);
 });
 
-test('an unexpected error is hidden from the Hub, but its cause is in the Relay log', async (t) => {
+/** Checks that the Relay logs safe error facts and leaves the wire response unchanged. */
+test('reports HTTP status and network failure without logging the HTTP body or stdio cause text', async (t: TestContext): Promise<void> => {
+  const connectionRefusedCode = 'ECONNREFUSED';
+  const httpBody = 'fixture private response body';
+  const stdioText = 'fixture private stdio text';
+  const httpMessage = 'MCP connection is unavailable.';
+  const cancelledMessage = 'MCP tool call was cancelled.';
   const { relays, call, events } = await setup(t, {
-    callTool: async () => {
-      throw new TypeError('real cause 42');
+    callTool: async ({ arguments: args }: ToolCall): Promise<never> => {
+      if (args.http) {
+        throw new CallError('mcp_unavailable', httpMessage, {
+          cause: new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, httpBody, {
+            status: 503,
+            body: httpBody,
+          }),
+        });
+      }
+      throw new CallError('cancelled', cancelledMessage, {
+        cause: new Error(stdioText, {
+          cause: Object.assign(new Error(stdioText), { code: connectionRefusedCode }),
+        }),
+      });
     },
   });
-  await waitFor(() => relays.isOnline('rly_1'));
-  await assert.rejects(call(), (error: CallError) => error.code === 'internal_error' && !error.message.includes('42'));
-  const entry = events.find(({ event }) => event === 'tool_call_failed');
+  await waitFor((): boolean => relays.isOnline('rly_1'));
+  await assert.rejects(call({ arguments: { http: true } }), { code: 'mcp_unavailable', message: httpMessage });
+  await assert.rejects(call(), { code: 'cancelled', message: cancelledMessage });
+  const serialized = JSON.stringify(events);
+  assert.equal(serialized.includes(httpBody) || serialized.includes(stdioText), false);
+  const failures = events.filter(({ event }: Record<string, unknown>): boolean => event === 'tool_call_failed');
+  assert.ok(
+    failures.every(
+      ({ requestId, mcp, tool }: Record<string, unknown>): boolean =>
+        requestId === 'req_1' && mcp === 'dummy' && tool === 'echo',
+    ),
+  );
+  assert.match(JSON.stringify(failures), /SdkHttpError.*503/);
+  assert.ok(JSON.stringify(failures).includes(connectionRefusedCode));
+  assert.match(JSON.stringify(failures), /MCP connection is unavailable/);
+  assert.match(JSON.stringify(failures), /MCP tool call was cancelled/);
+});
+
+/** Checks that unexpected failures expose real frames, not any line of the private message. */
+test('an unexpected tool failure logs real stack frames without leaking multiline messages', async (t: TestContext): Promise<void> => {
+  const privateMessage = 'fixture secret call failure';
+  const fakeFrame = 'privateFakeFrame';
+  const atLine = 'privateAtLine';
+  const { relays, call, events } = await setup(t, {
+    callTool: async (): Promise<never> => {
+      throw new TypeError(`${privateMessage}\nat ${atLine}\n    at ${fakeFrame} (fixture.ts:1:2)`);
+    },
+  });
+  await waitFor((): boolean => relays.isOnline('rly_1'));
+  await assert.rejects(
+    call(),
+    (error: CallError): boolean => error.code === 'internal_error' && !error.message.includes(privateMessage),
+  );
+  const entry = events.find(({ event }: Record<string, unknown>): boolean => event === 'tool_call_failed');
   assert.equal(entry?.requestId, 'req_1');
-  assert.match(JSON.stringify(entry), /real cause 42/);
+  const serialized = JSON.stringify(entry);
+  for (const part of [privateMessage, atLine, fakeFrame]) {
+    assert.equal(serialized.includes(part), false);
+  }
+  assert.match(serialized, /TypeError/);
+  assert.match(serialized, /at .*hub-connection\.test\.ts:\d+:\d+/);
 });
 
 test('the heartbeat ends a connection that no longer answers', async (t) => {
