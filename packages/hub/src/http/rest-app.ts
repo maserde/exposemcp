@@ -34,6 +34,7 @@ export type RestApp = FastifyInstance<
 export function createRestApp(logger: Logger): RestApp {
   const app = fastify({
     loggerInstance: logger as FastifyBaseLogger,
+    /** Supplies a fresh UUID for each request. */
     genReqId: (): ReturnType<typeof randomUUID> => randomUUID(),
     logController: new LogController({ disableRequestLogging: true, requestIdLogLabel: 'requestId' }),
     bodyLimit: MAX_BODY_BYTES,

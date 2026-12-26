@@ -44,6 +44,7 @@ export class Integrations {
     this.encryption = encryption;
   }
 
+  /** Returns validated integration settings with the secret decrypted, or null when unconfigured. */
   async find<Name extends IntegrationName>(name: Name): Promise<IntegrationSettings<Name> | null> {
     const saved = (await this.settings.find(name)) as Record<string, unknown> | null;
     if (!saved) {
@@ -56,6 +57,7 @@ export class Integrations {
     }) as IntegrationSettings<Name>;
   }
 
+  /** Stores the integration settings with its nonempty secret encrypted. */
   async save<Name extends IntegrationName>(name: Name, settings: IntegrationSettings<Name>): Promise<void> {
     const secret = (settings as Record<string, string | null>)[secretFields[name]];
     await this.settings.save(name, {
@@ -64,6 +66,7 @@ export class Integrations {
     });
   }
 
+  /** Removes saved integration settings and reports whether an entry existed. */
   delete(name: IntegrationName): Promise<boolean> {
     return this.settings.delete(name);
   }

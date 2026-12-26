@@ -49,10 +49,12 @@ export class ActivityStore {
     );
   }
 
+  /** Writes one tool call activity record and lets SQLite assign its ID. */
   record(item: Omit<ActivityItem, 'id'>): void {
     this.insert.run(item);
   }
 
+  /** Returns a filtered page of activity, newest first, with a cursor for older records. */
   list({ limit, cursor, userEmail, credentialId, mcpId, result, from, to }: ActivityQuery): Page<ActivityItem> {
     const conditions: string[] = [];
     const values: (string | number)[] = [];
@@ -94,7 +96,9 @@ export class ActivityStore {
     return { items, nextCursor: items.at(-1)!.id };
   }
 
+  /** Schedules activity cleanup immediately and periodically without overlapping cleanup jobs. */
   startCleanup(days: number, logger: Logger): void {
+    /** Starts cleanup only when the store is open and no cleanup is running. */
     const run = (): void => {
       if (!this.cleaning && !this.closed) {
         this.cleaning = this.cleanup(days)
@@ -113,6 +117,7 @@ export class ActivityStore {
     this.timer = setInterval(run, ACTIVITY_CLEANUP_INTERVAL_MS).unref();
   }
 
+  /** Removes expired activity and trims the oldest remaining records to the configured row limit. */
   async cleanup(days: number, maximum: number = ACTIVITY_MAX_RETAINED_ROWS): Promise<void> {
     const cutoff = new Date(Math.max(0, Date.now() - days * DAY_MS)).toISOString();
     const remove = this.db.prepare(
@@ -131,6 +136,7 @@ export class ActivityStore {
     }
   }
 
+  /** Stops scheduled cleanup, waits for any running cleanup, and closes the SQLite store. */
   async close(): Promise<void> {
     this.closed = true;
     clearInterval(this.timer);
@@ -148,6 +154,7 @@ function damaged(error: unknown): boolean {
   );
 }
 
+/** Checks whether the activity path exists and propagates filesystem errors other than a missing path. */
 function exists(file: string): boolean {
   try {
     lstatSync(file);
@@ -160,6 +167,7 @@ function exists(file: string): boolean {
   }
 }
 
+/** Opens the activity store after checking an existing database and applying any pending migrations. */
 function open(file: string): ActivityStore {
   if (exists(file)) {
     const check = new Sqlite(file, { readonly: true, fileMustExist: true, timeout: 0 });
@@ -196,6 +204,7 @@ function open(file: string): ActivityStore {
   }
 }
 
+/** Opens activity storage, setting aside a damaged database when possible and returning undefined if recovery fails. */
 export function openActivity(file: string, logger: Logger): ActivityStore | undefined {
   const detail = { requestId: randomUUID() };
   let failure: unknown;

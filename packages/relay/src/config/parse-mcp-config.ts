@@ -62,6 +62,7 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
     throw configErrors.invalidMcpEntry();
   }
   const variableValues = new Set<string>();
+  /** Expands one MCP setting and tracks substituted values for log masking. */
   const resolve = (text: string): string => resolveValue(text, env, name, variableValues);
   if (isUrl) {
     const parsed = urlEntrySchema.safeParse(value);

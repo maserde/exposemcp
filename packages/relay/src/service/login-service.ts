@@ -19,10 +19,15 @@ type ServiceCommand = PromiseWithChild<ServiceOutput>;
 
 interface LoginService {
   file: string;
+  /** Renders the platform-specific Relay service file from the supplied settings. */
   definition: (settings: LoginServiceSettings) => string;
+  /** Starts the installed Relay service through the current user's service manager. */
   start: () => ServiceCommand | Promise<void>;
+  /** Stops the current user's Relay service without removing its definition file. */
   stop: () => ServiceCommand;
+  /** Queries the service manager for the Relay's current state. */
   state: () => ServiceCommand;
+  /** Maps the platform's status output to a Relay service state. */
   readState: (output: string) => LoginServiceState;
 }
 
@@ -34,9 +39,12 @@ export interface LoginServiceSettings {
   errorFile: string;
 }
 
+/** Escapes characters with special meaning in launchd plist text. */
 const xml = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+/** Renders a launchd agent that starts at login and keeps the Relay running. */
 export function launchAgent({ command, env, errorFile }: LoginServiceSettings): string {
+  /** Wraps escaped text in a plist string element. */
   const string = (text: string): string => `<string>${xml(text)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -55,7 +63,9 @@ export function launchAgent({ command, env, errorFile }: LoginServiceSettings): 
 `;
 }
 
+/** Renders a systemd user unit that starts the Relay and restarts it after exit. */
 export function systemdUnit({ command, env }: LoginServiceSettings): string {
+  /** Quotes a systemd unit value and escapes characters that would otherwise be interpreted. */
   const quote = (text: string): string =>
     `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
   return `[Unit]
@@ -103,6 +113,7 @@ export async function stopLoginService(): Promise<void> {
 /** A service that crashes is started again after a few seconds. In between, it is "restarting". */
 export type LoginServiceState = 'running' | 'restarting' | 'stopped';
 
+/** Returns the reported Relay service state, treating a failed status command as stopped. */
 export async function loginServiceState(): Promise<LoginServiceState> {
   const { state, readState } = loginService();
   // The command fails when there is no such service.
@@ -126,10 +137,12 @@ export function readSystemdState(output: string): LoginServiceState {
   return state === 'inactive' || state === 'failed' ? 'stopped' : 'restarting';
 }
 
+/** Selects the Relay service manager for macOS or Linux and rejects other platforms. */
 function loginService(): LoginService {
   if (process.platform === 'darwin') {
     const domain = `gui/${userInfo().uid}`;
     const file = join(homedir(), 'Library/LaunchAgents', `${serviceIdentifiers.macLabel}.plist`);
+    /** Runs launchctl for the macOS Relay service and returns the command output. */
     const launchctl = (...args: string[]): ServiceCommand => exec('/bin/launchctl', args);
     return {
       file,
@@ -141,6 +154,7 @@ function loginService(): LoginService {
     };
   }
   if (process.platform === 'linux') {
+    /** Runs systemctl in user mode for the Linux Relay service. */
     const systemctl = (...args: string[]): ServiceCommand => exec('systemctl', ['--user', ...args]);
     return {
       file: join(homedir(), '.config/systemd/user', serviceIdentifiers.linuxUnit),

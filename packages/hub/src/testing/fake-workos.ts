@@ -153,6 +153,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
   const { port } = server.address() as AddressInfo;
   const origin = `http://127.0.0.1:${port}`;
 
+  /** Signs a fixture token with a configurable lifetime and default issuer and subject. */
   function sign(claims: JWTPayload, seconds: number): Promise<string> {
     return new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS256', kid: 'key_1' })
@@ -168,7 +169,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     sign,
     api: { apiHostname: '127.0.0.1', port, https: false } satisfies WorkOsApi,
     settings: { clientId: CLIENT_ID, authkitUrl: origin, apiKey: API_KEY } satisfies IntegrationSettings<'workos'>,
-    /** A token for one MCP, as an MCP client gets it from AuthKit. */
+    /** Returns a fixture token for the given MCP hostname, with optional claim and lifetime overrides. */
     mcpToken: (hostname: string, claims: JWTPayload = {}, seconds: number = 300): Promise<string> =>
       sign({ aud: `https://${hostname}/mcp`, sub: 'user_owner', client_id: 'client_claude', ...claims }, seconds),
   };
@@ -242,10 +243,12 @@ function serveResources(
   send(response, { message: 'Not found' }, 404);
 }
 
+/** Adds the WorkOS response fields expected by the SDK when it reads the fixture user. */
 function toUser(user: FakeWorkOsUser): FakeWorkOsUserResponse {
   return { object: 'user', first_name: null, last_name: null, metadata: {}, ...user };
 }
 
+/** Ends the fixture response with JSON and the supplied status, defaulting to success. */
 function send(response: ServerResponse, body: object, status: number = 200): void {
   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 }

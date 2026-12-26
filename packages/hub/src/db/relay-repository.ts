@@ -11,6 +11,7 @@ export interface Relay {
   updatedAt: string;
 }
 
+/** Maps a Relay row and validates its stored public key when present. */
 function toRelay(row: RelayTable): Relay {
   return {
     id: row.id,
@@ -29,6 +30,7 @@ export class RelayRepository {
     this.db = db;
   }
 
+  /** Stores an unpaired Relay without a public key. */
   async create({ id, name }: Pick<Relay, 'id' | 'name'>): Promise<Relay> {
     const now = new Date().toISOString();
     const row = await this.db
@@ -46,11 +48,13 @@ export class RelayRepository {
     return toRelay(row);
   }
 
+  /** Returns the saved Relay by ID, or null if it is absent. */
   async findById(id: string): Promise<Relay | null> {
     const row = await this.db.selectFrom('relays').selectAll().where('id', '=', id).executeTakeFirst();
     return row ? toRelay(row) : null;
   }
 
+  /** Returns saved Relays ordered by name, regardless of their connection status. */
   async list(): Promise<Relay[]> {
     const rows = await this.db.selectFrom('relays').selectAll().orderBy('name').execute();
     return rows.map(toRelay);
@@ -76,6 +80,7 @@ export class RelayRepository {
     return row ? toRelay(row) : null;
   }
 
+  /** Deletes a saved Relay and reports whether it existed. */
   async delete(id: string): Promise<boolean> {
     const row = await this.db.deleteFrom('relays').where('id', '=', id).returning('id').executeTakeFirst();
     return row !== undefined;

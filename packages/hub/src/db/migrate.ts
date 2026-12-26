@@ -35,6 +35,7 @@ const initial: Migration = {
 };
 
 const access: Migration = {
+  /** Creates Hub settings, MCP catalog, credential, and credential access tables. */
   async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('settings')
@@ -98,6 +99,7 @@ const access: Migration = {
       .execute();
   },
 
+  /** Drops Hub settings, MCP catalog, credential, and credential access tables. */
   async down(db: MigrationDatabase): Promise<void> {
     for (const table of ['credential_tools', 'credential_mcps', 'credentials', 'tools', 'mcps', 'settings']) {
       await db.schema.dropTable(table).execute();
@@ -106,6 +108,7 @@ const access: Migration = {
 };
 
 const rememberedApps: Migration = {
+  /** Adds support for remembering a client across multiple OAuth registrations. */
   async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .alterTable('credentials')
@@ -120,6 +123,7 @@ const rememberedApps: Migration = {
       .execute();
   },
 
+  /** Removes remembered client registrations and the corresponding credential setting. */
   async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('credential_clients').execute();
     await db.schema.alterTable('credentials').dropColumn('remember_app').execute();
@@ -127,6 +131,7 @@ const rememberedApps: Migration = {
 };
 
 const externalResources: Migration = {
+  /** Creates the ownership inventory for externally managed resources. */
   async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('external_resources')
@@ -138,12 +143,14 @@ const externalResources: Migration = {
       .execute();
   },
 
+  /** Drops the ownership inventory for externally managed resources. */
   async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('external_resources').execute();
   },
 };
 
 const users: Migration = {
+  /** Creates listed users and their direct MCP grants. */
   async up(db: MigrationDatabase): Promise<void> {
     await db.schema
       .createTable('users')
@@ -160,6 +167,7 @@ const users: Migration = {
       .execute();
   },
 
+  /** Drops listed users and their direct MCP grants. */
   async down(db: MigrationDatabase): Promise<void> {
     await db.schema.dropTable('user_mcps').execute();
     await db.schema.dropTable('users').execute();
@@ -235,9 +243,11 @@ const accessGroups: Migration = {
 };
 
 const lastUsed: Migration = {
+  /** Adds an optional last-used timestamp to stored credentials. */
   async up(db: MigrationDatabase): Promise<void> {
     await db.schema.alterTable('credentials').addColumn('last_used_at', 'text').execute();
   },
+  /** Removes the last-used timestamp from stored credentials. */
   async down(db: MigrationDatabase): Promise<void> {
     await db.schema.alterTable('credentials').dropColumn('last_used_at').execute();
   },
@@ -264,6 +274,7 @@ export function createMigrator(db: Kysely<Database>, schema?: string): Migrator 
     db: schema ? db.withSchema(schema) : db,
     migrationTableSchema: schema,
     provider: {
+      /** Supplies the Hub's migration registry to Kysely. */
       getMigrations: async (): Promise<typeof migrations> => migrations,
     },
   });

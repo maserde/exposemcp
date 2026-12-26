@@ -16,12 +16,14 @@ interface AccessGroupDetails extends GroupMembers {
   group: AccessGroup;
 }
 
+/** Resolves an access group by name or ID and fetches its current details. */
 async function findGroup(input: CommandInput): Promise<AccessGroup> {
   const ref = required(input.args[0], 'the name of the access group');
   const { id } = findOne(await listGroups(input), 'access group', ref);
   return input.api.call<AccessGroup>('GET', `${ACCESS_GROUPS_PATH}/${id}`);
 }
 
+/** Finds the listed users and API keys that belong to the access group. */
 async function groupMembers(input: CommandInput, { id }: AccessGroup): Promise<GroupMembers> {
   const [users, keys] = await Promise.all([
     input.api.list<User>(USERS_PATH),
@@ -33,10 +35,12 @@ async function groupMembers(input: CommandInput, { id }: AccessGroup): Promise<G
   };
 }
 
+/** Formats listed user emails and API key names, showing `none` for an empty membership list. */
 function memberLines({ users, apiKeys }: GroupMembers): string {
   return `Users: ${users.map(({ email }) => email).join(', ') || 'none'}\nAPI keys: ${apiKeys.map(({ name }) => name).join(', ') || 'none'}`;
 }
 
+/** Changes one listed user or API key membership, checking the expected memberships only when writing. */
 async function changeMembership(input: CommandInput, assign: boolean): Promise<CommandResult<User | ApiKeyResponse>> {
   const { user, key } = input.options;
   if ((user === undefined) === (key === undefined)) {

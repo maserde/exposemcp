@@ -8,7 +8,7 @@ export async function createPrivateFile(file: string, data: unknown): Promise<vo
   await writeFile(file, JSON.stringify(data), { mode: fileSystemModes.ownerOnlyFileMode, flag: 'wx' });
 }
 
-/** Replaces the whole content in one step, so a crash never leaves a damaged or half-changed file. */
+/** Replaces the private file by rename after writing its new contents to a separate path. */
 export async function replacePrivateFile(file: string, data: unknown): Promise<void> {
   const next = `${file}.next`;
   await writeFile(next, JSON.stringify(data), { mode: fileSystemModes.ownerOnlyFileMode });
@@ -33,6 +33,7 @@ export async function readPrivateFile<T>(file: string, schema: z.ZodType<T>): Pr
   return parsed.data;
 }
 
+/** Parses private file JSON, returning undefined for invalid text so schema validation can reject it. */
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);

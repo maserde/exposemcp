@@ -35,6 +35,7 @@ const commands: Record<string, Command> = {
   },
 };
 
+/** Dispatches a validated CLI command and prints its text or JSON output. */
 async function run(): Promise<void> {
   const { positionals, values, tokens } = parseArgs({ allowPositionals: true, options: OPTIONS, tokens: true });
   const words = commands[positionals[0] ?? ''] ? 1 : 2;
@@ -80,6 +81,7 @@ async function run(): Promise<void> {
   console.log(values.json ? JSON.stringify(data, null, 2) : text);
 }
 
+/** Builds CLI help from the registered commands and their usage text. */
 function help(): string {
   const lines = Object.entries(commands).map(
     ([name, { usage, help: text }]) => `${`  hub ${name} ${usage}`.trimEnd()}\n      ${text}`,
@@ -87,7 +89,7 @@ function help(): string {
   return `Usage: hub <command>\n\n${lines.join('\n')}\n\nAdd --json to get the result as JSON.`;
 }
 
-/** Shows the most important fields first, and then every other field of the log line. */
+/** Formats a log line for the terminal, omitting the request ID already used to select the line. */
 function formatLogEntry({ time, level, service, event, message, requestId: _requestId, ...details }: LogEntry): string {
   return [
     time,

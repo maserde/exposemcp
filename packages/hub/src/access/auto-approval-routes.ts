@@ -14,6 +14,7 @@ const stateSchema = z.object({
 
 export type AutoApprovalResponse = z.infer<typeof stateSchema>;
 
+/** Registers owner routes for auto-approval, requiring a fresh login to enable it. */
 export function registerAutoApprovalRoutes(app: RestApp, autoApproval: AutoApproval): void {
   app.get(path, { schema: { tags, response: { 200: stateSchema } } }, async () => autoApproval.get());
   app.put(

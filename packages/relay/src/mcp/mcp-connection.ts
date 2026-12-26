@@ -43,14 +43,17 @@ export class McpConnection {
     this.done = (startAfter ?? Promise.resolve()).then(() => this.run());
   }
 
+  /** Returns a copy of the latest MCP status and tools that callers can change safely. */
   summary(): McpSummary {
     return structuredClone(this.currentSummary);
   }
 
+  /** Registers a listener for future MCP summary changes without sending an initial snapshot. */
   onChange(listener: () => void): void {
     this.listeners.add(listener);
   }
 
+  /** Calls the tool on the current MCP session, rejecting cancellation or an unavailable connection. */
   async callTool(tool: string, args: Record<string, unknown>, options: ToolCallOptions): Promise<ToolResult> {
     if (options.signal.aborted) {
       throw mcpErrors.callCancelled(options.signal.reason);
@@ -71,6 +74,7 @@ export class McpConnection {
     return this.done;
   }
 
+  /** Reconnects until the MCP is stopped, resetting retry backoff after a session reaches online status. */
   private async run(): Promise<void> {
     let failures = 0;
     while (!this.stop.signal.aborted) {
@@ -102,6 +106,7 @@ export class McpConnection {
         this.update({ ...this.currentSummary, tools });
       },
     });
+    /** Logs a failed MCP session with masked diagnostics unless the connection was stopped intentionally. */
     const logEnd = ({ event, message }: LogEvent, error: unknown, level: 'warn' | 'debug'): void => {
       if (!this.stop.signal.aborted) {
         logger[level](
@@ -153,10 +158,12 @@ export class McpConnection {
     });
   }
 
+  /** Returns an offline summary with no active protocol or reported tools. */
   private offline(): McpSummary {
     return { name: this.entry.name, status: 'offline', protocolVersion: null, tools: [] };
   }
 
+  /** Stores the new MCP summary and notifies every listener even if one fails. */
   private update(summary: McpSummary): void {
     this.currentSummary = summary;
     for (const listener of this.listeners) {

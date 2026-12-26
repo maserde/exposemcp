@@ -37,15 +37,17 @@ export class McpService {
     this.options = options;
   }
 
+  /** Returns stored MCPs with current Relay status and protocol information. */
   async list(): Promise<ReportedMcp[]> {
     return (await this.options.mcps.list()).map((mcp) => this.toResponse(mcp));
   }
 
+  /** Returns the MCP with current Relay status or throws if the ID is unknown. */
   async get(id: string): Promise<ReportedMcp> {
     return this.toResponse(await this.find(id));
   }
 
-  /** Exposing an MCP gives it a hostname. Without one from the owner, it is `mcp-<name>` next to the Hub (BE-39). */
+  /** Saves MCP changes before reconciling public addresses when exposure or hostname is supplied (BE-39). */
   async update(id: string, change: McpChange, onSaved?: () => void): Promise<ReportedMcp> {
     const mcp = await this.find(id);
     const hostname =
@@ -72,6 +74,7 @@ export class McpService {
     return this.toResponse(updated);
   }
 
+  /** Deletes an MCP only when its Relay is not reporting it, removing tools and grants before reconciling addresses. */
   async delete(id: string, onSaved?: () => void): Promise<void> {
     const mcp = await this.find(id);
     if (this.summary(mcp)) {
@@ -87,16 +90,19 @@ export class McpService {
     await this.options.addresses.updateOrFail(null);
   }
 
+  /** Returns catalog tools for an existing MCP and throws if the MCP is unknown. */
   async listTools(mcpId: string): Promise<CatalogTool[]> {
     await this.find(mcpId);
     return (await this.options.mcps.listTools(mcpId)).map(toToolResponse);
   }
 
+  /** Returns catalog tools across MCPs, optionally filtered by review status. */
   async listAllTools(review?: Tool['review']): Promise<CatalogTool[]> {
     const tools = (await this.options.mcps.listTools()).map(toToolResponse);
     return review ? tools.filter((tool) => tool.review === review) : tools;
   }
 
+  /** Marks the current tool definition as reviewed and throws if the tool is missing. */
   async markToolReviewed(id: string): Promise<CatalogTool> {
     const tool = await this.options.mcps.markToolReviewed(id);
     if (!tool) {
@@ -114,11 +120,12 @@ export class McpService {
     });
   }
 
-  /** Waits until all reports are saved. */
+  /** Waits for outstanding Relay report writes to settle, with write failures logged separately. */
   async close(): Promise<void> {
     await this.saving;
   }
 
+  /** Saves a reported MCP catalog and logs any review needs or write failure. */
   private async saveOne(relayId: string, name: string, tools: McpSummary['tools']): Promise<void> {
     const { mcps, logger } = this.options;
     try {
@@ -142,6 +149,7 @@ export class McpService {
     }
   }
 
+  /** Derives the default MCP hostname from the Hub's public hostname and requires saved Hub settings. */
   private async defaultHostname(name: string): Promise<string> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
@@ -151,6 +159,7 @@ export class McpService {
     return `mcp-${name}.${hostname.split('.').slice(1).join('.')}`;
   }
 
+  /** Rejects hostnames already assigned to an MCP or used by the Hub itself. */
   private async checkHostname(hostname: string): Promise<void> {
     const { mcps, hubSettings } = this.options;
     const settings = await hubSettings.find();
@@ -161,6 +170,7 @@ export class McpService {
     }
   }
 
+  /** Returns the stored MCP or throws the service's not-found error. */
   private async find(id: string): Promise<Mcp> {
     const mcp = await this.options.mcps.findById(id);
     if (!mcp) {
@@ -169,10 +179,12 @@ export class McpService {
     return mcp;
   }
 
+  /** Returns the Relay's current report for this MCP, or undefined if it is not reported. */
   private summary({ relayId, name }: Mcp): McpSummary | undefined {
     return this.options.connections.mcps(relayId).find((summary) => summary.name === name);
   }
 
+  /** Adds the MCP URL and current Relay report, defaulting to offline when no report is available. */
   private toResponse(mcp: Mcp): ReportedMcp {
     const summary = this.summary(mcp);
     return {
@@ -184,6 +196,7 @@ export class McpService {
   }
 }
 
+/** Returns catalog fields with a nullable description, without exposing the full tool definition. */
 function toToolResponse({ definition, ...tool }: Tool): CatalogTool {
   return { ...tool, description: definition.description ?? null };
 }

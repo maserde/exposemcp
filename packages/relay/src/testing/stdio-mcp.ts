@@ -6,6 +6,7 @@ const tools = ['env', 'exit', 'hold', ...(longName ? [longName] : [])].map((name
   name,
   inputSchema: { type: 'object' },
 }));
+/** Writes a single JSON-RPC message to the stdio test transport. */
 const send = (message: object): void => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
 
 console.log('Text on stdout that is not a message');

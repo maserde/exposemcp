@@ -23,6 +23,7 @@ export type AccessGroupResponse = z.infer<typeof group>;
 const input = z.strictObject({ name: resourceName, access: accessInput.optional() });
 const patch = input.partial().extend({ expectedAccess: accessSchema.optional() });
 
+/** Registers owner routes for access groups, requiring a fresh login for create, update, and delete. */
 export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupService): void {
   app.get(path, { schema: { tags, querystring: pageQuery, response: { 200: listOf(group) } } }, async ({ query }) =>
     toPage(await service.list(), query),

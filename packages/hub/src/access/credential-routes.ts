@@ -50,6 +50,7 @@ const patch = z.strictObject({
 
 const params = z.object({ credentialId: z.string() });
 
+/** Registers API key and client routes, keeping the legacy OAuth grants path compatible. */
 export function registerCredentialRoutes(app: RestApp, service: CredentialService): void {
   app.post(
     API_KEYS_PATH,

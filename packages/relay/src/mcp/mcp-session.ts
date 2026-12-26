@@ -23,13 +23,16 @@ import { mcpErrors } from './mcp-errors.ts';
 
 export interface ToolCallOptions {
   signal: AbortSignal;
+  /** Receives validated progress from a tool call while it is not cancelled. */
   onProgress: (progress: Progress) => void;
 }
 
 export interface McpSessionOptions {
   healthCheckIntervalMs: number;
   healthCheckTimeoutMs: number;
+  /** Receives the refreshed MCP tool list when it differs from the previous list. */
   onToolsChanged: (tools: Tool[]) => void;
+  /** Receives MCP transport output for recording by the caller. */
   onLog?: (line: string) => void;
 }
 
@@ -86,11 +89,12 @@ export class McpSession {
     };
   }
 
+  /** Returns the negotiated MCP protocol version, or null before negotiation. */
   get protocolVersion(): string | null {
     return this.client.getNegotiatedProtocolVersion() ?? null;
   }
 
-  /** Aborts when the session is over. The reason is the real cause. */
+  /** Returns the signal that aborts with the cause that ended the MCP session. */
   get ended(): AbortSignal {
     return this.endController.signal;
   }
@@ -112,6 +116,7 @@ export class McpSession {
     return this.tools;
   }
 
+  /** Runs a tool call with cancellation and validated progress, distinguishing protocol failures from an unavailable connection. */
   async callTool(
     tool: string,
     args: Record<string, unknown>,
@@ -119,6 +124,7 @@ export class McpSession {
   ): Promise<ToolResult> {
     const stream = this.http ? new AbortController() : undefined;
     const callSignal = stream ? AbortSignal.any([signal, stream.signal]) : signal;
+    /** Sends the tool call with a definition so the SDK does not resend it after a header mismatch. */
     const call = (): Promise<CallToolResult> =>
       this.client.callTool(
         { name: tool, arguments: args },
@@ -158,10 +164,12 @@ export class McpSession {
     }
   }
 
+  /** Marks the session ended with the supplied cause, without closing the transport itself. */
   end(reason: unknown): void {
     this.endController.abort(reason);
   }
 
+  /** Ends the session and waits for transport closure, tool refresh, and health checks to finish. */
   async close(): Promise<void> {
     this.end(mcpErrors.sessionEnded());
     const closed = this.client.transport ? this.client.close() : this.transport.close();
@@ -174,10 +182,12 @@ export class McpSession {
     return this.isModern() ? this.client.discover(options) : this.client.ping(options);
   }
 
+  /** Checks whether the negotiated MCP protocol supports the modern request and subscription behavior. */
   private isModern(): boolean {
     return this.client.getProtocolEra() === 'modern';
   }
 
+  /** Treats an SDK HTTP 404 as an expired session only for older MCP protocols. */
   private isExpiredSession(error: unknown): boolean {
     return error instanceof SdkHttpError && error.status === 404 && !this.isModern();
   }
@@ -191,6 +201,7 @@ export class McpSession {
     void subscription.closed.then((reason) => reason === 'remote' && this.end(mcpErrors.toolChangeStreamClosed()));
   }
 
+  /** Refreshes and validates the tool list and keeps the full definitions for calls. */
   private async readTools(): Promise<void> {
     const { tools } = await this.client.listTools(undefined, { ...this.request, cacheMode: 'refresh' });
     this.tools = toolSchema.array().parse(tools);
@@ -220,6 +231,7 @@ export class McpSession {
   /** Some SDK requests do not stop by themselves when the session ends. */
   private async untilEnd<T>(work: Promise<T>): Promise<T> {
     const { promise: ended, reject } = Promise.withResolvers<never>();
+    /** Rejects the waiting request with the cause that ended the MCP session. */
     const onEnd = (): void => reject(this.ended.reason);
     if (this.ended.aborted) {
       onEnd();

@@ -10,6 +10,7 @@ export const hubKeyChangeSchema = z.object({
 });
 export type HubKeyChange = z.infer<typeof hubKeyChangeSchema>;
 
+/** Authorizes a new Hub public key with a durable proof signed by the preceding key. */
 export async function signHubKeyChange(oldKeyPair: KeyPair, publicKey: PublicKey): Promise<HubKeyChange> {
   return { publicKey, proof: await signProof(oldKeyPair, subject(publicKey), { permanent: true }) };
 }
@@ -29,6 +30,7 @@ export async function followHubKeyChanges(trustedKey: PublicKey, changes: HubKey
   return key;
 }
 
+/** Builds the proof subject that binds a Hub key change to the new public key. */
 function subject(publicKey: PublicKey): ProofSubject {
   return { issuer: HUB_IDENTITY, audience: 'relay', purpose: 'change_key', newKey: publicKey.x };
 }

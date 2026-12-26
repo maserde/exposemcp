@@ -65,6 +65,7 @@ export class UserRepository {
     this.db = db;
   }
 
+  /** Returns listed users with their access, ordered by email. */
   async list(): Promise<User[]> {
     return toUsers(this.db, await this.db.selectFrom('users').selectAll().orderBy('email').execute());
   }
@@ -176,6 +177,7 @@ export class UserRepository {
     });
   }
 
+  /** Updates a listed user's access transactionally and returns null if the user is absent. */
   update(id: string, change: UserChange): Promise<User | null> {
     return this.db.transaction().execute(async (db) => {
       const row = await db
@@ -251,6 +253,7 @@ export class UserRepository {
   }
 }
 
+/** Clears direct MCP and tool grants from the selected clients without removing the credentials. */
 async function clearClientAccess(db: Kysely<Database>, ids: string[]): Promise<void> {
   if (ids.length) {
     await db.deleteFrom('credential_tools').where('credential_id', 'in', ids).execute();
@@ -290,6 +293,7 @@ async function findCredentialIds(
   return rows.map(({ id }) => id);
 }
 
+/** Replaces supplied direct grants or access group memberships, leaving omitted fields unchanged. */
 async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChange): Promise<void> {
   if (change.access !== undefined) {
     await replaceAccess(db, 'user', id, change.access);

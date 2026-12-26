@@ -35,6 +35,7 @@ export class LogDelivery {
         types: ['app', 'audit', 'audit-inputs'],
         checkpointFile,
         send: createLokiSender(toLokiConfig(settings), {
+          /** Decrypts stored tool inputs before Loki delivery. */
           decrypt: (text: string): Promise<string> => encryption.decrypt(text),
         }),
       });
@@ -61,6 +62,7 @@ export class LogDelivery {
   }
 }
 
+/** Converts saved Loki settings into a sender configuration without optional fields set to null. */
 export function toLokiConfig({ url, username, password, tenantId }: IntegrationSettings<'loki'>): LokiConfig {
   return {
     url,

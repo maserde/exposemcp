@@ -40,10 +40,12 @@ export class CredentialService {
     this.options = options;
   }
 
+  /** Returns API keys or clients, using the owner identity to resolve client access. */
   async list(type: CredentialType): Promise<Credential[]> {
     return this.options.credentials.list(type, type === 'oauth_grant' ? await this.ownerId() : null);
   }
 
+  /** Returns the credential only if its type matches the requested collection. */
   async get(type: CredentialType, id: string): Promise<Credential> {
     const credential = await this.options.credentials.findById(
       id,
@@ -81,6 +83,7 @@ export class CredentialService {
     return { ...credential, key };
   }
 
+  /** Updates a credential without letting revoked API keys reactivate or listed-user clients override access. */
   async update(type: CredentialType, id: string, { access, ...change }: UpdateCredentialInput): Promise<Credential> {
     const current = await this.get(type, id);
     if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
@@ -108,6 +111,7 @@ export class CredentialService {
     return updated;
   }
 
+  /** Removes a credential and its saved access without cancelling tool calls already in flight. */
   async delete(type: CredentialType, id: string): Promise<void> {
     const credential = await this.get(type, id);
     await this.options.credentials.delete(id);
@@ -119,6 +123,7 @@ export class CredentialService {
     return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }
 
+  /** Logs credential changes using non-secret metadata and the affected MCP IDs. */
   private log(logEvent: LogEvent, { id, type, name, status, clientId, access }: Credential): void {
     const mcpIds = access.map(({ mcpId }) => mcpId);
     this.options.logger.info(

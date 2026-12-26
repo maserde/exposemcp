@@ -57,6 +57,7 @@ export async function replaceEncryptionKey(paths: HubPaths): Promise<void> {
   });
 }
 
+/** Runs an offline settings operation against a migrated Hub database and always closes the database afterward. */
 async function withSettings(paths: HubPaths, run: (settings: SettingsRepository) => Promise<void>): Promise<void> {
   await mkdir(paths.logs, { recursive: true });
   const db = await migrateHubDatabase(paths, createLogger({ service: 'hub', dir: paths.logs, toStdout: false }));

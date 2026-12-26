@@ -1,6 +1,7 @@
 export interface HealthCheckOptions {
   /** Sends one small request to the MCP. */
   probe: () => Promise<unknown>;
+  /** Ends the MCP session when an idle probe fails. */
   onDead: (error: unknown) => void;
   intervalMs: number;
 }
@@ -26,6 +27,7 @@ export class HealthCheck {
     this.options = options;
   }
 
+  /** Schedules the next health probe, deferring it while tool calls are open. */
   schedule(): void {
     if (this.stopped) {
       return;
@@ -39,6 +41,7 @@ export class HealthCheck {
     }, this.options.intervalMs);
   }
 
+  /** Tracks an open call and requires another idle probe if one is already running. */
   callStarted(): void {
     this.openCalls += 1;
     if (this.running) {
@@ -46,6 +49,7 @@ export class HealthCheck {
     }
   }
 
+  /** Updates the open-call count and probes after a connection failure or a deferred idle check. */
   callEnded({ connectionFailed }: CallOutcome): void {
     this.openCalls -= 1;
     if (connectionFailed || (this.openCalls === 0 && this.repeatWhenIdle)) {
@@ -53,12 +57,14 @@ export class HealthCheck {
     }
   }
 
+  /** Cancels the scheduled probe and waits for any probe already running. */
   async stop(): Promise<void> {
     this.stopped = true;
     clearTimeout(this.timer);
     await this.running;
   }
 
+  /** Starts a health probe and reports failure only when the probe does not need repeating at idle. */
   private check(): void {
     if (this.stopped || this.running) {
       return;
@@ -76,6 +82,7 @@ export class HealthCheck {
     );
   }
 
+  /** Schedules the next normal probe or repeats a deferred check once the MCP is idle. */
   private finish(): void {
     this.running = undefined;
     if (!this.repeatWhenIdle) {

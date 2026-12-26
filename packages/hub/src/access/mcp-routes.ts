@@ -36,6 +36,7 @@ const hostname = z
   .max(MAX_MCP_HOSTNAME_CHARS)
   .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/, 'Use a full hostname in lowercase letters.');
 
+/** Registers the owner MCP and tool catalog routes, including exposure changes and tool review. */
 export function registerMcpRoutes(app: RestApp, service: McpService): void {
   app.get(
     MCPS_PATH,

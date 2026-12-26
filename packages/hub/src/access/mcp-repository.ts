@@ -34,6 +34,7 @@ export interface McpChange {
   logInputs?: boolean | undefined;
 }
 
+/** Maps a stored MCP row to its public field names and boolean flags. */
 function toMcp(row: Selectable<McpTable>): Mcp {
   return {
     id: row.id,
@@ -47,6 +48,7 @@ function toMcp(row: Selectable<McpTable>): Mcp {
   };
 }
 
+/** Returns a tool with its parsed definition and review status relative to the reviewed version. */
 function toTool(row: Selectable<ToolTable>): Tool {
   const review =
     row.reviewed_definition === null ? 'new' : row.reviewed_definition === row.definition ? 'reviewed' : 'changed';
@@ -68,20 +70,24 @@ export class McpRepository {
     this.db = db;
   }
 
+  /** Returns all saved MCPs sorted by name and then ID. */
   async list(): Promise<Mcp[]> {
     return (await this.db.selectFrom('mcps').selectAll().orderBy('name').orderBy('id').execute()).map(toMcp);
   }
 
+  /** Returns the saved MCP with this ID, or null if it is unknown. */
   async findById(id: string): Promise<Mcp | null> {
     const row = await this.db.selectFrom('mcps').selectAll().where('id', '=', id).executeTakeFirst();
     return row ? toMcp(row) : null;
   }
 
+  /** Returns the saved MCP for a hostname, even if it is hidden. */
   async findByHostname(hostname: string): Promise<Mcp | null> {
     const row = await this.db.selectFrom('mcps').selectAll().where('hostname', '=', hostname).executeTakeFirst();
     return row ? toMcp(row) : null;
   }
 
+  /** Saves only the supplied MCP settings, returning null when the MCP is missing. */
   async update(id: string, { hostname, exposed, logInputs }: McpChange): Promise<Mcp | null> {
     const row = await this.db
       .updateTable('mcps')
@@ -97,20 +103,24 @@ export class McpRepository {
     return row ? toMcp(row) : null;
   }
 
+  /** Deletes the MCP, its tools and associated grants, returning whether the MCP existed. */
   async delete(id: string): Promise<boolean> {
     return (await this.db.deleteFrom('mcps').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined;
   }
 
+  /** Returns tools sorted by name and ID, optionally scoped to one MCP. */
   async listTools(mcpId?: string): Promise<Tool[]> {
     const query = this.db.selectFrom('tools').selectAll().orderBy('name').orderBy('id');
     return (await (mcpId === undefined ? query : query.where('mcp_id', '=', mcpId)).execute()).map(toTool);
   }
 
+  /** Returns the stored tool and its review state, or null if the ID is absent. */
   async findTool(id: string): Promise<Tool | null> {
     const row = await this.db.selectFrom('tools').selectAll().where('id', '=', id).executeTakeFirst();
     return row ? toTool(row) : null;
   }
 
+  /** Marks the current definition as reviewed, or returns null if the tool is missing. */
   async markToolReviewed(id: string): Promise<Tool | null> {
     const row = await this.db
       .updateTable('tools')

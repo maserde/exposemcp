@@ -29,6 +29,7 @@ export class HttpProblem extends Error {
   }
 }
 
+/** Logs the failure and sends an HTTP problem with the request ID and any problem headers. */
 export function sendProblem(
   error: FastifyError | HttpProblem,
   request: FastifyRequest,
@@ -46,6 +47,7 @@ export function sendProblem(
     .send({ type: 'about:blank', ...problem, requestId: request.id });
 }
 
+/** Maps request failures to public problem details without exposing unexpected internal errors. */
 function toProblem(error: FastifyError | HttpProblem): ProblemDetails {
   if (error instanceof HttpProblem) {
     return {

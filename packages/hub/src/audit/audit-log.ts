@@ -9,7 +9,9 @@ type AuditFile = 'audit' | 'audit-inputs';
 export interface AuditLogConfig {
   dir: string;
   logger: Pick<Logger, 'error'>;
+  /** Appends a serialized audit entry to the daily file for its type and timestamp. */
   append: (dir: string, type: AuditFile, time: string, line: string) => void;
+  /** Encrypts the serialized tool inputs before audit storage. */
   encrypt: (text: string) => Promise<string>;
 }
 

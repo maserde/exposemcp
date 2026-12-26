@@ -6,9 +6,12 @@ import { type Command, type CommandInput, type CommandResult, findOne, table } f
 export type Mcp = McpResponse;
 export type Tool = ToolResponse;
 
+/** Fetches all reported MCP records through the paginated owner API. */
 export const listMcps = ({ api }: CommandInput): Promise<Mcp[]> => api.list<Mcp>(MCPS_PATH);
+/** Resolves the first CLI argument as an MCP name or ID. */
 const findMcp = async (input: CommandInput): Promise<Mcp> => findOne(await listMcps(input), 'MCP', input.args[0]);
 
+/** Updates the selected MCP and formats the result from the returned record. */
 async function updateMcp(
   input: CommandInput,
   change: object,

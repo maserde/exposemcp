@@ -27,16 +27,19 @@ export class OpenCalls {
     };
   }
 
+  /** Aborts the matching open call and does nothing when it is no longer tracked. */
   cancel(key: OpenCallKey): void {
     this.calls.get(toText(key))?.abort();
   }
 }
 
+/** Encodes the full call identity without ambiguity between its individual fields. */
 function toText({ credentialId, mcp, sessionId, callId }: OpenCallKey): string {
   return JSON.stringify([credentialId, mcp, sessionId, callId]);
 }
 
 interface OpenCallHandle {
   signal: AbortSignal;
+  /** Removes the call only if this handle still owns its entry. */
   remove: () => void;
 }

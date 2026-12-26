@@ -13,6 +13,7 @@ export interface LoggerConfig {
   service: string;
   dir: string;
   level?: LoggerOptions['level'];
+  /** Supplies the clock for log entry timestamps when callers need to override real time. */
   now?: () => Date;
   toStdout?: boolean;
 }
@@ -22,10 +23,12 @@ function serializeError(error: unknown): unknown {
   return error instanceof Error ? pino.stdSerializers.errWithCause(error) : error;
 }
 
+/** Creates a redacting logger that writes daily app logs and optionally mirrors entries to stdout. */
 export function createLogger({ service, dir, level = 'info', now, toStdout = true }: LoggerConfig): Logger {
   const destination = {
     [pino.symbols.needsMetadataGsym]: true,
     lastTime: '',
+    /** Appends a serialized entry to the daily app log and reports file write failures to stderr. */
     write(line: string): void {
       if (toStdout) {
         process.stdout.write(line);

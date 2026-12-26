@@ -36,6 +36,7 @@ const DIRECT_LABEL = 'direct';
 
 export type User = UserResponse;
 
+/** Resolves a listed user by ID or case-insensitive email. */
 async function findUser({ api, args }: CommandInput): Promise<User> {
   const users = await api.list<User>(USERS_PATH);
   const { user } = findOne(
@@ -46,6 +47,7 @@ async function findUser({ api, args }: CommandInput): Promise<User> {
   return user;
 }
 
+/** Describes tool access lost by existing clients, returning no warning when nothing was replaced. */
 async function replacedWarning(input: CommandInput, lost: ReplacedAccessResponse): Promise<string> {
   if (!lost.length) {
     return '';

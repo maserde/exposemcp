@@ -9,10 +9,13 @@ import { type Command, type CommandInput, type CommandResult, findOne, required,
 
 type Relay = RelayResponse;
 
+/** Fetches all Relays through the paginated owner API. */
 const listRelays = ({ api }: CommandInput): Promise<Relay[]> => api.list<Relay>('/api/v1/relays');
+/** Resolves the first CLI argument as a Relay name or ID. */
 const findRelay = async (input: CommandInput): Promise<Relay> =>
   findOne(await listRelays(input), 'Relay', input.args[0]);
 
+/** Issues and displays a single-use pairing token for the selected Relay. */
 async function createToken({ api }: CommandInput, { id, name }: Relay): Promise<CommandResult<RelayPairingToken>> {
   const data = await api.call<RelayPairingToken>('POST', `/api/v1/relays/${id}/pairing-tokens`);
   return { data, text: `Pairing token for "${name}", valid once until ${data.expiresAt}:\n${data.token}` };

@@ -25,14 +25,17 @@ export class IntegrationService {
     this.options = options;
   }
 
+  /** Describes all supported integrations, including those not configured. */
   list(): Promise<IntegrationDescription[]> {
     return Promise.all(integrationNames.map((name) => this.get(name)));
   }
 
+  /** Returns the owner-facing integration state without disclosing the full secret. */
   get(name: IntegrationName): Promise<IntegrationDescription> {
     return this.options.integrations.describe(name);
   }
 
+  /** Tests settings before saving them, then applies integration changes and reconciles addresses for Cloudflare. */
   async save<Name extends IntegrationName>(
     name: Name,
     settings: IntegrationSettings<Name>,
@@ -59,6 +62,7 @@ export class IntegrationService {
     return this.get(name);
   }
 
+  /** Removes a configured integration and applies the change, or throws if it was not configured. */
   async delete(name: IntegrationName, onSaved?: () => void): Promise<void> {
     const { integrations, logger } = this.options;
     if (!(await integrations.delete(name))) {
@@ -79,6 +83,7 @@ export class IntegrationService {
     }
   }
 
+  /** Tests Loki connectivity and reports a rejected configuration as an integration error. */
   private async testLoki(settings: IntegrationSettings<'loki'>): Promise<void> {
     try {
       await testLoki(toLokiConfig(settings));

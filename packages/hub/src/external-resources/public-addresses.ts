@@ -60,6 +60,7 @@ interface TunnelVisit {
 interface Tunnel {
   name: string;
   id: string | null;
+  /** Resolves the Cloudflare zone for a hostname and reuses the lookup within this address operation. */
   zoneOf: (hostname: string) => Promise<Zone>;
   api: CloudflareApi;
   accountId: string;
@@ -115,11 +116,7 @@ export class PublicAddresses {
     });
   }
 
-  /**
-   * Creates what is missing, and deletes what is not needed any more. It can always run again after a failure.
-   * With `hostname`, it creates only what this hostname needs. With `repair`, it also restores what somebody changed
-   * outside of the Hub.
-   */
+  /** Reconciles public addresses, optionally limiting creation by hostname and repairing resources changed outside the Hub. */
   update({ hostname, repair = false }: PublicAddressUpdate = {}): Promise<PublicAddressState[]> {
     return this.inOrder(async (): Promise<PublicAddressState[]> => {
       const tunnel = await this.visitTunnel(true, async (wanted, { api, accountId }) => {
@@ -227,6 +224,7 @@ export class PublicAddresses {
 
   /** Null when the owner manages this kind of resource. */
   private async api({ type, name }: Resource, tunnel: Tunnel | null): Promise<ExternalResources | null> {
+    /** Loads the WorkOS SDK when an external resource operation needs it. */
     const sdk = (): Promise<WorkOS> => this.options.workos.sdk();
     if (type === 'oauth_resource') {
       return oauthResources(sdk);
@@ -267,6 +265,7 @@ export class PublicAddresses {
     return { name: saved.name, id: null, zoneOf, api, accountId };
   }
 
+  /** Creates a Cloudflare client with the configured endpoint override, if any. */
   private cloudflare(apiToken: string): CloudflareApi {
     const { cloudflareUrl } = this.options;
     return new CloudflareApi({ apiToken, ...(cloudflareUrl && { baseUrl: cloudflareUrl }) });
@@ -279,6 +278,7 @@ export class PublicAddresses {
     await rename(`${file}.new`, file);
   }
 
+  /** Logs the integration failure and returns an unknown status for the affected public address. */
   private failed({ type, name }: Resource, error: unknown): PublicAddressState {
     this.options.logger.error(
       { event: externalResourcesLogEvents.externalResourceFailed.event, type, name, error },
@@ -287,6 +287,7 @@ export class PublicAddresses {
     return { type, name, status: 'unknown', error: messageOf(error) };
   }
 
+  /** Runs address operations in sequence without letting one failure block the next operation. */
   private inOrder<T>(run: () => Promise<T>): Promise<T> {
     const result = this.queue.then(run);
     this.queue = result.catch(() => {});
@@ -294,6 +295,7 @@ export class PublicAddresses {
   }
 }
 
+/** Builds a public address state without an error message. */
 function toState({ type, name }: Resource, status: PublicAddressState['status']): PublicAddressState {
   return { type, name, status, error: null };
 }
@@ -310,6 +312,7 @@ async function needs(permission: string, request: Promise<unknown>): Promise<voi
   }
 }
 
+/** Returns the Cloudflare zone for a hostname or throws if no zone is visible. */
 async function findZone(api: CloudflareApi, hostname: string): Promise<Zone> {
   const zone = await api.findZone(hostname);
   if (!zone) {
@@ -318,6 +321,7 @@ async function findZone(api: CloudflareApi, hostname: string): Promise<Zone> {
   return zone;
 }
 
+/** Returns an error's message or the string representation of another thrown value. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

@@ -59,6 +59,7 @@ export class Relay {
     this.registry = new McpRegistry(options.logger, () => this.hub?.sendMcps());
   }
 
+  /** Watches the Relay settings for changes and loads the initial MCP configuration and Hub pairing. */
   async start(): Promise<void> {
     const { paths, pollIntervalMs: interval = relayConstants.filePollIntervalMs } = this.options;
     watchFile(paths.config, { interval }, () => void this.load('config'));
@@ -75,6 +76,7 @@ export class Relay {
     }
   }
 
+  /** Stops file watching and Hub reconnection, and waits for MCP shutdown and queued loads. */
   async close(): Promise<void> {
     const { paths } = this.options;
     this.stop.abort();

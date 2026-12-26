@@ -46,10 +46,12 @@ export class McpRegistry {
     this.onChange();
   }
 
+  /** Returns independent snapshots of all registered MCPs, including those that are offline. */
   mcps(): McpSummary[] {
     return [...this.registeredMcps.values()].map(({ connection }) => connection.summary());
   }
 
+  /** Dispatches a call to the registered MCP, throwing if the name is unknown. */
   async callTool({ mcp, tool, arguments: args, signal, onProgress }: ToolCall): Promise<ToolResult> {
     const registered = this.registeredMcps.get(mcp);
     if (!registered) {

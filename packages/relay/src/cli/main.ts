@@ -71,10 +71,7 @@ async function acceptRisks(accepted: boolean): Promise<void> {
   }
 }
 
-/**
- * `npx` runs this file from a cache that can be deleted at any time, so the service runs its own copy (BE-58).
- * This works because the built file contains all its libraries.
- */
+/** Copies the Relay executable out of the temporary package cache before registering it as a service (BE-58). */
 async function start(): Promise<void> {
   await mkdir(DATA_DIR, { recursive: true, mode: fileSystemModes.ownerOnlyDirectoryMode });
   await copyFile(fileURLToPath(import.meta.url), paths.program);
@@ -119,6 +116,7 @@ async function run(): Promise<void> {
   if (values.replace && !(positionals[0] === 'backup' && positionals[1] === 'restore')) {
     throw cliErrors.unexpectedReplaceOption();
   }
+  /** Prints a Relay command result as formatted JSON or readable text. */
   const show = (data: object, text: string): void => console.log(values.json ? JSON.stringify(data, null, 2) : text);
   if (command === 'backup' && argument === 'export' && extra.length === 0) {
     const exported = await exportRelay(paths, file);

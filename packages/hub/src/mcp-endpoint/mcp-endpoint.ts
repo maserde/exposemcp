@@ -45,6 +45,7 @@ export interface CallAccess extends McpTarget {
   clientId: string | null;
   /** Whether the inputs of calls are written to the audit log (BE-22). */
   logInputs: boolean;
+  /** Checks whether the authorized credential may use the named tool on this MCP. */
   allows: (tool: string) => boolean;
 }
 
@@ -73,6 +74,7 @@ export function registerMcpEndpoint(
   const handler = createMcpHandler(({ authInfo }) => createServer(authInfo?.extra as unknown as CallContext), {
     // Always stream, so the SDK sends keep-alive data during silent calls. Cloudflare ends a silent request after 125 seconds.
     responseMode: 'sse',
+    /** Logs failures reported by the MCP HTTP handler. */
     onerror: (error: Error): void =>
       logger.warn(
         { event: mcpEndpointLogEvents.mcpRequestError.event, error },
@@ -81,6 +83,7 @@ export function registerMcpEndpoint(
   });
 
   const nodeHandler = toNodeHandler({
+    /** Adds a compatibility session ID to legacy MCP POST responses when the client did not supply one. */
     async fetch(request: Request, options: McpHandlerRequestOptions | undefined): Promise<Response> {
       const response = await handler.fetch(request, options);
       if (
@@ -100,6 +103,7 @@ export function registerMcpEndpoint(
   app.route({
     method: ['GET', 'POST', 'DELETE'],
     url: MCP_PATH,
+    /** Authorizes the request, handles matching cancellation notices, and hands the response to the MCP SDK. */
     handler: async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
       const access = await authorize(request);
       const { credentialId } = access;
@@ -118,6 +122,7 @@ export function registerMcpEndpoint(
     },
   });
 
+  /** Builds a per-request MCP server that lists and calls only tools the credential may use. */
   function createServer(context: CallContext): Server {
     const server = new Server({ name: context.mcp, version: '1.0.0' }, { capabilities: { tools: {} } });
     server.setRequestHandler('tools/list', () =>
@@ -161,6 +166,7 @@ export function registerMcpEndpoint(
     return server;
   }
 
+  /** Returns the Relay's MCP report, throwing when the Relay or MCP is unavailable. */
   function findMcp({ relayId, mcp }: McpTarget): McpSummary {
     if (!relays.isOnline(relayId)) {
       throw relayErrors.offline(relayId);
@@ -183,6 +189,7 @@ export function registerMcpEndpoint(
     }
   }
 
+  /** Checks tool access, dispatches allowed calls through the Relay, and attempts to record the outcome. */
   async function callTool(
     context: CallContext,
     tool: string,
@@ -193,8 +200,10 @@ export function registerMcpEndpoint(
     const { requestId, relayId, mcp, credentialId, credentialName, clientId, logInputs } = context;
     const log = { requestId, relayId, mcp, tool: tool.slice(0, MAX_LOG_TOOL_NAME_CHARS), credentialId };
     const started = performance.now();
+    /** Returns elapsed call time rounded to milliseconds. */
     const durationMs = (): number => Math.round(performance.now() - started);
     const time = new Date().toISOString();
+    /** Records the call outcome without letting activity or audit storage failures change the result. */
     const record = async (result: AuditToolCall['result'], code: string | null): Promise<void> => {
       const duration = durationMs();
       try {
@@ -296,6 +305,7 @@ async function withProblem<T>({ requestId }: CallContext, run: () => Promise<T>)
   }
 }
 
+/** Builds the Relay-scoped MCP identifier used to track and cancel calls. */
 function targetKey({ relayId, mcp }: McpTarget): string {
   return `${relayId}/${mcp}`;
 }

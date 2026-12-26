@@ -7,6 +7,7 @@ if (!Number.isInteger(port) || port < 0 || port > MAX_TCP_PORT) {
 }
 
 const mcp = await startDummyMcp({ port, host: '0.0.0.0' });
+/** Closes the dummy MCP on a stop signal and reports shutdown failures. */
 const shutdown = (): void => {
   void mcp.close().catch((cause: unknown) => {
     throw new Error('Dummy MCP failed to shut down.', { cause });

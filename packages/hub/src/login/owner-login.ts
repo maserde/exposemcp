@@ -120,6 +120,7 @@ export class OwnerLogin {
     }
     const { ownerUserId, sessionPassword } = await this.settings();
     const { userManagement } = await this.options.workos.sdk();
+    /** Authenticates the supplied WorkOS session cookie using the current Hub session password. */
     const open = (sessionData: string): Promise<WorkOsSessionResult> =>
       userManagement.loadSealedSession({ sessionData, cookiePassword: sessionPassword }).authenticate();
     let current = await open(cookie);
@@ -143,7 +144,7 @@ export class OwnerLogin {
     };
   }
 
-  /** The access token inside the cookie works only for a few minutes. Returns null when the session has ended. */
+  /** Renews the WorkOS session cookie, returning null on refusal or throwing for retryable failures. */
   private async renew(sessionData: string, cookiePassword: string): Promise<string | null> {
     const { userManagement } = await this.options.workos.sdk();
     const renewed = await userManagement.loadSealedSession({ sessionData, cookiePassword }).refresh({ cookiePassword });
@@ -162,6 +163,7 @@ export class OwnerLogin {
       .getLogoutUrl({ returnTo: publicUrl });
   }
 
+  /** Reads a login attempt from the cookie, returning null when it is absent or invalid. */
   private async readAttempt(cookie: string | undefined): Promise<z.infer<typeof attemptSchema> | null> {
     if (!cookie) {
       return null;
@@ -177,6 +179,7 @@ export class OwnerLogin {
     }
   }
 
+  /** Returns the saved Hub settings or throws when setup has not completed. */
   private async settings(): Promise<HubSettings> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
@@ -186,6 +189,7 @@ export class OwnerLogin {
   }
 }
 
+/** Compares login state values using a timing-safe comparison for equal-length byte sequences. */
 function isEqual(a: string, b: string): boolean {
   const [left, right] = [Buffer.from(a), Buffer.from(b)];
   return left.length === right.length && timingSafeEqual(left, right);

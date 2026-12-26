@@ -14,6 +14,7 @@ export interface HubPaths {
   ownerSocket: string;
 }
 
+/** Builds Hub storage paths, placing the tunnel token in a separate directory when supplied. */
 export function hubPaths(dataDir: string, tunnelDir: string = dataDir): HubPaths {
   return {
     database: join(dataDir, HUB_DATABASE_FILENAME),

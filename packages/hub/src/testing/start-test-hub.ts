@@ -33,6 +33,7 @@ interface TestHttpResponse {
 interface TestRelay {
   id: TestJson;
   relay: HubConnection;
+  /** Replaces the Relay fixture's MCP inventory and sends the new report to the Hub. */
   report: (next: McpSummary[]) => void;
 }
 
@@ -60,6 +61,7 @@ interface TestHub {
   mcp: (hostname: string, token: string | null, method: string, params?: object) => Promise<TestHttpResponse>;
 }
 
+/** Polls a sync or async condition and throws when its retry budget is exhausted. */
 export async function waitFor(condition: () => boolean | Promise<boolean>): Promise<void> {
   for (let i = 0; i < 500; i++) {
     if (await condition()) {
@@ -70,6 +72,7 @@ export async function waitFor(condition: () => boolean | Promise<boolean>): Prom
   throw new Error('The condition was not true within 5 seconds');
 }
 
+/** Builds an online MCP report with a fixed protocol version and empty object schemas for the named tools. */
 export const online = (name: string, toolNames: string[]): McpSummary => ({
   name,
   status: 'online',
@@ -117,6 +120,7 @@ export async function startTestHub(
   const url = `http://127.0.0.1:${port}`;
   await setUpHub(paths, { publicUrl: url, ownerEmail: 'owner@example.com', workos: workos.settings }, workos.api);
 
+  /** Builds a request function for either Hub listener that returns parsed JSON when present. */
   const inject =
     (server: 'publicServer' | 'ownerServer'): TestRequest =>
     async (method: TestMethod, path: string, { headers = {}, body }: Inject = {}) => {

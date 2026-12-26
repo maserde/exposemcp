@@ -60,9 +60,11 @@ export interface Hub {
   publicServer: FastifyInstance;
   /** Listens only on a local socket. Whoever can reach it already controls the Hub (BE-16). */
   ownerServer: FastifyInstance;
+  /** Shuts down Hub services, waits for background work, and removes the owner socket. */
   close: () => Promise<void>;
 }
 
+/** Initializes Hub services, maintenance jobs, and HTTP handlers without starting the HTTP listeners. */
 export async function createHub(options: HubOptions): Promise<Hub> {
   const { paths, logger, retention = DEFAULT_RETENTION, workosApi, cloudflareUrl } = options;
   const activityDays = options.activityDays ?? DEFAULT_ACTIVITY_DAYS;
@@ -157,6 +159,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   const stopCleanup = startLogCleanup({
     dir: paths.logs,
     logger,
+    /** Chooses local retention per log type based on whether Loki is configured. */
     retention: async (): Promise<Record<LogType, number>> =>
       (await integrations.find('loki'))
         ? {

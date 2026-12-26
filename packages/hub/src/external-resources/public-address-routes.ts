@@ -14,6 +14,7 @@ const addressSchema = z.object({
 
 export type PublicAddressResponse = z.infer<typeof addressSchema>;
 
+/** Registers owner routes to check public addresses or request a repair. */
 export function registerPublicAddressRoutes(app: RestApp, addresses: PublicAddresses): void {
   app.get(
     PUBLIC_ADDRESSES_PATH,

@@ -13,6 +13,7 @@ const integrationSchema = z.object({
 
 export type IntegrationResponse = z.infer<typeof integrationSchema>;
 
+/** Registers the owner integration list and routes for each supported integration. */
 export function registerIntegrationRoutes(app: RestApp, service: IntegrationService): void {
   app.get(
     '/api/v1/integrations',
@@ -24,6 +25,7 @@ export function registerIntegrationRoutes(app: RestApp, service: IntegrationServ
   }
 }
 
+/** Registers an integration's settings routes, requiring a fresh login for changes and removal. */
 function registerIntegration(app: RestApp, service: IntegrationService, name: IntegrationName): void {
   const path = `/api/v1/integrations/${name}`;
   const tags = ['integrations'];

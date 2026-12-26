@@ -96,6 +96,7 @@ export class ResourceKeeper {
     return this.ensure(wanted, { repair: false });
   }
 
+  /** Removes a tracked external resource and its ownership record, leaving untracked names alone. */
   async remove({ type, name, api }: WantedResource): Promise<void> {
     const saved = await this.saved.find({ type, name });
     if (!saved) {
@@ -117,6 +118,7 @@ export class ResourceKeeper {
     );
   }
 
+  /** Records ownership before creating the resource so a later retry can recover an uncertain result. */
   private async create(wanted: WantedResource): Promise<CreatedResource> {
     const { type, name, api } = wanted;
     await this.saved.save({ type, name, externalId: null });
@@ -131,6 +133,7 @@ export class ResourceKeeper {
     }
   }
 
+  /** Saves the external resource ID and reports successful creation to the caller. */
   private async finish({ type, name }: WantedResource, id: string): Promise<CreatedResource> {
     await this.saved.save({ type, name, externalId: id });
     this.logger.info(
@@ -141,6 +144,7 @@ export class ResourceKeeper {
   }
 }
 
+/** Recognizes client-side refusals while treating request timeouts as uncertain outcomes. */
 function isRefused(error: unknown): boolean {
   const { status } = error as { status?: unknown };
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;

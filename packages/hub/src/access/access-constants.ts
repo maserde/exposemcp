@@ -1,5 +1,6 @@
 import type { LogEvent } from '@exposemcp/shared';
 
+/** Requests offline access so clients can renew access without another login. */
 export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
 export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 
@@ -45,6 +46,7 @@ export const API_KEY_PREFIX = 'mcpk_';
 
 export const AUTO_APPROVAL_SETTING = 'auto_approval';
 
+/** Caps pending client registrations so unknown clients cannot fill the database. */
 export const MAX_PENDING_CLIENTS = 100;
 
 export const MAX_GRANTED_TOOLS_PER_MCP = 1000;

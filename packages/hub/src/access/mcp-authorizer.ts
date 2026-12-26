@@ -14,9 +14,6 @@ import type { CredentialMetadata, CredentialRepository } from './credential-repo
 import type { Mcp, McpRepository } from './mcp-repository.ts';
 import type { UserRepository } from './user-repository.ts';
 
-/** Limits how many unknown clients can wait for approval, so nobody can fill the database. */
-/** `offline_access` gives the client a refresh token, so its login does not end with the first token. */
-
 interface ResolvedMcpCredential {
   credential: CredentialMetadata;
   isOwner: boolean;
@@ -51,6 +48,7 @@ export class McpAuthorizer {
     return mcp;
   }
 
+  /** Authorizes an exposed MCP request and returns the credential context and allowed-tool check. */
   async authorize(request: FastifyRequest): Promise<CallAccess> {
     const mcp = await this.findMcp(request);
     const { credential, isOwner, listedId, isNew } = await this.findCredential(request, mcp);
@@ -135,6 +133,7 @@ export class McpAuthorizer {
     };
   }
 
+  /** Resolves a bearer credential and may register a client or link a listed user. */
   private async findCredential({ headers, id }: FastifyRequest, mcp: Mcp): Promise<ResolvedMcpCredential> {
     const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
     if (!token) {

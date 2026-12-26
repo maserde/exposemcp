@@ -15,6 +15,7 @@ export const keyPairSchema = z.object({
 });
 export type KeyPair = z.infer<typeof keyPairSchema>;
 
+/** Generates an Ed25519 key pair in the project's validated JWK format. */
 export async function createKeyPair(): Promise<KeyPair> {
   const { publicKey, privateKey } = await generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
   return keyPairSchema.parse({
@@ -30,6 +31,7 @@ interface SelectedJwk {
   d?: string | undefined;
 }
 
+/** Keeps the JWK fields used by the project, including private material only when present. */
 function pickKey({ kty, crv, x, d }: JWK): SelectedJwk {
   return { kty, crv, x, ...(d !== undefined && { d }) };
 }

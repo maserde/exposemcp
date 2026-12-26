@@ -76,10 +76,12 @@ export function terminalText(value: string): string {
   return stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
 }
 
+/** Formats terminal-safe tab-separated rows, using a dash for null cells and a fallback for no rows. */
 export function table(rows: (string | number | null)[][], empty: string): string {
   return rows.map((row) => row.map((cell) => terminalText(String(cell ?? '-'))).join('\t')).join('\n') || empty;
 }
 
+/** Returns a non-empty argument or throws an error naming the missing argument. */
 export function required(value: string | undefined, name: string): string {
   if (!value) {
     throw cliErrors.requiredArgument(name);

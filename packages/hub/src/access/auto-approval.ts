@@ -40,12 +40,14 @@ export class AutoApproval {
     this.options = options;
   }
 
+  /** Returns disabled auto-approval when no saved configuration belongs to the current owner. */
   async get(): Promise<AutoApprovalState> {
     const saved = savedSchema.nullable().parse(await this.options.settings.find(AUTO_APPROVAL_SETTING));
     const enabled = saved !== null && saved.ownerUserId === (await this.ownerUserId());
     return { enabled, mcpIds: enabled ? saved.mcpIds : null };
   }
 
+  /** Enables auto-approval for future owner client requests, optionally restricted to selected MCPs. */
   async turnOn(mcpIds: string[] | null): Promise<AutoApprovalState> {
     const { settings, mcps, logger } = this.options;
     const ownerUserId = await this.ownerUserId();
@@ -63,6 +65,7 @@ export class AutoApproval {
     return this.get();
   }
 
+  /** Disables future auto-approval without revoking existing grants. */
   async turnOff(): Promise<void> {
     await this.options.settings.delete(AUTO_APPROVAL_SETTING);
     this.options.logger.info({ event: accessLogEvents.autoApprovalOff.event }, accessLogEvents.autoApprovalOff.message);
@@ -122,7 +125,7 @@ export class AutoApproval {
     }
   }
 
-  /** Keeps the released admission audit event for both sources. */
+  /** Records an audit event for client admission by either auto-approval path. */
   private record(
     { id, name, clientId, redirectUris, userEmail }: CredentialMetadata,
     mcp: Mcp,
@@ -149,11 +152,13 @@ export class AutoApproval {
     );
   }
 
+  /** Checks whether the current owner's auto-approval includes this MCP. */
   private async isOnFor({ id }: Mcp): Promise<boolean> {
     const { enabled, mcpIds } = await this.get();
     return enabled && (mcpIds === null || mcpIds.includes(id));
   }
 
+  /** Returns the configured WorkOS owner ID, or null before the Hub knows it. */
   private async ownerUserId(): Promise<string | null> {
     return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }

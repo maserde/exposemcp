@@ -43,6 +43,7 @@ async function clientTable(input: CommandInput, clients: ClientResponse[], empty
               mcpId,
               hasTools: includeFutureTools || toolIds.length > 0,
             }));
+      /** Formats an MCP name with a no-tools marker or a fallback for a removed MCP. */
       const label = (mcpId: string, hasTools: boolean): string => {
         const mcp = names.get(mcpId);
         return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
@@ -66,8 +67,10 @@ async function clientTable(input: CommandInput, clients: ClientResponse[], empty
 
 /** Both kinds of credentials have the same commands to change and remove them. */
 function commonCommands(subject: string, path: string, kind: string): Record<string, Command> {
+  /** Resolves a credential by name or ID within the command's credential collection. */
   const find = async (input: CommandInput): Promise<Credential> =>
     findOne(await input.api.list<Credential>(path), kind, input.args[0]);
+  /** Sends a credential change and returns the updated record with the caller's display text. */
   const update = async (
     input: CommandInput,
     { id }: Credential,

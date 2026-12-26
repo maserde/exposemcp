@@ -15,7 +15,9 @@ interface DummyMcpOptions {
 
 interface DummyMcp {
   url: string;
+  /** Closes the HTTP listener, active connections, and MCP handler, reusing the same shutdown promise on repeat calls. */
   close(): Promise<void>;
+  /** Reports whether the slow test tool observed cancellation since startup. */
   wasCancelled(): boolean;
 }
 
@@ -79,7 +81,7 @@ function createDummyServer(onCancel: () => void): McpServer {
   return server;
 }
 
-/** Listen on a local port and return an idempotent cleanup function. */
+/** Starts the dummy MCP on the requested host and port and returns an idempotent shutdown handle. */
 export async function startDummyMcp({ port, host = '127.0.0.1' }: DummyMcpOptions): Promise<DummyMcp> {
   let cancelled = false;
   const sdk = createMcpHandler(

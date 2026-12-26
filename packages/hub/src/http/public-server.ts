@@ -35,7 +35,6 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   const app = createRestApp(logger);
   app.get('/health', { schema: { hide: true } }, async () => ({ status: 'ok' }));
 
-  // These answer only on the hostnames of exposed MCPs.
   registerMcpEndpoint(app as unknown as FastifyInstance, {
     relays,
     authorize: (request: FastifyRequest): Promise<CallAccess> => authorizer.authorize(request),
@@ -66,6 +65,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   });
 
   const webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
+  /** Upgrades the Relay connection path on the Hub hostname and refuses other WebSocket requests. */
   const connect = async (request: IncomingMessage, socket: Socket, head: Buffer): Promise<void> => {
     const hostname = new URL(`http://${request.headers.host}`).hostname;
     if (request.url !== RELAY_CONNECTION_PATH || !(await isHubHost(hostname))) {

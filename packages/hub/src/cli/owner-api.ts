@@ -16,6 +16,7 @@ export class OwnerApi {
     this.socketPath = socketPath;
   }
 
+  /** Calls the owner API, returning parsed JSON or undefined for an empty successful response. */
   async call<T = undefined>(method: string, path: string, body?: object): Promise<T> {
     const { status, text } = await send(this.socketPath, method, path, body);
     const data = text ? JSON.parse(text) : undefined;
@@ -42,6 +43,7 @@ export class OwnerApi {
   }
 }
 
+/** Sends a request over the owner socket and returns the HTTP status and raw response body. */
 function send(socketPath: string, method: string, path: string, body?: object): Promise<OwnerApiResponse> {
   return new Promise((resolve, reject) => {
     const call = request(

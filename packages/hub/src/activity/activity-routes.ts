@@ -4,6 +4,7 @@ import { activityErrors } from './activity-errors.ts';
 import { activityItem, activityQuery } from './activity-schema.ts';
 import type { ActivityStore } from './activity-store.ts';
 
+/** Registers the activity query route, which reports unavailable when there is no activity store. */
 export function registerActivityRoutes(app: RestApp, activity: ActivityStore | undefined): void {
   app.get(
     '/api/v1/activity',

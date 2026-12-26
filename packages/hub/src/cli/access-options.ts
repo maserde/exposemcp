@@ -10,17 +10,21 @@ export type AccessGroup = AccessGroupResponse;
 
 export const GROUP_USAGE = '[--access-group <group>]...';
 
+/** Fetches all access groups through the paginated owner API. */
 export const listGroups = ({ api }: CommandInput): Promise<AccessGroup[]> => api.list<AccessGroup>(ACCESS_GROUPS_PATH);
 
+/** Formats access group IDs as names in input order, using a fallback for removed groups. */
 export function groupLabels(groups: AccessGroup[], ids: string[]): string {
   return ids.map((id) => groups.find((group) => group.id === id)?.name ?? 'removed access group').join(', ');
 }
 
+/** Resolves access group names or IDs from CLI options and drops duplicate memberships. */
 export async function readGroupIds(input: CommandInput): Promise<string[]> {
   const groups = await listGroups(input);
   return [...new Set(input.options['access-group']?.map((ref) => findOne(groups, 'access group', ref).id))];
 }
 
+/** Requires an MCP or access group and rejects tool options when no MCP is specified. */
 export function requireAccessChoice({ options }: CommandInput): void {
   if (!options.mcp?.length) {
     if (options.tool) {

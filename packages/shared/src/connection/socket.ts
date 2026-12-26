@@ -13,6 +13,7 @@ export function sendMessage(socket: WebSocket, message: object): void {
   socket.send(text);
 }
 
+/** Parses a WebSocket message as JSON and rejects data that does not match the supplied schema. */
 export function parseMessage<T>(schema: z.ZodType<T>, data: RawData): T {
   return schema.parse(JSON.parse(data.toString()));
 }
@@ -21,11 +22,13 @@ export function parseMessage<T>(schema: z.ZodType<T>, data: RawData): T {
 export function receiveMessage<T>(socket: WebSocket, schema: z.ZodType<T>, timeoutMs: number): Promise<T> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => finish(() => reject(connectionErrors.messageTimedOut(timeoutMs))), timeoutMs);
+    /** Detaches the one-message listeners and clears the timeout before settling the receive operation. */
     const finish = (settle: () => void): void => {
       clearTimeout(timer);
       socket.off('message', onMessage).off('close', onClose);
       settle();
     };
+    /** Resolves the receive operation with a valid message or rejects it with a protocol error. */
     const onMessage = (data: RawData): void =>
       finish(() => {
         try {
@@ -34,6 +37,7 @@ export function receiveMessage<T>(socket: WebSocket, schema: z.ZodType<T>, timeo
           reject(connectionErrors.invalidMessage(cause));
         }
       });
+    /** Rejects the pending receive when the socket closes before the expected message. */
     const onClose = (code: number, reason: Buffer): void =>
       finish(() => reject(connectionErrors.closedBeforeMessage(code, reason.toString())));
     socket.on('message', onMessage).on('close', onClose);

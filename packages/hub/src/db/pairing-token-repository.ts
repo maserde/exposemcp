@@ -15,6 +15,7 @@ export class PairingTokenRepository {
     this.db = db;
   }
 
+  /** Stores an unused pairing token by hash with its Relay and expiration time. */
   async create({ id, relayId, tokenHash, expiresAt }: NewPairingToken): Promise<void> {
     await this.db
       .insertInto('pairing_tokens')
@@ -29,6 +30,7 @@ export class PairingTokenRepository {
       .executeTakeFirst();
   }
 
+  /** Consumes an unexpired, unused pairing token atomically and returns its Relay ID, or null if unavailable. */
   async use(tokenHash: string, now: Date): Promise<string | null> {
     const usedAt = now.toISOString();
     // Checking and marking in the same write prevents parallel callers from both succeeding.

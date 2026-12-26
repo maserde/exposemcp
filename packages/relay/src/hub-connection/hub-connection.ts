@@ -38,6 +38,7 @@ export interface ToolCall {
   tool: string;
   arguments: Record<string, unknown>;
   signal: AbortSignal;
+  /** Forwards progress for the current tool call to its Hub connection. */
   onProgress: (progress: Progress) => void;
 }
 
@@ -47,9 +48,11 @@ export interface HubConnectionOptions {
   relayId: string;
   keyPair: KeyPair;
   hubPublicKey: PublicKey;
-  /** Saves a new Hub key that was signed with the old one (BE-27). */
+  /** Persists a new Hub key after the handshake verifies the signed chain from the trusted key (BE-27). */
   onHubKeyChange: (publicKey: PublicKey) => Promise<void>;
+  /** Returns the current MCP inventory for reporting to the Hub. */
   mcps: () => McpSummary[];
+  /** Runs a tool call against the named MCP and returns its result. */
   callTool: (call: ToolCall) => Promise<ToolResult>;
   logger: Logger;
   heartbeatIntervalMs?: number;
@@ -72,6 +75,7 @@ export class HubConnection {
     this.logger = options.logger.child({ relayId: options.relayId });
   }
 
+  /** Opens the Hub connection when none is active or scheduled, and retries after disconnection until closed. */
   start(): void {
     if (this.closed || this.socket || this.retryTimer) {
       return;
@@ -131,6 +135,7 @@ export class HubConnection {
     }
   }
 
+  /** Stops Hub reconnection and terminates the current socket, aborting calls tied to it. */
   close(): void {
     this.closed = true;
     clearTimeout(this.retryTimer);
@@ -138,6 +143,7 @@ export class HubConnection {
     this.socket?.terminate();
   }
 
+  /** Verifies the Hub handshake and persists any trusted Hub key change before reporting MCPs. */
   private async authenticate(socket: WebSocket): Promise<void> {
     const { relayId, keyPair, onHubKeyChange } = this.options;
     const { protocolVersion, nonce: hubNonce } = await receiveMessage(
@@ -188,6 +194,7 @@ export class HubConnection {
     this.logger.info({ event: hubConnectionLogEvents.connected.event }, hubConnectionLogEvents.connected.message);
   }
 
+  /** Dispatches Hub calls and cancellations, aborting outstanding calls when the socket closes. */
   private listen(socket: WebSocket): void {
     const running = new Map<string, AbortController>();
     socket.once('close', () => {
@@ -259,6 +266,7 @@ export class HubConnection {
     }
   }
 
+  /** Sends a Relay message only while the socket is still open. */
   private send(socket: WebSocket, message: RelayMessage): void {
     if (socket.readyState === socket.OPEN) {
       sendMessage(socket, message);
@@ -266,6 +274,7 @@ export class HubConnection {
   }
 }
 
+/** Returns the elapsed call time rounded to milliseconds. */
 function duration(started: number): number {
   return Math.round(performance.now() - started);
 }

@@ -15,8 +15,7 @@ export interface Zone {
   accountId: string;
 }
 
-/** The Hub decides by hostname, so this one rule never changes. */
-
+/** Finds Cloudflare zones and manages tunnels and DNS records for Hub public addresses. */
 export class CloudflareApi {
   private readonly client: Cloudflare;
 
@@ -55,6 +54,7 @@ export class CloudflareApi {
   tunnels(accountId: string): ExternalResources {
     const tunnels = this.client.zeroTrust.tunnels.cloudflared;
     const account = { account_id: accountId };
+    /** Configures one catch-all tunnel rule because the Hub routes requests by hostname. */
     const configure = async (id: string): Promise<void> => {
       await tunnels.configurations.update(id, {
         ...account,

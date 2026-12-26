@@ -116,6 +116,7 @@ async function validateKeys(encryptionKey: string, identity: string): Promise<En
 async function validateBackupSettings(file: string, encryption: Encryption): Promise<void> {
   const db = new Kysely<Database>({
     dialect: new SqliteDialect({
+      /** Opens the existing staged SQLite database read-only for backup validation. */
       database: async (): Promise<Sqlite.Database> =>
         new Sqlite(file, {
           readonly: true,

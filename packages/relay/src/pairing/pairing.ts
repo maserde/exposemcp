@@ -27,6 +27,7 @@ const pairingSchema = z.object({
 });
 export type Pairing = z.infer<typeof pairingSchema>;
 
+/** Reads and validates saved Relay pairing details, returning null when the file is absent. */
 export function readPairing(file: string): Promise<Pairing | null> {
   return readPrivateFile(file, pairingSchema);
 }
@@ -73,6 +74,7 @@ export async function rotateRelayKey(file: string): Promise<void> {
   await replacePrivateFile(file, { ...current, keyPair: nextKeyPair });
 }
 
+/** Saves the new trusted Hub key without recreating a missing pairing file. */
 export async function saveHubKey(file: string, hubPublicKey: PublicKey): Promise<void> {
   const pairing = await readPairing(file);
   if (pairing) {
@@ -121,6 +123,7 @@ async function send(
   throw pairingErrors.hubRejectedRequest(hub.origin, response.status);
 }
 
+/** Parses a JSON response, returning undefined when the response is not valid JSON. */
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);

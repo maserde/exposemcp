@@ -11,6 +11,7 @@ export interface LogCleanupOptions {
 
 /** Deletes old daily files now and then every hour. Returns a function that stops it. */
 export function startLogCleanup({ dir, retention, logger }: LogCleanupOptions): () => void {
+  /** Prunes old daily log files using current retention settings and logs removals or failures. */
   const run = async (): Promise<void> => {
     try {
       const files = await deleteOldLogs(dir, await retention(), new Date());

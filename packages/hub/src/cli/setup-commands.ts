@@ -50,6 +50,7 @@ type PublicAddress = PublicAddressResponse;
 
 const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email(), workos: integrationSchemas.workos });
 
+/** Validates CLI setup values and reports all schema issues with their field paths. */
 function parseInput<Schema extends z.ZodType>(schema: Schema, input: unknown): z.output<Schema> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
@@ -60,6 +61,7 @@ function parseInput<Schema extends z.ZodType>(schema: Schema, input: unknown): z
   return parsed.data;
 }
 
+/** Formats the remaining integration and owner login steps after saving Hub settings. */
 function checklist(publicUrl: string, ownerEmail: string): string {
   const domain = new URL(publicUrl).hostname.split('.').slice(1).join('.');
   return `Saved. The Hub uses the new settings at once. Now do this in the WorkOS dashboard:
@@ -78,6 +80,7 @@ Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addr
 Then log in at ${publicUrl}/auth/login as ${ownerEmail}. The first login connects this account to the Hub.`;
 }
 
+/** Collects settings and prompts for the credentials required by the selected integration. */
 async function readIntegration(
   name: 'workos' | 'cloudflare' | 'loki',
   options: CommandInput['options'],
@@ -101,6 +104,7 @@ async function readIntegration(
   }
 }
 
+/** Formats public address status and any errors for terminal output. */
 const addressTable = (addresses: PublicAddress[]): string =>
   table(
     addresses.map(({ type, name, status, error }) => [type, name, status, error ?? '']),
@@ -155,6 +159,7 @@ export const setupCommands: Record<string, Command> = {
   'integrations set': {
     input: {
       maxArgs: 1,
+      /** Returns the flags accepted for the selected integration. */
       options: ([name]: string[]): WorkOsCliOption[] | LokiCliOption[] =>
         name === 'workos' ? ['client-id', 'authkit-url'] : name === 'loki' ? ['url', 'username', 'tenant'] : [],
     },

@@ -17,6 +17,7 @@ export interface ProofSubject {
   [claim: string]: string;
 }
 
+/** Returns a fresh random challenge nonce encoded as URL-safe text. */
 export function createNonce(): string {
   return randomBytes(IDENTITY_NONCE_RANDOM_BYTES).toString('base64url');
 }

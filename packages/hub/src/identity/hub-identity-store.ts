@@ -31,12 +31,14 @@ export class HubIdentityStore {
     return identity && new HubIdentityStore(file, identity);
   }
 
+  /** Creates and persists a new Hub identity with no previous key changes. */
   static async create(file: string): Promise<HubIdentityStore> {
     const identity: HubIdentity = { keyPair: await createKeyPair(), keyChanges: [] };
     await createPrivateFile(file, identity);
     return new HubIdentityStore(file, identity);
   }
 
+  /** Returns the active Hub identity, including any saved key changes. */
   get current(): HubIdentity {
     return this.currentIdentity;
   }

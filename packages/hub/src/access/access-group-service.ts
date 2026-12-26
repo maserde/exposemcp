@@ -20,7 +20,7 @@ interface GroupInput {
   expectedAccess?: McpAccess[] | undefined;
 }
 
-/** Compares snapshots in a stable order without changing the inputs. */
+/** Orders MCP and tool IDs for stable access comparisons without mutating the input. */
 function orderedAccess(access: McpAccess[]): McpAccess[] {
   return access
     .map(({ mcpId, includeFutureTools, toolIds }) => ({ mcpId, includeFutureTools, toolIds: toolIds.toSorted() }))
@@ -37,10 +37,12 @@ export class AccessGroupService {
     this.logger = logger;
   }
 
+  /** Returns access groups with their grants and membership counts. */
   async list(): Promise<AccessGroup[]> {
     return this.groups.list();
   }
 
+  /** Returns the access group and its grants or throws if it no longer exists. */
   async get(id: string): Promise<AccessGroup> {
     const [group] = await this.groups.list(id);
     if (!group) {
@@ -49,10 +51,12 @@ export class AccessGroupService {
     return group;
   }
 
+  /** Creates a named access group with the supplied MCP and tool grants. */
   async create({ name, access }: CreateAccessGroupInput, requestId: string): Promise<AccessGroup> {
     return this.save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
   }
 
+  /** Updates the grants inherited by group members, rejecting changes when the supplied snapshot is stale. */
   async update(id: string, input: GroupInput, requestId: string): Promise<AccessGroup> {
     return this.save(input, accessLogEvents.accessGroupChanged, requestId, id);
   }

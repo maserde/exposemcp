@@ -12,8 +12,6 @@ type PageSchema<Item extends z.ZodType> = z.ZodObject<{
   nextCursor: z.ZodNullable<z.ZodString>;
 }>;
 
-/** Schemas that several routes share (ENG-04). */
-
 /** An address without a path. Plain HTTP is only accepted for this computer, for example in tests. */
 export const httpsUrl = z.url().transform((text, context) => {
   const url = new URL(text);
@@ -54,6 +52,7 @@ export const pageQuery = z.object({
 
 export type PageQuery = z.output<typeof pageQuery>;
 
+/** Builds the API page schema with typed items and a nullable next cursor. */
 export function listOf<Item extends z.ZodType>(item: Item): PageSchema<Item> {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
 }

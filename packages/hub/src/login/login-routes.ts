@@ -57,6 +57,7 @@ export function registerSessionRoutes(app: RestApp, login: OwnerLogin): void {
   );
 }
 
+/** Builds an owner hook that checks the session and requires the Hub origin for non-GET requests. */
 export function requireOwner(login: OwnerLogin, hubSettings: HubSettingsStore): OwnerRequestHook {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const session = await login.readSession(request.cookies[SESSION_COOKIE]);
@@ -75,7 +76,7 @@ export function requireOwner(login: OwnerLogin, hubSettings: HubSettingsStore): 
   };
 }
 
-/** A change of a secret needs a login from the last minutes (BE-11). The local socket has no login, and is trusted (BE-43). */
+/** Requires recent browser authentication for sensitive owner changes, except over the trusted local socket (BE-11, BE-43). */
 export async function requireFreshLogin({ actor, ownerSession }: FastifyRequest): Promise<void> {
   if (actor === auditActors.localCli) {
     return;

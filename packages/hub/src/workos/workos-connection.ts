@@ -80,6 +80,7 @@ export class WorkOsConnection {
     return (await this.connect()).sdk;
   }
 
+  /** Returns the AuthKit URL from the current WorkOS configuration. */
   async authkitUrl(): Promise<string> {
     return (await this.connect()).settings.authkitUrl;
   }
@@ -120,6 +121,7 @@ export class WorkOsConnection {
     }
   }
 
+  /** Reads and validates the authorization server metadata for the configured AuthKit URL. */
   async authorizationServerMetadata(): Promise<Record<string, unknown>> {
     return this.ask(workosLogEvents.metadataReadFailed, async ({ settings }) => readMetadata(settings.authkitUrl));
   }
@@ -175,6 +177,7 @@ export class WorkOsConnection {
     }
   }
 
+  /** Runs a WorkOS operation and turns remote failures into the Hub's integration-unavailable error. */
   private async ask<T>(failure: LogEvent, run: (connection: Connection) => Promise<T>): Promise<T> {
     const connection = await this.connect();
     return run(connection).catch((error: unknown) => {
@@ -182,6 +185,7 @@ export class WorkOsConnection {
     });
   }
 
+  /** Reuses the WorkOS connection until the saved settings change, and throws when WorkOS is not configured. */
   private async connect(): Promise<Connection> {
     const settings = await this.integrations.find('workos');
     if (!settings) {
@@ -198,16 +202,19 @@ export class WorkOsConnection {
     return this.current;
   }
 
+  /** Creates a WorkOS SDK client with the Hub timeout and any supplied endpoint override. */
   private createSdk({ apiKey, clientId }: IntegrationSettings<'workos'>): WorkOS {
     return new WorkOS({ apiKey, clientId, timeout: WORKOS_TIMEOUT_MS, ...this.api });
   }
 
+  /** Logs the underlying WorkOS failure and returns the public integration-unavailable error. */
   private unavailable(logEvent: LogEvent, error: unknown): HttpProblem {
     this.logger.error({ event: logEvent.event, error }, logEvent.message);
     return workosErrors.unavailable();
   }
 }
 
+/** Fetches and validates AuthKit metadata, requiring its issuer to match the configured URL. */
 async function readMetadata(authkitUrl: string): Promise<AuthKitMetadata> {
   const response = await fetch(new URL('/.well-known/oauth-authorization-server', authkitUrl), {
     signal: AbortSignal.timeout(WORKOS_TIMEOUT_MS),

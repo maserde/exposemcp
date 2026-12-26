@@ -46,14 +46,17 @@ export class RelayService {
     this.options = options;
   }
 
+  /** Returns saved Relays with live connection status and pairing timestamps. */
   async list(): Promise<RelayState[]> {
     return (await this.options.relays.list()).map((relay) => this.toResponse(relay));
   }
 
+  /** Returns the Relay's management state or throws if its ID is unknown. */
   async get(relayId: string): Promise<RelayState> {
     return this.toResponse(await this.find(relayId));
   }
 
+  /** Creates an unpaired Relay and reports a duplicate name as a domain error. */
   async create(name: string): Promise<RelayState> {
     const { relays, logger } = this.options;
     const relay = await relays.create({ id: `rly_${randomUUID()}`, name }).catch((error: unknown) => {
@@ -91,6 +94,7 @@ export class RelayService {
     return { token, relayId, expiresAt: expiresAt.toISOString() };
   }
 
+  /** Consumes a pairing token, saves the Relay key, disconnects its open connections, and returns the Hub public key. */
   async pair(token: string, publicKey: PublicKey): Promise<PairedRelay> {
     const { pairingTokens, identity, logger } = this.options;
     const relayId = await pairingTokens.use(hash(token), new Date());
@@ -102,7 +106,7 @@ export class RelayService {
     return { relayId, hubPublicKey: identity.current.keyPair.publicKey };
   }
 
-  /** A planned key change: the current key of the Relay signs the new one. */
+  /** Saves a Relay key change authorized by its current key, disconnecting open connections only when the key changes. */
   async changePublicKey(relayId: string, publicKey: PublicKey, proof: string, onSaved?: () => void): Promise<void> {
     const { connections, logger, relays } = this.options;
     const current = (await this.find(relayId)).publicKey;
@@ -139,7 +143,7 @@ export class RelayService {
     logger.info({ event: relaysLogEvents.relayKeyChanged.event, relayId }, relaysLogEvents.relayKeyChanged.message);
   }
 
-  /** Removes a Relay. Its open connection closes at once. */
+  /** Removes the Relay, its MCPs, and pairing tokens, closes connections, and reconciles public addresses. */
   async unpair(relayId: string, onSaved?: () => void): Promise<void> {
     const { relays, connections, logger } = this.options;
     if (!(await relays.delete(relayId))) {
@@ -151,6 +155,7 @@ export class RelayService {
     await this.options.addresses.updateOrFail(null);
   }
 
+  /** Rotates the Hub key and disconnects Relays so they reconnect with the new identity. */
   async rotateHubKey(): Promise<void> {
     const { identity, connections, logger } = this.options;
     await identity.rotate();
@@ -166,6 +171,7 @@ export class RelayService {
     this.options.connections.disconnect(relayId);
   }
 
+  /** Returns the saved Relay or throws the service's not-found error. */
   private async find(relayId: string): Promise<Relay> {
     const relay = await this.options.relays.findById(relayId);
     if (!relay) {
@@ -174,6 +180,7 @@ export class RelayService {
     return relay;
   }
 
+  /** Adds live connection status without including the Relay's public key in the owner response. */
   private toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay): RelayState {
     return {
       id,

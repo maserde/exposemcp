@@ -41,6 +41,7 @@ function timeFilter(value: string | undefined, now: number, option: string): str
   return new Date(time).toISOString();
 }
 
+/** Validates activity filters and resolves credential and MCP names into query IDs. */
 async function activityFilters(input: CommandInput): Promise<ActivityFilters> {
   const { client, key, mcp, result, since, until, user } = input.options;
   if (client !== undefined && key !== undefined) {

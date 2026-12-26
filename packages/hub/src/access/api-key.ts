@@ -6,6 +6,7 @@ export function createApiKey(): string {
   return API_KEY_PREFIX + randomBytes(API_KEY_RANDOM_BYTES).toString('base64url');
 }
 
+/** Recognizes the API key prefix without validating the credential. */
 export function isApiKey(token: string): boolean {
   return token.startsWith(API_KEY_PREFIX);
 }

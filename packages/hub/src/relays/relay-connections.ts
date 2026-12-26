@@ -53,6 +53,7 @@ interface RelayConnection {
 export interface RelayConnectionsOptions {
   /** Read for every connection, because the key can change while the Hub runs. */
   identity: () => HubIdentity;
+  /** Returns the paired Relay's saved public key, or null when no key is available. */
   findPublicKey: (relayId: string) => Promise<PublicKey | null>;
   /** Called for every new MCP list of a Relay. */
   onMcps?: (relayId: string, mcps: McpSummary[]) => void;
@@ -98,10 +99,12 @@ export class RelayConnections {
     }
   }
 
+  /** Checks whether the Hub has registered the Relay as available for calls. */
   isOnline(relayId: string): boolean {
     return this.relays.has(relayId);
   }
 
+  /** Returns the Relay's latest MCP inventory, or an empty list when it is not online. */
   mcps(relayId: string): McpSummary[] {
     return this.relays.get(relayId)?.mcps ?? [];
   }
@@ -122,12 +125,14 @@ export class RelayConnections {
     }
   }
 
+  /** Terminates every tracked Relay socket, including connections still authenticating. */
   close(): void {
     for (const socket of this.sockets.keys()) {
       socket.terminate();
     }
   }
 
+  /** Sends a tool call to an online Relay and tracks its result, progress, and cancellation. */
   callTool({ relayId, requestId, mcp, tool, arguments: args, signal, onProgress }: RelayCall): Promise<ToolResult> {
     const relay: RelayConnection | undefined = this.relays.get(relayId);
     if (!relay) {
@@ -140,6 +145,7 @@ export class RelayConnections {
       return Promise.reject(relayErrors.tooManyOpenCalls(relayId));
     }
     const id = randomUUID();
+    /** Rejects the pending tool call and forwards cancellation if the Relay socket is still open. */
     const cancel = (): void => {
       relay.openCalls.get(id)?.reject(relayErrors.clientCancelled());
       if (relay.socket.readyState === relay.socket.OPEN) {
@@ -156,6 +162,7 @@ export class RelayConnections {
     });
   }
 
+  /** Authenticates a paired Relay and sends the Hub's proof and recent key changes. */
   private async authenticate(socket: WebSocket, onClaimedId: (relayId: string) => void): Promise<string> {
     const { identity, findPublicKey } = this.options;
     const hubNonce = createNonce();
@@ -198,6 +205,7 @@ export class RelayConnections {
     return relayId;
   }
 
+  /** Accepts inventory updates and routes tool messages to pending calls, closing the socket on protocol errors. */
   private listen(socket: WebSocket, relayId: string): void {
     const relay: RelayConnection = { socket, mcps: [], openCalls: new Map() };
     socket.on('message', (data) => {
@@ -254,6 +262,7 @@ export class RelayConnections {
     );
   }
 
+  /** Closes the socket without removing a replacement connection for the same Relay. */
   private end(
     socket: WebSocket,
     relayId: string,
@@ -267,6 +276,7 @@ export class RelayConnections {
     socket.close(code, reason);
   }
 
+  /** Rejects the connection's pending calls and clears the active Relay only if it still owns that entry. */
   private remove(relayId: string, relay: RelayConnection): void {
     if (this.relays.get(relayId) === relay) {
       this.relays.delete(relayId);

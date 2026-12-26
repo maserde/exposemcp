@@ -40,10 +40,12 @@ export class UserService {
     this.options = options;
   }
 
+  /** Returns listed users with their direct MCPs and access group memberships. */
   list(): Promise<User[]> {
     return this.options.users.list();
   }
 
+  /** Returns the listed user or throws when the ID is unknown. */
   async get(id: string): Promise<User> {
     const user = await this.options.users.findById(id);
     if (!user) {
@@ -52,6 +54,7 @@ export class UserService {
     return user;
   }
 
+  /** Creates a listed user with direct access or an access group, rejecting the owner's email. */
   async create({ email, ...input }: CreateUserInput): Promise<CreatedUser> {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
     const settings = await this.options.hubSettings.find();
@@ -70,6 +73,7 @@ export class UserService {
     return user;
   }
 
+  /** Updates a listed user's grants or group memberships, changing the access their client apps inherit. */
   async update(id: string, input: UserInput): Promise<User> {
     const user = await this.options.users.update(id, await this.resolve(input));
     if (!user) {
@@ -79,6 +83,7 @@ export class UserService {
     return user;
   }
 
+  /** Removes a listed user and revokes all existing client credentials associated with them in the same transaction. */
   async delete(id: string): Promise<void> {
     const user = await this.get(id);
     const credentialIds = await this.options.users.delete(
@@ -119,6 +124,7 @@ export class UserService {
     };
   }
 
+  /** Logs which listed user changed and the resulting MCP and access group IDs. */
   private log(logEvent: LogEvent, { email, mcpIds, accessGroupIds }: User): void {
     this.options.logger.warn({ event: logEvent.event, userEmail: email, mcpIds, accessGroupIds }, logEvent.message);
   }

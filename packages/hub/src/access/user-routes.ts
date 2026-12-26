@@ -48,6 +48,7 @@ const tool = z.object({
 
 export type UserToolResponse = z.infer<typeof tool>;
 
+/** Registers listed-user routes, including tool access and fresh-login checks for creation and updates. */
 export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.get(
     path,

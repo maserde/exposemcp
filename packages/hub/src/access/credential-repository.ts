@@ -111,6 +111,7 @@ export class CredentialRepository {
     this.db = db;
   }
 
+  /** Returns credentials of one type in creation order, with listed-user access resolved when applicable. */
   async list(type: CredentialType, ownerId: string | null = null): Promise<Credential[]> {
     const rows = await this.db
       .selectFrom('credentials')
@@ -122,11 +123,13 @@ export class CredentialRepository {
     return hydrate(this.db, rows, ownerId);
   }
 
+  /** Returns a credential with its access, or null when the ID is absent. */
   async findById(id: string, ownerId: string | null = null): Promise<Credential | null> {
     const row = await this.findWhere({ id });
     return row ? (await hydrate(this.db, [row], ownerId))[0]! : null;
   }
 
+  /** Returns the API key record and its access, or null if its hash is unknown. */
   async findByKeyHash(keyHash: string): Promise<Credential | null> {
     const row = await this.findWhere({ key_hash: keyHash });
     return row ? (await hydrate(this.db, [row]))[0]! : null;
@@ -138,6 +141,7 @@ export class CredentialRepository {
     return row ? toMetadata(row) : null;
   }
 
+  /** Resolves the original client or a remembered registration, returning null if neither exists. */
   async findClient(userId: string, clientId: string): Promise<CredentialMetadata | null> {
     const direct = await this.findWhere({ user_id: userId, client_id: clientId });
     if (direct) {
@@ -164,6 +168,7 @@ export class CredentialRepository {
     return rows.map(toMetadata);
   }
 
+  /** Associates a client registration with a credential without replacing an existing association. */
   async addRegistration(credentialId: string, userId: string, clientId: string): Promise<void> {
     await this.db
       .insertInto('credential_clients')
@@ -172,6 +177,7 @@ export class CredentialRepository {
       .execute();
   }
 
+  /** Counts credentials still waiting for approval. */
   async countPending(): Promise<number> {
     const { count } = await this.db
       .selectFrom('credentials')
@@ -181,6 +187,7 @@ export class CredentialRepository {
     return Number(count);
   }
 
+  /** Creates an active API key and saves its direct grants and access groups in one transaction. */
   createApiKey({ name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey): Promise<Credential> {
     return this.db.transaction().execute(async (db) => {
       const created = await insertCredential(db, {
@@ -240,6 +247,7 @@ export class CredentialRepository {
     });
   }
 
+  /** Updates the credential and its grants atomically, returning null for an absent ID. */
   async update(
     id: string,
     { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds }: CredentialChange,
@@ -478,12 +486,14 @@ export class CredentialRepository {
       .execute();
   }
 
+  /** Deletes a credential with its grants, group memberships, and remembered registrations, returning whether it existed. */
   async delete(id: string): Promise<boolean> {
     return (
       (await this.db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined
     );
   }
 
+  /** Reads the first credential matching all supplied fields without resolving its access. */
   private findWhere(
     where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>,
   ): Promise<Selectable<CredentialTable> | undefined> {
@@ -495,6 +505,7 @@ export class CredentialRepository {
   }
 }
 
+/** Inserts a credential with a generated ID and matching creation and update timestamps. */
 async function insertCredential(db: Kysely<Database>, row: NewRow): Promise<Selectable<CredentialTable>> {
   const now = new Date().toISOString();
   return db

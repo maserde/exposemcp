@@ -148,6 +148,7 @@ export interface Database {
 export function openDatabase(file: string): Kysely<Database> {
   return new Kysely({
     dialect: new SqliteDialect({
+      /** Opens SQLite with foreign key enforcement and WAL mode, closing it if initialization fails. */
       database: async (): Promise<Sqlite.Database> => {
         const sqlite = new Sqlite(file);
         try {
