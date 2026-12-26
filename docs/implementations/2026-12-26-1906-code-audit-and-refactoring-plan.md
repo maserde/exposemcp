@@ -34,6 +34,8 @@ Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messag
 
 ### R2: other bugs
 
+**Finished on 2026-12-26** in `c66cc2f`, `7246913`, `84134cc` and the commit for BE-73. All 14 bugs have tests that fail without the fix. If a Relay restore is killed, a running Relay continues after 2 seconds with a warning, and the next restore names the marker file to delete.
+
 | ID | Problem | Checked | Fix |
 |---|---|---|---|
 | A-BUG-03 | Tool names with more than 200 characters are cut, so the wrong tool can be called | Read | Use the full name for the call, and the short one only for logs |
@@ -48,6 +50,8 @@ Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messag
 | D-BUG-02 | A running Relay can read a restore that is only half finished | Read | The Relay waits for the end of the restore |
 | D-BUG-03 | Each lost connection to the Hub leaves a small object in the memory of the Relay | Read | Remove it after each attempt |
 | D-BUG-04 | After more than 100 key changes of the Hub, no Relay can connect | Reproduced | Refuse the change at the limit, and explain the way with a new pairing |
+
+> **Superseded by BE-73 (2026-12-26):** For D-BUG-04, the Hub sends only the newest 100 key changes, see [2026-12-26-2115-backend-hub-key-changes.md](../requirements/2026-12-26-2115-backend-hub-key-changes.md).
 
 ### R3: simpler and faster
 
