@@ -19,7 +19,7 @@ interface AutoApproval {
   mcpIds: string[] | null;
 }
 
-const GRANTS = '/api/v1/oauth-grants';
+const CLIENTS = '/api/v1/clients';
 const AUTO_APPROVAL = '/api/v1/auto-approval';
 const DAY_MS = 24 * 60 * 60_000;
 const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
@@ -135,7 +135,7 @@ export const credentialCommands: Record<string, Command> = {
     usage: '',
     help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
     run: async (input) => {
-      const data = await input.api.list<Credential>(GRANTS);
+      const data = await input.api.list<Credential>(CLIENTS);
       return { data, text: await clientTable(input, data, 'No client app has asked for access yet.') };
     },
   },
@@ -173,16 +173,16 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
     usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')} [--remember-app]`,
     help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
     run: async (input) => {
-      const grants = await input.api.list<Credential>(GRANTS);
-      const grant = findOne(grants, 'client', input.args[0]);
-      const access = await readAccess(input, grant.requestedMcpId);
-      const data = await input.api.call<Credential>('PATCH', `${GRANTS}/${grant.id}`, {
+      const clients = await input.api.list<Credential>(CLIENTS);
+      const client = findOne(clients, 'client', input.args[0]);
+      const access = await readAccess(input, client.requestedMcpId);
+      const data = await input.api.call<Credential>('PATCH', `${CLIENTS}/${client.id}`, {
         status: 'active',
         rememberApp: input.options['remember-app'] ?? false,
         access,
       });
-      return { data, text: `Approved "${grant.name}" for ${grant.userEmail}.` };
+      return { data, text: `Approved "${client.name}" for ${client.userEmail}.` };
     },
   },
-  ...commonCommands('clients', GRANTS, 'client'),
+  ...commonCommands('clients', CLIENTS, 'client'),
 };

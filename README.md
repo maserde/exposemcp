@@ -80,9 +80,24 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose exec hub hub clients auto-approve off
    ```
 
+   To share an MCP with another person, add their email. Their apps then get access to this MCP without waiting. Removing the person blocks all their apps.
+
+   ```sh
+   docker compose exec hub hub users allow person@example.com --mcp time
+   docker compose exec hub hub users remove person@example.com
+   ```
+
    Ask the app to use the `time` MCP to report the current time in UTC.
 
 For the full command lists, add `--help` to `docker compose exec hub hub` or `npx @exposemcp/relay`.
+
+**Optional: shorter Hub commands.** In `docker compose exec hub hub`, the first `hub` is the container and the second is the command. To type only `hub`, add this alias to your shell profile, such as `~/.zshrc` or `~/.bashrc`, with the full path of your `compose.yml`. Then open a new terminal.
+
+```sh
+alias hub='docker compose -f /path/to/compose.yml exec hub hub'
+```
+
+Now `hub clients list` works from every folder. The alias needs a running Hub, so use the full `docker compose run` commands to restore a backup.
 
 ## Back up and restore
 
@@ -95,7 +110,7 @@ docker compose exec hub hub backup export
 npx @exposemcp/relay backup export relay-backup.age
 ```
 
-To restore the Hub, stop it first and replace `hub-backup.age` with the local export filename. Use `--replace` after the restore filename only if you intend to replace existing data. Restore can bring back access you later revoked, so review clients and keys after restart.
+To restore the Hub, stop it first and replace `hub-backup.age` with the local export filename. Use `--replace` after the restore filename only if you intend to replace existing data. Restore can bring back access you later revoked, so review clients, users and keys after restart.
 
 ```sh
 docker compose stop hub
@@ -131,6 +146,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 - **No isolation.** The Relay starts command MCPs with your user rights. They can read or change anything you can, including files, keys, and other MCP secrets. Run only code you trust and pin package versions.
 - **Terminal MCPs give anyone with access full control of your computer as your user.** Keep them hidden. If that user can manage Docker on the Hub host, a terminal MCP can also change the Hub.
 - **Keep auto-approval off.** While it is on, a new app you sign in to as the owner can get access without review. If you need it, limit it to one MCP and turn it off immediately after connecting.
+- **Allow only people you trust.** Apps of an allowed user get access without review. Never allow a terminal MCP for another person. Also turn off sign-up in WorkOS and invite people there.
 - **Cloudflare can read the traffic.** Cloudflare terminates HTTPS on the public connection. The tunnel does not hide requests or tool results from Cloudflare.
 - Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/maserde/exposemcp/security/advisories/new), not a public issue.
 

@@ -24,7 +24,7 @@ export interface CredentialServiceOptions {
   logger: Logger;
 }
 
-/** API keys and OAuth grants, and which tools each of them can use (BE-09, BE-19). */
+/** API keys and clients, and which tools each of them can use (BE-09, BE-19). */
 export class CredentialService {
   readonly #options: CredentialServiceOptions;
 

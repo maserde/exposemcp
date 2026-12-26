@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Kysely, Selectable } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
+import { isAllowed } from './user-repository.ts';
 
 export type CredentialType = CredentialTable['type'];
 export type CredentialStatus = CredentialTable['status'];
@@ -24,7 +25,7 @@ export interface Credential {
   clientId: string | null;
   redirectUris: string[];
   requestedMcpId: string | null;
-  /** New registrations of the same app use this grant too (BE-46). */
+  /** New registrations of the same app use this access too (BE-46). */
   rememberApp: boolean;
   access: McpAccess[];
   createdAt: string;
@@ -39,7 +40,7 @@ export interface NewApiKey {
   access: McpAccess[];
 }
 
-export interface NewOAuthGrant {
+export interface NewClient {
   name: string;
   userId: string;
   userEmail: string | null;
@@ -53,6 +54,14 @@ export interface CredentialChange {
   status?: CredentialStatus | undefined;
   rememberApp?: boolean | undefined;
   access?: McpAccess[] | undefined;
+}
+
+export interface Admission {
+  mcpId: string;
+  toolIds: string[];
+  rememberApp: boolean;
+  /** The verified email of a user on the list (BE-60). Null for the owner. */
+  allowedEmail: string | null;
 }
 
 type NewRow = Omit<CredentialTable, 'id' | 'remember_app' | 'created_at' | 'updated_at'>;
@@ -94,10 +103,10 @@ export class CredentialRepository {
     return this.#findWhere({ key_hash: keyHash });
   }
 
-  async findGrant(userId: string, clientId: string): Promise<Credential | null> {
-    const grant = await this.#findWhere({ user_id: userId, client_id: clientId });
-    if (grant) {
-      return grant;
+  async findClient(userId: string, clientId: string): Promise<Credential | null> {
+    const client = await this.#findWhere({ user_id: userId, client_id: clientId });
+    if (client) {
+      return client;
     }
     const registration = await this.#db
       .selectFrom('credential_clients')
@@ -151,15 +160,15 @@ export class CredentialRepository {
     );
   }
 
-  /** A new client app has no access until the owner approves it (BE-09). */
-  createPendingGrant({
+  /** A new app has no access until the owner approves it (BE-09). */
+  createPendingClient({
     name,
     userId,
     userEmail,
     clientId,
     redirectUris,
     requestedMcpId,
-  }: NewOAuthGrant): Promise<Credential> {
+  }: NewClient): Promise<Credential> {
     return this.#create(
       {
         ...emptyRow,
@@ -199,15 +208,22 @@ export class CredentialRepository {
     });
   }
 
-  /** Adds one MCP and keeps all other access. Returns null when the grant was blocked or removed in the meantime. */
-  async admit(
-    id: string,
-    { mcpId, toolIds, rememberApp }: { mcpId: string; toolIds: string[]; rememberApp: boolean },
-  ): Promise<Credential | null> {
+  /** Adds one MCP and keeps all other access. Returns null when the app or the person was blocked or removed in the meantime. */
+  async admit(id: string, { mcpId, toolIds, rememberApp, allowedEmail }: Admission): Promise<Credential | null> {
     return this.#db.transaction().execute(async (db) => {
+      // Checked in the same transaction, so a person who is removed at this moment cannot get in.
+      if (allowedEmail !== null && !(await isAllowed(db, allowedEmail, mcpId))) {
+        return null;
+      }
       const row = await db
         .updateTable('credentials')
-        .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
+        .set({
+          status: 'active',
+          updated_at: new Date().toISOString(),
+          ...(rememberApp && { remember_app: 1 }),
+          // The person may have changed their email. Removing them from the list finds their apps by this one.
+          ...(allowedEmail !== null && { user_email: allowedEmail }),
+        })
         .where('id', '=', id)
         .where('status', '!=', 'revoked')
         .returningAll()

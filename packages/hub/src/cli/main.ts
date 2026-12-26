@@ -9,6 +9,7 @@ import { mcpCommands } from './mcp-commands.ts';
 import { OwnerApi } from './owner-api.ts';
 import { relayCommands } from './relay-commands.ts';
 import { setupCommands } from './setup-commands.ts';
+import { userCommands } from './user-commands.ts';
 
 const commands: Record<string, Command> = {
   ...setupCommands,
@@ -16,6 +17,7 @@ const commands: Record<string, Command> = {
   ...relayCommands,
   ...mcpCommands,
   ...credentialCommands,
+  ...userCommands,
   logs: {
     usage: '--request <id>',
     help: 'Show all log lines of one request in the Hub. For the other side, run "npx @exposemcp/relay logs" on the machine of the Relay',

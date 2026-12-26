@@ -123,20 +123,20 @@ test('an OAuth client must be approved, and its token works for one MCP only', a
   const waiting = await mcp(files.hostname, token, 'tools/list');
   assert.deepEqual([waiting.status, waiting.body.code], [403, 'client_not_approved']);
   await Promise.all([1, 2, 3].map(() => mcp(files.hostname, token, 'tools/list')));
-  const { items } = (await owner('GET', '/api/v1/oauth-grants?status=pending')).body;
+  const { items } = (await owner('GET', '/api/v1/clients?status=pending')).body;
   assert.equal(items.length, 1);
-  const [grant] = items;
+  const [client] = items;
   assert.deepEqual(
-    [grant.name, grant.userEmail, grant.redirectUris, grant.requestedMcpId],
+    [client.name, client.userEmail, client.redirectUris, client.requestedMcpId],
     ['Claude', 'Owner@example.com', ['https://claude.ai/callback'], files.id],
   );
   const approve = { status: 'active', access: [{ mcpId: files.id }, { mcpId: db.id }] };
-  await owner('PATCH', `/api/v1/oauth-grants/${grant.id}`, { body: approve });
+  await owner('PATCH', `/api/v1/clients/${client.id}`, { body: approve });
   assert.deepEqual(names(await mcp(files.hostname, token, 'tools/list')), ['read', 'write']);
 
   assert.equal((await mcp(db.hostname, token, 'tools/list')).status, 401, 'the token is for another MCP');
   assert.equal((await mcp(db.hostname, await workos.mcpToken(db.hostname), 'tools/list')).status, 200);
-  await owner('PATCH', `/api/v1/oauth-grants/${grant.id}`, { body: { status: 'revoked' } });
+  await owner('PATCH', `/api/v1/clients/${client.id}`, { body: { status: 'revoked' } });
   assert.equal((await mcp(files.hostname, token, 'tools/list')).body.code, 'access_denied');
 });
 
@@ -149,8 +149,8 @@ test('a remembered app keeps its access when it registers again, and other apps 
     mcp(hostname, await workos.mcpToken(hostname, { client_id: id }), 'tools/list');
   register('first', google);
   await list('first');
-  const [grant] = (await owner('GET', '/api/v1/oauth-grants')).body.items;
-  const change = (body: object) => owner('PATCH', `/api/v1/oauth-grants/${grant.id}`, { body });
+  const [client] = (await owner('GET', '/api/v1/clients')).body.items;
+  const change = (body: object) => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
   await change({ status: 'active', access: [{ mcpId: files.id }] });
   register('second', google);
   assert.equal((await list('second')).body.code, 'client_not_approved', 'nothing is remembered by default');

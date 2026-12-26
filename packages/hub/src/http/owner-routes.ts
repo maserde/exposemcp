@@ -4,6 +4,8 @@ import { registerCredentialRoutes } from '../access/credential-routes.ts';
 import type { CredentialService } from '../access/credential-service.ts';
 import { registerMcpRoutes } from '../access/mcp-routes.ts';
 import type { McpService } from '../access/mcp-service.ts';
+import { registerUserRoutes } from '../access/user-routes.ts';
+import type { UserService } from '../access/user-service.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
 import { registerPublicAddressRoutes } from '../external-resources/public-address-routes.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
@@ -18,6 +20,7 @@ export interface OwnerServices {
   mcpService: McpService;
   credentialService: CredentialService;
   autoApproval: AutoApproval;
+  userService: UserService;
   integrationService: IntegrationService;
   addresses: PublicAddresses;
   audit: AuditLog;
@@ -29,6 +32,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerMcpRoutes(app, services.mcpService);
   registerCredentialRoutes(app, services.credentialService);
   registerAutoApprovalRoutes(app, services.autoApproval);
+  registerUserRoutes(app, services.userService);
   registerIntegrationRoutes(app, services.integrationService);
   registerPublicAddressRoutes(app, services.addresses);
   app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());

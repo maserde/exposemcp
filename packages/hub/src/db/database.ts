@@ -58,13 +58,13 @@ export interface CredentialTable {
   key_hash: string | null;
   key_hint: string | null;
   expires_at: string | null;
-  /** Only for OAuth grants. */
+  /** Only for clients. */
   user_id: string | null;
   user_email: string | null;
   client_id: string | null;
   redirect_uris: string | null;
   requested_mcp_id: string | null;
-  /** 1 when new registrations of the same app use this grant too (BE-46). */
+  /** 1 when new registrations of the same app use this access too (BE-46). */
   remember_app: Generated<number>;
   created_at: string;
   updated_at: string;
@@ -88,6 +88,21 @@ export interface CredentialToolTable {
   tool_id: string;
 }
 
+/** People whose apps get access without waiting (BE-60). */
+export interface UserTable {
+  /** The ID of this entry. It is not `credentials.user_id`, which is the ID of the person at WorkOS. */
+  id: string;
+  /** Always lowercase. WorkOS decides whether it is verified, so that is not saved here. */
+  email: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UserMcpTable {
+  user_id: string;
+  mcp_id: string;
+}
+
 /** What the Hub created at Cloudflare and WorkOS (BE-18). */
 export interface ExternalResourceTable {
   type: ExternalResourceType;
@@ -106,6 +121,8 @@ export interface Database {
   credential_clients: CredentialClientTable;
   credential_mcps: CredentialMcpTable;
   credential_tools: CredentialToolTable;
+  users: UserTable;
+  user_mcps: UserMcpTable;
   external_resources: ExternalResourceTable;
 }
 

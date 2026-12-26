@@ -5,7 +5,7 @@ import { requireFreshLogin } from '../login/login-routes.ts';
 import type { AutoApproval } from './auto-approval.ts';
 
 const path = '/api/v1/auto-approval';
-const tags = ['oauth-grants'];
+const tags = ['clients'];
 const stateSchema = z.object({
   enabled: z.boolean(),
   mcpIds: z.array(z.string()).nullable().describe('Null means every exposed MCP.'),

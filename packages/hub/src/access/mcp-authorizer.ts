@@ -10,7 +10,7 @@ import type { Credential, CredentialRepository } from './credential-repository.t
 import type { Mcp, McpRepository } from './mcp-repository.ts';
 
 /** Limits how many unknown clients can wait for approval, so nobody can fill the database. */
-const MAX_PENDING_GRANTS = 100;
+const MAX_PENDING_CLIENTS = 100;
 /** `offline_access` gives the client a refresh token, so its login does not end with the first token. */
 export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
 export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
@@ -83,11 +83,11 @@ export class McpAuthorizer {
       throw unauthenticated(mcp);
     }
     const { credentials, autoApproval, logger } = this.#options;
-    const known = (await credentials.findGrant(user.userId, user.clientId)) ?? (await this.#recognizeApp(user, mcp));
-    const grant = known ?? (await this.#requestApproval(user, mcp));
+    const known = (await credentials.findClient(user.userId, user.clientId)) ?? (await this.#recognizeApp(user, mcp));
+    const client = known ?? (await this.#requestApproval(user, mcp));
     // The logs must show the registration that was used, not the first one of this app.
     const { clientId } = user;
-    const credential = { ...(await autoApproval.admit({ ...grant, clientId }, mcp, id)), clientId };
+    const credential = { ...(await autoApproval.admit({ ...client, clientId }, mcp, id)), clientId };
     if (!known && credential.status === 'pending') {
       const { id: credentialId, name: clientName, userEmail } = credential;
       logger.warn(
@@ -114,29 +114,29 @@ export class McpAuthorizer {
       return null;
     }
     const app = await workos.findClientApp(clientId);
-    const grant = remembered.find(({ redirectUris }) => isSameApp(redirectUris, app?.redirectUris ?? []));
-    if (!grant) {
+    const client = remembered.find(({ redirectUris }) => isSameApp(redirectUris, app?.redirectUris ?? []));
+    if (!client) {
       return null;
     }
-    await credentials.addRegistration(grant.id, userId, clientId);
+    await credentials.addRegistration(client.id, userId, clientId);
     logger.warn(
-      { event: 'client_recognized', credentialId: grant.id, clientId, clientName: grant.name, mcp: mcp.name },
+      { event: 'client_recognized', credentialId: client.id, clientId, clientName: client.name, mcp: mcp.name },
       'A known client app registered again',
     );
-    return grant;
+    return client;
   }
 
   async #requestApproval({ userId, clientId }: McpUser, mcp: Mcp): Promise<Credential> {
     const { credentials, workos } = this.#options;
-    if ((await credentials.countPending()) >= MAX_PENDING_GRANTS) {
+    if ((await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
       throw new HttpProblem(
         403,
         'too_many_pending_clients',
         'Too many clients wait for approval. The owner of the Hub must approve or remove some first.',
       );
     }
-    const [app, userEmail] = await Promise.all([workos.findClientApp(clientId), workos.findUserEmail(userId)]);
-    const grant = {
+    const [app, { email: userEmail }] = await Promise.all([workos.findClientApp(clientId), workos.findUser(userId)]);
+    const client = {
       name: app?.name ?? clientId,
       userId,
       userEmail,
@@ -144,9 +144,9 @@ export class McpAuthorizer {
       redirectUris: app?.redirectUris ?? [],
       requestedMcpId: mcp.id,
     };
-    // Several first requests can arrive at the same time. Only one of them creates the grant.
-    return credentials.createPendingGrant(grant).catch(async (error: unknown) => {
-      const existing = await credentials.findGrant(userId, clientId);
+    // Several first requests can arrive at the same time. Only one of them creates the client.
+    return credentials.createPendingClient(client).catch(async (error: unknown) => {
+      const existing = await credentials.findClient(userId, clientId);
       if (!existing) {
         throw error;
       }

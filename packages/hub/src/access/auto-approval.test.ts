@@ -14,12 +14,12 @@ async function setup(t: TestContext) {
   await hub.logIn();
   const connect = async ({ hostname }: { hostname: string }, claims: Record<string, unknown> = {}) =>
     (await hub.mcp(hostname, await hub.workos.mcpToken(hostname, claims), 'tools/list')).body;
-  const grants = async () => (await hub.owner('GET', '/api/v1/oauth-grants')).body.items;
-  return { ...hub, files, db, connect, grants };
+  const clients = async () => (await hub.owner('GET', '/api/v1/clients')).body.items;
+  return { ...hub, files, db, connect, clients };
 }
 
 test('lets apps of the owner in, each only to the MCP that it asks for', async (t) => {
-  const { files, db, connect, grants, owner, events } = await setup(t);
+  const { files, db, connect, clients, owner, events } = await setup(t);
   assert.equal((await connect(files)).code, 'client_not_approved', 'off by default');
   const turnedOn = await owner('PUT', PATH, { body: {} });
   assert.deepEqual([turnedOn.status, turnedOn.body], [200, { enabled: true, mcpIds: null }]);
@@ -27,10 +27,10 @@ test('lets apps of the owner in, each only to the MCP that it asks for', async (
   // An app that already waits, and several requests at the same time.
   const answers = await Promise.all([connect(files), connect(files), connect(files)]);
   assert.ok(answers.every(({ result }) => result.tools.length === 2));
-  const [grant] = await grants();
-  assert.deepEqual([grant.status, grant.rememberApp], ['active', true]);
+  const [client] = await clients();
+  assert.deepEqual([client.status, client.rememberApp], ['active', true]);
   assert.deepEqual(
-    grant.access.map(({ mcpId }: { mcpId: string }) => mcpId),
+    client.access.map(({ mcpId }: { mcpId: string }) => mcpId),
     [files.id],
   );
   // Claude uses the same app for all MCPs, so a second MCP is added to the first one.
@@ -60,12 +60,12 @@ test('warns about an app that needs approval only when it really waits', async (
 });
 
 test('does not let an app in while the MCP has no known tools', async (t) => {
-  const { connectRelay, expose, connect, grants, owner, events } = await setup(t);
+  const { connectRelay, expose, connect, clients, owner, events } = await setup(t);
   const relay = await connectRelay('office', [{ ...online('ide', []), status: 'offline' }]);
   const ide = await expose('ide');
   await owner('PUT', PATH, { body: {} });
   assert.equal((await connect(ide)).code, 'client_not_approved');
-  assert.equal((await grants())[0].status, 'pending');
+  assert.equal((await clients())[0].status, 'pending');
   assert.ok(events.some(({ event, requestId }) => event === 'client_not_admitted' && requestId));
 
   relay.report([online('ide', ['open'])]);
@@ -74,15 +74,15 @@ test('does not let an app in while the MCP has no known tools', async (t) => {
 });
 
 test('keeps other users, other MCPs and blocked apps out', async (t) => {
-  const { files, db, connect, grants, owner, workos } = await setup(t);
+  const { files, db, connect, clients, owner, workos } = await setup(t);
   await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
   assert.equal((await connect(db)).code, 'client_not_approved');
   workos.state.users.push({ id: 'user_other', email: 'other@example.com', email_verified: true });
   assert.equal((await connect(files, { sub: 'user_other' })).code, 'client_not_approved');
 
   assert.ok((await connect(files)).result);
-  const { id } = (await grants()).find(({ userId }: { userId: string }) => userId === 'user_owner');
-  await owner('PATCH', `/api/v1/oauth-grants/${id}`, { body: { status: 'revoked' } });
+  const { id } = (await clients()).find(({ userId }: { userId: string }) => userId === 'user_owner');
+  await owner('PATCH', `/api/v1/clients/${id}`, { body: { status: 'revoked' } });
   assert.equal((await connect(files)).code, 'access_denied', 'a blocked app stays blocked');
   const unknown = await owner('PUT', PATH, { body: { mcpIds: ['nothing'] } });
   assert.deepEqual([unknown.status, unknown.body.errors[0].field], [422, 'mcpIds']);

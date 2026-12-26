@@ -53,6 +53,8 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
     },
   );
   registerCommonRoutes(app, service, '/api/v1/api-keys', 'api_key');
+  registerCommonRoutes(app, service, '/api/v1/clients', 'oauth_grant');
+  // The address of the clients until version 0.1.1. It stays, because v1 of the API must not break (BE-30, BE-61).
   registerCommonRoutes(app, service, '/api/v1/oauth-grants', 'oauth_grant');
 }
 
