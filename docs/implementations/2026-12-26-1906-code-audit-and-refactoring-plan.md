@@ -89,6 +89,8 @@ First measurement: 36 of the 38 classes with private members use `#name` for pri
 
 ### R4: types and names
 
+**Finished on 2026-12-26** in `278f3e2` and `d1ca231`. In the code and in the tests, no named function is left without written types, and no data shape in a signature is left without a name. Seven internal names changed, only in the Hub.
+
 - 127 of 603 named functions have no written return type, and 44 parameters have no written type.
 - 25 inline shapes get a name, such as `CreateApiKeyInput`.
 - The CLI gets the correct types for the answers of the API.
