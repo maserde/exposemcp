@@ -24,6 +24,10 @@ Each phase is finished, tested, inspected (ENG-09) and committed before the next
 | B-BUG-02 | One tool input that cannot be decrypted stops all log delivery to Loki, for example after a restore with another key | Reproduced | Skip this entry, and log a warning without its content |
 | B-BUG-03 | Two changes of the Loki settings at the same time leave a second sender running, also after the settings are deleted | Reproduced | Run the changes one after the other |
 
+### R1b: errors and messages per domain
+
+Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messages.md](../requirements/2026-12-26-1929-engineering-errors-and-messages.md). All error codes, messages and log events move into one errors file and one constants file per domain. Nothing changes for users, clients and logs. It comes before R2, so that the fixes there already use the final places.
+
 ### R2: other bugs
 
 | ID | Problem | Checked | Fix |
@@ -61,7 +65,7 @@ Each phase is finished, tested, inspected (ENG-09) and committed before the next
 ### R5: named values and descriptions
 
 - 333 of 603 named functions get a description in one sentence.
-- Limits, times, sizes and file rights get names with their unit, next to the code that owns them.
+- Limits, times, sizes and file rights that have no name yet get one with their unit, in the constants file of their domain (ENG-14).
 - The rules of ENG-12 go into `AGENTS.md`. If Biome can check a rule, it is turned on.
 
 ### R6: final check

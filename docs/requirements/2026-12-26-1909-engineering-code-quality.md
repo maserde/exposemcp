@@ -3,16 +3,17 @@
 - **Date:** 2026-12-26 19:09 WIB
 - **Scope:** All code in this project. The existing code follows in the phases of the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md)
 - **Supersedes:** none. Extends ENG-01, ENG-04 and ENG-05
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-1929-engineering-errors-and-messages.md](2026-12-26-1929-engineering-errors-and-messages.md) (parts of ENG-12)
 
 ## Decisions
 
 ### ENG-12. Named values, written types and descriptions
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by ENG-14
 
 **Decision:**
 - **Named values:** a text or number with a business, technical or protocol meaning has a name, with its unit when it has one. The name is next to the code that owns the value. There is no global file with constants. Values in the API, the database and the logs do not change.
+  > **Superseded by ENG-14 (2026-12-26):** The name is in the `errors` or `constants` file of its domain, not next to the code.
 - **Written types:** parameters and return values have a written type. Structured data has a named type that says what it is, such as `CreateApiKeyInput`. Unknown input from outside is checked before it is used.
 - **Descriptions:** each named function and method has one short sentence that says what it does, also private ones. Comments inside a function only explain a reason that the code cannot show.
 
@@ -25,6 +26,8 @@
 | A limit, time, size, file right or code of another system | Yes | `RETRY_LIMIT`, `'23505'` |
 | Text that explains itself and is used once | No | `event: 'tool_call_failed'` |
 | Text that TypeScript checks against a named type, and standard HTTP numbers | No | `status === 'active'`, `404` |
+
+> **Superseded by ENG-14 (2026-12-26):** Error codes, error messages and log events are always in the files of their domain, also when they are used once.
 
 A name that only repeats the value, such as `ERROR_LEVEL = 'error'`, is not allowed. The reader has to look at a second place and learns nothing.
 
