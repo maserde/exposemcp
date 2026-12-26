@@ -68,7 +68,7 @@ Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messag
 Added on 2026-12-26 at the owner's request. It comes before R4, because its rules decide how R4 writes types.
 
 1. **Audit, without changes:** compare the code with TypeScript conventions and best practices. Each finding needs a place in the code and a reason (ENG-13). It covers:
-   - class members: one way to write private members, `readonly`, and when `public` and `protected` are useful
+   - class members: `private` instead of `#name` (ENG-15 in [2026-12-26-2130-engineering-typescript-conventions.md](../requirements/2026-12-26-2130-engineering-typescript-conventions.md)), `readonly`, and that no object with a secret is logged as a whole
    - type casts, `!`, `unknown` at the borders of the program, and narrowing instead of casts
    - `interface` or `type`, unions, generics, `satisfies`, and type-only imports
    - stricter compiler options and Biome rules. An option is turned on only if its findings are real problems
