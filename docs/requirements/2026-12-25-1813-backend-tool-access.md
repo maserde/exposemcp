@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:13 WIB
 - **Scope:** Which tools of an MCP a credential can see and call, MVP
 - **Supersedes:** none. Extends BE-09 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** [2026-12-25-1818-backend-tool-changes.md](2026-12-25-1818-backend-tool-changes.md) (part of BE-19)
+- **Superseded by:** [2026-12-25-1818-backend-tool-changes.md](2026-12-25-1818-backend-tool-changes.md) (part of BE-19), [2026-12-26-1156-backend-access-groups.md](2026-12-26-1156-backend-access-groups.md) (part of BE-19)
 
 ## Context
 
@@ -13,9 +13,11 @@ BE-09 gives each credential a list of allowed MCPs. Some MCPs mix safe and dange
 
 ### BE-19. The Hub controls access per tool
 
-**Status:** Accepted, partly superseded by BE-21
+**Status:** Accepted, partly superseded by BE-21 and BE-62
 
 **Decision:** The Relay reports and offers all tools of an MCP. The Hub decides which tools each credential can use. A tool that is not allowed is both hidden and blocked:
+
+> **Superseded by BE-62 (2026-12-26):** For a client of a user on the list, the tools of the user count. Hiding and blocking stay the same.
 
 - **Hidden:** the Hub removes it from the `tools/list` response.
 - **Blocked:** the Hub rejects a `tools/call` for it and does not send the call to the Relay.

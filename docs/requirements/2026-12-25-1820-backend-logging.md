@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:20 WIB
 - **Scope:** What the platform logs, and where the logs go, MVP
 - **Supersedes:** none. Extends BE-11 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** [2026-12-25-1821-backend-logged-inputs.md](2026-12-25-1821-backend-logged-inputs.md) (part of BE-22), [2026-12-25-1848-backend-observability.md](2026-12-25-1848-backend-observability.md) (part of BE-23); part of BE-23 by BE-44 in [2026-12-25-2102-backend-cli-logs.md](2026-12-25-2102-backend-cli-logs.md)
+- **Superseded by:** [2026-12-25-1821-backend-logged-inputs.md](2026-12-25-1821-backend-logged-inputs.md) (part of BE-22), [2026-12-25-1848-backend-observability.md](2026-12-25-1848-backend-observability.md) (part of BE-23); part of BE-23 by BE-44 in [2026-12-25-2102-backend-cli-logs.md](2026-12-25-2102-backend-cli-logs.md), [2026-12-26-1206-backend-dashboard-data.md](2026-12-26-1206-backend-dashboard-data.md) (part of BE-23)
 
 ## Context
 
@@ -41,7 +41,7 @@ The owner must be able to see which client called which tool. Tool inputs can co
 
 ### BE-23. Logs go to Grafana Loki, or to daily files when Loki is not set up
 
-**Status:** Accepted, partly superseded by BE-34 and BE-44. BE-45 restores the statement about Relay files
+**Status:** Accepted, partly superseded by BE-34, BE-44 and BE-67. BE-45 restores the statement about Relay files
 
 **Decision:** Grafana Loki is the logging system. It is configured in Integration Settings, in the dashboard or with the CLI. Until it is set up, the Hub writes logs to files, with one file per date.
 
@@ -53,6 +53,8 @@ The owner must be able to see which client called which tool. Tool inputs can co
 - The dashboard and CLI read logs from Loki when it is connected, and from the files otherwise. Logs are not stored in SQLite.
 
   > **Superseded by BE-44 (2026-12-25):** The CLI always reads the local files. The rule for the dashboard stays.
+  >
+  > **Superseded by BE-67 (2026-12-26):** The activity list of the dashboard comes from a database table, also when Loki is connected. All other logs stay out of the database.
 
 - Loki labels have few possible values, such as service, log type and MCP. Credential and client IDs stay in the log line.
 - The Relay writes daily files only. It has no Loki credentials.

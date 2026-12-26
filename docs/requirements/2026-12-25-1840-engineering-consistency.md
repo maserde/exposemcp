@@ -39,7 +39,9 @@ Use these terms. Add a term here when a new concept appears.
 | **MCP** | One MCP server that a Relay offers | service, integration |
 | **Tool** | One function of an MCP | action, command |
 | **Client** | An app that calls MCPs, such as Claude | consumer, user, grant |
-| **User** | A person on the list whose clients get access without waiting (BE-60) | allowed user, member |
+| **User** | A person on the list, who can log in and whose clients get access without waiting (BE-60, BE-65) | allowed user, member |
+| **Role** | `owner` or `user`: what a person can do in the dashboard (BE-65) | permission, access group |
+| **Access group** | A named set of MCPs and tools for users and API keys (BE-62) | role, team, user group |
 | **Credential** | What a client uses to get access: an OAuth grant or an API key | token (for the general term) |
 | **API key** | A credential for scripts | static token, access key |
 | **Integration** | WorkOS, Cloudflare or Loki | provider, connector |

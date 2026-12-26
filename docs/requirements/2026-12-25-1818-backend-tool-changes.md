@@ -3,7 +3,7 @@
 - **Date:** 2026-12-25 18:18 WIB
 - **Scope:** What the Hub does when an MCP adds or changes tools, MVP
 - **Supersedes:** part of BE-19 in [2026-12-25-1813-backend-tool-access.md](2026-12-25-1813-backend-tool-access.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-26-1156-backend-access-groups.md](2026-12-26-1156-backend-access-groups.md) (part of BE-21)
 
 ## Context
 
@@ -13,7 +13,7 @@ An MCP update can add a tool, or change the description or inputs of an existing
 
 ### BE-21. New tools are blocked by default, changed tools show a warning
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-62
 
 **Decision:** The owner chooses per credential and MCP how new tools are handled:
 
@@ -21,6 +21,8 @@ An MCP update can add a tool, or change the description or inputs of an existing
 |---|---|
 | **Selected tools** (default) | Hidden and blocked until the owner allows them |
 | **Include future tools** | Allowed automatically |
+
+> **Superseded by BE-62 (2026-12-26):** For users on the list, the owner chooses this per MCP in an access group or in direct access, not per client.
 
 **Rules:**
 - When an MCP is given to a credential, all its current tools are allowed unless the owner selects fewer.
