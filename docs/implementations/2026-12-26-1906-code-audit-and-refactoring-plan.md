@@ -98,11 +98,15 @@ First measurement: 36 of the 38 classes with private members use `#name` for pri
 
 ### R5: named values and descriptions
 
+**Finished on 2026-12-26** in `e8da75f`, `b76a261` and `080fc08`. Every named function has a description. About 85 values got a name, and no value changed.
+
 - 333 of 603 named functions get a description in one sentence.
 - Limits, times, sizes and file rights that have no name yet get one with their unit, in the constants file of their domain (ENG-14).
 - The rules of ENG-12 are in `AGENTS.md` since 2026-12-26. If Biome can check a rule, it is turned on.
 
 ### R6: final check
+
+**Finished on 2026-12-26.** The result is in [2026-12-26-2300-code-audit-result.md](2026-12-26-2300-code-audit-result.md).
 
 Count again, repeat the speed measurements of phases 7 and 8, test an update from 0.2.0 in the Docker image, and write the result. Phase 9 starts after this.
 
