@@ -1,61 +1,166 @@
-import { type Command, findOne, required, table } from './command.ts';
-import { listMcps } from './mcp-commands.ts';
+import {
+  GROUP_USAGE,
+  groupLabels,
+  listGroups,
+  type McpAccess,
+  readAccess,
+  readGroupIds,
+  requireAccessChoice,
+} from './access-options.ts';
+import { type Command, type CommandInput, findOne, required, table } from './command.ts';
+import { CLIENTS, type Credential } from './credential-commands.ts';
+import { listMcps, type Tool } from './mcp-commands.ts';
 
-interface User {
+export interface User {
   id: string;
   email: string;
+  name: string | null;
   mcpIds: string[];
+  access: McpAccess[];
+  accessGroupIds: string[];
   createdAt: string;
+  replacedAccess?: { clientId: string; mcpId: string; toolIds: string[] }[];
 }
 
-const USERS = '/api/v1/users';
+interface UserTool {
+  id: string;
+  name: string;
+  mcpId: string;
+  sources: ({ type: 'direct' } | { type: 'access_group'; accessGroupId: string })[];
+}
+
+export const USERS = '/api/v1/users';
+
+async function findUser({ api, args }: CommandInput): Promise<User> {
+  const users = await api.list<User>(USERS);
+  const { user } = findOne(
+    users.map((item) => ({ id: item.id, name: item.email, user: item })),
+    'user',
+    args[0]?.toLowerCase(),
+  );
+  return user;
+}
+
+async function replacedWarning(input: CommandInput, lost: NonNullable<User['replacedAccess']>): Promise<string> {
+  if (!lost.length) {
+    return '';
+  }
+  const [clients, mcps, tools] = await Promise.all([
+    input.api.list<Credential>(CLIENTS),
+    listMcps(input),
+    input.api.list<Tool>('/api/v1/tools'),
+  ]);
+  return `\n${lost
+    .map(({ clientId, mcpId, toolIds }) => {
+      const client = clients.find(({ id }) => id === clientId)?.name ?? 'removed client';
+      const mcp = mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP';
+      const names = toolIds.map((toolId) => tools.find(({ id }) => id === toolId)?.name ?? 'removed tool');
+      return `Warning: client "${client}" lost tools on MCP "${mcp}": ${names.join(', ')}.`;
+    })
+    .join('\n')}`;
+}
 
 export const userCommands: Record<string, Command> = {
   'users list': {
     usage: '',
-    help: 'Show the people whose clients get access without waiting, and to which MCPs',
+    help: 'Show users with their direct MCPs and access groups',
     run: async (input) => {
       const data = await input.api.list<User>(USERS);
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
-      const rows = data.map(({ id, email, mcpIds, createdAt }) => [
+      const groups = data.some((user) => user.accessGroupIds.length) ? await listGroups(input) : [];
+      const rows = data.map(({ id, email, mcpIds, createdAt, accessGroupIds }) => [
         email,
-        mcpIds.map((mcpId) => names.get(mcpId) ?? 'removed MCP').join(',') || 'no MCP',
+        mcpIds.map((mcpId) => names.get(mcpId) ?? 'removed MCP').join(',') ||
+          (accessGroupIds.length ? 'no direct MCP' : 'no MCP'),
         createdAt,
         id,
+        groupLabels(groups, accessGroupIds) || 'no access group',
       ]);
       return { data, text: table(rows, 'There are no users on the list yet.') };
     },
   },
   'users allow': {
-    usage: '<email> --mcp <mcp>...',
-    help: 'Give the clients of this person access at once, only to these MCPs. For a person on the list, this replaces the MCPs, and their clients lose the others',
+    usage: `<email> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
+    help: '--mcp replaces all direct access and keeps the groups. --access-group adds groups and keeps direct access',
     run: async (input) => {
       const email = required(input.args[0], 'the email of the person').toLowerCase();
-      const refs = input.options.mcp ?? [];
-      if (refs.length === 0) {
-        throw new Error('Add at least one MCP with --mcp <mcp>.');
-      }
-      const known = await listMcps(input);
-      const mcps = refs.map((ref) => findOne(known, 'MCP', ref));
-      const mcpIds = mcps.map(({ id }) => id);
+      requireAccessChoice(input);
       const current = (await input.api.list<User>(USERS)).find((user) => user.email === email);
+      const access = input.options.mcp ? await readAccess(input) : undefined;
+      const accessGroupIds = input.options['access-group']
+        ? [...new Set([...(current?.accessGroupIds ?? []), ...(await readGroupIds(input))])]
+        : undefined;
+      const change = { access, accessGroupIds };
       const data = current
-        ? await input.api.call<User>('PATCH', `${USERS}/${current.id}`, { mcpIds })
-        : await input.api.call<User>('POST', USERS, { email, mcpIds });
+        ? await input.api.call<User>('PATCH', `${USERS}/${current.id}`, change)
+        : await input.api.call<User>('POST', USERS, { email, ...change });
+      const mcps = data.mcpIds.length ? await listMcps(input) : [];
+      const groups = data.accessGroupIds.length ? await listGroups(input) : [];
+      const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? 'removed MCP');
       return {
         data,
-        text: `New clients of ${email} get access at once to: ${mcps.map(({ name }) => name).join(', ')}.
-Clients that already wait must connect again. Blocked clients stay blocked.`,
+        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || 'none'}.\nAccess groups: ${groupLabels(groups, data.accessGroupIds) || 'none'}.\nClients that already wait must connect again. Blocked clients stay blocked.${await replacedWarning(input, data.replacedAccess ?? [])}`,
+      };
+    },
+  },
+  'users show': {
+    usage: '<email>',
+    help: 'Show a user, their clients, and where each tool grant comes from',
+    run: async (input) => {
+      const user = await findUser(input);
+      const [groups, mcps, allClients, tools] = await Promise.all([
+        listGroups(input),
+        listMcps(input),
+        input.api.list<Credential>(CLIENTS),
+        input.api.list<UserTool>(`${USERS}/${user.id}/tools`),
+      ]);
+      const accessGroups = groups.filter(({ id }) => user.accessGroupIds.includes(id));
+      const linkedAccounts = new Set(
+        allClients.filter(({ listedUserId }) => listedUserId === user.id).map(({ userId }) => userId),
+      );
+      const clients = allClients.filter(({ listedUserId, userEmail, userId }) =>
+        listedUserId
+          ? listedUserId === user.id
+          : (userId !== null && linkedAccounts.has(userId)) || userEmail?.toLowerCase() === user.email,
+      );
+      const mcpName = (id: string) => mcps.find((mcp) => mcp.id === id)?.name ?? 'removed MCP';
+      const future = [
+        { label: 'direct', access: user.access },
+        ...accessGroups.map(({ name, access }) => ({ label: `group ${name}`, access })),
+      ].flatMap(({ label, access }) =>
+        access.filter(({ includeFutureTools }) => includeFutureTools).map(({ mcpId }) => [mcpName(mcpId), label]),
+      );
+      const toolRows = tools.map(({ name, mcpId, sources }) => [
+        mcpName(mcpId),
+        name,
+        sources
+          .map((source) =>
+            source.type === 'direct' ? 'direct' : `group ${groupLabels(groups, [source.accessGroupId])}`,
+          )
+          .join(', '),
+      ]);
+      return {
+        data: { user, accessGroups, clients, tools },
+        text: [
+          `User: ${user.email}`,
+          `Name: ${user.name ?? 'not available'}`,
+          `Access groups: ${groupLabels(groups, user.accessGroupIds) || 'none'}`,
+          `Clients:\n${table(
+            clients.map(({ name, status, id }) => [name, status, id]),
+            'No clients.',
+          )}`,
+          `Tools (MCP, tool, source):\n${table(toolRows, 'No tools.')}`,
+          `Future tools (MCP, source):\n${table(future, 'None.')}`,
+        ].join('\n'),
       };
     },
   },
   'users remove': {
     usage: '<email>',
     help: 'Remove this person and block all their clients at once, also clients that you approved yourself',
-    run: async ({ args: [email], api }) => {
-      const users = (await api.list<User>(USERS)).map((user) => ({ ...user, name: user.email }));
-      const { name: _name, ...data } = findOne(users, 'user', email?.toLowerCase());
-      await api.call('DELETE', `${USERS}/${data.id}`);
+    run: async (input) => {
+      const data = await findUser(input);
+      await input.api.call('DELETE', `${USERS}/${data.id}`);
       return { data, text: `Removed ${data.email}. All their clients are blocked now.` };
     },
   },

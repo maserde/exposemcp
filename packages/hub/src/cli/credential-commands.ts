@@ -1,16 +1,30 @@
+import {
+  ACCESS_OPTIONS,
+  ACCESS_USAGE,
+  GROUP_USAGE,
+  groupLabels,
+  listGroups,
+  type McpAccess,
+  readAccess,
+  readGroupIds,
+  requireAccessChoice,
+} from './access-options.ts';
 import { type Command, type CommandInput, findOne, required, table } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
-interface Credential {
+export interface Credential {
   id: string;
   name: string;
   status: string;
   userEmail: string | null;
+  userId: string | null;
+  listedUserId?: string | null;
+  accessGroupIds?: string[];
   redirectUris: string[];
   keyHint: string | null;
   expiresAt: string | null;
   requestedMcpId: string | null;
-  access: { mcpId: string; includeFutureTools: boolean; toolIds: string[] }[];
+  access: McpAccess[];
   createdAt: string;
 }
 
@@ -19,54 +33,44 @@ interface AutoApproval {
   mcpIds: string[] | null;
 }
 
-const CLIENTS = '/api/v1/clients';
+export const CLIENTS = '/api/v1/clients';
+export const KEYS = '/api/v1/api-keys';
 const AUTO_APPROVAL = '/api/v1/auto-approval';
 const DAY_MS = 24 * 60 * 60_000;
-const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
-
-/** Reads `--mcp`, `--tool` and `--future-tools`. Without `--tool`, all current tools are allowed (BE-21). */
-async function readAccess(input: CommandInput, defaultMcpId: string | null = null) {
-  const { mcp = defaultMcpId ? [defaultMcpId] : [], tool, 'future-tools': includeFutureTools = false } = input.options;
-  if (mcp.length === 0) {
-    throw new Error('Add at least one MCP with --mcp <mcp>.');
-  }
-  if (tool && mcp.length > 1) {
-    throw new Error('--tool works only with one --mcp.');
-  }
-  const known = await listMcps(input);
-  return Promise.all(
-    mcp.map(async (ref) => {
-      const { id: mcpId } = findOne(known, 'MCP', ref);
-      if (!tool) {
-        return { mcpId, includeFutureTools };
-      }
-      const tools = await input.api.list<Tool>(`/api/v1/mcps/${mcpId}/tools`);
-      return { mcpId, includeFutureTools, toolIds: tool.map((name) => findOne(tools, 'tool', name).id) };
-    }),
-  );
-}
-
 /** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
 async function clientTable(input: CommandInput, clients: Credential[], empty: string): Promise<string> {
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
   const withTools = new Set((await input.api.list<Tool>('/api/v1/tools')).map(({ mcpId }) => mcpId));
-  const rows = clients.map(({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt }) => {
-    const wanted =
-      status === 'pending'
-        ? [{ mcpId: requestedMcpId ?? '', hasTools: withTools.has(requestedMcpId ?? '') }]
-        : access.map(({ mcpId, includeFutureTools, toolIds }) => ({
-            mcpId,
-            hasTools: includeFutureTools || toolIds.length > 0,
-          }));
-    const label = (mcpId: string, hasTools: boolean) => {
-      const mcp = names.get(mcpId);
-      return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
-    };
-    const mcps = wanted.map(({ mcpId, hasTools }) => label(mcpId, hasTools)).join(',') || 'no MCP';
-    return [name, status, mcps, userEmail, createdAt, redirectUris.join(' ') || 'unknown address', id];
-  });
+  const rows = clients.map(
+    ({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt, listedUserId }) => {
+      const wanted =
+        status === 'pending'
+          ? [{ mcpId: requestedMcpId ?? '', hasTools: withTools.has(requestedMcpId ?? '') }]
+          : access.map(({ mcpId, includeFutureTools, toolIds }) => ({
+              mcpId,
+              hasTools: includeFutureTools || toolIds.length > 0,
+            }));
+      const label = (mcpId: string, hasTools: boolean) => {
+        const mcp = names.get(mcpId);
+        return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
+      };
+      const mcps = wanted.map(({ mcpId, hasTools }) => label(mcpId, hasTools)).join(',') || 'no MCP';
+      return [
+        name,
+        status,
+        mcps,
+        userEmail,
+        createdAt,
+        redirectUris.join(' ') || 'unknown address',
+        id,
+        listedUserId ? 'follows the user' : '-',
+      ];
+    },
+  );
   return table(rows, empty);
 }
+
+const followsUser = 'This client follows a user. Change its access with "hub users allow".';
 
 /** Both kinds of credentials have the same commands to change and remove them. */
 function commonCommands(subject: string, path: string, kind: string): Record<string, Command> {
@@ -78,9 +82,15 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
   return {
     [`${subject} access`]: {
       usage: `<name> ${ACCESS_USAGE}`,
-      help: `Replace what this ${kind} can use`,
+      help:
+        subject === 'keys'
+          ? 'Replace direct access for this API key and keep its access groups'
+          : `Replace what this ${kind} can use`,
       run: async (input) => {
         const credential = await find(input);
+        if (credential.listedUserId) {
+          throw new Error(followsUser);
+        }
         const access = await readAccess(input);
         return update(input, credential, { access }, `Changed the access of "${credential.name}".`);
       },
@@ -109,14 +119,22 @@ export const credentialCommands: Record<string, Command> = {
   'keys list': {
     usage: '',
     help: 'Show the API keys',
-    run: async ({ api }) => {
-      const data = await api.list<Credential>('/api/v1/api-keys');
-      const rows = data.map((key) => [key.name, key.status, `••••${key.keyHint}`, `until ${key.expiresAt}`, key.id]);
+    run: async (input) => {
+      const data = await input.api.list<Credential>(KEYS);
+      const groups = data.some((key) => key.accessGroupIds?.length) ? await listGroups(input) : [];
+      const rows = data.map((key) => [
+        key.name,
+        key.status,
+        `••••${key.keyHint}`,
+        `until ${key.expiresAt}`,
+        key.id,
+        groupLabels(groups, key.accessGroupIds ?? []) || 'no access group',
+      ]);
       return { data, text: table(rows, 'There are no API keys yet.') };
     },
   },
   'keys create': {
-    usage: `<name> --days <number> ${ACCESS_USAGE}`,
+    usage: `<name> --days <n> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
     help: 'Create an API key for a script. It is shown only once',
     run: async (input) => {
       const name = required(input.args[0], 'a name for the API key');
@@ -125,12 +143,18 @@ export const credentialCommands: Record<string, Command> = {
         throw new Error('--days must be a number from 1 to 3650.');
       }
       const expiresAt = new Date(Date.now() + days * DAY_MS).toISOString();
-      const body = { name, expiresAt, access: await readAccess(input) };
-      const data = await input.api.call<Credential & { key: string }>('POST', '/api/v1/api-keys', body);
+      requireAccessChoice(input);
+      const body = {
+        name,
+        expiresAt,
+        access: input.options.mcp ? await readAccess(input) : undefined,
+        accessGroupIds: input.options['access-group'] ? await readGroupIds(input) : undefined,
+      };
+      const data = await input.api.call<Credential & { key: string }>('POST', KEYS, body);
       return { data, text: `API key "${name}", valid until ${expiresAt}. It is shown only now:\n${data.key}` };
     },
   },
-  ...commonCommands('keys', '/api/v1/api-keys', 'API key'),
+  ...commonCommands('keys', KEYS, 'API key'),
   'clients list': {
     usage: '',
     help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
@@ -175,13 +199,19 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
     run: async (input) => {
       const clients = await input.api.list<Credential>(CLIENTS);
       const client = findOne(clients, 'client', input.args[0]);
-      const access = await readAccess(input, client.requestedMcpId);
+      if (client.listedUserId && ACCESS_OPTIONS.some((option) => input.options[option] !== undefined)) {
+        throw new Error(followsUser);
+      }
+      const access = client.listedUserId ? undefined : await readAccess(input, client.requestedMcpId);
       const data = await input.api.call<Credential>('PATCH', `${CLIENTS}/${client.id}`, {
         status: 'active',
         rememberApp: input.options['remember-app'] ?? false,
         access,
       });
-      return { data, text: `Approved "${client.name}" for ${client.userEmail}.` };
+      return {
+        data,
+        text: `Approved "${client.name}" for ${client.userEmail}.${client.listedUserId ? ' This client uses the access of the user.' : ''}`,
+      };
     },
   },
   ...commonCommands('clients', CLIENTS, 'client'),
