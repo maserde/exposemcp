@@ -2,6 +2,8 @@ import { constants } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import { z } from 'zod';
 import { isMissingFile, type LogType, logTimestampSchema } from './daily-file.ts';
+import { LINE_FEED_BYTE, loggingLimits } from './logging-constants.ts';
+import { loggingErrors } from './logging-errors.ts';
 import { type LogEntry, logEntrySchema } from './reader.ts';
 
 const auditInputsSchema = z.object({
@@ -21,7 +23,7 @@ export interface LogBatchLimits {
   maxBytes: number;
 }
 
-interface LogBatch {
+export interface LogBatch {
   entries: LogFollowerEntry[];
   offset: number;
   partial: boolean;
@@ -29,7 +31,6 @@ interface LogBatch {
   oversized: { offset: number; sizeBytes: number }[];
 }
 
-const chunkSize = 16 * 1024;
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 /** Validates complete JSON lines without putting their text in a diagnostic. */
@@ -70,7 +71,7 @@ export async function readLogBatch(
   try {
     const info = await file.stat();
     if (!info.isFile()) {
-      throw new Error('The daily log path is not a regular file.');
+      throw loggingErrors.dailyLogNotRegularFile();
     }
     const offset = savedOffset <= info.size ? savedOffset : 0;
     const batch: LogBatch = { entries: [], offset, partial: false, damaged: 0, oversized: [] };
@@ -80,7 +81,7 @@ export async function readLogBatch(
     let batchBytes = 0;
     let lines = 0;
     while (position < info.size) {
-      const buffer = Buffer.allocUnsafe(Math.min(chunkSize, info.size - position));
+      const buffer = Buffer.allocUnsafe(Math.min(loggingLimits.readChunkBytes, info.size - position));
       const { bytesRead } = await file.read(buffer, 0, buffer.length, position);
       if (!bytesRead) {
         break;
@@ -88,7 +89,7 @@ export async function readLogBatch(
       const chunk = buffer.subarray(0, bytesRead);
       let start = 0;
       while (start < chunk.length) {
-        const newline = chunk.indexOf(10, start);
+        const newline = chunk.indexOf(LINE_FEED_BYTE, start);
         const end = newline === -1 ? chunk.length : newline + 1;
         const part = chunk.subarray(start, end);
         lineBytes += part.length;

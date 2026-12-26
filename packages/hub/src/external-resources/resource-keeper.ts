@@ -1,6 +1,21 @@
 import type { Logger } from 'pino';
 import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
-import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
+import type { ExternalResourceRepository } from './external-resource-repository.ts';
+import { externalResourcesLogEvents } from './external-resources-constants.ts';
+
+export interface ResourceResult {
+  status: ResourceStatus;
+  id: string | null;
+}
+
+interface ResourceRepairOptions {
+  repair: boolean;
+}
+
+interface CreatedResource {
+  status: 'ok';
+  id: string;
+}
 
 /**
  * - `ok`: the Hub created it, and it is as it should be.
@@ -24,18 +39,18 @@ export interface WantedResource {
  * and does not create it twice.
  */
 export class ResourceKeeper {
-  readonly #saved: ExternalResourceRepository;
-  readonly #logger: Logger;
+  private readonly saved: ExternalResourceRepository;
+  private readonly logger: Logger;
 
   constructor(saved: ExternalResourceRepository, logger: Logger) {
-    this.#saved = saved;
-    this.#logger = logger;
+    this.saved = saved;
+    this.logger = logger;
   }
 
   /** Only reads. */
-  async check(wanted: WantedResource): Promise<{ status: ResourceStatus; id: string | null }> {
+  async check(wanted: WantedResource): Promise<ResourceResult> {
     const { type, name, api } = wanted;
-    const [saved, found] = [await this.#find(type, name), await api.find(name)];
+    const [saved, found] = [await this.saved.find(wanted), await api.find(name)];
     if (!saved?.externalId) {
       if (!found) {
         return { status: 'not_created', id: null };
@@ -52,37 +67,38 @@ export class ResourceKeeper {
   }
 
   /** Creates what is missing. With `repair`, it also restores what somebody changed or deleted outside of the Hub. */
-  async ensure(
-    wanted: WantedResource,
-    { repair }: { repair: boolean },
-  ): Promise<{ status: ResourceStatus; id: string | null }> {
-    const { type, name, api } = wanted;
+  async ensure(wanted: WantedResource, { repair }: ResourceRepairOptions): Promise<ResourceResult> {
+    const { api } = wanted;
     const current = await this.check(wanted);
-    const saved = await this.#find(type, name);
     if (current.status === 'not_created') {
       if (!current.id) {
-        return this.#create(wanted);
+        return this.create(wanted);
       }
       await api.restore?.(current.id);
-      return this.#finish(wanted, current.id);
+      return this.finish(wanted, current.id);
     }
     if (!repair || (current.status !== 'missing' && current.status !== 'changed')) {
       return current;
     }
-    // Our own one still exists, but with other values. Everything else with this name belongs to somebody else.
-    if (current.id && current.id === saved!.externalId) {
+    // If ownership vanished during the provider lookup, stop before any vendor mutation or retry.
+    const saved = await this.saved.find(wanted);
+    if (!saved) {
+      return { status: current.id === null ? 'not_created' : 'conflict', id: current.id };
+    }
+    if (current.id && current.id === saved.externalId) {
       if (api.restore) {
         await api.restore(current.id);
         return { status: 'ok', id: current.id };
       }
       await api.delete(current.id);
     }
-    await this.#saved.delete(wanted);
+    await this.saved.delete(wanted);
     return this.ensure(wanted, { repair: false });
   }
 
+  /** Removes a tracked external resource and its ownership record, leaving untracked names alone. */
   async remove({ type, name, api }: WantedResource): Promise<void> {
-    const saved = await this.#find(type, name);
+    const saved = await this.saved.find({ type, name });
     if (!saved) {
       return;
     }
@@ -95,35 +111,40 @@ export class ResourceKeeper {
     if (id) {
       await api.delete(id);
     }
-    await this.#saved.delete(saved);
-    this.#logger.info({ event: 'external_resource_deleted', type, name, externalId: id }, 'Deleted a resource');
+    await this.saved.delete(saved);
+    this.logger.info(
+      { event: externalResourcesLogEvents.externalResourceDeleted.event, type, name, externalId: id },
+      externalResourcesLogEvents.externalResourceDeleted.message,
+    );
   }
 
-  async #create(wanted: WantedResource) {
+  /** Records ownership before creating the resource so a later retry can recover an uncertain result. */
+  private async create(wanted: WantedResource): Promise<CreatedResource> {
     const { type, name, api } = wanted;
-    await this.#saved.save({ type, name, externalId: null });
+    await this.saved.save({ type, name, externalId: null });
     try {
-      return await this.#finish(wanted, await api.create(name));
+      return await this.finish(wanted, await api.create(name));
     } catch (error) {
       // The service refused the request, so nothing was created. After other errors, this is not known.
       if (type !== 'tunnel' && isRefused(error)) {
-        await this.#saved.delete(wanted);
+        await this.saved.delete(wanted);
       }
       throw error;
     }
   }
 
-  async #finish({ type, name }: WantedResource, id: string) {
-    await this.#saved.save({ type, name, externalId: id });
-    this.#logger.info({ event: 'external_resource_created', type, name, externalId: id }, 'Created a resource');
+  /** Saves the external resource ID and reports successful creation to the caller. */
+  private async finish({ type, name }: WantedResource, id: string): Promise<CreatedResource> {
+    await this.saved.save({ type, name, externalId: id });
+    this.logger.info(
+      { event: externalResourcesLogEvents.externalResourceCreated.event, type, name, externalId: id },
+      externalResourcesLogEvents.externalResourceCreated.message,
+    );
     return { status: 'ok' as const, id };
-  }
-
-  async #find(type: ExternalResourceType, name: string): Promise<SavedResource | undefined> {
-    return (await this.#saved.list()).find((saved) => saved.type === type && saved.name === name);
   }
 }
 
+/** Recognizes client-side refusals while treating request timeouts as uncertain outcomes. */
 function isRefused(error: unknown): boolean {
   const { status } = error as { status?: unknown };
   return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;

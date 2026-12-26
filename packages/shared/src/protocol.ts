@@ -1,29 +1,10 @@
 import { z } from 'zod';
+import { callErrorCodes, MAX_ERROR_MESSAGE_CHARS, MAX_MESSAGE_ID_CHARS } from './connection/connection-constants.ts';
 
-/** Raise this when a change breaks an older Hub or Relay (INF-03). */
-export const RELAY_PROTOCOL_VERSION = 1;
-
-/** Cloudflare closes a connection that is silent for 125 seconds (BE-25). */
-export const HEARTBEAT_INTERVAL_MS = 25_000;
-export const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
-export const MAX_OPEN_CALLS = 100;
-/** The Hub writes this text to its own log, so a Relay must not decide how long it is (BE-45). */
-const MAX_ERROR_MESSAGE_LENGTH = 500;
-
-const id = z.string().min(1).max(100);
+const id = z.string().min(1).max(MAX_MESSAGE_ID_CHARS);
 
 /** The reason why a call failed on the platform. A failed tool is a normal result with `isError`. */
-export const callErrorCodeSchema = z.enum([
-  'relay_offline',
-  'connection_lost',
-  'mcp_not_found',
-  'tool_not_found',
-  'mcp_unavailable',
-  'too_many_calls',
-  'message_too_large',
-  'cancelled',
-  'internal_error',
-]);
+export const callErrorCodeSchema = z.enum(Object.values(callErrorCodes));
 export type CallErrorCode = z.infer<typeof callErrorCodeSchema>;
 
 export const toolSchema = z.looseObject({
@@ -78,7 +59,7 @@ export const relayMessageSchema = z.discriminatedUnion('type', [
     id,
     error: z.object({
       code: callErrorCodeSchema,
-      message: z.string().transform((text) => text.slice(0, MAX_ERROR_MESSAGE_LENGTH)),
+      message: z.string().transform((text) => text.slice(0, MAX_ERROR_MESSAGE_CHARS)),
     }),
   }),
 ]);

@@ -4,12 +4,20 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { type CallToolResult, createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { MAX_DUMMY_TOOL_RESULT_BYTES, MAX_TIMER_DELAY_MS } from './dummy-mcp-constants.ts';
 
 export const DUMMY_FAILURE_MESSAGE = 'Dummy MCP tool failed on purpose.';
 
+interface DummyMcpOptions {
+  port: number;
+  host?: string;
+}
+
 interface DummyMcp {
   url: string;
+  /** Closes the HTTP listener, active connections, and MCP handler, reusing the same shutdown promise on repeat calls. */
   close(): Promise<void>;
+  /** Reports whether the slow test tool observed cancellation since startup. */
   wasCancelled(): boolean;
 }
 
@@ -29,7 +37,7 @@ function createDummyServer(onCancel: () => void): McpServer {
   server.registerTool(
     'slow',
     {
-      inputSchema: z.object({ steps: z.int().min(1), delayMs: z.int().min(0).max(2_147_483_647) }),
+      inputSchema: z.object({ steps: z.int().min(1), delayMs: z.int().min(0).max(MAX_TIMER_DELAY_MS) }),
     },
     async ({ steps, delayMs }, { mcpReq }) => {
       const { signal, notify, _meta } = mcpReq;
@@ -53,7 +61,7 @@ function createDummyServer(onCancel: () => void): McpServer {
   server.registerTool(
     'silent',
     {
-      inputSchema: z.object({ durationMs: z.int().min(0).max(2_147_483_647) }),
+      inputSchema: z.object({ durationMs: z.int().min(0).max(MAX_TIMER_DELAY_MS) }),
     },
     async ({ durationMs }, { mcpReq }) => {
       await delay(durationMs, undefined, { signal: mcpReq.signal });
@@ -64,10 +72,7 @@ function createDummyServer(onCancel: () => void): McpServer {
     'large',
     {
       inputSchema: z.object({
-        bytes: z
-          .int()
-          .min(0)
-          .max(32 * 1024 * 1024),
+        bytes: z.int().min(0).max(MAX_DUMMY_TOOL_RESULT_BYTES),
       }),
     },
     ({ bytes }) => textResult('x'.repeat(bytes)),
@@ -76,8 +81,8 @@ function createDummyServer(onCancel: () => void): McpServer {
   return server;
 }
 
-/** Listen on a local port and return an idempotent cleanup function. */
-export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number; host?: string }): Promise<DummyMcp> {
+/** Starts the dummy MCP on the requested host and port and returns an idempotent shutdown handle. */
+export async function startDummyMcp({ port, host = '127.0.0.1' }: DummyMcpOptions): Promise<DummyMcp> {
   let cancelled = false;
   const sdk = createMcpHandler(
     () =>
@@ -117,7 +122,7 @@ export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number
   let closing: Promise<void> | undefined;
   return {
     url: `http://${urlHost}:${address.port}/mcp`,
-    close() {
+    close(): Promise<void> {
       if (!closing) {
         const closed = new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));
@@ -127,7 +132,7 @@ export async function startDummyMcp({ port, host = '127.0.0.1' }: { port: number
       }
       return closing;
     },
-    wasCancelled() {
+    wasCancelled(): boolean {
       return cancelled;
     },
   };

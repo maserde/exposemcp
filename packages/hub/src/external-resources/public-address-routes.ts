@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, pageQuery } from '../http/schemas.ts';
+import { PUBLIC_ADDRESSES_PATH } from './external-resources-constants.ts';
 import type { PublicAddresses } from './public-addresses.ts';
 
 const tags = ['public-addresses'];
@@ -11,9 +12,12 @@ const addressSchema = z.object({
   error: z.string().nullable(),
 });
 
+export type PublicAddressResponse = z.infer<typeof addressSchema>;
+
+/** Registers owner routes to check public addresses or request a repair. */
 export function registerPublicAddressRoutes(app: RestApp, addresses: PublicAddresses): void {
   app.get(
-    '/api/v1/public-addresses',
+    PUBLIC_ADDRESSES_PATH,
     { schema: { tags, querystring: pageQuery, response: { 200: listOf(addressSchema) } } },
     async () => ({ items: await addresses.check(), nextCursor: null }),
   );

@@ -10,28 +10,36 @@ export interface OpenCallKey {
  * The credential is part of the key, so a client can never cancel the call of another one.
  */
 export class OpenCalls {
-  readonly #calls = new Map<string, AbortController>();
+  private readonly calls = new Map<string, AbortController>();
 
   /** Returns a signal for the call, and a function to remove the call when it ends. */
-  add(key: OpenCallKey): { signal: AbortSignal; remove: () => void } {
+  add(key: OpenCallKey): OpenCallHandle {
     const text = toText(key);
     const controller = new AbortController();
-    this.#calls.set(text, controller);
+    this.calls.set(text, controller);
     return {
       signal: controller.signal,
-      remove: () => {
-        if (this.#calls.get(text) === controller) {
-          this.#calls.delete(text);
+      remove: (): void => {
+        if (this.calls.get(text) === controller) {
+          this.calls.delete(text);
         }
       },
     };
   }
 
+  /** Aborts the matching open call and does nothing when it is no longer tracked. */
   cancel(key: OpenCallKey): void {
-    this.#calls.get(toText(key))?.abort();
+    this.calls.get(toText(key))?.abort();
   }
 }
 
+/** Encodes the full call identity without ambiguity between its individual fields. */
 function toText({ credentialId, mcp, sessionId, callId }: OpenCallKey): string {
   return JSON.stringify([credentialId, mcp, sessionId, callId]);
+}
+
+interface OpenCallHandle {
+  signal: AbortSignal;
+  /** Removes the call only if this handle still owns its entry. */
+  remove: () => void;
 }

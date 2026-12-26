@@ -2,14 +2,15 @@ import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
 import { requireFreshLogin } from '../login/login-routes.ts';
+import { MAX_DIRECT_USER_MCPS, USERS_PATH } from './access-constants.ts';
 import { accessGroupIds, accessInput, accessSchema } from './access-schemas.ts';
 import type { UserService } from './user-service.ts';
 
-const path = '/api/v1/users';
+const path = USERS_PATH;
 const tags = ['users'];
 const params = z.object({ userId: z.string() });
 const change = {
-  mcpIds: z.array(z.string()).min(1).max(100).optional(),
+  mcpIds: z.array(z.string()).min(1).max(MAX_DIRECT_USER_MCPS).optional(),
   access: accessInput.optional(),
   accessGroupIds: accessGroupIds.optional(),
 };
@@ -25,7 +26,14 @@ const userSchema = z.object({
   updatedAt: timestamp,
 });
 
+export type UserResponse = z.infer<typeof userSchema>;
+
 const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(), toolIds: z.array(z.string()) }));
+
+export type ReplacedAccessResponse = z.infer<typeof replacedAccess>;
+
+export type CreateUserResponse = UserResponse & { replacedAccess: ReplacedAccessResponse };
+
 const tool = z.object({
   id: z.string(),
   name: z.string(),
@@ -38,6 +46,9 @@ const tool = z.object({
   ),
 });
 
+export type UserToolResponse = z.infer<typeof tool>;
+
+/** Registers listed-user routes, including tool access and fresh-login checks for creation and updates. */
 export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.get(
     path,
@@ -71,7 +82,12 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
     `${path}/:userId`,
     {
       preHandler: requireFreshLogin,
-      schema: { tags, params, body: z.strictObject(change), response: { 200: userSchema } },
+      schema: {
+        tags,
+        params,
+        body: z.strictObject({ ...change, expectedAccessGroupIds: accessGroupIds.optional() }),
+        response: { 200: userSchema },
+      },
     },
     async (request) => service.update(request.params.userId, request.body),
   );

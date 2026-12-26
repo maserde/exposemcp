@@ -1,6 +1,16 @@
 import { stripVTControlCharacters } from 'node:util';
 import type { HubPaths } from '../paths.ts';
+import { cliErrors } from './cli-errors.ts';
 import type { OwnerApi } from './owner-api.ts';
+
+export interface CommandResult<Data> {
+  data: Data;
+  text: string;
+}
+
+export interface CommandStatus {
+  status: string;
+}
 
 /** The options that commands can have. They are the same in every command. */
 export const OPTIONS = {
@@ -30,6 +40,8 @@ export const OPTIONS = {
   tenant: { type: 'string' },
 } as const;
 
+export type CommandOption = keyof typeof OPTIONS;
+
 type Values = {
   [Name in keyof typeof OPTIONS]?:
     | ((typeof OPTIONS)[Name] extends { multiple: true }
@@ -50,9 +62,13 @@ export interface CommandInput {
 
 export interface Command {
   usage: string;
+  input: {
+    maxArgs: number;
+    options: CommandOption[] | ((args: string[]) => CommandOption[]);
+  };
   help: string;
   /** Returns the result as data for `--json`, and as text for people. */
-  run: (input: CommandInput) => Promise<{ data: unknown; text: string }>;
+  run: (input: CommandInput) => Promise<CommandResult<unknown>>;
 }
 
 /** Prevents untrusted text from changing terminal state or breaking onto another row. */
@@ -60,13 +76,15 @@ export function terminalText(value: string): string {
   return stripVTControlCharacters(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
 }
 
+/** Formats terminal-safe tab-separated rows, using a dash for null cells and a fallback for no rows. */
 export function table(rows: (string | number | null)[][], empty: string): string {
   return rows.map((row) => row.map((cell) => terminalText(String(cell ?? '-'))).join('\t')).join('\n') || empty;
 }
 
+/** Returns a non-empty argument or throws an error naming the missing argument. */
 export function required(value: string | undefined, name: string): string {
   if (!value) {
-    throw new Error(`Add ${name}. Run "hub --help" for examples.`);
+    throw cliErrors.requiredArgument(name);
   }
   return value;
 }
@@ -80,10 +98,10 @@ export function findOne<Item extends { id: string; name: string }>(
   const wanted = required(ref, `the name of the ${kind}`);
   const matches = items.filter(({ id, name }) => id === wanted || name === wanted);
   if (matches.length === 0) {
-    throw new Error(`There is no ${kind} named "${wanted}".`);
+    throw cliErrors.namedItemNotFound(kind, wanted);
   }
   if (matches.length > 1) {
-    throw new Error(`Several have the name "${wanted}". Use one of the IDs: ${matches.map(({ id }) => id).join(', ')}`);
+    throw cliErrors.ambiguousItemName(wanted, matches);
   }
   return matches[0]!;
 }

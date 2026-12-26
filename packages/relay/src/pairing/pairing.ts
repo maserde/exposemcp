@@ -4,11 +4,18 @@ import {
   keyPairSchema,
   type PublicKey,
   publicKeySchema,
+  RELAY_PAIRING_PATH,
+  type RelayKeyChangeRequest,
+  type RelayPairingRequest,
   readPrivateFile,
+  relayPairingResponseSchema,
+  relayPublicKeyPath,
   replacePrivateFile,
   signProof,
 } from '@exposemcp/shared';
 import { z } from 'zod';
+import { PAIRING_HTTP_TIMEOUT_MS } from './pairing-constants.ts';
+import { pairingErrors } from './pairing-errors.ts';
 
 const pairingSchema = z.object({
   hubUrl: z.string(),
@@ -20,8 +27,7 @@ const pairingSchema = z.object({
 });
 export type Pairing = z.infer<typeof pairingSchema>;
 
-const pairedSchema = z.object({ relayId: z.string(), hubPublicKey: publicKeySchema });
-
+/** Reads and validates saved Relay pairing details, returning null when the file is absent. */
 export function readPairing(file: string): Promise<Pairing | null> {
   return readPrivateFile(file, pairingSchema);
 }
@@ -30,7 +36,7 @@ export function readPairing(file: string): Promise<Pairing | null> {
 export function validatePairingBackup(text: string): void {
   const parsed = pairingSchema.safeParse(parseJson(text));
   if (!parsed.success) {
-    throw new Error('The export has an invalid relay.json file.');
+    throw pairingErrors.invalidExportPairing();
   }
   parseHubUrl(parsed.data.hubUrl);
 }
@@ -39,8 +45,8 @@ export function validatePairingBackup(text: string): void {
 export async function pairWithHub(file: string, hubUrl: string, token: string): Promise<Pairing> {
   const url = parseHubUrl(hubUrl);
   const keyPair = await createKeyPair();
-  const paired = pairedSchema.parse(
-    await send(url, 'POST', '/api/v1/pairings', { token, publicKey: keyPair.publicKey }),
+  const paired = relayPairingResponseSchema.parse(
+    await send(url, 'POST', RELAY_PAIRING_PATH, { token, publicKey: keyPair.publicKey }),
   );
   const pairing: Pairing = { ...paired, hubUrl: url.origin, keyPair };
   await replacePrivateFile(file, pairing);
@@ -51,7 +57,7 @@ export async function pairWithHub(file: string, hubUrl: string, token: string): 
 export async function rotateRelayKey(file: string): Promise<void> {
   const pairing = await readPairing(file);
   if (!pairing) {
-    throw new Error('This Relay is not paired.');
+    throw pairingErrors.relayNotPaired();
   }
   const { relayId, hubUrl, keyPair } = pairing;
   const nextKeyPair = pairing.nextKeyPair ?? (await createKeyPair());
@@ -63,11 +69,12 @@ export async function rotateRelayKey(file: string): Promise<void> {
     purpose: 'change_key',
     newKey: publicKey.x,
   });
-  await send(new URL(hubUrl), 'PUT', `/api/v1/relays/${relayId}/public-key`, { publicKey, proof });
+  await send(new URL(hubUrl), 'PUT', relayPublicKeyPath(relayId), { publicKey, proof });
   const { nextKeyPair: _done, ...current } = pairing;
   await replacePrivateFile(file, { ...current, keyPair: nextKeyPair });
 }
 
+/** Saves the new trusted Hub key without recreating a missing pairing file. */
 export async function saveHubKey(file: string, hubPublicKey: PublicKey): Promise<void> {
   const pairing = await readPairing(file);
   if (pairing) {
@@ -80,12 +87,18 @@ function parseHubUrl(text: string): URL {
   const url = URL.parse(text);
   const local = url?.hostname === 'localhost' || url?.hostname === '127.0.0.1';
   if (!url || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) {
-    throw new Error('The address of the Hub must start with https://');
+    throw pairingErrors.invalidHubUrl();
   }
   return url;
 }
 
-async function send(hub: URL, method: string, path: string, body: object): Promise<unknown> {
+/** Sends a pairing or key-change request and translates the Hub's error reply. */
+async function send(
+  hub: URL,
+  method: 'POST' | 'PUT',
+  path: string,
+  body: RelayPairingRequest | RelayKeyChangeRequest,
+): Promise<unknown> {
   let response: Response;
   try {
     response = await fetch(new URL(path, hub), {
@@ -93,23 +106,24 @@ async function send(hub: URL, method: string, path: string, body: object): Promi
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(PAIRING_HTTP_TIMEOUT_MS),
     });
   } catch (cause) {
-    throw new Error(`Could not reach the Hub at ${hub.origin}.`, { cause });
+    throw pairingErrors.hubUnreachable(hub.origin, cause);
   }
   const text = await response.text();
   if (response.ok) {
     return text ? JSON.parse(text) : undefined;
   }
   const problem = z.object({ detail: z.string(), code: z.string(), requestId: z.string() }).safeParse(parseJson(text));
-  throw new Error(
-    problem.success
-      ? `${problem.data.detail} (${problem.data.code}, requestId ${problem.data.requestId})`
-      : `The Hub at ${hub.origin} answered with status ${response.status}.`,
-  );
+  if (problem.success) {
+    const { detail, code, requestId } = problem.data;
+    throw pairingErrors.hubReportedProblem(detail, code, requestId);
+  }
+  throw pairingErrors.hubRejectedRequest(hub.origin, response.status);
 }
 
+/** Parses a JSON response, returning undefined when the response is not valid JSON. */
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);

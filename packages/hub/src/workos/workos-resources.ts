@@ -1,6 +1,6 @@
 import { NotFoundException, type WorkOS } from '@workos-inc/node';
 import { z } from 'zod';
-import type { ExternalResources } from '../external-resources/external-resource.ts';
+import type { ExternalResources, FoundResource } from '../external-resources/external-resource.ts';
 
 type GetSdk = () => Promise<WorkOS>;
 
@@ -28,7 +28,7 @@ function workosResources(
 ): ExternalResources {
   return {
     /** Checks every page; a literal address wins over a wildcard on any page. */
-    async find(name) {
+    async find(name: string): Promise<FoundResource | null> {
       const client = await sdk();
       let after: string | null | undefined;
       let exact: z.infer<typeof resourceSchema> | undefined;
@@ -49,13 +49,13 @@ function workosResources(
       return found ? { id: found.id, name: found.uri, matches: true } : null;
     },
     /** Creates once, even if the response is lost. */
-    async create(name) {
+    async create(name: string): Promise<string> {
       const client = await sdk();
       const { data } = await client.post(path, { uri: name }, { maxRetries: 0 });
       return resourceSchema.parse(data).id;
     },
     /** Missing IDs are already deleted; all other errors stay visible. */
-    async delete(id) {
+    async delete(id: string): Promise<void> {
       const client = await sdk();
       try {
         await client.delete(`${path}/${encodeURIComponent(id)}`);

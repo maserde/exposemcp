@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from 'node:util';
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
+import { TOOL_GRANT_INSERT_BATCH_ROWS } from './access-constants.ts';
+import { mcpAccessErrors } from './access-errors.ts';
 
 export interface McpAccess {
   mcpId: string;
@@ -22,25 +24,18 @@ const owners = {
 
 type AccessOwner = keyof typeof owners;
 
-/** Uses the released validation response for all access inputs. */
-export function invalidAccess(field: string, message: string): HttpProblem {
-  return new HttpProblem(422, 'validation_failed', 'One or more fields are not valid.', {
-    errors: [{ field, message }],
-  });
-}
-
 /** Takes a snapshot of current tools when toolIds is omitted (BE-21, BE-59). */
 export async function resolveAccess(
   db: Kysely<Database>,
   access: AccessInput[],
-  field = 'access',
+  field: string = 'access',
 ): Promise<McpAccess[]> {
   if (access.length === 0) {
     return [];
   }
   const ids = [...new Set(access.map(({ mcpId }) => mcpId))];
   if (ids.length !== access.length) {
-    throw invalidAccess(field, 'Contains the same MCP more than once.');
+    throw mcpAccessErrors.duplicateMcp(field);
   }
   const rows = await db
     .selectFrom('mcps')
@@ -60,17 +55,14 @@ export async function resolveAccess(
   return access.map(({ mcpId, includeFutureTools, toolIds }) => {
     const mcp = known.get(mcpId);
     if (!mcp) {
-      throw invalidAccess(field, `There is no MCP with the ID "${mcpId}".`);
+      throw mcpAccessErrors.unknownMcp(field, mcpId);
     }
     const unknown = toolIds?.find((id) => !mcp.tools.has(id));
     if (unknown !== undefined) {
-      throw invalidAccess(field, `The MCP has no tool with the ID "${unknown}".`);
+      throw mcpAccessErrors.unknownTool(field, unknown);
     }
     if (!toolIds && mcp.tools.size === 0 && !includeFutureTools) {
-      throw invalidAccess(
-        field,
-        `The MCP "${mcp.name}" has no known tools yet. Wait until it is online, or also allow future tools.`,
-      );
+      throw mcpAccessErrors.noKnownTools(field, mcp.name);
     }
     return { mcpId, includeFutureTools, toolIds: [...new Set(toolIds ?? mcp.tools)] };
   });
@@ -143,8 +135,8 @@ export async function addAccess(
       .values({ [key]: id, mcp_id: mcpId, include_future_tools: Number(includeFutureTools) })
       .onConflict((conflict) => conflict.doNothing())
       .execute();
-    for (let start = 0; start < toolIds.length; start += 400) {
-      const batch = toolIds.slice(start, start + 400);
+    for (let start = 0; start < toolIds.length; start += TOOL_GRANT_INSERT_BATCH_ROWS) {
+      const batch = toolIds.slice(start, start + TOOL_GRANT_INSERT_BATCH_ROWS);
       await db
         .insertInto(tools)
         .values(batch.map((tool_id) => ({ [key]: id, tool_id })))
@@ -185,7 +177,7 @@ export async function replaceGroups(
     );
     const missing = ids.find((group) => !found.has(group));
     if (missing !== undefined) {
-      throw invalidAccess('accessGroupIds', `There is no access group with the ID "${missing}".`);
+      throw mcpAccessErrors.unknownAccessGroup(missing);
     }
   }
   const table = owner === 'user' ? 'user_access_groups' : 'credential_access_groups';
@@ -223,6 +215,19 @@ export async function readGroups(
     groups.set(ownerId, list);
   }
   return groups;
+}
+
+/** Refuses a stale membership edit after the caller has locked the parent row. */
+export async function checkExpectedGroups(
+  db: Kysely<Database>,
+  owner: 'user' | 'credential',
+  id: string,
+  expected: string[],
+): Promise<void> {
+  const saved = (await readGroups(db, owner, [id])).get(id) ?? [];
+  if (!isDeepStrictEqual(saved.toSorted(), expected.toSorted())) {
+    throw mcpAccessErrors.resourceChanged();
+  }
 }
 
 /** Merges direct and group access without a deny rule (BE-62). */

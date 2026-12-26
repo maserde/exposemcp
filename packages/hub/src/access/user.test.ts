@@ -2,22 +2,38 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { online, startTestHub } from '../testing/start-test-hub.ts';
 
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
+
+interface UserFixture extends TestHub {
+  files: ExposedMcp;
+  db: ExposedMcp;
+  person: TestHub['workos']['state']['user'];
+  connect: (mcp: Pick<ExposedMcp, 'hostname'>, claims?: Record<string, unknown>) => Promise<any>;
+  allow: (mcpIds: string[], email?: string) => Promise<TestResponse>;
+  clients: () => Promise<any>;
+}
+
 const PATH = '/api/v1/users';
 const CLIENTS = '/api/v1/clients';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<UserFixture> {
   const hub = await startTestHub(t);
   await hub.connectRelay('home', [online('files', ['read', 'write']), online('db', ['query'])]);
   const [files, db] = [await hub.expose('files'), await hub.expose('db')];
   const person = { id: 'user_other', email: 'Other@Example.com', email_verified: true };
   hub.workos.state.users.push(person);
-  const connect = async ({ hostname }: { hostname: string }, claims: Record<string, unknown> = {}) => {
+  const connect = async (
+    { hostname }: Pick<ExposedMcp, 'hostname'>,
+    claims: Record<string, unknown> = {},
+  ): Promise<any> => {
     const token = await hub.workos.mcpToken(hostname, { sub: 'user_other', ...claims });
     return (await hub.mcp(hostname, token, 'tools/list')).body;
   };
-  const allow = async (mcpIds: string[], email = 'other@example.com') =>
+  const allow = async (mcpIds: string[], email: string = 'other@example.com'): Promise<TestResponse> =>
     hub.owner('POST', PATH, { body: { email, mcpIds } });
-  const clients = async () => (await hub.owner('GET', CLIENTS)).body.items;
+  const clients = async (): Promise<any> => (await hub.owner('GET', CLIENTS)).body.items;
   return { ...hub, files, db, person, connect, allow, clients };
 }
 
@@ -103,7 +119,8 @@ test('takes an MCP away when it is no longer on the list', async (t) => {
 
 test('refuses the owner, unknown MCPs and wrong or double emails', async (t) => {
   const { files, allow } = await setup(t);
-  const field = async (...input: Parameters<typeof allow>) => (await allow(...input)).body.errors[0].field;
+  const field = async (...input: Parameters<typeof allow>): Promise<any> =>
+    (await allow(...input)).body.errors[0].field;
   assert.equal(await field([files.id], 'owner@example.com'), 'email');
   assert.equal(await field(['nothing']), 'mcpIds');
   assert.equal((await allow([])).status, 422);

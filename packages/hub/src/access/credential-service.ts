@@ -1,12 +1,29 @@
+import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
+import { accessLogEvents } from './access-constants.ts';
+import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
 import { createApiKey, hashApiKey } from './api-key.ts';
 import { canRemember } from './client-app.ts';
 import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';
-import { type AccessInput, invalidAccess as invalid, resolveAccess } from './mcp-access.ts';
+import { type AccessInput, resolveAccess } from './mcp-access.ts';
+
+interface CreateApiKeyInput {
+  name: string;
+  expiresAt: string;
+  access?: AccessInput[] | undefined;
+  accessGroupIds?: string[] | undefined;
+}
+
+export interface CreatedCredential extends Credential {
+  key: string;
+}
+
+interface UpdateCredentialInput extends Omit<CredentialChange, 'access'> {
+  access?: AccessInput[] | undefined;
+}
 
 export interface CredentialServiceOptions {
   credentials: CredentialRepository;
@@ -17,23 +34,25 @@ export interface CredentialServiceOptions {
 
 /** API keys and clients, and which tools each of them can use (BE-09, BE-19). */
 export class CredentialService {
-  readonly #options: CredentialServiceOptions;
+  private readonly options: CredentialServiceOptions;
 
   constructor(options: CredentialServiceOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
+  /** Returns API keys or clients, using the owner identity to resolve client access. */
   async list(type: CredentialType): Promise<Credential[]> {
-    return this.#options.credentials.list(type, type === 'oauth_grant' ? await this.#ownerId() : null);
+    return this.options.credentials.list(type, type === 'oauth_grant' ? await this.ownerId() : null);
   }
 
+  /** Returns the credential only if its type matches the requested collection. */
   async get(type: CredentialType, id: string): Promise<Credential> {
-    const credential = await this.#options.credentials.findById(
+    const credential = await this.options.credentials.findById(
       id,
-      type === 'oauth_grant' ? await this.#ownerId() : null,
+      type === 'oauth_grant' ? await this.ownerId() : null,
     );
     if (credential?.type !== type) {
-      throw notFound(id);
+      throw credentialErrors.credentialNotFound(id);
     }
     return credential;
   }
@@ -44,82 +63,72 @@ export class CredentialService {
     expiresAt,
     access = [],
     accessGroupIds = [],
-  }: {
-    name: string;
-    expiresAt: string;
-    access?: AccessInput[] | undefined;
-    accessGroupIds?: string[] | undefined;
-  }): Promise<Credential & { key: string }> {
+  }: CreateApiKeyInput): Promise<CreatedCredential> {
     if (Date.parse(expiresAt) <= Date.now()) {
-      throw invalid('expiresAt', 'Must be in the future.');
+      throw credentialErrors.expirationMustBeFuture();
     }
     if (!access.length && !accessGroupIds.length) {
-      throw invalid('access', 'Choose at least one MCP or access group.');
+      throw mcpAccessErrors.accessRequired();
     }
     const key = createApiKey();
-    const credential = await this.#options.credentials.createApiKey({
+    const credential = await this.options.credentials.createApiKey({
       name,
       keyHash: hashApiKey(key),
       keyHint: key.slice(-4),
       expiresAt,
-      access: await resolveAccess(this.#options.db, access),
+      access: await resolveAccess(this.options.db, access),
       accessGroupIds,
     });
-    this.#log('api_key_created', credential);
+    this.log(accessLogEvents.apiKeyCreated, credential);
     return { ...credential, key };
   }
 
-  async update(
-    type: CredentialType,
-    id: string,
-    { access, ...change }: Omit<CredentialChange, 'access'> & { access?: AccessInput[] | undefined },
-  ): Promise<Credential> {
+  /** Updates a credential without letting revoked API keys reactivate or listed-user clients override access. */
+  async update(type: CredentialType, id: string, { access, ...change }: UpdateCredentialInput): Promise<Credential> {
     const current = await this.get(type, id);
     if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
-      throw new HttpProblem(409, 'client_follows_user', 'Change the access of the listed user instead.');
+      throw credentialErrors.clientFollowsUser();
     }
     // A revoked API key may have leaked, so it can never become active again.
     if (type === 'api_key' && current.status === 'revoked' && change.status === 'active') {
-      throw new HttpProblem(409, 'api_key_revoked', 'A revoked API key cannot be used again. Create a new one.');
+      throw credentialErrors.apiKeyRevoked();
     }
     if (change.rememberApp && !canRemember(current.redirectUris)) {
-      throw invalid('rememberApp', 'Works only for apps whose redirect addresses are all public https:// addresses.');
+      throw credentialErrors.cannotRememberApp();
     }
-    const updated = await this.#options.credentials.update(
+    const updated = await this.options.credentials.update(
       id,
       {
         ...change,
-        access: access && (await resolveAccess(this.#options.db, access)),
+        access: access && (await resolveAccess(this.options.db, access)),
       },
-      type === 'oauth_grant' ? await this.#ownerId() : null,
+      type === 'oauth_grant' ? await this.ownerId() : null,
     );
     if (!updated) {
-      throw notFound(id);
+      throw credentialErrors.credentialNotFound(id);
     }
-    this.#log('credential_changed', updated);
+    this.log(accessLogEvents.credentialChanged, updated);
     return updated;
   }
 
+  /** Removes a credential and its saved access without cancelling tool calls already in flight. */
   async delete(type: CredentialType, id: string): Promise<void> {
     const credential = await this.get(type, id);
-    await this.#options.credentials.delete(id);
-    this.#log('credential_deleted', credential);
+    await this.options.credentials.delete(id);
+    this.log(accessLogEvents.credentialDeleted, credential);
   }
 
   /** Owner apps do not follow list entries, including after a setup change. */
-  async #ownerId(): Promise<string | null> {
-    return (await this.#options.hubSettings.find())?.ownerUserId ?? null;
+  private async ownerId(): Promise<string | null> {
+    return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }
 
-  #log(event: string, { id, type, name, status, clientId, access }: Credential): void {
+  /** Logs credential changes using non-secret metadata and the affected MCP IDs. */
+  private log(logEvent: LogEvent, { id, type, name, status, clientId, access }: Credential): void {
     const mcpIds = access.map(({ mcpId }) => mcpId);
-    this.#options.logger.info(
-      { event, credentialId: id, type, name, status, clientId, mcpIds },
-      'Changed a credential',
+    this.options.logger.info(
+      { event: logEvent.event, credentialId: id, type, name, status, clientId, mcpIds },
+      logEvent.message,
     );
   }
-}
-
-function notFound(id: string): HttpProblem {
-  return new HttpProblem(404, 'credential_not_found', `There is no credential with the ID "${id}".`);
 }

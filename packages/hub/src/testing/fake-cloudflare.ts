@@ -2,6 +2,26 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 
+interface FakeCloudflareZone {
+  id: string;
+  name: string;
+  account: { id: string };
+}
+
+interface FakeCloudflare {
+  state: FakeCloudflareState;
+  baseUrl: string;
+}
+
+interface FakeCloudflareState {
+  zones: FakeCloudflareZone[];
+  tunnels: FakeTunnel[];
+  records: FakeRecord[];
+  configurations: Map<string, FakeConfiguration>;
+  requests: Request[];
+  failNext: (Request & { status: number }) | null;
+}
+
 export const API_TOKEN = 'fake-cloudflare-api-token';
 export const TUNNEL_TOKEN = 'fake-cloudflare-tunnel-token';
 
@@ -32,7 +52,7 @@ interface Request {
 }
 
 /** Starts a loopback server that mimics the Cloudflare API v4 calls used by the Hub. */
-export async function startFakeCloudflare(t: TestContext) {
+export async function startFakeCloudflare(t: TestContext): Promise<FakeCloudflare> {
   const state = {
     zones: [] as { id: string; name: string; account: { id: string } }[],
     tunnels: [] as FakeTunnel[],
@@ -214,7 +234,7 @@ function send(response: ServerResponse, result: unknown, resultInfo?: object): v
 }
 
 /** Sends a Cloudflare error without echoing request headers or body. */
-function fail(response: ServerResponse, status: number, message: string, code = status): void {
+function fail(response: ServerResponse, status: number, message: string, code: number = status): void {
   response.writeHead(status, { 'content-type': 'application/json' }).end(
     JSON.stringify({
       success: false,

@@ -1,8 +1,13 @@
 import { createInterface } from 'node:readline';
 
 /** A small MCP of the older protocol, started as a real process in tests. */
-const tools = ['env', 'exit', 'hold'].map((name) => ({ name, inputSchema: { type: 'object' } }));
-const send = (message: object) => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
+const longName = process.argv.includes('--long-tool') ? `${'a'.repeat(200)}-stdio` : undefined;
+const tools = ['env', 'exit', 'hold', ...(longName ? [longName] : [])].map((name) => ({
+  name,
+  inputSchema: { type: 'object' },
+}));
+/** Writes a single JSON-RPC message to the stdio test transport. */
+const send = (message: object): void => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }));
 
 console.log('Text on stdout that is not a message');
 console.log('{"level":"info"}');
@@ -31,6 +36,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     case 'tools/list':
       return send({ id, result: { tools } });
     case 'tools/call':
+      if (longName !== undefined && params.name === longName) {
+        return params.arguments?.fail
+          ? send({ id, error: { code: -32602, message: `Could not run ${params.name}.` } })
+          : send({ id, result: { content: [{ type: 'text', text: params.name }] } });
+      }
       if (params.name === 'exit') {
         console.error('Stopping on purpose');
         process.exit(3);

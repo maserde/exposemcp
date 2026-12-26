@@ -1,86 +1,41 @@
-import { SdkError, SdkErrorCode, SdkHttpError, SseError } from '@modelcontextprotocol/client';
-import type { McpCommandEntry } from '../config/parse-mcp-config.ts';
+import { CallError, callErrorCodes } from '@exposemcp/shared';
+import { SdkError, SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client';
+import { mcpDiagnosticMessages } from './mcp-constants.ts';
 
-/** Preserves the underlying transport failure in a connection error. */
-export function connectionClosed(message: string, cause?: unknown): SdkError {
-  return new SdkError(SdkErrorCode.ConnectionClosed, message, undefined, { cause });
-}
-
-/** Shorter values are settings such as "true" or "1". Masking them would make the log unreadable. */
-const MIN_SECRET_LENGTH = 8;
-
-/** Masks configured values before a stdio diagnostic is logged. */
-export function stdioLogFilter({ args = [], env = {} }: McpCommandEntry): (text: string) => string {
-  const values = [...new Set([...Object.values(env), ...args])].filter((value) => value.length >= MIN_SECRET_LENGTH);
-  if (values.length === 0) {
-    return (text) => text;
-  }
-  values.sort((a, b) => b.length - a.length);
-  return (text) => values.reduce((line, value) => line.replaceAll(value, () => '[redacted]'), text);
-}
-
-/** Keeps SDK and validation payloads out of stdio logs while retaining useful failure fields. */
-export function stdioErrorForLog(error: unknown, filter: (text: string) => string): object {
-  if (!(error instanceof Error)) {
-    return { message: 'The MCP failed with an unknown error.' };
-  }
-  const code =
-    'code' in error && (typeof error.code === 'string' || typeof error.code === 'number') ? error.code : undefined;
-  return {
-    type: error.constructor.name,
-    code,
-    message: filter(error.message).slice(0, 2_000),
-    ...(error.cause instanceof Error && 'code' in error.cause && typeof error.cause.code === 'string'
-      ? { causeCode: error.cause.code }
-      : {}),
-  };
-}
-
-const networkCodes = new Set([
-  'EAI_AGAIN',
-  'ECONNABORTED',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'ENOTFOUND',
-  'EPIPE',
-  'ETIMEDOUT',
-  'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_SOCKET',
-]);
-
-/** Classify failed HTTP exchanges and transport errors, not JSON-RPC errors. */
-export function isConnectionError(error: unknown): boolean {
-  if (error instanceof SdkHttpError) {
-    return error.status === 404 || error.status === 408 || error.status >= 500;
-  }
-  if (error instanceof SdkError) {
-    return error.code === SdkErrorCode.ConnectionClosed || error.code === SdkErrorCode.NotConnected;
-  }
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if (
-      current instanceof SseError ||
-      ('code' in current && typeof current.code === 'string' && networkCodes.has(current.code))
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Keep the SDK's HTTP response body out of the logger's error serializer. */
-export function mcpErrorForLog(error: unknown): unknown {
-  for (let current = error; current instanceof Error; current = current.cause) {
-    if (current instanceof SdkHttpError) {
-      return {
-        type: 'SdkHttpError',
-        code: current.code,
-        status: current.status,
-        message: `MCP endpoint returned HTTP ${current.status}.`,
-      };
-    }
-  }
-  return error;
-}
+export const mcpErrors = {
+  /** No MCP with that name is registered. */
+  mcpNotFound: (mcp: string): CallError =>
+    new CallError(callErrorCodes.mcpNotFound, `This Relay has no MCP named "${mcp}".`),
+  /** The MCP tool call was cancelled. */
+  callCancelled: (cause: unknown): CallError =>
+    new CallError(callErrorCodes.cancelled, 'MCP tool call was cancelled.', { cause }),
+  /** The MCP has no active session. */
+  mcpOffline: (): SdkError => new SdkError(SdkErrorCode.NotConnected, 'The MCP is offline.'),
+  /** The MCP connection is unavailable. */
+  connectionUnavailable: (cause: unknown): CallError =>
+    new CallError(callErrorCodes.mcpUnavailable, 'MCP connection is unavailable.', { cause }),
+  /** The MCP did not connect before the deadline. */
+  connectionTimedOut: (): SdkError => new SdkError(SdkErrorCode.RequestTimeout, 'MCP connection timed out.'),
+  /** The MCP tool call failed at the protocol level. */
+  callProtocolFailure: (cause: unknown): CallError =>
+    new CallError(callErrorCodes.internalError, 'MCP tool call failed at the protocol level.', { cause }),
+  /** The MCP endpoint rejected the HTTP request. */
+  endpointRejectedRequest: (status: number): SdkHttpError =>
+    new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, mcpDiagnosticMessages.httpStatus(status), {
+      status,
+    }),
+  /** The Relay closed the MCP connection. */
+  relayClosedConnection: (): SdkError =>
+    new SdkError(SdkErrorCode.ConnectionClosed, 'The Relay closed the MCP connection.'),
+  /** The MCP transport closed. */
+  transportClosed: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP transport closed.'),
+  /** The MCP process stopped. */
+  processStopped: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'The MCP process stopped.'),
+  /** The MCP session ended. */
+  sessionEnded: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP session ended.'),
+  /** The MCP tool-change stream closed. */
+  toolChangeStreamClosed: (): SdkError => new SdkError(SdkErrorCode.ConnectionClosed, 'MCP tool-change stream closed.'),
+  /** The response stream failed during a tool call. */
+  toolResponseStreamFailed: (cause: unknown): SdkError =>
+    new SdkError(SdkErrorCode.ConnectionClosed, 'MCP tool response stream failed.', undefined, { cause }),
+};

@@ -1,47 +1,39 @@
+import { DAY_MS } from '@exposemcp/shared';
+import { API_KEYS_PATH, AUTO_APPROVAL_PATH, CLIENTS_PATH, TOOLS_PATH } from '../access/access-constants.ts';
+import type { AutoApprovalResponse } from '../access/auto-approval-routes.ts';
+import type { ApiKeyResponse, ClientResponse, CreatedApiKeyResponse } from '../access/credential-routes.ts';
 import {
-  ACCESS_OPTIONS,
   ACCESS_USAGE,
   GROUP_USAGE,
   groupLabels,
   listGroups,
-  type McpAccess,
-  readAccess,
   readGroupIds,
   requireAccessChoice,
+  resolveCliAccessInput,
 } from './access-options.ts';
-import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
+import { ACCESS_OPTIONS, MAX_API_KEY_DAYS } from './cli-constants.ts';
+import { cliErrors } from './cli-errors.ts';
+import {
+  type Command,
+  type CommandInput,
+  type CommandResult,
+  findOne,
+  required,
+  table,
+  terminalText,
+} from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
-export interface Credential {
-  id: string;
-  name: string;
-  status: string;
-  userEmail: string | null;
-  userId: string | null;
-  listedUserId?: string | null;
-  accessGroupIds?: string[];
-  lastUsedAt?: string | null;
-  redirectUris: string[];
-  keyHint: string | null;
-  expiresAt: string | null;
-  requestedMcpId: string | null;
-  access: McpAccess[];
-  createdAt: string;
+interface ApiKeyListMetadata {
+  listedUserId?: never;
 }
 
-interface AutoApproval {
-  enabled: boolean;
-  mcpIds: string[] | null;
-}
+export type Credential = (ApiKeyResponse & ApiKeyListMetadata) | ClientResponse;
 
-export const CLIENTS = '/api/v1/clients';
-export const KEYS = '/api/v1/api-keys';
-const AUTO_APPROVAL = '/api/v1/auto-approval';
-const DAY_MS = 24 * 60 * 60_000;
 /** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
-async function clientTable(input: CommandInput, clients: Credential[], empty: string): Promise<string> {
+async function clientTable(input: CommandInput, clients: ClientResponse[], empty: string): Promise<string> {
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
-  const withTools = new Set((await input.api.list<Tool>('/api/v1/tools')).map(({ mcpId }) => mcpId));
+  const withTools = new Set((await input.api.list<Tool>(TOOLS_PATH)).map(({ mcpId }) => mcpId));
   const rows = clients.map(
     ({ id, name, status, userEmail, redirectUris, requestedMcpId, access, createdAt, listedUserId, lastUsedAt }) => {
       const wanted =
@@ -51,7 +43,8 @@ async function clientTable(input: CommandInput, clients: Credential[], empty: st
               mcpId,
               hasTools: includeFutureTools || toolIds.length > 0,
             }));
-      const label = (mcpId: string, hasTools: boolean) => {
+      /** Formats an MCP name with a no-tools marker or a fallback for a removed MCP. */
+      const label = (mcpId: string, hasTools: boolean): string => {
         const mcp = names.get(mcpId);
         return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
       };
@@ -72,43 +65,52 @@ async function clientTable(input: CommandInput, clients: Credential[], empty: st
   return table(rows, empty);
 }
 
-const followsUser = 'This client follows a user. Change its access with "hub users allow".';
-
 /** Both kinds of credentials have the same commands to change and remove them. */
 function commonCommands(subject: string, path: string, kind: string): Record<string, Command> {
-  const find = async (input: CommandInput) => findOne(await input.api.list<Credential>(path), kind, input.args[0]);
-  const update = async (input: CommandInput, { id }: Credential, change: object, text: string) => ({
+  /** Resolves a credential by name or ID within the command's credential collection. */
+  const find = async (input: CommandInput): Promise<Credential> =>
+    findOne(await input.api.list<Credential>(path), kind, input.args[0]);
+  /** Sends a credential change and returns the updated record with the caller's display text. */
+  const update = async (
+    input: CommandInput,
+    { id }: Credential,
+    change: object,
+    text: string,
+  ): Promise<CommandResult<Credential>> => ({
     data: await input.api.call<Credential>('PATCH', `${path}/${id}`, change),
     text,
   });
   return {
     [`${subject} access`]: {
+      input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools'] },
       usage: `<name> ${ACCESS_USAGE}`,
       help:
         subject === 'keys'
           ? 'Replace direct access for this API key and keep its access groups'
           : `Replace what this ${kind} can use`,
-      run: async (input) => {
+      run: async (input: CommandInput): Promise<CommandResult<Credential>> => {
         const credential = await find(input);
         if (credential.listedUserId) {
-          throw new Error(followsUser);
+          throw cliErrors.clientFollowsUser();
         }
-        const access = await readAccess(input);
+        const access = await resolveCliAccessInput(input);
         return update(input, credential, { access }, `Changed the access of "${terminalText(credential.name)}".`);
       },
     },
     [`${subject} revoke`]: {
+      input: { maxArgs: 1, options: [] },
       usage: '<name>',
       help: `Block this ${kind} at once`,
-      run: async (input) => {
+      run: async (input: CommandInput): Promise<CommandResult<Credential>> => {
         const credential = await find(input);
         return update(input, credential, { status: 'revoked' }, `"${terminalText(credential.name)}" is blocked now.`);
       },
     },
     [`${subject} remove`]: {
+      input: { maxArgs: 1, options: [] },
       usage: '<name>',
       help: `Delete this ${kind}`,
-      run: async (input) => {
+      run: async (input: CommandInput): Promise<CommandResult<Credential>> => {
         const data = await find(input);
         await input.api.call('DELETE', `${path}/${data.id}`);
         return { data, text: `Removed "${terminalText(data.name)}".` };
@@ -119,10 +121,11 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
 
 export const credentialCommands: Record<string, Command> = {
   'keys list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the API keys',
-    run: async (input) => {
-      const data = await input.api.list<Credential>(KEYS);
+    run: async (input: CommandInput): Promise<CommandResult<ApiKeyResponse[]>> => {
+      const data = await input.api.list<ApiKeyResponse>(API_KEYS_PATH);
       const groups = data.some((key) => key.accessGroupIds?.length) ? await listGroups(input) : [];
       const rows = data.map((key) => [
         key.name,
@@ -137,55 +140,58 @@ export const credentialCommands: Record<string, Command> = {
     },
   },
   'keys create': {
+    input: { maxArgs: 1, options: ['days', 'access-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<name> --days <n> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
     help: 'Create an API key for a script. It is shown only once',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<CreatedApiKeyResponse>> => {
       const name = required(input.args[0], 'a name for the API key');
       const days = Number(required(input.options.days, 'how long the key works, for example --days 90'));
-      if (!Number.isInteger(days) || days < 1 || days > 3650) {
-        throw new Error('--days must be a number from 1 to 3650.');
+      if (!Number.isInteger(days) || days < 1 || days > MAX_API_KEY_DAYS) {
+        throw cliErrors.invalidKeyDays();
       }
       const expiresAt = new Date(Date.now() + days * DAY_MS).toISOString();
       requireAccessChoice(input);
       const body = {
         name,
         expiresAt,
-        access: input.options.mcp ? await readAccess(input) : undefined,
+        access: input.options.mcp ? await resolveCliAccessInput(input) : undefined,
         accessGroupIds: input.options['access-group'] ? await readGroupIds(input) : undefined,
       };
-      const data = await input.api.call<Credential & { key: string }>('POST', KEYS, body);
+      const data = await input.api.call<CreatedApiKeyResponse>('POST', API_KEYS_PATH, body);
       return { data, text: `API key "${name}", valid until ${expiresAt}. It is shown only now:\n${data.key}` };
     },
   },
-  ...commonCommands('keys', KEYS, 'API key'),
+  ...commonCommands('keys', API_KEYS_PATH, 'API key'),
   'clients list': {
+    input: { maxArgs: 0, options: [] },
     usage: '',
     help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
-    run: async (input) => {
-      const data = await input.api.list<Credential>(CLIENTS);
+    run: async (input: CommandInput): Promise<CommandResult<ClientResponse[]>> => {
+      const data = await input.api.list<ClientResponse>(CLIENTS_PATH);
       return { data, text: await clientTable(input, data, 'No client app has asked for access yet.') };
     },
   },
   'clients auto-approve': {
+    input: { maxArgs: 1, options: ['mcp'] },
     usage: '[on [--mcp <mcp>]... | off]',
     help: 'Give apps that you log in to access at once, until you turn it off. Without --mcp, this works for every exposed MCP. Without on or off, it shows the current state',
-    run: async (input) => {
+    run: async (input: CommandInput): Promise<CommandResult<AutoApprovalResponse>> => {
       const [state] = input.args;
       if (state !== undefined && state !== 'on' && state !== 'off') {
-        throw new Error('Use "on" or "off", or nothing to show the current state.');
+        throw cliErrors.invalidAutoApprovalAction();
       }
       if (input.options.mcp && state !== 'on') {
-        throw new Error('--mcp works only with "on".');
+        throw cliErrors.autoApprovalMcpNeedsOn();
       }
       if (state === 'off') {
-        await input.api.call('DELETE', AUTO_APPROVAL);
+        await input.api.call('DELETE', AUTO_APPROVAL_PATH);
       }
       const known = await listMcps(input);
       const mcpIds = input.options.mcp?.map((ref) => findOne(known, 'MCP', ref).id) ?? null;
       const data =
         state === 'on'
-          ? await input.api.call<AutoApproval>('PUT', AUTO_APPROVAL, { mcpIds })
-          : await input.api.call<AutoApproval>('GET', AUTO_APPROVAL);
+          ? await input.api.call<AutoApprovalResponse>('PUT', AUTO_APPROVAL_PATH, { mcpIds })
+          : await input.api.call<AutoApprovalResponse>('GET', AUTO_APPROVAL_PATH);
       if (!data.enabled) {
         return { data, text: 'Auto-approval is off. New apps wait for your approval. Apps with access keep it.' };
       }
@@ -197,16 +203,17 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
     },
   },
   'clients approve': {
+    input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools', 'remember-app'] },
     usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')} [--remember-app]`,
     help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
-    run: async (input) => {
-      const clients = await input.api.list<Credential>(CLIENTS);
+    run: async (input: CommandInput): Promise<CommandResult<ClientResponse>> => {
+      const clients = await input.api.list<ClientResponse>(CLIENTS_PATH);
       const client = findOne(clients, 'client', input.args[0]);
       if (client.listedUserId && ACCESS_OPTIONS.some((option) => input.options[option] !== undefined)) {
-        throw new Error(followsUser);
+        throw cliErrors.clientFollowsUser();
       }
-      const access = client.listedUserId ? undefined : await readAccess(input, client.requestedMcpId);
-      const data = await input.api.call<Credential>('PATCH', `${CLIENTS}/${client.id}`, {
+      const access = client.listedUserId ? undefined : await resolveCliAccessInput(input, client.requestedMcpId);
+      const data = await input.api.call<ClientResponse>('PATCH', `${CLIENTS_PATH}/${client.id}`, {
         status: 'active',
         rememberApp: input.options['remember-app'] ?? false,
         access,
@@ -217,5 +224,5 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
       };
     },
   },
-  ...commonCommands('clients', CLIENTS, 'client'),
+  ...commonCommands('clients', CLIENTS_PATH, 'client'),
 };

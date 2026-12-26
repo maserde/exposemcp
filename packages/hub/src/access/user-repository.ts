@@ -1,7 +1,35 @@
 import { randomUUID } from 'node:crypto';
-import { type Expression, type Kysely, type Selectable, sql } from 'kysely';
+import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
 import type { Database, UserTable } from '../db/database.ts';
-import { type McpAccess, readAccess, readGroups, replaceAccess, replaceGroups, unionAccess } from './mcp-access.ts';
+import { databaseErrorCodes } from '../db/db-constants.ts';
+import {
+  checkExpectedGroups,
+  type McpAccess,
+  readAccess,
+  readGroups,
+  replaceAccess,
+  replaceGroups,
+  unionAccess,
+} from './mcp-access.ts';
+
+type ListedUserIdentity = Pick<User, 'id' | 'email'>;
+
+export interface EffectiveUserTool {
+  id: string;
+  name: string;
+  mcpId: string;
+  sources: ToolSource[];
+}
+
+export interface CreatedUser extends User {
+  replacedAccess: ReplacedAccess[];
+}
+
+type SavedEmailClients = SelectQueryBuilder<
+  Database & { app: Database['credentials'] },
+  'app',
+  Pick<Selectable<Database['credentials']>, 'user_id'>
+>;
 
 export interface User {
   id: string;
@@ -15,9 +43,10 @@ export interface User {
   updatedAt: string;
 }
 
-interface UserChange {
+export interface UserChange {
   access?: McpAccess[] | undefined;
   accessGroupIds?: string[] | undefined;
+  expectedAccessGroupIds?: string[] | undefined;
 }
 
 interface ReplacedAccess {
@@ -30,25 +59,26 @@ export type ToolSource = { type: 'direct' } | { type: 'access_group'; accessGrou
 
 /** Stores the list of people whose clients follow user access (BE-60, BE-62). */
 export class UserRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
+  /** Returns listed users with their access, ordered by email. */
   async list(): Promise<User[]> {
-    return toUsers(this.#db, await this.#db.selectFrom('users').selectAll().orderBy('email').execute());
+    return toUsers(this.db, await this.db.selectFrom('users').selectAll().orderBy('email').execute());
   }
 
   /** Reads the owner's list entry, not a WorkOS account. */
   async findById(id: string): Promise<User | null> {
-    const row = await this.#db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
-    return row ? (await toUsers(this.#db, [row]))[0]! : null;
+    const row = await this.db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
+    return row ? (await toUsers(this.db, [row]))[0]! : null;
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
-  findLinked(workosId: string) {
-    return this.#db
+  findLinked(workosId: string): Promise<ListedUserIdentity | undefined> {
+    return this.db
       .selectFrom('users')
       .select(['id', 'email'])
       .where('workos_user_id', '=', workosId)
@@ -56,8 +86,8 @@ export class UserRepository {
   }
 
   /** Captures candidates before contacting WorkOS so a removed entry cannot be linked later. */
-  unlinked(workosId?: string) {
-    const db = this.#db;
+  unlinked(workosId?: string): Promise<ListedUserIdentity[]> {
+    const db = this.db;
     return db
       .selectFrom('users')
       .select(['id', 'email'])
@@ -71,9 +101,14 @@ export class UserRepository {
   }
 
   /** Saves the first verified link; a concurrent save or removal cannot overwrite it. */
-  async link(id: string, workosId: string, name: string | null, pictureUrl: string | null) {
+  async link(
+    id: string,
+    workosId: string,
+    name: string | null,
+    pictureUrl: string | null,
+  ): Promise<ListedUserIdentity | undefined> {
     try {
-      return await this.#db.transaction().execute(async (db) => {
+      return await this.db.transaction().execute(async (db) => {
         const linked = await db
           .updateTable('users')
           .set({ workos_user_id: workosId, name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
@@ -100,8 +135,8 @@ export class UserRepository {
     } catch (error) {
       // Another candidate can only win if it has already linked this exact WorkOS account.
       if (
-        (error as { code?: string }).code === '23505' ||
-        (error as { code?: string }).code === 'SQLITE_CONSTRAINT_UNIQUE'
+        (error as { code?: string }).code === databaseErrorCodes.postgresUniqueViolation ||
+        (error as { code?: string }).code === databaseErrorCodes.sqliteUniqueViolation
       ) {
         if (await this.findLinked(workosId)) {
           return undefined;
@@ -112,12 +147,8 @@ export class UserRepository {
   }
 
   /** Creates the list entry and replaces existing client grants in the same transaction. */
-  create(
-    email: string,
-    change: UserChange,
-    ownerId: string | null,
-  ): Promise<(User & { replacedAccess: ReplacedAccess[] }) | null> {
-    return this.#db.transaction().execute(async (db) => {
+  create(email: string, change: UserChange, ownerId: string | null): Promise<CreatedUser | null> {
+    return this.db.transaction().execute(async (db) => {
       const now = new Date().toISOString();
       const row = await db
         .insertInto('users')
@@ -135,10 +166,10 @@ export class UserRepository {
       const allowed = new Set(effective.flatMap(({ toolIds }) => toolIds));
       const ids = await findCredentialIds(db, email, null, ownerId);
       const old = await readAccess(db, 'credential', ids);
-      const replacedAccess = [...old].flatMap(([clientId, access]) =>
+      const replacedAccess = [...old].flatMap(([credentialId, access]) =>
         access.flatMap(({ mcpId, toolIds }) => {
           const lost = toolIds.filter((id) => !allowed.has(id));
-          return lost.length ? [{ clientId, mcpId, toolIds: lost }] : [];
+          return lost.length ? [{ clientId: credentialId, mcpId, toolIds: lost }] : [];
         }),
       );
       await clearClientAccess(db, ids);
@@ -146,8 +177,9 @@ export class UserRepository {
     });
   }
 
+  /** Updates a listed user's access transactionally and returns null if the user is absent. */
   update(id: string, change: UserChange): Promise<User | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('users')
         .set({ updated_at: new Date().toISOString() })
@@ -157,6 +189,9 @@ export class UserRepository {
       if (!row) {
         return null;
       }
+      if (change.expectedAccessGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'user', id, change.expectedAccessGroupIds);
+      }
       await saveUserAccess(db, id, change);
       return (await toUsers(db, [row]))[0]!;
     });
@@ -164,7 +199,7 @@ export class UserRepository {
 
   /** Removes the person and blocks their existing apps in one transaction. */
   delete(id: string, ownerId: string | null): Promise<string[] | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)
@@ -186,17 +221,17 @@ export class UserRepository {
   }
 
   /** Reads each tool once with all of its direct and inherited sources. */
-  async tools(id: string) {
-    const direct = this.#db
+  async tools(id: string): Promise<EffectiveUserTool[]> {
+    const direct = this.db
       .selectFrom('user_tools')
       .select(['tool_id', sql<string | null>`null`.as('groupId')])
       .where('user_id', '=', id);
-    const inherited = this.#db
+    const inherited = this.db
       .selectFrom('user_access_groups as membership')
       .innerJoin('access_group_tools as grants', 'grants.access_group_id', 'membership.access_group_id')
       .select(['tool_id', 'membership.access_group_id as groupId'])
       .where('user_id', '=', id);
-    const rows = await this.#db
+    const rows = await this.db
       .selectFrom(direct.unionAll(inherited).as('sources'))
       .innerJoin('tools', 'tools.id', 'sources.tool_id')
       .select(['tools.id', 'tools.name', 'tools.mcp_id as mcpId', 'groupId'])
@@ -218,6 +253,7 @@ export class UserRepository {
   }
 }
 
+/** Clears direct MCP and tool grants from the selected clients without removing the credentials. */
 async function clearClientAccess(db: Kysely<Database>, ids: string[]): Promise<void> {
   if (ids.length) {
     await db.deleteFrom('credential_tools').where('credential_id', 'in', ids).execute();
@@ -226,7 +262,7 @@ async function clearClientAccess(db: Kysely<Database>, ids: string[]): Promise<v
 }
 
 /** The saved email of any OAuth app identifies the same WorkOS account for legacy grants (BE-62). */
-export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<string>) {
+export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<string>): SavedEmailClients {
   return db
     .selectFrom('credentials as app')
     .select('app.user_id')
@@ -257,7 +293,8 @@ async function findCredentialIds(
   return rows.map(({ id }) => id);
 }
 
-async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChange) {
+/** Replaces supplied direct grants or access group memberships, leaving omitted fields unchanged. */
+async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChange): Promise<void> {
   if (change.access !== undefined) {
     await replaceAccess(db, 'user', id, change.access);
   }

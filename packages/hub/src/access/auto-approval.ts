@@ -1,14 +1,15 @@
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
+import { AUTO_APPROVAL_SETTING, accessAuditEvents, accessLogEvents } from './access-constants.ts';
+import { mcpAccessErrors } from './access-errors.ts';
 import { canRemember } from './client-app.ts';
 import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
-
-const NAME = 'auto_approval';
+import type { User } from './user-repository.ts';
 
 const savedSchema = z.object({
   /** After a setup with another owner, the choice of the old owner must not count. */
@@ -33,61 +34,62 @@ export interface AutoApprovalOptions {
 
 /** Lets client apps in without waiting: those of the owner while the switch is on (BE-57), and those of the users on the list (BE-60). */
 export class AutoApproval {
-  readonly #options: AutoApprovalOptions;
+  private readonly options: AutoApprovalOptions;
 
   constructor(options: AutoApprovalOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
+  /** Returns disabled auto-approval when no saved configuration belongs to the current owner. */
   async get(): Promise<AutoApprovalState> {
-    const saved = savedSchema.nullable().parse(await this.#options.settings.find(NAME));
-    const enabled = saved !== null && saved.ownerUserId === (await this.#ownerUserId());
+    const saved = savedSchema.nullable().parse(await this.options.settings.find(AUTO_APPROVAL_SETTING));
+    const enabled = saved !== null && saved.ownerUserId === (await this.ownerUserId());
     return { enabled, mcpIds: enabled ? saved.mcpIds : null };
   }
 
+  /** Enables auto-approval for future owner client requests, optionally restricted to selected MCPs. */
   async turnOn(mcpIds: string[] | null): Promise<AutoApprovalState> {
-    const { settings, mcps, logger } = this.#options;
-    const ownerUserId = await this.#ownerUserId();
+    const { settings, mcps, logger } = this.options;
+    const ownerUserId = await this.ownerUserId();
     // Before the first login, the Hub does not know which account belongs to the owner.
     if (!ownerUserId) {
-      throw new HttpProblem(409, 'owner_login_needed', 'The owner must log in to the Hub once before this.');
+      throw mcpAccessErrors.ownerLoginNeeded();
     }
     for (const id of mcpIds ?? []) {
       if (!(await mcps.findById(id))) {
-        throw new HttpProblem(422, 'validation_failed', 'One or more fields are not valid.', {
-          errors: [{ field: 'mcpIds', message: `There is no MCP with the ID "${id}".` }],
-        });
+        throw mcpAccessErrors.unknownMcp('mcpIds', id);
       }
     }
-    await settings.save(NAME, { ownerUserId, mcpIds });
-    logger.warn({ event: 'auto_approval_on', mcpIds }, 'New client apps of the owner get access without waiting');
+    await settings.save(AUTO_APPROVAL_SETTING, { ownerUserId, mcpIds });
+    logger.warn({ event: accessLogEvents.autoApprovalOn.event, mcpIds }, accessLogEvents.autoApprovalOn.message);
     return this.get();
   }
 
+  /** Disables future auto-approval without revoking existing grants. */
   async turnOff(): Promise<void> {
-    await this.#options.settings.delete(NAME);
-    this.#options.logger.info({ event: 'auto_approval_off' }, 'New client apps must wait for approval');
+    await this.options.settings.delete(AUTO_APPROVAL_SETTING);
+    this.options.logger.info({ event: accessLogEvents.autoApprovalOff.event }, accessLogEvents.autoApprovalOff.message);
   }
 
   /** Preserves owner-only, per-client auto-approval (BE-57). */
   async admitOwner(client: CredentialMetadata, mcp: Mcp, requestId: string): Promise<boolean> {
-    const { credentials, mcps, logger } = this.#options;
+    const { credentials, mcps, logger } = this.options;
     const toolIds = (await mcps.listTools(mcp.id)).map(({ id }) => id);
     // Checked last, because the owner can turn it off while the lines above wait for the database.
-    if (!(await this.#isOnFor(mcp))) {
+    if (!(await this.isOnFor(mcp))) {
       return false;
     }
     if (!toolIds.length) {
       logger.warn(
         {
-          event: 'client_not_admitted',
+          event: accessLogEvents.clientNotAdmitted.event,
           requestId,
           credentialId: client.id,
           clientId: client.clientId,
           clientName: client.name,
           mcp: mcp.name,
         },
-        'A client app must wait, because the MCP has no known tools yet',
+        accessLogEvents.clientNotAdmitted.message,
       );
       return false;
     }
@@ -97,7 +99,7 @@ export class AutoApproval {
       rememberApp: canRemember(client.redirectUris),
     });
     if (admitted) {
-      this.#record({ ...admitted, clientId: client.clientId }, mcp, requestId);
+      this.record({ ...admitted, clientId: client.clientId }, mcp, requestId);
     }
     return true;
   }
@@ -105,46 +107,59 @@ export class AutoApproval {
   /** Listed clients become active independently of the requested MCP's grants (BE-62). */
   async admitListed(
     client: CredentialMetadata,
-    user: { id: string; email: string },
+    user: Pick<User, 'id' | 'email'>,
     mcp: Mcp,
     requestId: string,
   ): Promise<void> {
     if (client.status !== 'pending') {
       return;
     }
-    const admitted = await this.#options.credentials.admitListed(
+    const admitted = await this.options.credentials.admitListed(
       client.id,
       user.id,
       user.email,
       canRemember(client.redirectUris),
     );
     if (admitted) {
-      this.#record({ ...admitted, clientId: client.clientId }, mcp, requestId);
+      this.record({ ...admitted, clientId: client.clientId }, mcp, requestId);
     }
   }
 
-  /** Keeps the released admission audit event for both sources. */
-  #record({ id, name, clientId, redirectUris, userEmail }: CredentialMetadata, mcp: Mcp, requestId: string): void {
-    const { audit, logger } = this.#options;
+  /** Records an audit event for client admission by either auto-approval path. */
+  private record(
+    { id, name, clientId, redirectUris, userEmail }: CredentialMetadata,
+    mcp: Mcp,
+    requestId: string,
+  ): void {
+    const { audit, logger } = this.options;
     audit.recordOwnerChange({
-      event: 'client_admitted',
+      event: accessAuditEvents.clientAdmitted,
       requestId,
-      actor: 'auto_approval',
+      actor: auditActors.autoApproval,
       resourceId: id,
       details: { name, clientId, redirectUris, mcp: mcp.name, userEmail },
     });
     logger.warn(
-      { event: 'client_admitted', requestId, credentialId: id, clientId, clientName: name, mcp: mcp.name },
-      'A client app got access through auto-approval',
+      {
+        event: accessLogEvents.clientAdmitted.event,
+        requestId,
+        credentialId: id,
+        clientId,
+        clientName: name,
+        mcp: mcp.name,
+      },
+      accessLogEvents.clientAdmitted.message,
     );
   }
 
-  async #isOnFor({ id }: Mcp): Promise<boolean> {
+  /** Checks whether the current owner's auto-approval includes this MCP. */
+  private async isOnFor({ id }: Mcp): Promise<boolean> {
     const { enabled, mcpIds } = await this.get();
     return enabled && (mcpIds === null || mcpIds.includes(id));
   }
 
-  async #ownerUserId(): Promise<string | null> {
-    return (await this.#options.hubSettings.find())?.ownerUserId ?? null;
+  /** Returns the configured WorkOS owner ID, or null before the Hub knows it. */
+  private async ownerUserId(): Promise<string | null> {
+    return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }
 }

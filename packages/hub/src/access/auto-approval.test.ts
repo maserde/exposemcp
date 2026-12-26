@@ -5,16 +5,28 @@ import { createHub } from '../hub.ts';
 import { setUpHub } from '../setup/set-up-hub.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
+
+interface AutoApprovalFixture extends TestHub {
+  files: ExposedMcp;
+  db: ExposedMcp;
+  connect: (mcp: Pick<ExposedMcp, 'hostname'>, claims?: Record<string, unknown>) => Promise<any>;
+  clients: () => Promise<any>;
+}
+
 const PATH = '/api/v1/auto-approval';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<AutoApprovalFixture> {
   const hub = await startTestHub(t);
   await hub.connectRelay('home', [online('files', ['read', 'write']), online('db', ['query'])]);
   const [files, db] = [await hub.expose('files'), await hub.expose('db')];
   await hub.logIn();
-  const connect = async ({ hostname }: { hostname: string }, claims: Record<string, unknown> = {}) =>
-    (await hub.mcp(hostname, await hub.workos.mcpToken(hostname, claims), 'tools/list')).body;
-  const clients = async () => (await hub.owner('GET', '/api/v1/clients')).body.items;
+  const connect = async (
+    { hostname }: Pick<ExposedMcp, 'hostname'>,
+    claims: Record<string, unknown> = {},
+  ): Promise<any> => (await hub.mcp(hostname, await hub.workos.mcpToken(hostname, claims), 'tools/list')).body;
+  const clients = async (): Promise<any> => (await hub.owner('GET', '/api/v1/clients')).body.items;
   return { ...hub, files, db, connect, clients };
 }
 
@@ -47,7 +59,7 @@ test('lets apps of the owner in, each only to the MCP that it asks for', async (
 
 test('warns about an app that needs approval only when it really waits', async (t) => {
   const { files, connect, owner, events } = await setup(t);
-  const waiting = () => events.filter(({ event }) => event === 'client_needs_approval');
+  const waiting = (): TestHub['events'] => events.filter(({ event }) => event === 'client_needs_approval');
   await owner('PUT', PATH, { body: {} });
   assert.ok((await connect(files)).result);
   assert.equal(waiting().length, 0);
@@ -97,7 +109,7 @@ test('stays on after a restart, but not for another owner', async (t) => {
   const { body } = await restarted.ownerServer.inject({ method: 'GET', url: PATH });
   assert.deepEqual(JSON.parse(body), { enabled: true, mcpIds: [files.id] });
 
-  const setUpFor = (ownerEmail: string) =>
+  const setUpFor = (ownerEmail: string): Promise<void> =>
     setUpHub(paths, { publicUrl: url, ownerEmail, workos: workos.settings }, workos.api);
   await setUpFor('owner@example.com');
   assert.equal((await owner('GET', PATH)).body.enabled, false, 'the owner is not known before the login');

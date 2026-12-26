@@ -1,10 +1,22 @@
+import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import { type AccessInput, invalidAccess, resolveAccess } from './mcp-access.ts';
-import type { User, UserRepository } from './user-repository.ts';
+import { accessLogEvents } from './access-constants.ts';
+import { mcpAccessErrors, userErrors } from './access-errors.ts';
+import { type AccessInput, type McpAccess, resolveAccess } from './mcp-access.ts';
+import type { CreatedUser, EffectiveUserTool, User, UserRepository } from './user-repository.ts';
+
+interface ResolvedUserAccess {
+  accessGroupIds: string[] | undefined;
+  expectedAccessGroupIds: string[] | undefined;
+  access: McpAccess[] | undefined;
+}
+
+interface CreateUserInput extends UserInput {
+  email: string;
+}
 
 export interface UserServiceOptions {
   users: UserRepository;
@@ -17,97 +29,103 @@ interface UserInput {
   mcpIds?: string[] | undefined;
   access?: AccessInput[] | undefined;
   accessGroupIds?: string[] | undefined;
+  expectedAccessGroupIds?: string[] | undefined;
 }
 
 /** The people whose clients get access without waiting, and to which MCPs (BE-60). */
 export class UserService {
-  readonly #options: UserServiceOptions;
+  private readonly options: UserServiceOptions;
 
   constructor(options: UserServiceOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
+  /** Returns listed users with their direct MCPs and access group memberships. */
   list(): Promise<User[]> {
-    return this.#options.users.list();
+    return this.options.users.list();
   }
 
+  /** Returns the listed user or throws when the ID is unknown. */
   async get(id: string): Promise<User> {
-    const user = await this.#options.users.findById(id);
+    const user = await this.options.users.findById(id);
     if (!user) {
-      throw notFound(id);
+      throw userErrors.userNotFound(id);
     }
     return user;
   }
 
-  async create({ email, ...input }: UserInput & { email: string }) {
+  /** Creates a listed user with direct access or an access group, rejecting the owner's email. */
+  async create({ email, ...input }: CreateUserInput): Promise<CreatedUser> {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
-    const settings = await this.#options.hubSettings.find();
+    const settings = await this.options.hubSettings.find();
     if (email === settings?.ownerEmail) {
-      throw invalidAccess('email', 'This is the owner. Use the auto-approval of the owner instead.');
+      throw mcpAccessErrors.ownerCannotBeListed();
     }
-    const change = await this.#resolve(input);
+    const change = await this.resolve(input);
     if (!change.access?.length && !change.accessGroupIds?.length) {
-      throw invalidAccess('access', 'Choose at least one MCP or access group.');
+      throw mcpAccessErrors.accessRequired();
     }
-    const user = await this.#options.users.create(email, change, settings?.ownerUserId ?? null);
+    const user = await this.options.users.create(email, change, settings?.ownerUserId ?? null);
     if (!user) {
-      throw new HttpProblem(409, 'user_exists', `"${email}" is already on the list.`);
+      throw userErrors.alreadyExists(email);
     }
-    this.#log('user_created', user);
+    this.log(accessLogEvents.userCreated, user);
     return user;
   }
 
+  /** Updates a listed user's grants or group memberships, changing the access their client apps inherit. */
   async update(id: string, input: UserInput): Promise<User> {
-    const user = await this.#options.users.update(id, await this.#resolve(input));
+    const user = await this.options.users.update(id, await this.resolve(input));
     if (!user) {
-      throw notFound(id);
+      throw userErrors.userNotFound(id);
     }
-    this.#log('user_changed', user);
+    this.log(accessLogEvents.userChanged, user);
     return user;
   }
 
+  /** Removes a listed user and revokes all existing client credentials associated with them in the same transaction. */
   async delete(id: string): Promise<void> {
     const user = await this.get(id);
-    const credentialIds = await this.#options.users.delete(
+    const credentialIds = await this.options.users.delete(
       id,
-      (await this.#options.hubSettings.find())?.ownerUserId ?? null,
+      (await this.options.hubSettings.find())?.ownerUserId ?? null,
     );
     if (!credentialIds) {
-      throw notFound(id);
+      throw userErrors.userNotFound(id);
     }
-    this.#options.logger.warn(
-      { event: 'user_removed', userEmail: user.email, credentialIds },
-      'Removed a user and blocked all their clients',
+    this.options.logger.warn(
+      { event: accessLogEvents.userRemoved.event, userEmail: user.email, credentialIds },
+      accessLogEvents.userRemoved.message,
     );
   }
 
   /** Returns effective tools and their grant sources for a listed person. */
-  async tools(id: string) {
+  async tools(id: string): Promise<EffectiveUserTool[]> {
     await this.get(id);
-    return this.#options.users.tools(id);
+    return this.options.users.tools(id);
   }
 
   /** Translates the released MCP shorthand into direct snapshot access. */
-  async #resolve({ mcpIds, access, accessGroupIds }: UserInput) {
+  private async resolve({
+    mcpIds,
+    access,
+    accessGroupIds,
+    expectedAccessGroupIds,
+  }: UserInput): Promise<ResolvedUserAccess> {
     if (mcpIds !== undefined && access !== undefined) {
-      throw invalidAccess('access', 'Use either mcpIds or access, not both.');
+      throw mcpAccessErrors.conflictingAccessOptions();
     }
     const input =
       mcpIds === undefined ? access : [...new Set(mcpIds)].map((mcpId) => ({ mcpId, includeFutureTools: false }));
     return {
       accessGroupIds,
-      access: input && (await resolveAccess(this.#options.db, input, mcpIds === undefined ? 'access' : 'mcpIds')),
+      expectedAccessGroupIds,
+      access: input && (await resolveAccess(this.options.db, input, mcpIds === undefined ? 'access' : 'mcpIds')),
     };
   }
 
-  #log(event: string, { email, mcpIds, accessGroupIds }: User): void {
-    this.#options.logger.warn(
-      { event, userEmail: email, mcpIds, accessGroupIds },
-      'Changed a listed user and their access',
-    );
+  /** Logs which listed user changed and the resulting MCP and access group IDs. */
+  private log(logEvent: LogEvent, { email, mcpIds, accessGroupIds }: User): void {
+    this.options.logger.warn({ event: logEvent.event, userEmail: email, mcpIds, accessGroupIds }, logEvent.message);
   }
-}
-
-function notFound(id: string): HttpProblem {
-  return new HttpProblem(404, 'user_not_found', `There is no user with the ID "${id}".`);
 }

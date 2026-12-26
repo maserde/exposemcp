@@ -1,14 +1,35 @@
-import { execFile } from 'node:child_process';
+import { execFile, type PromiseWithChild } from 'node:child_process';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { fileSystemModes } from '@exposemcp/shared';
+import { MAX_SERVICE_STOP_POLLS, SERVICE_STOP_POLL_INTERVAL_MS, serviceIdentifiers } from './service-constants.ts';
+import { serviceErrors } from './service-errors.ts';
 
 const exec = promisify(execFile);
 
-const MAC_LABEL = 'dev.exposemcp.relay';
-export const LINUX_UNIT = 'exposemcp-relay.service';
+interface ServiceOutput {
+  stdout: string;
+  stderr: string;
+}
+
+type ServiceCommand = PromiseWithChild<ServiceOutput>;
+
+interface LoginService {
+  file: string;
+  /** Renders the platform-specific Relay service file from the supplied settings. */
+  definition: (settings: LoginServiceSettings) => string;
+  /** Starts the installed Relay service through the current user's service manager. */
+  start: () => ServiceCommand | Promise<void>;
+  /** Stops the current user's Relay service without removing its definition file. */
+  stop: () => ServiceCommand;
+  /** Queries the service manager for the Relay's current state. */
+  state: () => ServiceCommand;
+  /** Maps the platform's status output to a Relay service state. */
+  readState: (output: string) => LoginServiceState;
+}
 
 export interface LoginServiceSettings {
   command: string[];
@@ -18,15 +39,18 @@ export interface LoginServiceSettings {
   errorFile: string;
 }
 
-const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+/** Escapes characters with special meaning in launchd plist text. */
+const xml = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+/** Renders a launchd agent that starts at login and keeps the Relay running. */
 export function launchAgent({ command, env, errorFile }: LoginServiceSettings): string {
-  const string = (text: string) => `<string>${xml(text)}</string>`;
+  /** Wraps escaped text in a plist string element. */
+  const string = (text: string): string => `<string>${xml(text)}</string>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key>${string(MAC_LABEL)}
+  <key>Label</key>${string(serviceIdentifiers.macLabel)}
   <key>ProgramArguments</key><array>${command.map(string).join('')}</array>
   <key>EnvironmentVariables</key><dict>${Object.entries(env)
     .map(([name, value]) => `<key>${xml(name)}</key>${string(value)}`)
@@ -39,8 +63,11 @@ export function launchAgent({ command, env, errorFile }: LoginServiceSettings): 
 `;
 }
 
+/** Renders a systemd user unit that starts the Relay and restarts it after exit. */
 export function systemdUnit({ command, env }: LoginServiceSettings): string {
-  const quote = (text: string) => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
+  /** Quotes a systemd unit value and escapes characters that would otherwise be interpreted. */
+  const quote = (text: string): string =>
+    `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%')}"`;
   return `[Unit]
 Description=ExposeMCP Relay
 
@@ -62,7 +89,7 @@ export async function startLoginService(settings: LoginServiceSettings): Promise
   const service = loginService();
   await stopLoginService();
   await mkdir(dirname(service.file), { recursive: true });
-  await writeFile(service.file, service.definition(settings), { mode: 0o600 });
+  await writeFile(service.file, service.definition(settings), { mode: fileSystemModes.ownerOnlyFileMode });
   await service.start();
 }
 
@@ -74,11 +101,11 @@ export async function stopLoginService(): Promise<void> {
     (error: unknown) => error,
   );
   // launchctl returns before the service is gone, and a new start would then fail.
-  for (let i = 0; !failure && i < 60 && (await loginServiceState()) !== 'stopped'; i++) {
-    await sleep(500);
+  for (let i = 0; !failure && i < MAX_SERVICE_STOP_POLLS && (await loginServiceState()) !== 'stopped'; i++) {
+    await sleep(SERVICE_STOP_POLL_INTERVAL_MS);
   }
   if ((await loginServiceState()) !== 'stopped') {
-    throw new Error('The Relay did not stop. Try again in a minute.', { cause: failure });
+    throw serviceErrors.relayDidNotStop(failure);
   }
   await rm(service.file, { force: true });
 }
@@ -86,6 +113,7 @@ export async function stopLoginService(): Promise<void> {
 /** A service that crashes is started again after a few seconds. In between, it is "restarting". */
 export type LoginServiceState = 'running' | 'restarting' | 'stopped';
 
+/** Returns the reported Relay service state, treating a failed status command as stopped. */
 export async function loginServiceState(): Promise<LoginServiceState> {
   const { state, readState } = loginService();
   // The command fails when there is no such service.
@@ -109,41 +137,41 @@ export function readSystemdState(output: string): LoginServiceState {
   return state === 'inactive' || state === 'failed' ? 'stopped' : 'restarting';
 }
 
-function loginService() {
+/** Selects the Relay service manager for macOS or Linux and rejects other platforms. */
+function loginService(): LoginService {
   if (process.platform === 'darwin') {
     const domain = `gui/${userInfo().uid}`;
-    const file = join(homedir(), 'Library/LaunchAgents', `${MAC_LABEL}.plist`);
-    const launchctl = (...args: string[]) => exec('/bin/launchctl', args);
+    const file = join(homedir(), 'Library/LaunchAgents', `${serviceIdentifiers.macLabel}.plist`);
+    /** Runs launchctl for the macOS Relay service and returns the command output. */
+    const launchctl = (...args: string[]): ServiceCommand => exec('/bin/launchctl', args);
     return {
       file,
       definition: launchAgent,
-      start: () => launchctl('bootstrap', domain, file),
-      stop: () => launchctl('bootout', `${domain}/${MAC_LABEL}`),
-      state: () => launchctl('print', `${domain}/${MAC_LABEL}`),
+      start: (): ServiceCommand => launchctl('bootstrap', domain, file),
+      stop: (): ServiceCommand => launchctl('bootout', `${domain}/${serviceIdentifiers.macLabel}`),
+      state: (): ServiceCommand => launchctl('print', `${domain}/${serviceIdentifiers.macLabel}`),
       readState: readLaunchdState,
     };
   }
   if (process.platform === 'linux') {
-    const systemctl = (...args: string[]) => exec('systemctl', ['--user', ...args]);
+    /** Runs systemctl in user mode for the Linux Relay service. */
+    const systemctl = (...args: string[]): ServiceCommand => exec('systemctl', ['--user', ...args]);
     return {
-      file: join(homedir(), '.config/systemd/user', LINUX_UNIT),
+      file: join(homedir(), '.config/systemd/user', serviceIdentifiers.linuxUnit),
       definition: systemdUnit,
-      start: async () => {
+      start: async (): Promise<void> => {
         await systemctl('daemon-reload');
-        await systemctl('enable', '--now', LINUX_UNIT);
+        await systemctl('enable', '--now', serviceIdentifiers.linuxUnit);
         // Without this, systemd starts user services only at login, and stops them at logout (BE-55).
         await exec('loginctl', ['enable-linger']).catch((cause: unknown) => {
           const { username } = userInfo();
-          throw new Error(
-            `The Relay runs, but only while you are logged in. To change this: sudo loginctl enable-linger ${username}`,
-            { cause },
-          );
+          throw serviceErrors.lingerEnableFailed(username, cause);
         });
       },
-      stop: () => systemctl('disable', '--now', LINUX_UNIT),
-      state: () => systemctl('show', '--property=ActiveState', '--value', LINUX_UNIT),
+      stop: (): ServiceCommand => systemctl('disable', '--now', serviceIdentifiers.linuxUnit),
+      state: (): ServiceCommand => systemctl('show', '--property=ActiveState', '--value', serviceIdentifiers.linuxUnit),
       readState: readSystemdState,
     };
   }
-  throw new Error('"start" supports macOS and Linux. Use "run" on this system.');
+  throw serviceErrors.unsupportedStartPlatform();
 }

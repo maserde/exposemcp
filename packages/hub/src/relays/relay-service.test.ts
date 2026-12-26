@@ -1,16 +1,46 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { promisify } from 'node:util';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import pino from 'pino';
 import { createHub } from '../hub.ts';
+import type { HubPaths } from '../paths.ts';
 import { hubPaths } from '../paths.ts';
+import { readTestAudit } from '../testing/read-test-audit.ts';
+import { waitFor } from '../testing/start-test-hub.ts';
+
+interface RelayApiResponse {
+  status: number;
+  body: any;
+}
+type RelayRequest = (
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  url: string,
+  payload?: object,
+) => Promise<RelayApiResponse>;
+interface PairingTokenFixture {
+  id: string;
+  token: string;
+}
+interface RelayServiceFixture {
+  owner: RelayRequest;
+  relay: RelayRequest;
+  paths: HubPaths;
+  restart: () => Promise<void>;
+  createToken: (name?: string) => Promise<PairingTokenFixture>;
+  changeKey: (id: string, signer: KeyPair, publicKey: PublicKey) => Promise<RelayApiResponse>;
+}
 
 const logger = pino({ level: 'silent' });
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<RelayServiceFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
   await mkdir(paths.logs);
@@ -24,7 +54,7 @@ async function setup(t: TestContext) {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     url: string,
     payload?: object,
-  ) => {
+  ): Promise<RelayApiResponse> => {
     const response = await hub[server].inject({ method, url, ...(payload && { payload }) });
     return { status: response.statusCode, body: response.body ? response.json() : undefined };
   };
@@ -135,4 +165,51 @@ test('keeps its key after a restart, and does not start when the key is lost', a
   );
   await rm(paths.identity);
   await assert.rejects(createHub({ paths, logger }), /hub identity create/);
+});
+
+test('a saved public Relay key change is audited once and visible in Loki and hub logs', async (t) => {
+  const { owner, relay, paths, createToken, changeKey } = await setup(t);
+  const { id, token } = await createToken();
+  const [first, next, refused] = await Promise.all([createKeyPair(), createKeyPair(), createKeyPair()]);
+  const delivered: Record<string, unknown>[] = [];
+  const loki = createServer(async (request, response) => {
+    let text = '';
+    for await (const chunk of request) {
+      text += chunk;
+    }
+    for (const { values } of JSON.parse(text).streams) {
+      delivered.push(...values.map(([, line]: [string, string]) => JSON.parse(line)));
+    }
+    response.writeHead(204).end();
+  }).listen(0, '127.0.0.1');
+  t.after(() => loki.close());
+  await once(loki, 'listening');
+  const url = `http://127.0.0.1:${(loki.address() as AddressInfo).port}`;
+  assert.equal((await owner('PUT', '/api/v1/integrations/loki', { url })).status, 200);
+  assert.equal((await relay('POST', '/api/v1/pairings', { token, publicKey: first.publicKey })).status, 201);
+  assert.equal((await changeKey(id, refused, next.publicKey)).status, 403);
+  assert.equal((await changeKey(id, first, next.publicKey)).status, 204);
+  assert.equal((await changeKey(id, first, next.publicKey)).status, 204);
+  const logs = (await readTestAudit(paths.logs)).filter(({ event }) => event === 'relay_key_changed');
+  assert.equal(logs.length, 1);
+  const [entry] = logs;
+  assert.deepEqual([entry?.actor, entry?.resourceId, entry?.details], ['relay', id, null]);
+  assert.ok(entry?.requestId);
+  assert.ok(
+    [first, next, refused].every(
+      ({ publicKey, privateKey }) =>
+        !JSON.stringify(entry).includes(publicKey.x) && !JSON.stringify(entry).includes(privateKey.d),
+    ),
+  );
+  await waitFor((): boolean =>
+    delivered.some(
+      ({ event, actor, resourceId, requestId }) =>
+        event === 'relay_key_changed' && actor === 'relay' && resourceId === id && requestId === entry.requestId,
+    ),
+  );
+  const cli = new URL('../cli/main.ts', import.meta.url).pathname;
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, 'logs', '--request', entry.requestId], {
+    env: { ...process.env, DATA_DIR: dirname(paths.database) },
+  });
+  assert.match(stdout, /relay_key_changed.*actor=relay/);
 });

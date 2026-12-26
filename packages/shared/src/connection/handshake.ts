@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { hubKeyChangeSchema } from '../identity/hub-key-change.ts';
+import { MAX_HUB_KEY_CHANGES, MAX_IDENTITY_PROOF_CHARS } from '../identity/identity-constants.ts';
+import { HANDSHAKE_NONCE_CHARS, MAX_HANDSHAKE_RELAY_ID_CHARS } from './connection-constants.ts';
 
-const nonce = z.string().length(43);
-const proof = z.string().max(2000);
+const nonce = z.string().length(HANDSHAKE_NONCE_CHARS);
+const proof = z.string().max(MAX_IDENTITY_PROOF_CHARS);
 
 /** 1. The Hub sends a random value. */
 export const challengeSchema = z.object({ type: z.literal('challenge'), protocolVersion: z.number().int(), nonce });
@@ -11,7 +13,7 @@ export const challengeSchema = z.object({ type: z.literal('challenge'), protocol
 export const authenticateSchema = z.object({
   type: z.literal('authenticate'),
   protocolVersion: z.number().int(),
-  relayId: z.string().min(1).max(100),
+  relayId: z.string().min(1).max(MAX_HANDSHAKE_RELAY_ID_CHARS),
   nonce,
   proof,
 });
@@ -20,11 +22,6 @@ export const authenticateSchema = z.object({
 export const authenticatedSchema = z.object({
   type: z.literal('authenticated'),
   proof,
-  /** Every planned change of the Hub key, oldest first, so a Relay that was offline can follow them (BE-27). */
-  keyChanges: z.array(hubKeyChangeSchema).max(100),
+  /** The newest planned changes of the Hub key, oldest first, so a Relay that was offline can follow them (BE-27, BE-73). */
+  keyChanges: z.array(hubKeyChangeSchema).max(MAX_HUB_KEY_CHANGES),
 });
-
-export const HANDSHAKE_TIMEOUT_MS = 10_000;
-
-/** WebSocket close codes from 4000 are free for applications. */
-export const CLOSE_CODES = { replaced: 4000, refused: 4001, unpaired: 4003, protocolError: 4400 } as const;

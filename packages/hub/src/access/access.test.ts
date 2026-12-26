@@ -2,22 +2,44 @@ import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { openDatabase } from '../db/database.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { canRemember } from './client-app.ts';
 
-const inAnHour = () => new Date(Date.now() + 3_600_000).toISOString();
-const names = (response: { body: { result: { tools: { name: string }[] } } }) =>
-  response.body.result.tools.map(({ name }) => name);
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
 
-async function setup(t: TestContext) {
+interface ToolListBody {
+  result: { tools: NamedTool[] };
+}
+interface NamedTool {
+  name: string;
+}
+interface ToolListResponse {
+  body: ToolListBody;
+}
+interface AccessFixture extends TestHub {
+  relay: Awaited<ReturnType<TestHub['connectRelay']>>;
+  files: ExposedMcp;
+  db: ExposedMcp;
+  createKey: (access: object[], expiresAt?: string) => Promise<TestResponse>;
+  toolId: (mcpId: string, name: string) => Promise<string>;
+  readLogs: (type: string) => Promise<any[]>;
+}
+
+const inAnHour = (): string => new Date(Date.now() + 3_600_000).toISOString();
+const names = (response: ToolListResponse): string[] => response.body.result.tools.map(({ name }) => name);
+
+async function setup(t: TestContext): Promise<AccessFixture> {
   const hub = await startTestHub(t);
   const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('db', ['query'])]);
   const [files, db] = [await hub.expose('files'), await hub.expose('db')];
-  const createKey = async (access: object[], expiresAt = inAnHour()) =>
+  const createKey = async (access: object[], expiresAt: string = inAnHour()): Promise<TestResponse> =>
     hub.owner('POST', '/api/v1/api-keys', { body: { name: 'script', expiresAt, access } });
   const toolId = async (mcpId: string, name: string): Promise<string> =>
     (await hub.owner('GET', `/api/v1/mcps/${mcpId}/tools`)).body.items.find((tool: any) => tool.name === name)?.id;
-  const readLogs = async (type: string) => {
+  const readLogs = async (type: string): Promise<any[]> => {
     const files = (await readdir(hub.paths.logs)).filter((file) => file.startsWith(`${type}-2`));
     const texts = await Promise.all(files.map((file) => readFile(join(hub.paths.logs, file), 'utf8')));
     return texts
@@ -41,7 +63,7 @@ test('an API key works only for its MCP, and only for its tools', async (t) => {
   const blocked = (await mcp(files.hostname, key, 'tools/call', { name: 'write' })).body.error;
   const unknown = (await mcp(files.hostname, key, 'tools/call', { name: 'nothing' })).body.error;
   assert.equal(blocked.code, unknown.code);
-  const neutral = (error: { message: string }) =>
+  const neutral = (error: Pick<Error, 'message'>): string =>
     error.message.replace(/"(write|nothing)"/, 'X').replace(/requestId [\w-]+/, '');
   assert.equal(neutral(blocked), neutral(unknown), 'a blocked tool looks like an unknown one');
 
@@ -91,7 +113,7 @@ test('new tools stay blocked by default, and a removed tool stays blocked with f
   assert.deepEqual(names(await mcp(files.hostname, normal, 'tools/list')), ['read', 'write']);
   assert.deepEqual(names(await mcp(files.hostname, future, 'tools/list')), ['read', 'erase']);
 
-  const pending = async () =>
+  const pending = async (): Promise<any> =>
     (await owner('GET', '/api/v1/tools')).body.items
       .filter((tool: any) => tool.review !== 'reviewed')
       .map((tool: any) => [tool.name, tool.review]);
@@ -143,14 +165,14 @@ test('an OAuth client must be approved, and its token works for one MCP only', a
 test('a remembered app keeps its access when it registers again, and other apps do not get it', async (t) => {
   const { files, db, mcp, owner, workos, events } = await setup(t);
   const google = ['https://oauth.example.com/r/1', 'https://oauth.example.com/a/1'];
-  const register = (id: string, uris: string[]) =>
+  const register = (id: string, uris: string[]): number =>
     workos.state.apps.push({ client_id: id, name: 'Google', redirect_uris: uris.map((uri) => ({ uri })) });
-  const list = async (id: string, { hostname } = files) =>
+  const list = async (id: string, { hostname }: ExposedMcp = files): Promise<TestResponse> =>
     mcp(hostname, await workos.mcpToken(hostname, { client_id: id }), 'tools/list');
   register('first', google);
   await list('first');
   const [client] = (await owner('GET', '/api/v1/clients')).body.items;
-  const change = (body: object) => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
+  const change = (body: object): Promise<TestResponse> => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
   await change({ status: 'active', access: [{ mcpId: files.id }] });
   register('second', google);
   assert.equal((await list('second')).body.code, 'client_not_approved', 'nothing is remembered by default');
@@ -191,7 +213,7 @@ test('an app can be remembered only by public https addresses', () => {
 });
 
 test('refuses every token that is not valid, and tells the client where to log in', async (t) => {
-  const { files, mcp, workos } = await setup(t);
+  const { files, mcp, workos, events } = await setup(t);
   const { hostname } = files;
   const [head, , signature] = (await workos.mcpToken(hostname)).split('.');
   const [, otherBody] = (await workos.mcpToken(hostname, { sub: 'user_other' })).split('.');
@@ -209,6 +231,12 @@ test('refuses every token that is not valid, and tells the client where to log i
   for (const [name, token] of Object.entries(bad)) {
     const response = await mcp(hostname, token, 'tools/list');
     assert.equal(response.status, 401, name);
+    if (name === 'expired') {
+      assert.equal(typeof response.body.requestId, 'string');
+      assert.ok(
+        events.some(({ event, requestId }) => event === 'token_refused' && requestId === response.body.requestId),
+      );
+    }
     assert.match(
       String(response.headers['www-authenticate']),
       /resource_metadata="https:\/\/mcp-files\.example\.com\/\.well-known\/oauth-protected-resource\/mcp"/,
@@ -227,7 +255,7 @@ test('says that WorkOS is not reachable, instead of asking for a new login', asy
 
 test('each hostname offers only what belongs to it', async (t) => {
   const { files, visitor, mcp, owner, createKey, workos } = await setup(t);
-  const on = (host: string, path: string) => visitor('GET', path, { headers: { host } });
+  const on = (host: string, path: string): Promise<TestResponse> => visitor('GET', path, { headers: { host } });
   const metadata = await on(files.hostname, '/.well-known/oauth-protected-resource/mcp');
   assert.equal(metadata.body.resource, 'https://mcp-files.example.com/mcp');
   assert.deepEqual(metadata.body.authorization_servers, [workos.settings.authkitUrl]);
@@ -260,7 +288,8 @@ test('a hostname belongs to one MCP, and removing a Relay removes its MCPs and a
 test('writes inputs only when it is turned on, and encrypted', async (t) => {
   const { files, mcp, owner, createKey, readLogs } = await setup(t);
   const { key } = (await createKey([{ mcpId: files.id }])).body;
-  const call = (path: string) => mcp(files.hostname, key, 'tools/call', { name: 'read', arguments: { path } });
+  const call = (path: string): Promise<TestResponse> =>
+    mcp(files.hostname, key, 'tools/call', { name: 'read', arguments: { path } });
   await call('/first');
   assert.deepEqual(await readLogs('audit-inputs'), []);
   await owner('PATCH', `/api/v1/mcps/${files.id}`, { body: { logInputs: true } });
@@ -285,4 +314,41 @@ test('unknown addresses, broken JSON and wrong input give a problem response', a
   assert.deepEqual([wrong.status, wrong.body.errors.map(({ field }: any) => field)], [422, ['name', 'expiresAt']]);
   const { body } = await owner('GET', '/api/v1/openapi.json');
   assert.ok(body.paths['/api/v1/api-keys'].post.requestBody);
+});
+
+/** Verifies that invalid stored expiries have the same response as an expired key. */
+test('refuses an API key with a missing or invalid saved expiry', async (t: TestContext): Promise<void> => {
+  const { files, createKey, mcp, paths } = await setup(t);
+  const created = await createKey([{ mcpId: files.id }]);
+  assert.equal(created.status, 201);
+  const { id, key } = created.body;
+  const db = openDatabase(paths.database);
+  t.after(() => db.destroy());
+  assert.equal((await mcp(files.hostname, key, 'tools/list')).status, 200);
+  for (const expiresAt of [new Date(0).toISOString(), null, 'not a date']) {
+    await db.updateTable('credentials').set({ expires_at: expiresAt }).where('id', '=', id).executeTakeFirstOrThrow();
+    const response = await mcp(files.hostname, key, 'tools/list');
+    assert.deepEqual([response.status, response.body.code], [401, 'unauthenticated'], String(expiresAt));
+  }
+});
+
+/** Verifies that signed tokens with malformed identity claims are rejected and logged without token material. */
+test('refuses malformed WorkOS identity claims without logging the token', async (t: TestContext): Promise<void> => {
+  const { files, mcp, workos, events } = await setup(t);
+  for (const claims of [{ sub: '' }, { client_id: '' }, { client_id: 42 }, { client_id: null }]) {
+    const token = await workos.mcpToken(files.hostname, claims);
+    const offset = events.length;
+    const response = await mcp(files.hostname, token, 'tools/list');
+    assert.equal(response.status, 401);
+    const entries = events.slice(offset);
+    assert.ok(
+      entries.some(
+        ({ event, msg, message, requestId }) =>
+          event === 'token_refused' &&
+          typeof requestId === 'string' &&
+          (msg ?? message) === 'Refused a token with an invalid sub or client_id claim',
+      ),
+    );
+    assert.equal(JSON.stringify(entries).includes(token), false, 'logs must not contain the signed token');
+  }
 });

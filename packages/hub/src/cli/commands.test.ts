@@ -4,12 +4,30 @@ import { dirname } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { appendLogLine } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
+import { hubPaths } from '../paths.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+import { accessGroupCommands } from './access-group-commands.ts';
+import { OwnerApi } from './owner-api.ts';
 
-async function setup(t: TestContext) {
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+interface CliResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+interface CommandFixture extends TestHub {
+  cli: (command: string, input?: string) => Promise<CliResult>;
+}
+interface GroupCommandFixture extends CommandFixture {
+  run: (command: string) => Promise<string>;
+  list: (key?: string) => Promise<TestResponse>;
+}
+
+async function setup(t: TestContext): Promise<CommandFixture> {
   const hub = await startTestHub(t);
   await hub.hub.ownerServer.listen({ path: hub.paths.ownerSocket });
-  const cli = (command: string, input = '') =>
+  const cli = (command: string, input: string = ''): Promise<CliResult> =>
     new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
       const child = execFile(
         process.execPath,
@@ -57,6 +75,14 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   relay.report([online('files', ['read', 'write', 'erase'])]);
   await waitFor(async () => (await cli('tools pending')).stdout.startsWith('files\terase\tnew'));
   assert.match((await cli('tools review files')).stdout, /Marked 1 tools/);
+
+  relay.report([online('files', ['read', 'write', 'erase', 'rename'])]);
+  await waitFor(async () => (await cli('tools pending')).stdout.startsWith('files\trename\tnew'));
+  const reviewed = JSON.parse((await cli('tools review files --json')).stdout);
+  assert.deepEqual(
+    reviewed.map(({ name, review }: { name: string; review: string }) => ({ name, review })),
+    [{ name: 'rename', review: 'reviewed' }],
+  );
   assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
 });
 
@@ -65,7 +91,7 @@ test('shows when a client waits for an MCP without known tools', async (t) => {
   await connectRelay('home', [{ ...online('ide', []), status: 'offline' }]);
   const { hostname } = await expose('ide');
   await mcp(hostname, await workos.mcpToken(hostname), 'tools/list');
-  const list = async () => (await cli('clients list')).stdout.trim().split('\t');
+  const list = async (): Promise<string[]> => (await cli('clients list')).stdout.trim().split('\t');
   const id = (await list())[6];
   assert.deepEqual((await list()).slice(1, 3), ['pending', 'ide (no tools)']);
   assert.match((await cli(`clients approve ${id}`)).stderr, /"ide" has no known tools yet/);
@@ -133,11 +159,11 @@ test('explains wrong input, and never takes a secret as an argument', async (t) 
 });
 
 /** Keeps setup on the fake Hub while exercising every access change through the executable. */
-async function setupGroups(t: TestContext) {
+async function setupGroups(t: TestContext): Promise<GroupCommandFixture> {
   const hub = await setup(t);
   await hub.connectRelay('home', [online('files', ['read', 'write']), online('reports', ['view'])]);
   const hostname = 'mcp-files.example.com';
-  const run = async (command: string) => {
+  const run = async (command: string): Promise<string> => {
     const { code, stdout, stderr } = await hub.cli(command);
     assert.equal(code, 0, `${command}: ${stderr}`);
     return stdout.trim();
@@ -152,7 +178,7 @@ async function setupGroups(t: TestContext) {
   };
   hub.workos.state.users.push(reader);
   const token = await hub.workos.mcpToken(hostname, { sub: 'user_reader' });
-  const list = (key = token) => hub.mcp(hostname, key, 'tools/list');
+  const list = (key: string = token): Promise<TestResponse> => hub.mcp(hostname, key, 'tools/list');
   return { ...hub, run, list };
 }
 
@@ -390,7 +416,7 @@ test('activity CLI filters history by name or ID and keeps unsafe characters out
   const {
     items: [client],
   } = (await h.owner('GET', '/api/v1/clients')).body;
-  const cli = async (args: string) => {
+  const cli = async (args: string): Promise<string> => {
     const result = await h.cli(args);
     assert.equal(result.code, 0, result.stderr);
     return result.stdout.trim();
@@ -541,4 +567,59 @@ test('hub logs cleans every terminal field but leaves JSON intact', async (t) =>
   const rows = JSON.parse(json.stdout);
   assert.ok(rows.some((entry: { tool?: string }) => entry.tool === tool));
   assert.ok(rows.some((entry: { message?: string }) => entry.message === 'one\nline'));
+});
+
+test('access group commands send the snapshot they read and do not retry conflicts', async (t) => {
+  const api = new OwnerApi('unused');
+  const access = [{ mcpId: 'mcp_files', toolIds: ['tool_read'], includeFutureTools: false }];
+  const group = { id: 'agr_editing', name: 'editing', access };
+  const user = { id: 'usr_editing', email: 'reader@example.com', accessGroupIds: ['agr_first'] };
+  const key = { id: 'crd_editing', name: 'script', accessGroupIds: ['agr_first', group.id] };
+  const lists: Record<string, object[]> = {
+    '/api/v1/access-groups': [group],
+    '/api/v1/users': [user],
+    '/api/v1/api-keys': [key],
+    '/api/v1/mcps': [{ id: 'mcp_files', name: 'files' }],
+  };
+  t.mock.method(api, 'list', async (path: string): Promise<object[]> => lists[path] ?? []);
+  const conflict = new Error('Access changed since it was read. Read it again and try again.');
+  const call = t.mock.method(api, 'call', async (method: string, _path: string, _body?: object): Promise<object> => {
+    if (method === 'GET') {
+      return group;
+    }
+    throw conflict;
+  });
+  for (const [action, options] of [
+    ['allow', { mcp: ['files'] }],
+    ['disallow', { mcp: ['files'] }],
+    ['assign', { user: user.email }],
+    ['unassign', { key: key.name }],
+  ] as const) {
+    const inputOptions = 'mcp' in options ? { mcp: [...options.mcp] } : options;
+    await assert.rejects(
+      accessGroupCommands[`access-groups ${action}`]!.run({
+        api,
+        args: [group.name],
+        options: inputOptions,
+        paths: hubPaths('unused'),
+      }),
+      (error) => error === conflict,
+    );
+  }
+  const patches = call.mock.calls.filter(({ arguments: [method] }) => method === 'PATCH');
+  assert.deepEqual(
+    patches.map(({ arguments: [, path, body] }) => [path, body]),
+    [
+      [
+        `/api/v1/access-groups/${group.id}`,
+        { access: [{ mcpId: 'mcp_files', includeFutureTools: false }], expectedAccess: access },
+      ],
+      [`/api/v1/access-groups/${group.id}`, { access: [], expectedAccess: access }],
+      [
+        `/api/v1/users/${user.id}`,
+        { accessGroupIds: ['agr_first', group.id], expectedAccessGroupIds: user.accessGroupIds },
+      ],
+      [`/api/v1/api-keys/${key.id}`, { accessGroupIds: ['agr_first'], expectedAccessGroupIds: key.accessGroupIds }],
+    ],
+  );
 });

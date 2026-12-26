@@ -1,45 +1,40 @@
+import { ACCESS_GROUPS_PATH, MCPS_PATH } from '../access/access-constants.ts';
+import type { AccessGroupResponse } from '../access/access-group-routes.ts';
+import type { AccessResponse, CliAccessInput } from '../access/access-schemas.ts';
+import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
-export interface McpAccess {
-  mcpId: string;
-  includeFutureTools: boolean;
-  toolIds: string[];
-}
+export type McpAccess = AccessResponse[number];
+export type AccessGroup = AccessGroupResponse;
 
-export interface AccessGroup {
-  id: string;
-  name: string;
-  access: McpAccess[];
-  userCount: number;
-  apiKeyCount: number;
-}
-
-export const GROUPS = '/api/v1/access-groups';
 export const GROUP_USAGE = '[--access-group <group>]...';
-export const ACCESS_OPTIONS = ['mcp', 'tool', 'future-tools'] as const;
 
-export const listGroups = ({ api }: CommandInput) => api.list<AccessGroup>(GROUPS);
+/** Fetches all access groups through the paginated owner API. */
+export const listGroups = ({ api }: CommandInput): Promise<AccessGroup[]> => api.list<AccessGroup>(ACCESS_GROUPS_PATH);
 
+/** Formats access group IDs as names in input order, using a fallback for removed groups. */
 export function groupLabels(groups: AccessGroup[], ids: string[]): string {
   return ids.map((id) => groups.find((group) => group.id === id)?.name ?? 'removed access group').join(', ');
 }
 
+/** Resolves access group names or IDs from CLI options and drops duplicate memberships. */
 export async function readGroupIds(input: CommandInput): Promise<string[]> {
   const groups = await listGroups(input);
   return [...new Set(input.options['access-group']?.map((ref) => findOne(groups, 'access group', ref).id))];
 }
 
+/** Requires an MCP or access group and rejects tool options when no MCP is specified. */
 export function requireAccessChoice({ options }: CommandInput): void {
   if (!options.mcp?.length) {
     if (options.tool) {
-      throw new Error('--tool needs --mcp.');
+      throw cliErrors.toolNeedsMcp();
     }
     if (options['future-tools']) {
-      throw new Error('--future-tools needs --mcp.');
+      throw cliErrors.futureToolsNeedMcp();
     }
     if (!options['access-group']?.length) {
-      throw new Error('Add at least one MCP with --mcp <mcp> or one access group with --access-group <group>.');
+      throw cliErrors.mcpOrGroupRequired();
     }
   }
 }
@@ -47,13 +42,16 @@ export function requireAccessChoice({ options }: CommandInput): void {
 export const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
 
 /** Reads `--mcp`, `--tool` and `--future-tools`. Without `--tool`, all current tools are allowed (BE-21). */
-export async function readAccess(input: CommandInput, defaultMcpId: string | null = null) {
+export async function resolveCliAccessInput(
+  input: CommandInput,
+  defaultMcpId: string | null = null,
+): Promise<CliAccessInput[]> {
   const { mcp = defaultMcpId ? [defaultMcpId] : [], tool, 'future-tools': includeFutureTools = false } = input.options;
   if (mcp.length === 0) {
-    throw new Error('Add at least one MCP with --mcp <mcp>.');
+    throw cliErrors.mcpOptionRequired();
   }
   if (tool && mcp.length > 1) {
-    throw new Error('--tool works only with one --mcp.');
+    throw cliErrors.toolNeedsOneMcp();
   }
   const known = await listMcps(input);
   return Promise.all(
@@ -62,7 +60,7 @@ export async function readAccess(input: CommandInput, defaultMcpId: string | nul
       if (!tool) {
         return { mcpId, includeFutureTools };
       }
-      const tools = await input.api.list<Tool>(`/api/v1/mcps/${mcpId}/tools`);
+      const tools = await input.api.list<Tool>(`${MCPS_PATH}/${mcpId}/tools`);
       return { mcpId, includeFutureTools, toolIds: tool.map((name) => findOne(tools, 'tool', name).id) };
     }),
   );

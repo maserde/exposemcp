@@ -1,19 +1,33 @@
 import { rename, writeFile } from 'node:fs/promises';
+import { fileSystemModes } from '@exposemcp/shared';
+import type { WorkOS } from '@workos-inc/node';
 import type { Logger } from 'pino';
 import type { McpRepository } from '../access/mcp-repository.ts';
 import { CloudflareApi, type Zone } from '../cloudflare/cloudflare-api.ts';
-import { HttpProblem } from '../http/problem.ts';
-import { CALLBACK_PATH } from '../login/owner-login.ts';
+import { CALLBACK_PATH } from '../login/login-constants.ts';
+import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';
+import { settingsLogEvents } from '../settings/settings-constants.ts';
+import { integrationErrors } from '../settings/settings-errors.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
+import { setupErrors } from '../setup/setup-errors.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { oauthResources, redirectUris } from '../workos/workos-resources.ts';
 import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
-import type { ExternalResourceRepository } from './external-resource-repository.ts';
-import { ResourceKeeper, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
+import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
+import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
+import { externalResourceErrors } from './external-resources-errors.ts';
+import { ResourceKeeper, type ResourceResult, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
 
-const TUNNEL_SETTING = 'tunnel_name';
+interface PublicAddressUpdate {
+  hostname?: string | null;
+  repair?: boolean;
+}
+
+interface HostedResource extends Resource {
+  hostname: string;
+}
 
 export interface PublicAddressState {
   type: ExternalResourceType;
@@ -38,9 +52,15 @@ export interface PublicAddressesOptions {
 
 type Resource = Pick<WantedResource, 'type' | 'name'>;
 
+interface TunnelVisit {
+  current: Tunnel | null;
+  states: PublicAddressState[];
+}
+
 interface Tunnel {
   name: string;
   id: string | null;
+  /** Resolves the Cloudflare zone for a hostname and reuses the lookup within this address operation. */
   zoneOf: (hostname: string) => Promise<Zone>;
   api: CloudflareApi;
   accountId: string;
@@ -51,66 +71,58 @@ interface Tunnel {
  * Without the Cloudflare integration, the owner manages the tunnel and the DNS records.
  */
 export class PublicAddresses {
-  readonly #options: PublicAddressesOptions;
-  readonly #keeper: ResourceKeeper;
+  private readonly options: PublicAddressesOptions;
+  private readonly keeper: ResourceKeeper;
   /** Changes run one after another, so two of them never create the same resource. */
-  #queue: Promise<unknown> = Promise.resolve();
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(options: PublicAddressesOptions) {
-    this.#options = options;
-    this.#keeper = new ResourceKeeper(options.saved, options.logger);
+    this.options = options;
+    this.keeper = new ResourceKeeper(options.saved, options.logger);
   }
 
   /** Tests new Cloudflare settings before they are saved (BE-11). */
   async testCloudflare({ apiToken }: IntegrationSettings<'cloudflare'>): Promise<void> {
-    const settings = await this.#options.hubSettings.find();
+    const settings = await this.options.hubSettings.find();
     if (!settings) {
-      throw new HttpProblem(409, 'setup_needed', 'The Hub has no public address yet. Run "hub setup" first.');
+      throw setupErrors.publicAddressRequired();
     }
     const { hostname } = new URL(settings.publicUrl);
     try {
-      const api = this.#cloudflare(apiToken);
+      const api = this.cloudflare(apiToken);
       const zone = await findZone(api, hostname);
       await needs('Account, Cloudflare One Connector: cloudflared, Edit', api.tunnels(zone.accountId).find('test'));
       await needs('Zone, DNS, Edit', api.dnsRecords(zone, 'test').find(hostname));
     } catch (error) {
-      this.#options.logger.warn(
-        { event: 'integration_test_failed', integration: 'cloudflare', error },
-        'The Cloudflare settings do not work',
+      this.options.logger.warn(
+        { event: settingsLogEvents.cloudflareTestFailed.event, integration: 'cloudflare', error },
+        settingsLogEvents.cloudflareTestFailed.message,
       );
-      throw new HttpProblem(
-        422,
-        'integration_test_failed',
-        `Cloudflare did not accept these settings: ${messageOf(error)}`,
-      );
+      throw integrationErrors.cloudflareRejectedSettings(messageOf(error));
     }
   }
 
   /** Compares everything with Cloudflare and WorkOS. Changes nothing. */
   check(): Promise<PublicAddressState[]> {
-    return this.#inOrder(async () => {
-      const tunnel = await this.#visitTunnel((wanted) => this.#keeper.check(wanted));
-      const wanted = await this.#wanted();
+    return this.inOrder(async () => {
+      const tunnel = await this.visitTunnel(false, (wanted) => this.keeper.check(wanted));
+      const wanted = await this.wanted();
       const states = [...tunnel.states];
       for (const resource of wanted) {
-        states.push(...(await this.#visit(resource, tunnel.current, (found) => this.#keeper.check(found))));
+        states.push(...(await this.visit(resource, tunnel.current, (found) => this.keeper.check(found))));
       }
-      const notNeeded = await this.#notNeeded(wanted);
+      const notNeeded = await this.notNeeded(wanted);
       return [...states, ...notNeeded.map((saved) => toState(saved, 'not_needed'))];
     });
   }
 
-  /**
-   * Creates what is missing, and deletes what is not needed any more. It can always run again after a failure.
-   * With `hostname`, it creates only what this hostname needs. With `repair`, it also restores what somebody changed
-   * outside of the Hub.
-   */
-  update({ hostname, repair = false }: { hostname?: string | null; repair?: boolean } = {}) {
-    return this.#inOrder(async (): Promise<PublicAddressState[]> => {
-      const tunnel = await this.#visitTunnel(async (wanted, { api, accountId }) => {
-        const result = await this.#keeper.ensure(wanted, { repair });
+  /** Reconciles public addresses, optionally limiting creation by hostname and repairing resources changed outside the Hub. */
+  update({ hostname, repair = false }: PublicAddressUpdate = {}): Promise<PublicAddressState[]> {
+    return this.inOrder(async (): Promise<PublicAddressState[]> => {
+      const tunnel = await this.visitTunnel(true, async (wanted, { api, accountId }) => {
+        const result = await this.keeper.ensure(wanted, { repair });
         if (result.status === 'ok') {
-          await this.#saveToken(await api.tunnelToken(accountId, result.id!));
+          await this.saveToken(await api.tunnelToken(accountId, result.id!));
         }
         return result;
       });
@@ -119,23 +131,21 @@ export class PublicAddresses {
         // Without the tunnel, a DNS record would point to nothing.
         return states;
       }
-      const wanted = await this.#wanted();
+      const wanted = await this.wanted();
       const now = hostname === undefined ? wanted : wanted.filter((resource) => resource.hostname === hostname);
       for (const resource of now) {
-        states.push(
-          ...(await this.#visit(resource, tunnel.current, (found) => this.#keeper.ensure(found, { repair }))),
-        );
+        states.push(...(await this.visit(resource, tunnel.current, (found) => this.keeper.ensure(found, { repair }))));
       }
-      for (const saved of await this.#notNeeded(wanted)) {
+      for (const saved of await this.notNeeded(wanted)) {
         try {
-          const api = await this.#api(saved, tunnel.current);
+          const api = await this.api(saved, tunnel.current);
           if (api) {
-            await this.#keeper.remove({ type: saved.type, name: saved.name, api });
+            await this.keeper.remove({ type: saved.type, name: saved.name, api });
           } else {
             states.push({ ...toState(saved, 'not_needed'), error: 'The Cloudflare integration is not set up.' });
           }
         } catch (error) {
-          states.push(this.#failed(saved, error));
+          states.push(this.failed(saved, error));
         }
       }
       return states;
@@ -148,18 +158,18 @@ export class PublicAddresses {
     const open = states.filter(({ status }) => status !== 'ok' && status !== 'external');
     if (open.length > 0) {
       const steps = open.map(({ type, name, status, error }) => `${type} ${name}: ${error ?? status}`).join('; ');
-      throw new HttpProblem(
-        502,
-        'public_address_incomplete',
-        `The change is saved, but not every public address is ready. ${steps}. Fix the cause, and then run "hub addresses repair".`,
-      );
+      throw externalResourceErrors.publicAddressIncomplete(steps);
     }
   }
 
-  async #visitTunnel(run: (wanted: WantedResource, tunnel: Tunnel) => ReturnType<ResourceKeeper['check']>) {
+  /** Runs the tunnel step before DNS, which needs the resulting tunnel ID. */
+  private async visitTunnel(
+    saveMissingName: boolean,
+    run: (wanted: WantedResource, tunnel: Tunnel) => Promise<ResourceResult>,
+  ): Promise<TunnelVisit> {
     let name = 'Cloudflare';
     try {
-      const current = await this.#findTunnel();
+      const current = await this.findTunnel(saveMissingName);
       if (!current) {
         return { current, states: [] };
       }
@@ -168,51 +178,54 @@ export class PublicAddresses {
       current.id = id;
       return { current, states: [toState({ type: 'tunnel', name }, status)] };
     } catch (error) {
-      return { current: null, states: [this.#failed({ type: 'tunnel', name }, error)] };
+      return { current: null, states: [this.failed({ type: 'tunnel', name }, error)] };
     }
   }
 
   /** Returns no state when the owner manages this kind of resource. */
-  async #visit(
+  private async visit(
     { type, name }: Resource,
     tunnel: Tunnel | null,
-    run: (wanted: WantedResource) => ReturnType<ResourceKeeper['check']>,
+    run: (wanted: WantedResource) => Promise<ResourceResult>,
   ): Promise<PublicAddressState[]> {
     try {
-      const api = await this.#api({ type, name }, tunnel);
+      const api = await this.api({ type, name }, tunnel);
       return api ? [toState({ type, name }, (await run({ type, name, api })).status)] : [];
     } catch (error) {
-      return [this.#failed({ type, name }, error)];
+      return [this.failed({ type, name }, error)];
     }
   }
 
   /** The Hub address first: without it, nothing else works. */
-  async #wanted(): Promise<(Resource & { hostname: string })[]> {
-    const settings = await this.#options.hubSettings.find();
+  private async wanted(): Promise<HostedResource[]> {
+    const settings = await this.options.hubSettings.find();
     if (!settings) {
       return [];
     }
-    const exposed = (await this.#options.mcps.list()).filter((mcp) => mcp.exposed && mcp.hostname);
+    const exposed = (await this.options.mcps.list()).filter((mcp) => mcp.exposed && mcp.hostname);
     const hubHostname = new URL(settings.publicUrl).hostname;
     return [
       { type: 'dns_record', name: hubHostname, hostname: hubHostname },
       { type: 'redirect_uri', name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname },
       ...exposed.flatMap(({ hostname }) => [
         { type: 'dns_record' as const, name: hostname!, hostname: hostname! },
-        { type: 'oauth_resource' as const, name: `https://${hostname}/mcp`, hostname: hostname! },
+        { type: 'oauth_resource' as const, name: mcpResourceUrl(hostname!), hostname: hostname! },
       ]),
     ];
   }
 
-  async #notNeeded(wanted: Resource[]) {
-    return (await this.#options.saved.list()).filter(
-      ({ type, name }) => type !== 'tunnel' && !wanted.some((other) => other.type === type && other.name === name),
+  /** Finds unneeded resources in saved inventory order, without including the shared tunnel. */
+  private async notNeeded(wanted: Resource[]): Promise<SavedResource[]> {
+    const wantedKeys = new Set(wanted.map(({ type, name }) => `${type}:${name}`));
+    return (await this.options.saved.list()).filter(
+      ({ type, name }) => type !== 'tunnel' && !wantedKeys.has(`${type}:${name}`),
     );
   }
 
   /** Null when the owner manages this kind of resource. */
-  async #api({ type, name }: Resource, tunnel: Tunnel | null): Promise<ExternalResources | null> {
-    const sdk = () => this.#options.workos.sdk();
+  private async api({ type, name }: Resource, tunnel: Tunnel | null): Promise<ExternalResources | null> {
+    /** Loads the WorkOS SDK when an external resource operation needs it. */
+    const sdk = (): Promise<WorkOS> => this.options.workos.sdk();
     if (type === 'oauth_resource') {
       return oauthResources(sdk);
     }
@@ -225,56 +238,64 @@ export class PublicAddresses {
     return tunnel.api.dnsRecords(await tunnel.zoneOf(name), tunnel.id ?? 'no-tunnel');
   }
 
-  /** The random part of the name proves that a tunnel with this name belongs to this Hub. */
-  async #findTunnel(): Promise<Tunnel | null> {
-    const { integrations, hubSettings, settings } = this.#options;
+  /** A read can show a prospective tunnel, but only a mutation saves its name as durable intent. */
+  private async findTunnel(saveMissingName: boolean): Promise<Tunnel | null> {
+    const { integrations, hubSettings, settings } = this.options;
     const cloudflare = await integrations.find('cloudflare');
     const hub = await hubSettings.find();
     if (!cloudflare || !hub) {
       return null;
     }
     const { hostname } = new URL(hub.publicUrl);
-    const api = this.#cloudflare(cloudflare.apiToken);
+    const api = this.cloudflare(cloudflare.apiToken);
     const zones = new Map<string, Zone>();
-    const zoneOf = async (name: string) => {
-      const domain = name.split('.').slice(1).join('.');
-      const zone = zones.get(domain) ?? (await findZone(api, name));
-      zones.set(domain, zone);
+    const zoneOf = async (name: string): Promise<Zone> => {
+      const zone = zones.get(name) ?? (await findZone(api, name));
+      zones.set(name, zone);
       return zone;
     };
     const { accountId } = await zoneOf(hostname);
     let saved = (await settings.find(TUNNEL_SETTING)) as { name: string } | null;
     if (!saved) {
       saved = { name: `exposemcp-${crypto.randomUUID()}` };
-      await settings.save(TUNNEL_SETTING, saved);
+      if (saveMissingName) {
+        await settings.save(TUNNEL_SETTING, saved);
+      }
     }
     return { name: saved.name, id: null, zoneOf, api, accountId };
   }
 
-  #cloudflare(apiToken: string): CloudflareApi {
-    const { cloudflareUrl } = this.#options;
+  /** Creates a Cloudflare client with the configured endpoint override, if any. */
+  private cloudflare(apiToken: string): CloudflareApi {
+    const { cloudflareUrl } = this.options;
     return new CloudflareApi({ apiToken, ...(cloudflareUrl && { baseUrl: cloudflareUrl }) });
   }
 
   /** The container of the tunnel reads this file. It never sees a file that is only half written. */
-  async #saveToken(token: string): Promise<void> {
-    const file = this.#options.tunnelTokenFile;
-    await writeFile(`${file}.new`, token, { mode: 0o600 });
+  private async saveToken(token: string): Promise<void> {
+    const file = this.options.tunnelTokenFile;
+    await writeFile(`${file}.new`, token, { mode: fileSystemModes.ownerOnlyFileMode });
     await rename(`${file}.new`, file);
   }
 
-  #failed({ type, name }: Resource, error: unknown): PublicAddressState {
-    this.#options.logger.error({ event: 'external_resource_failed', type, name, error }, 'A public address failed');
+  /** Logs the integration failure and returns an unknown status for the affected public address. */
+  private failed({ type, name }: Resource, error: unknown): PublicAddressState {
+    this.options.logger.error(
+      { event: externalResourcesLogEvents.externalResourceFailed.event, type, name, error },
+      externalResourcesLogEvents.externalResourceFailed.message,
+    );
     return { type, name, status: 'unknown', error: messageOf(error) };
   }
 
-  #inOrder<T>(run: () => Promise<T>): Promise<T> {
-    const result = this.#queue.then(run);
-    this.#queue = result.catch(() => {});
+  /** Runs address operations in sequence without letting one failure block the next operation. */
+  private inOrder<T>(run: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(run);
+    this.queue = result.catch(() => {});
     return result;
   }
 }
 
+/** Builds a public address state without an error message. */
 function toState({ type, name }: Resource, status: PublicAddressState['status']): PublicAddressState {
   return { type, name, status, error: null };
 }
@@ -287,20 +308,20 @@ async function needs(permission: string, request: Promise<unknown>): Promise<voi
     if ((cause as { status?: unknown }).status !== 403) {
       throw cause;
     }
-    throw new Error(`The API token needs the permission "${permission}".`, { cause });
+    throw externalResourceErrors.tokenPermissionRequired(permission, cause);
   }
 }
 
+/** Returns the Cloudflare zone for a hostname or throws if no zone is visible. */
 async function findZone(api: CloudflareApi, hostname: string): Promise<Zone> {
   const zone = await api.findZone(hostname);
   if (!zone) {
-    throw new Error(
-      `The API token cannot see the domain of ${hostname}. It needs the permission "Zone, Zone, Read" for this domain.`,
-    );
+    throw externalResourceErrors.zoneNotVisible(hostname);
   }
   return zone;
 }
 
+/** Returns an error's message or the string representation of another thrown value. */
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

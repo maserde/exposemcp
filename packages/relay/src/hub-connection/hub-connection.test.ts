@@ -1,26 +1,46 @@
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { getEventListeners, once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { ToolResult } from '@exposemcp/shared';
 import {
   CallError,
   createKeyPair,
+  type HubKeyChange,
+  MAX_HUB_KEY_CHANGES,
   MAX_MESSAGE_BYTES,
   MAX_OPEN_CALLS,
   type McpSummary,
   type PublicKey,
   signHubKeyChange,
 } from '@exposemcp/shared';
+import { SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { HubIdentity } from '../../../hub/src/identity/hub-identity-store.ts';
 import { type RelayCall, RelayConnections } from '../../../hub/src/relays/relay-connections.ts';
 import { HubConnection, type ToolCall } from './hub-connection.ts';
 
+interface HubConnectionFixture {
+  identity: HubIdentity;
+  savedHubKeys: PublicKey[];
+  relays: RelayConnections;
+  relay: HubConnection;
+  sockets: WebSocket[];
+  events: Record<string, unknown>[];
+  call: (change?: Partial<RelayCall>) => Promise<ToolResult>;
+  connect: () => HubConnection;
+  unpair: () => void;
+  has: (event: string) => boolean;
+}
+
 const mcps: McpSummary[] = [{ name: 'dummy', status: 'online', protocolVersion: '2026-07-28', tools: [] }];
-const text = (value: string) => ({ content: [{ type: 'text', text: value }] });
-const code = (expected: string) => (error: unknown) => error instanceof CallError && error.code === expected;
+const text = (value: string): ToolResult => ({ content: [{ type: 'text', text: value }] });
+const code =
+  (expected: string): ((error: unknown) => boolean) =>
+  (error: unknown) =>
+    error instanceof CallError && error.code === expected;
 
 async function waitFor(condition: () => boolean): Promise<void> {
   for (let i = 0; i < 300; i++) {
@@ -35,18 +55,22 @@ async function waitFor(condition: () => boolean): Promise<void> {
 interface Setup {
   pairedKey?: PublicKey | null;
   trustedHubKey?: PublicKey;
+  hubIdentity?: HubIdentity;
   heartbeatIntervalMs?: number;
   callTool?: (call: ToolCall) => Promise<ReturnType<typeof text>>;
 }
 
-async function setup(t: TestContext, { pairedKey, trustedHubKey, heartbeatIntervalMs, callTool }: Setup = {}) {
+async function setup(
+  t: TestContext,
+  { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool }: Setup = {},
+): Promise<HubConnectionFixture> {
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
   const events: Record<string, unknown>[] = [];
   const logger = pino(
     { level: 'debug', serializers: { error: pino.stdSerializers.err } },
     { write: (line: string) => void events.push(JSON.parse(line)) },
   );
-  const identity: HubIdentity = { keyPair: hubKeys, keyChanges: [] };
+  const identity: HubIdentity = hubIdentity ?? { keyPair: hubKeys, keyChanges: [] };
   const savedHubKeys: PublicKey[] = [];
   let paired: PublicKey | null = pairedKey === undefined ? relayKeys.publicKey : pairedKey;
   const relays = new RelayConnections({
@@ -74,7 +98,7 @@ async function setup(t: TestContext, { pairedKey, trustedHubKey, heartbeatInterv
     heartbeatIntervalMs,
     callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))),
   };
-  const connect = () => {
+  const connect = (): HubConnection => {
     const connection = new HubConnection(options);
     connection.start();
     t.after(() => connection.close());
@@ -85,7 +109,7 @@ async function setup(t: TestContext, { pairedKey, trustedHubKey, heartbeatInterv
     relays.close();
     server.close();
   });
-  const call = (change: Partial<RelayCall> = {}) =>
+  const call = (change: Partial<RelayCall> = {}): Promise<ToolResult> =>
     relays.callTool({
       requestId: 'req_1',
       relayId: 'rly_1',
@@ -254,17 +278,71 @@ test('limits the size of messages and the number of open calls, and stays connec
   assert.equal(sockets.length, 1);
 });
 
-test('an unexpected error is hidden from the Hub, but its cause is in the Relay log', async (t) => {
+/** Checks that the Relay logs safe error facts and leaves the wire response unchanged. */
+test('reports HTTP status and network failure without logging the HTTP body or stdio cause text', async (t: TestContext): Promise<void> => {
+  const connectionRefusedCode = 'ECONNREFUSED';
+  const httpBody = 'fixture private response body';
+  const stdioText = 'fixture private stdio text';
+  const httpMessage = 'MCP connection is unavailable.';
+  const cancelledMessage = 'MCP tool call was cancelled.';
   const { relays, call, events } = await setup(t, {
-    callTool: async () => {
-      throw new TypeError('real cause 42');
+    callTool: async ({ arguments: args }: ToolCall): Promise<never> => {
+      if (args.http) {
+        throw new CallError('mcp_unavailable', httpMessage, {
+          cause: new SdkHttpError(SdkErrorCode.ClientHttpNotImplemented, httpBody, {
+            status: 503,
+            body: httpBody,
+          }),
+        });
+      }
+      throw new CallError('cancelled', cancelledMessage, {
+        cause: new Error(stdioText, {
+          cause: Object.assign(new Error(stdioText), { code: connectionRefusedCode }),
+        }),
+      });
     },
   });
-  await waitFor(() => relays.isOnline('rly_1'));
-  await assert.rejects(call(), (error: CallError) => error.code === 'internal_error' && !error.message.includes('42'));
-  const entry = events.find(({ event }) => event === 'tool_call_failed');
+  await waitFor((): boolean => relays.isOnline('rly_1'));
+  await assert.rejects(call({ arguments: { http: true } }), { code: 'mcp_unavailable', message: httpMessage });
+  await assert.rejects(call(), { code: 'cancelled', message: cancelledMessage });
+  const serialized = JSON.stringify(events);
+  assert.equal(serialized.includes(httpBody) || serialized.includes(stdioText), false);
+  const failures = events.filter(({ event }: Record<string, unknown>): boolean => event === 'tool_call_failed');
+  assert.ok(
+    failures.every(
+      ({ requestId, mcp, tool }: Record<string, unknown>): boolean =>
+        requestId === 'req_1' && mcp === 'dummy' && tool === 'echo',
+    ),
+  );
+  assert.match(JSON.stringify(failures), /SdkHttpError.*503/);
+  assert.ok(JSON.stringify(failures).includes(connectionRefusedCode));
+  assert.match(JSON.stringify(failures), /MCP connection is unavailable/);
+  assert.match(JSON.stringify(failures), /MCP tool call was cancelled/);
+});
+
+/** Checks that unexpected failures expose real frames, not any line of the private message. */
+test('an unexpected tool failure logs real stack frames without leaking multiline messages', async (t: TestContext): Promise<void> => {
+  const privateMessage = 'fixture secret call failure';
+  const fakeFrame = 'privateFakeFrame';
+  const atLine = 'privateAtLine';
+  const { relays, call, events } = await setup(t, {
+    callTool: async (): Promise<never> => {
+      throw new TypeError(`${privateMessage}\nat ${atLine}\n    at ${fakeFrame} (fixture.ts:1:2)`);
+    },
+  });
+  await waitFor((): boolean => relays.isOnline('rly_1'));
+  await assert.rejects(
+    call(),
+    (error: CallError): boolean => error.code === 'internal_error' && !error.message.includes(privateMessage),
+  );
+  const entry = events.find(({ event }: Record<string, unknown>): boolean => event === 'tool_call_failed');
   assert.equal(entry?.requestId, 'req_1');
-  assert.match(JSON.stringify(entry), /real cause 42/);
+  const serialized = JSON.stringify(entry);
+  for (const part of [privateMessage, atLine, fakeFrame]) {
+    assert.equal(serialized.includes(part), false);
+  }
+  assert.match(serialized, /TypeError/);
+  assert.match(serialized, /at .*hub-connection\.test\.ts:\d+:\d+/);
 });
 
 test('the heartbeat ends a connection that no longer answers', async (t) => {
@@ -291,3 +369,84 @@ test('the Relay follows a planned change of the Hub key, and refuses one that is
   assert.equal(relays.isOnline('rly_1'), false);
   assert.equal(savedHubKeys.length, 1);
 });
+
+test('after more key changes than the limit, only a Relay that missed too many must be paired again', async (t) => {
+  const first = await createKeyPair();
+  let current = first;
+  let second: PublicKey | undefined;
+  const keyChanges: HubKeyChange[] = [];
+  for (let change = 0; change <= MAX_HUB_KEY_CHANGES; change++) {
+    const next = await createKeyPair();
+    keyChanges.push(await signHubKeyChange(current, next.publicKey));
+    second ??= next.publicKey;
+    current = next;
+  }
+  const hubIdentity: HubIdentity = { keyPair: current, keyChanges };
+
+  const upToDate = await setup(t, { hubIdentity, trustedHubKey: current.publicKey });
+  await waitFor(() => upToDate.has('hub_connected'));
+  assert.deepEqual(upToDate.savedHubKeys, []);
+
+  const missedLimit = await setup(t, { hubIdentity, trustedHubKey: second! });
+  await waitFor(() => missedLimit.has('hub_connected'));
+  assert.deepEqual(missedLimit.savedHubKeys, [current.publicKey]);
+
+  const missedMore = await setup(t, { hubIdentity, trustedHubKey: first.publicKey });
+  await waitFor(() => missedMore.has('hub_authentication_failed'));
+  assert.equal(missedMore.has('hub_connected'), false);
+  assert.deepEqual(missedMore.savedHubKeys, []);
+  assert.equal(keyChanges.length, MAX_HUB_KEY_CHANGES + 1, 'the Hub keeps the full list');
+});
+
+test('completed retries leave no abort listeners and closing cancels the pending retry', async (t) => {
+  const { relay, relays, sockets, events } = await setup(t);
+  const connected = (): number => events.filter(({ event }) => event === 'hub_connected').length;
+  const disconnected = (): number => events.filter(({ event }) => event === 'hub_disconnected').length;
+  await waitFor(() => connected() === 1);
+  const signals = new Set<AbortSignal>();
+  const original = AbortSignal.prototype.addEventListener;
+  t.mock.method(
+    AbortSignal.prototype,
+    'addEventListener',
+    function (this: AbortSignal, ...args: Parameters<typeof original>): void {
+      if (args[0] === 'abort' && new Error().stack?.includes('/hub-connection.ts:')) {
+        signals.add(this);
+      }
+      original.apply(this, args);
+    },
+  );
+  t.mock.method(Math, 'random', (): number => 0);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const starts = t.mock.method(relay, 'start');
+  for (let attempt = 1; attempt <= 12; attempt++) {
+    sockets.at(-1)!.terminate();
+    await spinUntil(() => disconnected() === attempt);
+    assert.equal(events.findLast(({ event }) => event === 'hub_disconnected')?.delayMs, 250, 'login resets the delay');
+    t.mock.timers.tick(249);
+    assert.equal(sockets.length, attempt);
+    t.mock.timers.tick(1);
+    await spinUntil(() => connected() === attempt + 1 && relays.isOnline('rly_1'));
+    assert.equal(sockets.length, attempt + 1);
+    assert.ok(relays.isOnline('rly_1'));
+    assert.equal(
+      [...signals].reduce((count, signal) => count + getEventListeners(signal, 'abort').length, 0),
+      0,
+    );
+  }
+  sockets.at(-1)!.terminate();
+  await spinUntil(() => disconnected() === 13);
+  relay.close();
+  t.mock.timers.tick(30_000);
+  assert.equal(sockets.length, 13);
+  assert.equal(disconnected(), 13);
+  assert.equal(starts.mock.callCount(), 12);
+});
+
+/** Lets the actual loopback handshake progress while reconnect timers use a controlled clock. */
+async function spinUntil(check: () => boolean): Promise<void> {
+  const deadline = performance.now() + 3_000;
+  while (!check()) {
+    assert.ok(performance.now() < deadline, 'Expected a socket lifecycle event');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}

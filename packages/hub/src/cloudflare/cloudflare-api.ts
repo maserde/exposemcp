@@ -1,5 +1,7 @@
 import Cloudflare, { NotFoundError } from 'cloudflare';
 import type { ExternalResources, FoundResource } from '../external-resources/external-resource.ts';
+import { CLOUDFLARE_MAX_RETRIES, CLOUDFLARE_TIMEOUT_MS, NO_RETRIES, TUNNEL_SERVICE } from './cloudflare-constants.ts';
+import { cloudflareErrors } from './cloudflare-errors.ts';
 
 export interface CloudflareApiOptions {
   apiToken: string;
@@ -13,22 +15,19 @@ export interface Zone {
   accountId: string;
 }
 
-/** The Hub decides by hostname, so this one rule never changes. */
-const TUNNEL_SERVICE = 'http://hub:8080';
-const NO_RETRIES = { maxRetries: 0 };
-
+/** Finds Cloudflare zones and manages tunnels and DNS records for Hub public addresses. */
 export class CloudflareApi {
-  readonly #client: Cloudflare;
+  private readonly client: Cloudflare;
 
   constructor(options: CloudflareApiOptions) {
-    this.#client = new Cloudflare({
+    this.client = new Cloudflare({
       apiToken: options.apiToken,
       baseURL: options.baseUrl ?? null,
       apiEmail: null,
       apiKey: null,
       userServiceKey: null,
-      timeout: 10_000,
-      maxRetries: 2,
+      timeout: CLOUDFLARE_TIMEOUT_MS,
+      maxRetries: CLOUDFLARE_MAX_RETRIES,
       logLevel: 'off',
     });
   }
@@ -39,7 +38,7 @@ export class CloudflareApi {
     for (let offset = 0; offset < labels.length - 1; offset++) {
       const name = labels.slice(offset).join('.');
       let found: Zone | null = null;
-      for await (const zone of this.#client.zones.list({ name })) {
+      for await (const zone of this.client.zones.list({ name })) {
         if (zone.name === name && found === null) {
           found = { id: zone.id, name: zone.name, accountId: requireId(zone.account.id, 'zone account') };
         }
@@ -53,9 +52,10 @@ export class CloudflareApi {
 
   /** Manages Cloudflare Tunnel resources in one account. */
   tunnels(accountId: string): ExternalResources {
-    const tunnels = this.#client.zeroTrust.tunnels.cloudflared;
+    const tunnels = this.client.zeroTrust.tunnels.cloudflared;
     const account = { account_id: accountId };
-    const configure = async (id: string) => {
+    /** Configures one catch-all tunnel rule because the Hub routes requests by hostname. */
+    const configure = async (id: string): Promise<void> => {
       await tunnels.configurations.update(id, {
         ...account,
         // @ts-expect-error SDK 7.5.0 requires a hostname, but the catch-all rule must omit it.
@@ -63,7 +63,7 @@ export class CloudflareApi {
       });
     };
     return {
-      async find(name) {
+      async find(name: string): Promise<FoundResource | null> {
         let id: string | null = null;
         for await (const tunnel of tunnels.list({ ...account, name, is_deleted: false })) {
           if (id === null && tunnel.name === name && tunnel.deleted_at == null) {
@@ -85,24 +85,24 @@ export class CloudflareApi {
           throw error;
         }
       },
-      async create(name) {
+      async create(name: string): Promise<string> {
         const tunnel = await tunnels.create({ ...account, name, config_src: 'cloudflare' }, NO_RETRIES);
         const id = requireId(tunnel.id, 'tunnel');
         await configure(id);
         return id;
       },
       restore: configure,
-      delete: (id) => deleteIfPresent(() => tunnels.delete(id, account)),
+      delete: (id: string): Promise<void> => deleteIfPresent(() => tunnels.delete(id, account)),
     };
   }
 
   /** Manages DNS hostnames that point to one tunnel. */
   dnsRecords(zone: Zone, tunnelId: string): ExternalResources {
-    const records = this.#client.dns.records;
+    const records = this.client.dns.records;
     const scope = { zone_id: zone.id };
     const content = `${tunnelId}.cfargotunnel.com`;
     return {
-      async find(name) {
+      async find(name: string): Promise<FoundResource | null> {
         let matching: FoundResource | null = null;
         let foreign: FoundResource | null = null;
         for await (const record of records.list({ ...scope, name: { exact: name } })) {
@@ -117,7 +117,7 @@ export class CloudflareApi {
         }
         return foreign ?? matching;
       },
-      async create(name) {
+      async create(name: string): Promise<string> {
         const record = await records.create(
           {
             ...scope,
@@ -132,20 +132,20 @@ export class CloudflareApi {
         );
         return record.id;
       },
-      delete: (id) => deleteIfPresent(() => records.delete(id, scope)),
+      delete: (id: string): Promise<void> => deleteIfPresent(() => records.delete(id, scope)),
     };
   }
 
   /** Reads the token used by cloudflared to connect the tunnel. */
   async tunnelToken(accountId: string, tunnelId: string): Promise<string> {
-    return this.#client.zeroTrust.tunnels.cloudflared.token.get(tunnelId, { account_id: accountId });
+    return this.client.zeroTrust.tunnels.cloudflared.token.get(tunnelId, { account_id: accountId });
   }
 }
 
 /** Fails if Cloudflare omits an ID required by the adapter contract. */
 function requireId(id: string | undefined, resource: string): string {
   if (!id) {
-    throw new Error(`Cloudflare did not return the ${resource} ID`);
+    throw cloudflareErrors.missingResourceId(resource);
   }
   return id;
 }

@@ -1,23 +1,53 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import nodeFs, { type PathLike, type StatsListener, type StatWatcher } from 'node:fs';
+import fs, { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { startDummyMcp } from '@exposemcp/dummy-mcp';
 import { writeBackup } from '@exposemcp/shared';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
-import { startDummyMcp } from '../../dummy-mcp/src/start-dummy-mcp.ts';
+import type { McpResponse } from '../../hub/src/access/mcp-routes.ts';
+import type { Hub } from '../../hub/src/hub.ts';
 import { createHub } from '../../hub/src/hub.ts';
 import { hubPaths } from '../../hub/src/paths.ts';
 import { restoreRelay } from './cli/backup.ts';
+import { HubConnection } from './hub-connection/hub-connection.ts';
+import { McpRegistry } from './mcp-registry.ts';
+import type { Pairing } from './pairing/pairing.ts';
 import { pairWithHub, readPairing, rotateRelayKey } from './pairing/pairing.ts';
 import { relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
+
+type FixtureOwner = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => Promise<any>;
+type TestTool = Pick<McpResponse, 'id' | 'name'> & { status: string };
+type EchoContent = CallToolResult['content'];
+interface RelayFixture {
+  hub: Hub;
+  hubUrl: string;
+  relay: Relay;
+  owner: FixtureOwner;
+  id: any;
+  dataDir: string;
+  pairingFile: string;
+  events: Record<string, any>[];
+  online: () => Promise<boolean>;
+  tools: () => Promise<TestTool[]>;
+  connectClient: () => Promise<Client>;
+  writeConfig: (mcpServers: object) => Promise<void>;
+  writeSecrets: (text: string) => Promise<void>;
+  writeBroken: () => Promise<void>;
+  pair: () => Promise<Pairing>;
+  echo: () => Promise<EchoContent>;
+}
 
 /** Connects every hostname to this computer, as the tunnel does it for the Hub. */
 const dispatcher = new Agent({
@@ -39,7 +69,7 @@ async function waitFor(condition: () => boolean | Promise<boolean>): Promise<voi
   throw new Error('The condition was not true within 8 seconds');
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<RelayFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'relay-'));
   const events: Record<string, any>[] = [];
   const logger = pino(
@@ -51,7 +81,7 @@ async function setup(t: TestContext) {
   const hub = await createHub({ paths, logger });
   await hub.publicServer.listen({ port: 0, host: '127.0.0.1' });
   const hubUrl = `http://127.0.0.1:${(hub.publicServer.server.address() as AddressInfo).port}`;
-  const owner = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object) => {
+  const owner = async (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: object): Promise<any> => {
     const { body } = await hub.ownerServer.inject({ method, url, ...(payload && { payload }) });
     return body ? JSON.parse(body) : undefined;
   };
@@ -65,10 +95,10 @@ async function setup(t: TestContext) {
     await hub.close();
     await rm(dir, { recursive: true });
   });
-  const online = async () => (await owner('GET', '/api/v1/relays')).items[0]?.status === 'online';
-  const tools = async () =>
+  const online = async (): Promise<boolean> => (await owner('GET', '/api/v1/relays')).items[0]?.status === 'online';
+  const tools = async (): Promise<TestTool[]> =>
     (await owner('GET', '/api/v1/mcps')).items as { id: string; name: string; status: string }[];
-  const connectClient = async () => {
+  const connectClient = async (): Promise<Client> => {
     const mcp = (await tools()).find(({ name }) => name === 'dummy');
     assert.ok(mcp);
     const hostname = 'mcp-dummy.example.com';
@@ -138,12 +168,13 @@ test('follows changes of mcp.json, and a broken file changes nothing', async (t)
   await writeConfig({ dummy: { url: first.url } });
   await pair();
   await relay.start();
-  const online = async () =>
+  const online = async (): Promise<string[]> =>
     (await tools())
       .filter(({ status }) => status === 'online')
       .map(({ name }) => name)
       .sort();
-  const connections = () => events.filter(({ event, mcp }) => event === 'mcp_connected' && mcp === 'dummy').length;
+  const connections = (): number =>
+    events.filter(({ event, mcp }) => event === 'mcp_connected' && mcp === 'dummy').length;
   await waitFor(async () => (await online()).length === 1);
   await writeConfig({
     dummy: { url: first.url },
@@ -166,7 +197,7 @@ test('changes the Relay key and the Hub key without pairing again', async (t) =>
   const before = await pair();
   await relay.start();
   await waitFor(online);
-  const connected = () => events.filter(({ event }) => event === 'relay_connected').length;
+  const connected = (): number => events.filter(({ event }) => event === 'relay_connected').length;
   await rotateRelayKey(pairingFile);
   await waitFor(async () => connected() === 2 && (await online()));
   const rotated = await readPairing(pairingFile);
@@ -236,8 +267,8 @@ test('starts a command MCP with a secret from .env, and restarts it when the sec
   await pair();
   await relay.start();
   assert.ok(events.some(({ event, msg }) => event === 'mcp_config_invalid' && /MY_TOKEN/.test(msg)));
-  const online = async () => (await tools())[0]?.status === 'online';
-  const token = async () => {
+  const online = async (): Promise<boolean> => (await tools())[0]?.status === 'online';
+  const token = async (): Promise<EchoContent> => {
     const client = await connectClient();
     const { content } = await client.callTool({ name: 'env', arguments: { name: 'TOKEN' } });
     await client.close();
@@ -246,7 +277,7 @@ test('starts a command MCP with a secret from .env, and restarts it when the sec
   await writeSecrets('MY_TOKEN=first-secret-value');
   await waitFor(online);
   assert.deepEqual(await token(), [{ type: 'text', text: 'first-secret-value' }]);
-  const connections = () => events.filter(({ event }) => event === 'mcp_connected').length;
+  const connections = (): number => events.filter(({ event }) => event === 'mcp_connected').length;
   await writeSecrets('MY_TOKEN=second-secret-value');
   await waitFor(async () => connections() === 2 && (await online()));
   assert.doesNotMatch(JSON.stringify(events), /(first|second)-secret-value/);
@@ -267,4 +298,284 @@ test('a running Relay applies a restore that intentionally omits its config and 
   assert.ok(saved);
   await waitFor(async () => !(await online()));
   assert.equal(await readPairing(relayPaths(dataDir).pairing), null);
+});
+
+const restorePassword = 'isolated restore test password';
+
+/** Stages an archive with a distinct MCP name so a transient application is observable. */
+async function restoreFixture(dataDir: string, url: string, pairing?: string): Promise<string> {
+  const file = join(dataDir, 'restore-fixture.age');
+  await writeBackup(
+    file,
+    'relay',
+    {
+      'mcp.json': Buffer.from(JSON.stringify({ mcpServers: { restored: { url } } })).toString('base64'),
+      ...(pairing !== undefined && { 'relay.json': pairing }),
+    },
+    restorePassword,
+  );
+  return file;
+}
+
+test('a live Relay waits for the restore, then applies the new config once', { timeout: 12_000 }, async (t) => {
+  const mcp = await startDummyMcp({ port: 0 });
+  t.after(() => mcp.close());
+  const { relay, writeConfig, pair, online, tools, dataDir } = await setup(t);
+  const paths = relayPaths(dataDir);
+  await writeConfig({ dummy: { url: mcp.url } });
+  await pair();
+  await relay.start();
+  await waitFor(async () => (await online()) && (await tools())[0]?.status === 'online');
+  const originalRead = fs.readFile;
+  const archive = await restoreFixture(dataDir, mcp.url, (await originalRead(paths.pairing)).toString('base64'));
+  const apply = t.mock.method(McpRegistry.prototype, 'apply');
+  const connect = t.mock.method(HubConnection.prototype, 'start');
+  const midMove = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const firstProbe = Promise.withResolvers<'marker' | 'data'>();
+  const move = fs.rename;
+  const inspect = fs.stat;
+  const rename = t.mock.method(fs, 'rename', async (...args: Parameters<typeof move>): Promise<void> => {
+    await move(...args);
+    if (args[0] === paths.config) {
+      midMove.resolve();
+      await finish.promise;
+    }
+  });
+  const stat = t.mock.method(fs, 'stat', (...args: Parameters<typeof inspect>): ReturnType<typeof inspect> => {
+    const result = inspect(...args);
+    if (args[0] === join(paths.backups, '.restore-in-progress')) {
+      void result.then(
+        () => firstProbe.resolve('marker'),
+        () => {},
+      );
+    }
+    return result;
+  });
+  const read = t.mock.method(
+    fs,
+    'readFile',
+    (...args: Parameters<typeof originalRead>): ReturnType<typeof originalRead> => {
+      if (args[0] === paths.config || args[0] === paths.pairing) {
+        firstProbe.resolve('data');
+      }
+      return originalRead(...args);
+    },
+  );
+  syncBuiltinESMExports();
+  const restoring = restoreRelay(paths, archive, true, async () => restorePassword);
+  try {
+    await midMove.promise;
+    assert.equal(await firstProbe.promise, 'marker');
+    assert.equal(apply.mock.callCount(), 0);
+    assert.equal(connect.mock.callCount(), 0);
+    assert.equal(await online(), true);
+  } finally {
+    finish.resolve();
+    try {
+      await restoring;
+    } finally {
+      rename.mock.restore();
+      stat.mock.restore();
+      read.mock.restore();
+      syncBuiltinESMExports();
+    }
+  }
+  await waitFor(async () => (await tools()).some(({ name, status }) => name === 'restored' && status === 'online'));
+  assert.equal(apply.mock.callCount(), 1);
+  assert.equal(connect.mock.callCount(), 0, 'restoring the same pairing does not reconnect');
+});
+
+test('a load spanning a complete failed restore discards the transient files', { timeout: 12_000 }, async (t) => {
+  const mcp = await startDummyMcp({ port: 0 });
+  t.after(() => mcp.close());
+  const { relay, writeConfig, pair, online, dataDir, tools } = await setup(t);
+  const paths = relayPaths(dataDir);
+  await writeConfig({ dummy: { url: mcp.url } });
+  await pair();
+  await relay.start();
+  await waitFor(async () => (await online()) && (await tools())[0]?.status === 'online');
+  const archive = await restoreFixture(dataDir, mcp.url);
+  const readEntered = Promise.withResolvers<void>();
+  const readDuring = Promise.withResolvers<void>();
+  const captured = Promise.withResolvers<void>();
+  const returnRead = Promise.withResolvers<void>();
+  const deciding = Promise.withResolvers<'reread' | 'applied'>();
+  const move = fs.rename;
+  const originalRead = fs.readFile;
+  const applyOriginal = McpRegistry.prototype.apply;
+  const apply = t.mock.method(
+    McpRegistry.prototype,
+    'apply',
+    function (this: McpRegistry, ...args: Parameters<typeof applyOriginal>): void {
+      deciding.resolve('applied');
+      applyOriginal.apply(this, args);
+    },
+  );
+  const connect = t.mock.method(HubConnection.prototype, 'start');
+  const rename = t.mock.method(fs, 'rename', async (...args: Parameters<typeof move>): Promise<void> => {
+    if (args[1] === paths.restoreMarker) {
+      readDuring.resolve();
+      await captured.promise;
+      throw new Error('fixture restore notification failed');
+    }
+    await move(...args);
+  });
+  let reads = 0;
+  const read = t.mock.method(
+    fs,
+    'readFile',
+    async (...args: Parameters<typeof originalRead>): ReturnType<typeof originalRead> => {
+      if (args[0] !== paths.config) {
+        return originalRead(...args);
+      }
+      if (++reads > 1) {
+        deciding.resolve('reread');
+        return originalRead(...args);
+      }
+      readEntered.resolve();
+      await readDuring.promise;
+      try {
+        return await originalRead(...args);
+      } finally {
+        captured.resolve();
+        await returnRead.promise;
+      }
+    },
+  );
+  syncBuiltinESMExports();
+  try {
+    // A normal watcher load starts before any restore marker exists.
+    await utimes(paths.config, 1, 1);
+    await readEntered.promise;
+    await assert.rejects(
+      restoreRelay(paths, archive, true, async () => restorePassword),
+      { message: 'fixture restore notification failed' },
+    );
+    returnRead.resolve();
+    assert.equal(await deciding.promise, 'reread');
+    assert.equal(apply.mock.callCount(), 0);
+    assert.equal(connect.mock.callCount(), 0);
+    assert.equal(await online(), true);
+  } finally {
+    readDuring.resolve();
+    returnRead.resolve();
+    rename.mock.restore();
+    read.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('startup waits for a live marker and warns once if the restore was interrupted', {
+  timeout: 12_000,
+}, async (t) => {
+  const { relay, writeConfig, events, dataDir } = await setup(t);
+  const paths = relayPaths(dataDir);
+  const marker = join(paths.backups, '.restore-in-progress');
+  await mkdir(paths.backups);
+  await writeFile(marker, 'interrupted-fixture');
+  await writeConfig({});
+  const observed = Promise.withResolvers<'marker' | 'data'>();
+  const inspect = fs.stat;
+  const originalRead = fs.readFile;
+  const stat = t.mock.method(fs, 'stat', (...args: Parameters<typeof inspect>): ReturnType<typeof inspect> => {
+    const result = inspect(...args);
+    if (args[0] === marker) {
+      void result.then(
+        () => observed.resolve('marker'),
+        () => {},
+      );
+    }
+    return result;
+  });
+  const read = t.mock.method(
+    fs,
+    'readFile',
+    (...args: Parameters<typeof originalRead>): ReturnType<typeof originalRead> => {
+      if (args[0] === paths.config) {
+        observed.resolve('data');
+      }
+      return originalRead(...args);
+    },
+  );
+  syncBuiltinESMExports();
+  const starting = relay.start();
+  try {
+    assert.equal(await observed.promise, 'marker');
+    assert.ok(!events.some(({ event }) => event === 'mcp_config_loaded'));
+    await utimes(marker, 1, 1);
+    await starting;
+    assert.equal(events.filter(({ event }) => event === 'relay_restore_timed_out').length, 1);
+    assert.ok(events.some(({ event }) => event === 'mcp_config_loaded'));
+    assert.equal(await originalRead(marker, 'utf8'), 'interrupted-fixture');
+  } finally {
+    await starting;
+    stat.mock.restore();
+    read.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('repairing an unreadable or missing config with identical bytes logs and applies it again', async (t) => {
+  const { relay, events, dataDir, writeConfig, writeBroken } = await setup(t);
+  const { config } = relayPaths(dataDir);
+  const apply = t.mock.method(McpRegistry.prototype, 'apply');
+  const count = (event: string): number => events.filter((entry) => entry.event === event).length;
+  await writeConfig({});
+  const originalStats = await fs.stat(config);
+  let notify: (() => void) | undefined;
+  const watchFile = nodeFs.watchFile;
+  const watch = t.mock.method(
+    nodeFs,
+    'watchFile',
+    (file: PathLike, options: { interval: number }, listener: StatsListener): StatWatcher => {
+      if (file === config) {
+        notify = (): void => listener(originalStats, originalStats);
+        return watchFile(file, options, () => {});
+      }
+      return watchFile(file, options, listener);
+    },
+  );
+  syncBuiltinESMExports();
+  try {
+    await relay.start();
+  } finally {
+    watch.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.ok(notify);
+  assert.equal(count('mcp_config_loaded'), 1);
+  assert.equal(apply.mock.callCount(), 1);
+
+  await writeBroken();
+  notify();
+  await waitFor(() => count('mcp_config_failed') > 0);
+  assert.equal(apply.mock.callCount(), 1);
+  await writeConfig({});
+  notify();
+  await waitFor(() => count('mcp_config_loaded') === 2);
+  assert.equal(apply.mock.callCount(), 2);
+
+  await rm(config);
+  notify();
+  await waitFor(() => count('mcp_config_missing') > 0);
+  assert.equal(apply.mock.callCount(), 2);
+  await writeConfig({});
+  notify();
+  await waitFor(() => count('mcp_config_loaded') === 3);
+  assert.equal(apply.mock.callCount(), 3);
+});
+
+test('a stale restore marker error gives its absolute path and the recovery steps', async (t) => {
+  const { dataDir } = await setup(t);
+  const paths = relayPaths(dataDir);
+  const archive = await restoreFixture(dataDir, 'https://mcp.example.com');
+  await mkdir(paths.backups);
+  await writeFile(paths.restoreInProgress, 'interrupted-fixture');
+  await assert.rejects(
+    restoreRelay(paths, archive, true, async () => restorePassword),
+    {
+      message: `A Relay restore marker already exists at "${paths.restoreInProgress}". Check that no restore is running, delete this file, and run the restore again.`,
+    },
+  );
 });

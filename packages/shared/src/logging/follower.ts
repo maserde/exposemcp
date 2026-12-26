@@ -4,8 +4,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import pino from 'pino';
 import { z } from 'zod';
 import { readPrivateFile, replacePrivateFile } from '../private-file.ts';
-import { type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
-import { type LogBatchLimits, type LogFollowerEntry, readLogBatch } from './follower-batch.ts';
+import { type DailyLogName, type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
+import { type LogBatch, type LogBatchLimits, type LogFollowerEntry, readLogBatch } from './follower-batch.ts';
+import { LOG_FOLLOWER_ABORT_ERROR_NAME, loggingLimits, loggingLogEvents } from './logging-constants.ts';
+import { loggingErrors } from './logging-errors.ts';
 
 export type { LogFollowerEntry } from './follower-batch.ts';
 
@@ -26,7 +28,6 @@ export interface LogFollowerConfig extends Partial<LogBatchLimits> {
   pollIntervalMs?: number;
 }
 
-const maxBackoffMs = 60_000;
 // Never write delivery diagnostics to a daily file the follower could read.
 const diagnostics = pino(
   {
@@ -37,6 +38,17 @@ const diagnostics = pino(
   },
   process.stderr,
 );
+
+interface DailyLogFile extends DailyLogName {
+  file: string;
+}
+
+interface FollowerBatch {
+  type: LogType;
+  file: string;
+  batch: LogBatch;
+  files: DailyLogFile[];
+}
 
 /** Follows append-only logs in UTC date order and checkpoints acknowledged batches. */
 export class LogFollower {
@@ -49,17 +61,17 @@ export class LogFollower {
   constructor(config: LogFollowerConfig) {
     this.config = config;
     this.limits = {
-      maxLines: config.maxLines ?? 250,
-      maxBytes: config.maxBytes ?? 1024 * 1024,
+      maxLines: config.maxLines ?? loggingLimits.batchLines,
+      maxBytes: config.maxBytes ?? loggingLimits.batchBytes,
     };
-    this.interval = config.pollIntervalMs ?? 1000;
+    this.interval = config.pollIntervalMs ?? loggingLimits.pollIntervalMs;
     for (const [name, value] of Object.entries({ ...this.limits, pollIntervalMs: this.interval })) {
       if (!Number.isSafeInteger(value) || value <= 0) {
-        throw new Error(`${name} must be a positive integer.`);
+        throw loggingErrors.invalidPositiveInteger(name);
       }
     }
-    if (this.interval > maxBackoffMs) {
-      throw new Error('pollIntervalMs cannot exceed 60000.');
+    if (this.interval > loggingLimits.maxPollIntervalMs) {
+      throw loggingErrors.pollIntervalTooLong();
     }
   }
 
@@ -125,19 +137,22 @@ export class LogFollower {
       }
       positions[type] = offsets;
       for (const { offset, sizeBytes } of batch.oversized) {
-        diagnostics.warn({ event: 'log_line_oversized', file, offset, sizeBytes }, 'Skipped oversized daily log line');
+        diagnostics.warn(
+          { event: loggingLogEvents.lineOversized.event, file, offset, sizeBytes },
+          loggingLogEvents.lineOversized.message,
+        );
       }
       if (batch.damaged) {
         diagnostics.warn(
-          { event: 'log_lines_skipped', file, damaged: batch.damaged },
-          'Skipped damaged daily log lines',
+          { event: loggingLogEvents.linesSkipped.event, file, damaged: batch.damaged },
+          loggingLogEvents.linesSkipped.message,
         );
       }
     }
   }
 
   /** A partial tail blocks only its own type until it is completed or the file is removed. */
-  private async nextBatch(positions: Positions) {
+  private async nextBatch(positions: Positions): Promise<FollowerBatch | null> {
     const files = (await readdir(this.config.dir, { withFileTypes: true }))
       .flatMap((file) => {
         const log = file.isFile() ? parseDailyLogName(file.name) : undefined;
@@ -172,19 +187,22 @@ export class LogFollower {
       try {
         const result = await work();
         if (failed) {
-          diagnostics.info({ event: 'log_follower_recovered', operation }, 'Log follower recovered');
+          diagnostics.info(
+            { event: loggingLogEvents.followerRecovered.event, operation },
+            loggingLogEvents.followerRecovered.message,
+          );
         }
         return result;
       } catch (error) {
         if (!failed) {
           diagnostics.error(
-            { event: 'log_follower_failed', operation, error },
-            'Log follower operation failed; will retry',
+            { event: loggingLogEvents.followerFailed.event, operation, error },
+            loggingLogEvents.followerFailed.message,
           );
           failed = true;
         }
         await this.wait(backoff, signal);
-        backoff = Math.min(backoff * 2, maxBackoffMs);
+        backoff = Math.min(backoff * loggingLimits.backoffFactor, loggingLimits.maxBackoffMs);
       }
     } while (!signal.aborted);
     return undefined;
@@ -195,7 +213,7 @@ export class LogFollower {
     try {
       await delay(ms, undefined, { signal });
     } catch (error) {
-      if (!(signal.aborted && error instanceof Error && error.name === 'AbortError')) {
+      if (!(signal.aborted && error instanceof Error && error.name === LOG_FOLLOWER_ABORT_ERROR_NAME)) {
         throw error;
       }
     }

@@ -1,0 +1,6 @@
+language js
+
+// ENG-15: private class members use the keyword of TypeScript.
+JsPrivateClassMemberName() as $name where {
+  register_diagnostic(span = $name, message = "Use the keyword private instead of #name (ENG-15).")
+}

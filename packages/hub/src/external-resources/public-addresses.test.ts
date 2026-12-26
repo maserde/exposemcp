@@ -1,15 +1,32 @@
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
+import type { LogEntry } from '@exposemcp/shared';
+import Sqlite from 'better-sqlite3';
+import { CloudflareApi } from '../cloudflare/cloudflare-api.ts';
 import { HubSettingsStore } from '../settings/hub-settings.ts';
 import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '../testing/fake-cloudflare.ts';
-import { online, startTestHub } from '../testing/start-test-hub.ts';
+import { readTestAudit } from '../testing/read-test-audit.ts';
+import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+
+interface PublicAddressFixture extends TestHub {
+  relay: Awaited<ReturnType<TestHub['connectRelay']>>;
+  cloudflare: Awaited<ReturnType<typeof startFakeCloudflare>>['state'];
+  connect: (apiToken?: string) => Promise<TestResponse>;
+  statuses: () => Promise<string[][]>;
+  setMcp: (name: string, change: object) => Promise<TestResponse>;
+  records: () => string[];
+  uris: () => string[];
+}
 
 const PATH = '/api/v1/public-addresses';
 const ZONE = { id: 'zone_1', name: 'example.com', account: { id: 'account_1' } };
 const FOREIGN = { id: 'foreign', name: 'mcp-db.example.com', type: 'A', content: '192.0.2.1' };
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<PublicAddressFixture> {
   const cloudflare = await startFakeCloudflare(t);
   cloudflare.state.zones.push(ZONE);
   const hub = await startTestHub(t, { cloudflareUrl: cloudflare.baseUrl });
@@ -20,18 +37,19 @@ async function setup(t: TestContext) {
     const settings = await find.call(this);
     return settings && { ...settings, publicUrl: 'https://hub.example.com' };
   });
-  const connect = (apiToken = API_TOKEN) => hub.owner('PUT', '/api/v1/integrations/cloudflare', { body: { apiToken } });
-  const statuses = async () => {
+  const connect = (apiToken: string = API_TOKEN): Promise<TestResponse> =>
+    hub.owner('PUT', '/api/v1/integrations/cloudflare', { body: { apiToken } });
+  const statuses = async (): Promise<string[][]> => {
     const { items } = (await hub.owner('GET', PATH)).body as { items: { name: string; status: string }[] };
     return items.filter(({ status }) => status !== 'ok').map(({ name, status }) => [name, status]);
   };
-  const setMcp = async (name: string, change: object) => {
+  const setMcp = async (name: string, change: object): Promise<TestResponse> => {
     const { items } = (await hub.owner('GET', '/api/v1/mcps')).body;
     const { id } = items.find((mcp: { name: string }) => mcp.name === name);
     return hub.owner('PATCH', `/api/v1/mcps/${id}`, { body: change });
   };
-  const records = () => cloudflare.state.records.map(({ name }) => name).sort();
-  const uris = () => hub.workos.state.oauthResources.map(({ uri }) => uri);
+  const records = (): string[] => cloudflare.state.records.map(({ name }) => name).sort();
+  const uris = (): string[] => hub.workos.state.oauthResources.map(({ uri }) => uri);
   return { ...hub, relay, cloudflare: cloudflare.state, connect, statuses, setMcp, records, uris };
 }
 
@@ -162,4 +180,104 @@ test('uses a wildcard of the owner, refuses a wrong token, and cleans up after a
   assert.deepEqual(records(), ['hub.example.com', 'mcp-db.example.com', 'mcp-files.example.com']);
   assert.equal((await owner('DELETE', `/api/v1/relays/${relay.id}`)).status, 204);
   assert.deepEqual([records(), uris()], [['hub.example.com'], ['https://mcp-*.example.com/mcp']]);
+});
+
+test('one reconciliation uses the most specific zone for each full hostname', async (t) => {
+  const { cloudflare, connect, setMcp, owner } = await setup(t);
+  const delegated = 'files.example.com';
+  cloudflare.zones.push({ ...ZONE, id: 'zone_delegated', name: delegated });
+  assert.equal((await setMcp('files', { hostname: delegated, exposed: true })).status, 200);
+  assert.equal((await connect()).status, 200);
+  const dnsPosts = cloudflare.requests.filter(({ method, path }) => method === 'POST' && path.endsWith('/dns_records'));
+  assert.deepEqual(
+    dnsPosts.map(({ path }) => path),
+    ['/client/v4/zones/zone_1/dns_records', '/client/v4/zones/zone_delegated/dns_records'],
+  );
+  const lookup = t.mock.method(CloudflareApi.prototype, 'findZone');
+  assert.equal((await owner('GET', PATH)).status, 200);
+  assert.deepEqual(
+    lookup.mock.calls.map(({ arguments: [hostname] }) => hostname),
+    ['hub.example.com', delegated],
+  );
+});
+
+test('GET does not allocate a tunnel name; repair persists it before creation and retries it', async (t) => {
+  const { cloudflare, connect, owner, paths } = await setup(t);
+  cloudflare.failNext = { method: 'POST', path: '/client/v4/accounts/account_1/cfd_tunnel', status: 403 };
+  assert.equal((await connect()).status, 502);
+  const db = new Sqlite(paths.database);
+  t.after(() => db.close());
+  const name = db.prepare<[], { value: string }>("SELECT value FROM settings WHERE name = 'tunnel_name'");
+  assert.ok(name.get(), 'the mutation saves intent before talking to Cloudflare');
+  db.prepare("DELETE FROM settings WHERE name = 'tunnel_name'").run();
+  const before = cloudflare.requests.length;
+  assert.equal((await owner('GET', PATH)).status, 200);
+  assert.equal(name.get(), undefined);
+  assert.ok(cloudflare.requests.slice(before).every(({ method }) => method === 'GET'));
+  cloudflare.failNext = { method: 'POST', path: '/client/v4/accounts/account_1/cfd_tunnel', status: 403 };
+  await owner('POST', '/api/v1/public-addresses/repairs');
+  const intended = JSON.parse(name.get()!.value).name;
+  assert.equal(cloudflare.tunnels.length, 0);
+  assert.equal((await owner('POST', '/api/v1/public-addresses/repairs')).status, 200);
+  assert.deepEqual(
+    cloudflare.tunnels.map((tunnel) => tunnel.name),
+    [intended],
+  );
+  assert.equal(JSON.parse(name.get()!.value).name, intended);
+});
+
+test('owner audit records every committed change once even when public addresses fail afterwards', async (t) => {
+  const { cloudflare, connect, setMcp, owner, paths, relay, workos } = await setup(t);
+  const changes = async (): Promise<LogEntry[]> =>
+    (await readTestAudit(paths.logs)).filter(({ event }) => event === 'owner_change');
+  const before = (await changes()).length;
+  assert.equal((await connect('rejected-fixture')).status, 422);
+  assert.equal((await changes()).length, before);
+  cloudflare.failNext = { method: 'POST', path: '/client/v4/accounts/account_1/cfd_tunnel', status: 403 };
+  const saved = await connect();
+  assert.deepEqual([saved.status, saved.body.code], [502, 'public_address_incomplete']);
+  assert.equal((await owner('GET', '/api/v1/integrations/cloudflare')).body.configured, true);
+  assert.equal((await connect()).status, 200);
+  workos.state.failNext = { path: 'POST /user_management/authkit_oauth_resources', status: 403 };
+  const exposed = await setMcp('files', { exposed: true });
+  assert.deepEqual([exposed.status, exposed.body.code], [502, 'public_address_incomplete']);
+  const { items } = (await owner('GET', '/api/v1/mcps')).body;
+  const files = items.find(({ name }: { name: string }) => name === 'files');
+  assert.equal(files.exposed, true);
+
+  assert.equal((await owner('POST', '/api/v1/public-addresses/repairs')).status, 200);
+  assert.equal((await setMcp('db', { exposed: true })).status, 200);
+  relay.report([online('db', ['query'])]);
+  await waitFor(
+    async (): Promise<boolean> => (await owner('GET', `/api/v1/mcps/${files.id}`)).body.status === 'offline',
+  );
+  const [fileResource, dbResource] = ['files', 'db'].map(
+    (name) => workos.state.oauthResources.find(({ uri }) => uri.includes(`mcp-${name}.`))!,
+  );
+  workos.state.failNext = { path: `DELETE /user_management/authkit_oauth_resources/${fileResource!.id}`, status: 403 };
+  const removed = await owner('DELETE', `/api/v1/mcps/${files.id}`);
+  assert.deepEqual([removed.status, removed.body.code], [502, 'public_address_incomplete']);
+  assert.equal((await owner('GET', `/api/v1/mcps/${files.id}`)).status, 404);
+  workos.state.failNext = { path: `DELETE /user_management/authkit_oauth_resources/${dbResource!.id}`, status: 403 };
+  const unpaired = await owner('DELETE', `/api/v1/relays/${relay.id}`);
+  assert.deepEqual([unpaired.status, unpaired.body.code], [502, 'public_address_incomplete']);
+  assert.equal((await owner('GET', `/api/v1/relays/${relay.id}`)).status, 404);
+
+  const audits = (await changes()).slice(before);
+  assert.deepEqual(
+    audits.filter(({ resourceId }) => resourceId === 'cloudflare').map(({ details }) => details),
+    [
+      { method: 'PUT', route: '/api/v1/integrations/cloudflare' },
+      { method: 'PUT', route: '/api/v1/integrations/cloudflare' },
+    ],
+  );
+  assert.deepEqual(
+    audits.filter(({ resourceId }) => resourceId === files.id).map(({ details }) => details),
+    [
+      { method: 'PATCH', route: '/api/v1/mcps/:mcpId' },
+      { method: 'DELETE', route: '/api/v1/mcps/:mcpId' },
+    ],
+  );
+  assert.equal(audits.filter(({ resourceId }) => resourceId === relay.id).length, 1);
+  assert.ok(!JSON.stringify(audits).includes(API_TOKEN) && !JSON.stringify(audits).includes(TUNNEL_TOKEN));
 });

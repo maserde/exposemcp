@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { SpawnSyncReturns } from 'node:child_process';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,26 +7,33 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createKeyPair, createPrivateFile, readBackup, writeBackup } from '@exposemcp/shared';
+import type { Pairing } from '../pairing/pairing.ts';
 import { readPairing } from '../pairing/pairing.ts';
 import { type RelayPaths, relayPaths } from '../paths.ts';
 import { exportRelay, restoreRelay } from './backup.ts';
 
+interface RelayBackupFixture {
+  dir: string;
+  paths: RelayPaths;
+  restored: RelayPaths;
+}
+
 const PASSWORD = 'fake Relay backup password';
 const SECRET = 'FAKE_RELAY_BACKUP_TEST_SECRET';
-const password = async () => PASSWORD;
+const password = async (): Promise<string> => PASSWORD;
 const config = JSON.stringify({
   mcpServers: { fixture: { url: 'https://example.com/mcp', headers: { Authorization: '${FIXTURE_SECRET}' } } },
 });
 
 /** Creates a test directory that cannot use the installed Relay. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<RelayBackupFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'relay-backup-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   return { dir, paths: relayPaths(dir), restored: relayPaths(join(dir, 'restored')) };
 }
 
 /** Creates synthetic config, secrets and identity without pairing or running a service. */
-async function fixtures(paths: RelayPaths) {
+async function fixtures(paths: RelayPaths): Promise<Pairing> {
   await writeFile(paths.config, config);
   await writeFile(paths.env, `FIXTURE_SECRET=${SECRET}\n`);
   const pairing = {
@@ -39,7 +47,13 @@ async function fixtures(paths: RelayPaths) {
 }
 
 /** Starts a CLI subprocess only for backup operations with a temporary DATA_DIR. */
-function backupCli(program: string, cwd: string, dataDir: string, args: string[], input = PASSWORD) {
+function backupCli(
+  program: string,
+  cwd: string,
+  dataDir: string,
+  args: string[],
+  input: string = PASSWORD,
+): SpawnSyncReturns<string> {
   return spawnSync(process.execPath, [program, 'backup', ...args], {
     cwd,
     env: { ...process.env, DATA_DIR: dataDir },

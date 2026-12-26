@@ -5,11 +5,53 @@ import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
 import type { IntegrationSettings } from '../settings/integrations.ts';
 import type { WorkOsApi } from '../workos/workos-connection.ts';
 
+interface FakeWorkOsUser {
+  id: string;
+  email: string;
+  email_verified: boolean;
+}
+
+interface FakeWorkOsUserResponse extends FakeWorkOsUser {
+  object: string;
+  first_name: null;
+  last_name: null;
+  metadata: Record<never, never>;
+}
+
+interface FakeWorkOsApp {
+  client_id: string;
+  name: string;
+  redirect_uris: { uri: string }[];
+}
+
+interface FakeWorkOsState {
+  online: boolean;
+  user: FakeWorkOsUser;
+  users: FakeWorkOsUser[];
+  accessTokenSeconds: number;
+  authTime: number;
+  apps: FakeWorkOsApp[];
+  oauthResources: FakeResource[];
+  redirectUris: FakeResource[];
+  pageSize: number;
+  failNext: { path: string; status: number } | null;
+  beforeFindUser: ((id: string) => Promise<void>) | null;
+  requests: { path: string; body: Record<string, unknown> }[];
+}
+
+export interface FakeWorkOs {
+  state: FakeWorkOsState;
+  sign: (claims: JWTPayload, seconds: number) => Promise<string>;
+  api: WorkOsApi & { https: false };
+  settings: IntegrationSettings<'workos'>;
+  mcpToken: (hostname: string, claims?: JWTPayload, seconds?: number) => Promise<string>;
+}
+
 export const API_KEY = 'sk_test_0123456789abcdef';
 const CLIENT_ID = 'client_hub';
 
 /** A local stand-in for WorkOS with real signatures, so tests need no account and no internet. */
-export async function startFakeWorkOs(t: TestContext) {
+export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'key_1', alg: 'RS256', use: 'sig' }] };
   const owner = { id: 'user_owner', email: 'Owner@example.com', email_verified: true };
@@ -111,6 +153,7 @@ export async function startFakeWorkOs(t: TestContext) {
   const { port } = server.address() as AddressInfo;
   const origin = `http://127.0.0.1:${port}`;
 
+  /** Signs a fixture token with a configurable lifetime and default issuer and subject. */
   function sign(claims: JWTPayload, seconds: number): Promise<string> {
     return new SignJWT(claims)
       .setProtectedHeader({ alg: 'RS256', kid: 'key_1' })
@@ -126,8 +169,8 @@ export async function startFakeWorkOs(t: TestContext) {
     sign,
     api: { apiHostname: '127.0.0.1', port, https: false } satisfies WorkOsApi,
     settings: { clientId: CLIENT_ID, authkitUrl: origin, apiKey: API_KEY } satisfies IntegrationSettings<'workos'>,
-    /** A token for one MCP, as an MCP client gets it from AuthKit. */
-    mcpToken: (hostname: string, claims: JWTPayload = {}, seconds = 300) =>
+    /** Returns a fixture token for the given MCP hostname, with optional claim and lifetime overrides. */
+    mcpToken: (hostname: string, claims: JWTPayload = {}, seconds: number = 300): Promise<string> =>
       sign({ aud: `https://${hostname}/mcp`, sub: 'user_owner', client_id: 'client_claude', ...claims }, seconds),
   };
 }
@@ -200,10 +243,12 @@ function serveResources(
   send(response, { message: 'Not found' }, 404);
 }
 
-function toUser(user: { id: string; email: string; email_verified: boolean }) {
+/** Adds the WorkOS response fields expected by the SDK when it reads the fixture user. */
+function toUser(user: FakeWorkOsUser): FakeWorkOsUserResponse {
   return { object: 'user', first_name: null, last_name: null, metadata: {}, ...user };
 }
 
-function send(response: ServerResponse, body: object, status = 200): void {
+/** Ends the fixture response with JSON and the supplied status, defaulting to success. */
+function send(response: ServerResponse, body: object, status: number = 200): void {
   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
 }

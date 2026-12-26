@@ -3,6 +3,50 @@ import { type TestContext, test } from 'node:test';
 import { openDatabase } from '../db/database.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
+
+interface ClientRow {
+  id: string;
+  clientId: string;
+  status: string;
+  listedUserId: string | null;
+  access: unknown[];
+}
+interface NamedTool {
+  name: string;
+}
+interface ToolListBody {
+  result: { tools: NamedTool[] };
+}
+interface ToolListResponse {
+  body: ToolListBody;
+}
+interface AccessGroupFixture extends TestHub {
+  relay: Awaited<ReturnType<TestHub['connectRelay']>>;
+  files: ExposedMcp;
+  empty: ExposedMcp;
+  person: ListedPerson;
+  read: any;
+  write: any;
+  groupsPost: (name: string, access?: object[]) => Promise<TestResponse>;
+  addUser: (change?: object, email?: string) => Promise<TestResponse>;
+  token: (clientId: string, sub?: string) => Promise<string>;
+  list: (value: string) => Promise<TestResponse>;
+  call: (value: string, name: string) => Promise<TestResponse>;
+  clientRows: () => Promise<ClientRow[]>;
+  profileReads: () => number;
+}
+interface ListedPerson {
+  id: string;
+  email: string;
+  email_verified: boolean;
+  first_name: string;
+  last_name: string;
+  profile_picture_url: string;
+}
+
 const groups = '/api/v1/access-groups';
 const users = '/api/v1/users';
 const keys = '/api/v1/api-keys';
@@ -10,7 +54,7 @@ const clients = '/api/v1/clients';
 const expiresAt = '2099-01-01T00:00:00.000Z';
 
 /** Starts an isolated Hub with a real Relay connection and two known tools. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext): Promise<AccessGroupFixture> {
   const hub = await startTestHub(t);
   const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('empty', [])]);
   const files = await hub.expose('files');
@@ -29,14 +73,16 @@ async function setup(t: TestContext) {
       items: [read, write],
     },
   } = await hub.owner('GET', `/api/v1/mcps/${files.id}/tools`);
-  const groupsPost = (name: string, access?: object[]) => hub.owner('POST', groups, { body: { name, access } });
-  const addUser = (change: object = {}, email = person.email) =>
+  const groupsPost = (name: string, access?: object[]): Promise<TestResponse> =>
+    hub.owner('POST', groups, { body: { name, access } });
+  const addUser = (change: object = {}, email: string = person.email): Promise<TestResponse> =>
     hub.owner('POST', users, { body: { email, ...change } });
-  const token = (clientId: string, sub = person.id) =>
+  const token = (clientId: string, sub: string = person.id): Promise<string> =>
     hub.workos.mcpToken(files.hostname, { sub, client_id: clientId });
-  const list = (value: string) => hub.mcp(files.hostname, value, 'tools/list');
-  const call = (value: string, name: string) => hub.mcp(files.hostname, value, 'tools/call', { name, arguments: {} });
-  const clientRows = async () =>
+  const list = (value: string): Promise<TestResponse> => hub.mcp(files.hostname, value, 'tools/list');
+  const call = (value: string, name: string): Promise<TestResponse> =>
+    hub.mcp(files.hostname, value, 'tools/call', { name, arguments: {} });
+  const clientRows = async (): Promise<ClientRow[]> =>
     (await hub.owner('GET', clients)).body.items as {
       id: string;
       clientId: string;
@@ -44,7 +90,7 @@ async function setup(t: TestContext) {
       listedUserId: string | null;
       access: unknown[];
     }[];
-  const profileReads = () =>
+  const profileReads = (): number =>
     hub.workos.state.requests.filter(({ path }) => path === `GET /user_management/users/${person.id}`).length;
   return {
     ...hub,
@@ -65,7 +111,7 @@ async function setup(t: TestContext) {
 }
 
 /** Extracts the visible names from an MCP response. */
-function names(response: { body: { result: { tools: { name: string }[] } } }): string[] {
+function names(response: ToolListResponse): string[] {
   return response.body.result.tools.map(({ name }) => name).sort();
 }
 
@@ -296,7 +342,7 @@ test('newly reported tools go only to opted-in user and group grants', async (t)
 });
 
 /** Recreates the saved copies and unlinked identity left by an upgrade from 005. */
-async function seedLegacyUser(h: Awaited<ReturnType<typeof setup>>) {
+async function seedLegacyUser(h: Awaited<ReturnType<typeof setup>>): Promise<void> {
   const db = openDatabase(h.paths.database);
   const times = { created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
   try {
@@ -456,4 +502,49 @@ test('legacy sibling with an older email gets denied when it calls first and Wor
   const call = await h.call(token, 'write');
   assert.deepEqual([call.status, call.body.code], [403, 'access_denied']);
   assert.equal((await h.clientRows()).find(({ clientId }) => clientId === 'legacy-two')?.listedUserId, null);
+});
+
+test('compares saved access without regard to order and rejects stale group or membership snapshots', async (t) => {
+  const h = await setup(t);
+  const pathA = `${groups}/${(await h.groupsPost('snapshot-a')).body.id}`;
+  const a = pathA.split('/').at(-1)!;
+  const b = (await h.groupsPost('snapshot-b')).body.id;
+  const c = (await h.groupsPost('snapshot-c')).body.id;
+  const access = [
+    { mcpId: h.files.id, toolIds: [h.read.id, h.write.id], includeFutureTools: false },
+    { mcpId: h.empty.id, toolIds: [], includeFutureTools: true },
+  ];
+  const ordered = await h.owner('PATCH', pathA, { body: { access } });
+  assert.equal(ordered.status, 200);
+  const expectedAccess = access.toReversed().map((entry) => ({ ...entry, toolIds: entry.toolIds.toReversed() }));
+  assert.equal((await h.owner('PATCH', pathA, { body: { expectedAccess, access: [] } })).status, 200);
+  const stale = await h.owner('PATCH', pathA, { body: { expectedAccess, access, name: 'not-saved' } });
+  assert.deepEqual(
+    [stale.status, stale.body.code, stale.body.detail],
+    [409, 'resource_changed', 'Access changed since it was read. Read it again and try again.'],
+  );
+  const after = await h.owner('GET', pathA);
+  assert.deepEqual([after.body.name, after.body.access], ['snapshot-a', []]);
+
+  const user = await h.addUser({ accessGroupIds: [a, b] });
+  const key = await h.owner('POST', keys, { body: { name: 'snapshot', expiresAt, accessGroupIds: [a, b] } });
+  assert.equal(user.status, 201);
+  assert.equal(key.status, 201);
+  const paths = [`${users}/${user.body.id}`, `${keys}/${key.body.id}`];
+  for (const path of paths) {
+    const winner = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [b, a], accessGroupIds: [a, c] } });
+    assert.equal(winner.status, 200);
+    const loser = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [a, b], accessGroupIds: [b] } });
+    assert.deepEqual([loser.status, loser.body.code], [409, 'resource_changed']);
+    const legacy = await h.owner('PATCH', path, { body: { accessGroupIds: [a, c] } });
+    assert.equal(legacy.status, 200);
+  }
+  assert.equal((await h.owner('DELETE', pathA)).status, 204);
+  for (const path of paths) {
+    const removed = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [a, c], accessGroupIds: [] } });
+    assert.deepEqual([removed.status, removed.body.code], [409, 'resource_changed']);
+    assert.deepEqual((await h.owner('GET', path)).body.accessGroupIds, [c]);
+  }
+  const missing = await h.owner('PATCH', pathA, { body: { expectedAccess, access: [] } });
+  assert.deepEqual([missing.status, missing.body.code], [404, 'access_group_not_found']);
 });

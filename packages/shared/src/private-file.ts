@@ -1,17 +1,17 @@
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import type { z } from 'zod';
-
-const OWNER_ONLY = 0o600;
+import { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
+import { privateFileErrors } from './private-file-errors.ts';
 
 /** Creates a file that only the owner can read. It fails if the file exists, so a key is never replaced by accident (BE-27). */
 export async function createPrivateFile(file: string, data: unknown): Promise<void> {
-  await writeFile(file, JSON.stringify(data), { mode: OWNER_ONLY, flag: 'wx' });
+  await writeFile(file, JSON.stringify(data), { mode: fileSystemModes.ownerOnlyFileMode, flag: 'wx' });
 }
 
-/** Replaces the whole content in one step, so a crash never leaves a damaged or half-changed file. */
+/** Replaces the private file by rename after writing its new contents to a separate path. */
 export async function replacePrivateFile(file: string, data: unknown): Promise<void> {
   const next = `${file}.next`;
-  await writeFile(next, JSON.stringify(data), { mode: OWNER_ONLY });
+  await writeFile(next, JSON.stringify(data), { mode: fileSystemModes.ownerOnlyFileMode });
   await rename(next, file);
 }
 
@@ -21,18 +21,19 @@ export async function readPrivateFile<T>(file: string, schema: z.ZodType<T>): Pr
   try {
     text = await readFile(file, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code === fileSystemErrorCodes.notFound) {
       return null;
     }
     throw error;
   }
   const parsed = schema.safeParse(parseJson(text));
   if (!parsed.success) {
-    throw new Error(`The file ${file} is damaged`);
+    throw privateFileErrors.damagedFile(file);
   }
   return parsed.data;
 }
 
+/** Parses private file JSON, returning undefined for invalid text so schema validation can reject it. */
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);

@@ -1,0 +1,19 @@
+import type { LogEvent } from '@exposemcp/shared';
+
+export const hubConnectionLogEvents = {
+  connectionError: { event: 'hub_connection_error', message: 'The Hub connection had an error' },
+  disconnected: { event: 'hub_disconnected', message: 'The Hub connection closed. Trying again' },
+  authenticationFailed: { event: 'hub_authentication_failed', message: 'Could not connect to the Hub safely' },
+  keyChanged: { event: 'hub_key_changed', message: 'The Hub has a new key, signed with the old one' },
+  connected: { event: 'hub_connected', message: 'Connected to the Hub' },
+  invalidMessage: { event: 'hub_message_invalid', message: 'The Hub sent a message that is not valid' },
+} as const satisfies Record<string, LogEvent>;
+
+export const hubConnectionLimits = {
+  retryBackoffFactor: 2,
+  minRetryDelayFactor: 0.5,
+  retryJitterDivisor: 2,
+  handshakeReplyWaitFactor: 2,
+  firstRetryMs: 500,
+  maxRetryMs: 30_000,
+} as const;

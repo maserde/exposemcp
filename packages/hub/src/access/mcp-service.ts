@@ -1,10 +1,23 @@
 import type { McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
-import { HttpProblem } from '../http/problem.ts';
+import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
+import { setupErrors } from '../setup/setup-errors.ts';
+import { accessLogEvents } from './access-constants.ts';
+import { mcpAccessErrors } from './access-errors.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
+
+export interface ReportedMcp extends Mcp {
+  url: string | null;
+  status: McpSummary['status'];
+  protocolVersion: McpSummary['protocolVersion'];
+}
+
+export interface CatalogTool extends Omit<Tool, 'definition'> {
+  description: string | null;
+}
 
 export interface McpServiceOptions {
   mcps: McpRepository;
@@ -16,164 +29,174 @@ export interface McpServiceOptions {
 
 /** The MCPs that the Relays offer, and what the owner decided about them. */
 export class McpService {
-  readonly #options: McpServiceOptions;
+  private readonly options: McpServiceOptions;
   /** Reports are saved one after another, so an older one never overwrites a newer one. */
-  #saving: Promise<void> = Promise.resolve();
+  private saving: Promise<void> = Promise.resolve();
 
   constructor(options: McpServiceOptions) {
-    this.#options = options;
+    this.options = options;
   }
 
-  async list() {
-    return (await this.#options.mcps.list()).map((mcp) => this.#toResponse(mcp));
+  /** Returns stored MCPs with current Relay status and protocol information. */
+  async list(): Promise<ReportedMcp[]> {
+    return (await this.options.mcps.list()).map((mcp) => this.toResponse(mcp));
   }
 
-  async get(id: string) {
-    return this.#toResponse(await this.#find(id));
+  /** Returns the MCP with current Relay status or throws if the ID is unknown. */
+  async get(id: string): Promise<ReportedMcp> {
+    return this.toResponse(await this.find(id));
   }
 
-  /** Exposing an MCP gives it a hostname. Without one from the owner, it is `mcp-<name>` next to the Hub (BE-39). */
-  async update(id: string, change: McpChange) {
-    const mcp = await this.#find(id);
+  /** Saves MCP changes before reconciling public addresses when exposure or hostname is supplied (BE-39). */
+  async update(id: string, change: McpChange, onSaved?: () => void): Promise<ReportedMcp> {
+    const mcp = await this.find(id);
     const hostname =
-      change.hostname ?? mcp.hostname ?? (change.exposed ? await this.#defaultHostname(mcp.name) : undefined);
+      change.hostname ?? mcp.hostname ?? (change.exposed ? await this.defaultHostname(mcp.name) : undefined);
     if (hostname && hostname !== mcp.hostname) {
-      await this.#checkHostname(hostname);
+      await this.checkHostname(hostname);
     }
-    const updated = await this.#options.mcps.update(id, {
+    const updated = await this.options.mcps.update(id, {
       ...change,
       ...(change.hostname !== null && hostname !== undefined && { hostname }),
     });
     if (!updated) {
-      throw notFound(id);
+      throw mcpAccessErrors.mcpNotFound(id);
     }
+    onSaved?.();
     const { name, relayId, exposed, logInputs } = updated;
-    this.#options.logger.info(
-      { event: 'mcp_changed', relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
-      'Changed an MCP',
+    this.options.logger.info(
+      { event: accessLogEvents.mcpChanged.event, relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
+      accessLogEvents.mcpChanged.message,
     );
     if (change.exposed !== undefined || change.hostname !== undefined) {
-      await this.#options.addresses.updateOrFail(updated.hostname);
+      await this.options.addresses.updateOrFail(updated.hostname);
     }
-    return this.#toResponse(updated);
+    return this.toResponse(updated);
   }
 
-  async delete(id: string): Promise<void> {
-    const mcp = await this.#find(id);
-    if (this.#summary(mcp)) {
-      throw new HttpProblem(
-        409,
-        'mcp_in_use',
-        'The Relay still offers this MCP. Remove it from mcp.json first, or hide it.',
-      );
+  /** Deletes an MCP only when its Relay is not reporting it, removing tools and grants before reconciling addresses. */
+  async delete(id: string, onSaved?: () => void): Promise<void> {
+    const mcp = await this.find(id);
+    if (this.summary(mcp)) {
+      throw mcpAccessErrors.mcpInUse();
     }
-    await this.#options.mcps.delete(id);
-    this.#options.logger.info({ event: 'mcp_deleted', relayId: mcp.relayId, mcp: mcp.name }, 'Deleted an MCP');
-    await this.#options.addresses.updateOrFail(null);
+    if (await this.options.mcps.delete(id)) {
+      onSaved?.();
+    }
+    this.options.logger.info(
+      { event: accessLogEvents.mcpDeleted.event, relayId: mcp.relayId, mcp: mcp.name },
+      accessLogEvents.mcpDeleted.message,
+    );
+    await this.options.addresses.updateOrFail(null);
   }
 
-  async listTools(mcpId: string) {
-    await this.#find(mcpId);
-    return (await this.#options.mcps.listTools(mcpId)).map(toToolResponse);
+  /** Returns catalog tools for an existing MCP and throws if the MCP is unknown. */
+  async listTools(mcpId: string): Promise<CatalogTool[]> {
+    await this.find(mcpId);
+    return (await this.options.mcps.listTools(mcpId)).map(toToolResponse);
   }
 
-  async listAllTools(review?: Tool['review']) {
-    const tools = (await this.#options.mcps.listTools()).map(toToolResponse);
+  /** Returns catalog tools across MCPs, optionally filtered by review status. */
+  async listAllTools(review?: Tool['review']): Promise<CatalogTool[]> {
+    const tools = (await this.options.mcps.listTools()).map(toToolResponse);
     return review ? tools.filter((tool) => tool.review === review) : tools;
   }
 
-  async markToolReviewed(id: string) {
-    const tool = await this.#options.mcps.markToolReviewed(id);
+  /** Marks the current tool definition as reviewed and throws if the tool is missing. */
+  async markToolReviewed(id: string): Promise<CatalogTool> {
+    const tool = await this.options.mcps.markToolReviewed(id);
     if (!tool) {
-      throw new HttpProblem(404, 'tool_not_found', `There is no tool with the ID "${id}".`);
+      throw mcpAccessErrors.toolNotFound(id);
     }
     return toToolResponse(tool);
   }
 
   /** Saves the MCPs and tools of a Relay. An offline MCP reports no tools, and its known tools stay. */
   saveReported(relayId: string, summaries: McpSummary[]): void {
-    this.#saving = this.#saving.then(async () => {
+    this.saving = this.saving.then(async () => {
       for (const { name, tools } of summaries) {
-        await this.#saveOne(relayId, name, tools);
+        await this.saveOne(relayId, name, tools);
       }
     });
   }
 
-  /** Waits until all reports are saved. */
+  /** Waits for outstanding Relay report writes to settle, with write failures logged separately. */
   async close(): Promise<void> {
-    await this.#saving;
+    await this.saving;
   }
 
-  async #saveOne(relayId: string, name: string, tools: McpSummary['tools']): Promise<void> {
-    const { mcps, logger } = this.#options;
+  /** Saves a reported MCP catalog and logs any review needs or write failure. */
+  private async saveOne(relayId: string, name: string, tools: McpSummary['tools']): Promise<void> {
+    const { mcps, logger } = this.options;
     try {
       const toReview = await mcps.saveReported(relayId, name, tools);
       if (toReview.length > 0) {
         logger.warn(
           {
-            event: 'tools_need_review',
+            event: accessLogEvents.toolsNeedReview.event,
             relayId,
             mcp: name,
             tools: toReview.map((tool) => ({ name: tool.name, review: tool.review })),
           },
-          'An MCP has new or changed tools',
+          accessLogEvents.toolsNeedReview.message,
         );
       }
     } catch (error) {
-      logger.error({ event: 'mcp_not_saved', relayId, mcp: name, error }, 'Could not save the tools of an MCP');
+      logger.error(
+        { event: accessLogEvents.mcpNotSaved.event, relayId, mcp: name, error },
+        accessLogEvents.mcpNotSaved.message,
+      );
     }
   }
 
-  async #defaultHostname(name: string): Promise<string> {
-    const settings = await this.#options.hubSettings.find();
+  /** Derives the default MCP hostname from the Hub's public hostname and requires saved Hub settings. */
+  private async defaultHostname(name: string): Promise<string> {
+    const settings = await this.options.hubSettings.find();
     if (!settings) {
-      throw new HttpProblem(
-        409,
-        'setup_needed',
-        'The Hub has no public address yet. Run "hub setup" first, or give a hostname.',
-      );
+      throw setupErrors.publicAddressOrHostnameRequired();
     }
     const { hostname } = new URL(settings.publicUrl);
     return `mcp-${name}.${hostname.split('.').slice(1).join('.')}`;
   }
 
-  async #checkHostname(hostname: string): Promise<void> {
-    const { mcps, hubSettings } = this.#options;
+  /** Rejects hostnames already assigned to an MCP or used by the Hub itself. */
+  private async checkHostname(hostname: string): Promise<void> {
+    const { mcps, hubSettings } = this.options;
     const settings = await hubSettings.find();
     const taken =
       (await mcps.findByHostname(hostname)) || (settings && new URL(settings.publicUrl).hostname === hostname);
     if (taken) {
-      throw new HttpProblem(409, 'hostname_taken', `The hostname "${hostname}" is already in use. Choose another one.`);
+      throw mcpAccessErrors.hostnameTaken(hostname);
     }
   }
 
-  async #find(id: string): Promise<Mcp> {
-    const mcp = await this.#options.mcps.findById(id);
+  /** Returns the stored MCP or throws the service's not-found error. */
+  private async find(id: string): Promise<Mcp> {
+    const mcp = await this.options.mcps.findById(id);
     if (!mcp) {
-      throw notFound(id);
+      throw mcpAccessErrors.mcpNotFound(id);
     }
     return mcp;
   }
 
-  #summary({ relayId, name }: Mcp): McpSummary | undefined {
-    return this.#options.connections.mcps(relayId).find((summary) => summary.name === name);
+  /** Returns the Relay's current report for this MCP, or undefined if it is not reported. */
+  private summary({ relayId, name }: Mcp): McpSummary | undefined {
+    return this.options.connections.mcps(relayId).find((summary) => summary.name === name);
   }
 
-  #toResponse(mcp: Mcp) {
-    const summary = this.#summary(mcp);
+  /** Adds the MCP URL and current Relay report, defaulting to offline when no report is available. */
+  private toResponse(mcp: Mcp): ReportedMcp {
+    const summary = this.summary(mcp);
     return {
       ...mcp,
-      url: mcp.hostname && `https://${mcp.hostname}/mcp`,
+      url: mcp.hostname && mcpResourceUrl(mcp.hostname),
       status: summary?.status ?? ('offline' as const),
       protocolVersion: summary?.protocolVersion ?? null,
     };
   }
 }
 
-function toToolResponse({ definition, ...tool }: Tool) {
+/** Returns catalog fields with a nullable description, without exposing the full tool definition. */
+function toToolResponse({ definition, ...tool }: Tool): CatalogTool {
   return { ...tool, description: definition.description ?? null };
-}
-
-function notFound(id: string): HttpProblem {
-  return new HttpProblem(404, 'mcp_not_found', `There is no MCP with the ID "${id}".`);
 }

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { RestApp } from '../http/rest-app.ts';
+import { markOwnerChangeSaved, type RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery } from '../http/schemas.ts';
 import { requireFreshLogin } from '../login/login-routes.ts';
 import type { IntegrationService } from './integration-service.ts';
@@ -11,6 +11,9 @@ const integrationSchema = z.object({
   settings: z.record(z.string(), z.string().nullable()).nullable(),
 });
 
+export type IntegrationResponse = z.infer<typeof integrationSchema>;
+
+/** Registers the owner integration list and routes for each supported integration. */
 export function registerIntegrationRoutes(app: RestApp, service: IntegrationService): void {
   app.get(
     '/api/v1/integrations',
@@ -22,6 +25,7 @@ export function registerIntegrationRoutes(app: RestApp, service: IntegrationServ
   }
 }
 
+/** Registers an integration's settings routes, requiring a fresh login for changes and removal. */
 function registerIntegration(app: RestApp, service: IntegrationService, name: IntegrationName): void {
   const path = `/api/v1/integrations/${name}`;
   const tags = ['integrations'];
@@ -32,13 +36,13 @@ function registerIntegration(app: RestApp, service: IntegrationService, name: In
       preHandler: requireFreshLogin,
       schema: { tags, body: integrationSchemas[name], response: { 200: integrationSchema } },
     },
-    async ({ body }) => service.save(name, body),
+    async (request) => service.save(name, request.body, markOwnerChangeSaved(request)),
   );
   app.delete(
     path,
     { preHandler: requireFreshLogin, schema: { tags, response: { 204: noContent } } },
-    async (_request, reply) => {
-      await service.delete(name);
+    async (request, reply) => {
+      await service.delete(name, markOwnerChangeSaved(request));
       return reply.code(204).send(null);
     },
   );

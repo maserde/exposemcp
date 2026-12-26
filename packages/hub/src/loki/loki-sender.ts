@@ -1,19 +1,20 @@
-import type { LogEntry } from '@exposemcp/shared';
+import type { LogEvent, LogFollowerEntry } from '@exposemcp/shared';
+import {
+  LOKI_MAX_STREAM_SPAN_NS,
+  LOKI_TIMESTAMP_FRACTION_DIGITS,
+  lokiLogEvents,
+  NANOSECONDS_PER_MILLISECOND,
+} from './loki-constants.ts';
+import { lokiErrors } from './loki-errors.ts';
 import { createLokiPush, type LokiConfig, type LokiStream } from './loki-push.ts';
 
 export type { LokiConfig } from './loki-push.ts';
 
-interface EncryptedInputs {
-  time: string;
-  requestId: string;
-  mcp: string;
-  tool: string;
-  inputs: string;
-}
-
-type LokiEntry = { type: 'app' | 'audit'; entry: LogEntry } | { type: 'audit-inputs'; entry: EncryptedInputs };
-
 type Push = ReturnType<typeof createLokiPush>;
+interface LokiInputReader {
+  decrypt: (text: string) => Promise<string>;
+}
+type LokiSender = (entries: readonly LogFollowerEntry[]) => Promise<void>;
 interface Sample {
   stream: Record<string, string>;
   value: [string, string];
@@ -24,9 +25,12 @@ function timestampNs(time: string): string {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?Z$/.exec(time);
   const milliseconds = match && match[0] === time ? Date.parse(`${match[1]}:${match[2] ?? '00'}Z`) : NaN;
   if (!Number.isFinite(milliseconds) || !match) {
-    throw new Error('A Loki entry has an invalid UTC timestamp.');
+    throw lokiErrors.invalidEntryTimestamp();
   }
-  return (BigInt(milliseconds) * 1_000_000n + BigInt((match[3] ?? '').padEnd(9, '0'))).toString();
+  return (
+    BigInt(milliseconds) * NANOSECONDS_PER_MILLISECOND +
+    BigInt((match[3] ?? '').padEnd(LOKI_TIMESTAMP_FRACTION_DIGITS, '0'))
+  ).toString();
 }
 
 /** Groups by a fixed label allowlist and retains input order within a stream. */
@@ -44,8 +48,6 @@ function group(samples: readonly Sample[]): LokiStream[] {
   return [...streams.values()];
 }
 
-const maxStreamSpanNs = 30n * 60n * 1_000_000_000n;
-
 /** Keeps contiguous parts in input order and caps each stream's timestamp span independently. */
 function splitSamples(samples: readonly Sample[]): Sample[][] {
   const parts: Sample[][] = [];
@@ -55,7 +57,10 @@ function splitSamples(samples: readonly Sample[]): Sample[][] {
     const key = JSON.stringify(sample.stream);
     const timestamp = BigInt(sample.value[0]);
     const span = spans.get(key);
-    if (span && (timestamp - span.oldest > maxStreamSpanNs || span.newest - timestamp > maxStreamSpanNs)) {
+    if (
+      span &&
+      (timestamp - span.oldest > LOKI_MAX_STREAM_SPAN_NS || span.newest - timestamp > LOKI_MAX_STREAM_SPAN_NS)
+    ) {
       parts.push(part);
       part = [];
       spans.clear();
@@ -87,14 +92,22 @@ async function pushSamples(push: Push, samples: readonly Sample[]): Promise<numb
   return left + (await pushSamples(push, samples.slice(mid)));
 }
 
-/** Builds a follower sender; the injected decryptor is used only on audit-inputs. */
-export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (text: string) => Promise<string> }) {
+/** Reports skipped entries outside the daily files the follower reads. */
+function warnSkipped({ event, message }: LogEvent, count: number): void {
+  if (count > 0) {
+    process.stderr.write(`${JSON.stringify({ level: 'warn', event, count, message })}\n`);
+  }
+}
+
+/** Builds a follower sender that skips unreadable local inputs but propagates delivery failures. */
+export function createLokiSender(config: LokiConfig, { decrypt }: LokiInputReader): LokiSender {
   const push = createLokiPush(config);
-  return async (entries: readonly LokiEntry[]): Promise<void> => {
+  return async (entries: readonly LogFollowerEntry[]): Promise<void> => {
     if (entries.length === 0) {
       return;
     }
     const samples: Sample[] = [];
+    let unreadableCount = 0;
     for (const record of entries) {
       const { type, entry } = record;
       const timestamp = timestampNs(entry.time);
@@ -103,7 +116,8 @@ export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (te
         try {
           inputs = await decrypt(record.entry.inputs);
         } catch {
-          throw new Error('Loki delivery could not decrypt audit inputs. Check the audit encryption configuration.');
+          unreadableCount++;
+          continue;
         }
         const stream = { service: 'hub', type, level: 'info', mcp: record.entry.mcp };
         samples.push({ stream, value: [timestamp, JSON.stringify({ ...record.entry, inputs })] });
@@ -121,17 +135,8 @@ export function createLokiSender(config: LokiConfig, { decrypt }: { decrypt: (te
     for (const part of parts) {
       count += await pushSamples(push, part);
     }
-    if (count > 0) {
-      // Keep delivery diagnostics out of the daily files the follower reads.
-      process.stderr.write(
-        `${JSON.stringify({
-          level: 'warn',
-          event: 'loki_old_entries_skipped',
-          count,
-          message: 'Skipped entries too old for Loki',
-        })}\n`,
-      );
-    }
+    warnSkipped(lokiLogEvents.oldEntriesSkipped, count);
+    warnSkipped(lokiLogEvents.unreadableEntriesSkipped, unreadableCount);
   };
 }
 
@@ -140,12 +145,18 @@ export async function testLoki(config: LokiConfig): Promise<void> {
   const time = new Date().toISOString();
   const service = 'loki-check';
   const level = 'info';
-  const line = { time, service, level, event: 'loki_connection_test', message: 'Loki connection test' };
+  const line = {
+    time,
+    service,
+    level,
+    event: lokiLogEvents.connectionTest.event,
+    message: lokiLogEvents.connectionTest.message,
+  };
   const push = createLokiPush(config);
   const result = await push([
     { stream: { service, type: 'app', level }, values: [[timestampNs(time), JSON.stringify(line)]] },
   ]);
   if (result === 'too_old') {
-    throw new Error('Loki rejected the current probe timestamp as too old. Check the Hub and Loki clocks.');
+    throw lokiErrors.probeTimestampTooOld();
   }
 }

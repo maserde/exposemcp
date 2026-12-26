@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer, type RequestListener, type ServerResponse } from 'node:http';
-import { test } from 'node:test';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type IncomingMessage, type RequestListener, type ServerResponse } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { CallError } from '@exposemcp/shared';
+import { CallError, createLogger } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
   createMcpHandler,
@@ -13,12 +17,19 @@ import {
   Server,
 } from '@modelcontextprotocol/server';
 import pino from 'pino';
+import { parseMcpConfig } from '../config/parse-mcp-config.ts';
 import { McpConnection } from './mcp-connection.ts';
+import { mcpErrorForLog } from './mcp-error-diagnostics.ts';
+
+interface ListeningFixture {
+  url: string;
+  close: () => Promise<void>;
+}
 
 const logger = pino({ level: 'silent' });
 
 /** Run an isolated HTTP fixture on an ephemeral loopback port. */
-async function listen(handle: RequestListener): Promise<{ url: string; close: () => Promise<void> }> {
+async function listen(handle: RequestListener): Promise<ListeningFixture> {
   const server = createServer(handle);
   const listening = once(server, 'listening');
   server.listen(0, '127.0.0.1');
@@ -27,7 +38,7 @@ async function listen(handle: RequestListener): Promise<{ url: string; close: ()
   assert.ok(address && typeof address !== 'string');
   return {
     url: `http://127.0.0.1:${address.port}/mcp`,
-    async close() {
+    async close(): Promise<void> {
       const closed = once(server, 'close');
       server.close();
       server.closeAllConnections();
@@ -37,7 +48,7 @@ async function listen(handle: RequestListener): Promise<{ url: string; close: ()
 }
 
 /** Wait for an observed snapshot without leaving a timer after the test ends. */
-async function waitFor(check: () => boolean, timeoutMs = 3_000): Promise<void> {
+async function waitFor(check: () => boolean, timeoutMs: number = 3_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!check()) {
     assert.ok(Date.now() < deadline, 'Expected MCP snapshot did not arrive.');
@@ -136,7 +147,7 @@ test('uses legacy SSE with headers and keeps connecting after an offline call', 
     if (!isJSONRPCRequest(message)) {
       return;
     }
-    const send = (payload: object) =>
+    const send = (payload: object): boolean | undefined =>
       stream?.write(`data: ${JSON.stringify({ jsonrpc: '2.0', id: message.id, ...payload })}\n\n`);
     switch (message.method) {
       case 'initialize':
@@ -236,7 +247,7 @@ test('detects an idle HTTP outage without logging the upstream response body', {
   const capture = pino(
     {},
     {
-      write(line: string) {
+      write(line: string): void {
         lines.push(line);
       },
     },
@@ -564,36 +575,97 @@ test('allows more than five seconds to connect and initially list tools', { time
   await waitFor(() => connection.summary().status === 'online', 7_000);
 });
 
-test('preserves the upstream ProtocolError message and code when tool discovery fails', {
-  timeout: 4_000,
-}, async (t) => {
-  const records: Record<string, unknown>[] = [];
-  const capture = pino(realErrorLogger, {
-    write: (line: string) => {
-      records.push(JSON.parse(line));
-    },
+const DISCOVERY_TIMEOUT_MS = 4_000;
+
+/** Checks that an actual daily log preserves the protocol error type and masked message. */
+test('writes the HTTP discovery error type and masked message to the actual log file', {
+  timeout: DISCOVERY_TIMEOUT_MS,
+}, async (t: TestContext): Promise<void> => {
+  const protocolCode = -32603;
+  const upstreamMessage = 'Fixture could not list tools';
+  const urlPart = 'xé9p';
+  const encodedUrlPart = 'x%C3%A99p';
+  const headerPart = 'mJ8q';
+  const name = 'protocol-error';
+  const logTime = '2026-12-26T00:00:00.000Z';
+  const dir = await mkdtemp(join(tmpdir(), 'relay-discovery-'));
+  t.after(async (): Promise<void> => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'app-2026-12-26.log');
+  const capture = createLogger({
+    dir,
+    service: 'relay',
+    level: 'debug',
+    toStdout: false,
+    now: (): Date => new Date(logTime),
   });
-  const handler = createMcpHandler(() => {
-    const server = new Server({ name: 'protocol-error', version: '1.0.0' }, { capabilities: { tools: {} } });
-    server.setRequestHandler('tools/list', () => {
-      throw new ProtocolError(-32603, 'Fixture could not list tools');
+  let seenUrl: string | undefined;
+  let seenHeader: string | string[] | undefined;
+  const handler = createMcpHandler((): Server => {
+    const server = new Server({ name, version: '1.0.0' }, { capabilities: { tools: {} } });
+    server.setRequestHandler('tools/list', (): never => {
+      throw new ProtocolError(protocolCode, `${upstreamMessage}: ${seenUrl} ${seenHeader}`);
     });
     return server;
   });
-  const fixture = await listen(toNodeHandler(handler));
-  const connection = new McpConnection({ name: 'protocol-error', type: 'http', url: fixture.url }, { logger: capture });
-  t.after(async () => {
+  const handle = toNodeHandler(handler);
+  const fixture = await listen((req: IncomingMessage, res: ServerResponse): void => {
+    seenUrl = req.url;
+    seenHeader = req.headers['x-fixture'];
+    void handle(req, res);
+  });
+  const {
+    entries: [entry],
+  } = parseMcpConfig(
+    JSON.stringify({
+      mcpServers: {
+        [name]: {
+          url: `${fixture.url}?token=\${URL_TOKEN}`,
+          headers: { 'X-Fixture': '${HEADER_TOKEN}' },
+        },
+      },
+    }),
+    { URL_TOKEN: urlPart, HEADER_TOKEN: headerPart },
+  );
+  assert.ok(entry);
+  const connection = new McpConnection(entry, { logger: capture });
+  t.after(async (): Promise<void> => {
     await connection.close();
     await handler.close();
     await fixture.close();
   });
-  await waitFor(() => records.some(({ event }) => event === 'mcp_connect_failed'));
-  const record = records.find(({ event }) => event === 'mcp_connect_failed')!;
-  const error = record.error as { message: string; code: number; stack: string };
-  assert.match(error.message, /Fixture could not list tools/);
-  assert.equal(error.code, -32603);
-  assert.match(error.stack, /Fixture could not list tools/);
-  assert.equal(record.msg, 'Could not connect to the MCP');
+  await waitFor((): boolean => existsSync(file) && readFileSync(file, 'utf8').includes('mcp_connect_failed'));
+  const log = readFileSync(file, 'utf8').trim();
+  const records = log.split('\n').map((line: string): Record<string, unknown> => JSON.parse(line));
+  const record = records.find(({ event }: Record<string, unknown>): boolean => event === 'mcp_connect_failed');
+  assert.equal(record?.message, 'Could not connect to the MCP');
+  assert.deepEqual(record?.error, {
+    type: 'ProtocolError',
+    code: protocolCode,
+    message: `${upstreamMessage}: /mcp?token=[redacted] [redacted]`,
+  });
+  assert.ok(seenUrl?.includes(encodedUrlPart));
+  assert.ok(seenHeader === headerPart);
+  for (const privateText of [urlPart, encodedUrlPart, headerPart]) {
+    assert.equal(log.includes(privateText), false);
+  }
+});
+
+/** Checks that transport causes keep certificate codes without accepting arbitrary text as a code. */
+test('keeps certificate error codes and drops free-form text from the code field', (): void => {
+  const certificateCode = 'CERT_HAS_EXPIRED';
+  const certificateFailure = new TypeError('fetch failed', {
+    cause: Object.assign(new Error('fixture certificate error'), { code: certificateCode }),
+  });
+  assert.deepEqual(mcpErrorForLog(certificateFailure), {
+    type: 'TypeError',
+    causes: [{ type: 'Error', code: certificateCode }],
+  });
+
+  const overlongCodeLength = 65;
+  for (const code of ['CERT_HAS_EXPIRED: fixture private text', 'A'.repeat(overlongCodeLength)]) {
+    const error = Object.assign(new Error('fixture transport error'), { code });
+    assert.deepEqual(mcpErrorForLog(error), { type: 'Error' });
+  }
 });
 
 test('an already-running probe can time out without killing a new tool call', { timeout: 5_000 }, async (t) => {

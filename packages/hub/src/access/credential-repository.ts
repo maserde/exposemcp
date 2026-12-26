@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { type Kysely, type Selectable, sql } from 'kysely';
+import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
+import { CREDENTIAL_ID_PREFIX } from './access-constants.ts';
+import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
+
 import {
   addAccess,
+  checkExpectedGroups,
   type McpAccess,
   readAccess,
   readGroups,
@@ -13,6 +16,16 @@ import {
 } from './mcp-access.ts';
 
 import { clientsWithSavedEmail } from './user-repository.ts';
+
+interface CredentialCallAccess {
+  allowedToolNames: string[];
+  hasCredentialMcpGrant: SqlBool;
+  listedEmail: string | null;
+  listedId: string | null;
+  name: string | null;
+  requiresLink: SqlBool;
+  status: CredentialStatus;
+}
 
 export type { McpAccess } from './mcp-access.ts';
 
@@ -64,6 +77,7 @@ export interface NewClient {
 }
 
 export interface CredentialChange {
+  expectedAccessGroupIds?: string[] | undefined;
   name?: string | undefined;
   status?: CredentialStatus | undefined;
   rememberApp?: boolean | undefined;
@@ -91,56 +105,61 @@ const emptyRow = {
 };
 
 export class CredentialRepository {
-  readonly #db: Kysely<Database>;
+  private readonly db: Kysely<Database>;
 
   constructor(db: Kysely<Database>) {
-    this.#db = db;
+    this.db = db;
   }
 
+  /** Returns credentials of one type in creation order, with listed-user access resolved when applicable. */
   async list(type: CredentialType, ownerId: string | null = null): Promise<Credential[]> {
-    const rows = await this.#db
+    const rows = await this.db
       .selectFrom('credentials')
       .selectAll()
       .where('type', '=', type)
       .orderBy('created_at')
       .orderBy('id')
       .execute();
-    return hydrate(this.#db, rows, ownerId);
+    return hydrate(this.db, rows, ownerId);
   }
 
+  /** Returns a credential with its access, or null when the ID is absent. */
   async findById(id: string, ownerId: string | null = null): Promise<Credential | null> {
-    const row = await this.#findWhere({ id });
-    return row ? (await hydrate(this.#db, [row], ownerId))[0]! : null;
+    const row = await this.findWhere({ id });
+    return row ? (await hydrate(this.db, [row], ownerId))[0]! : null;
   }
 
+  /** Returns the API key record and its access, or null if its hash is unknown. */
   async findByKeyHash(keyHash: string): Promise<Credential | null> {
-    const row = await this.#findWhere({ key_hash: keyHash });
-    return row ? (await hydrate(this.#db, [row]))[0]! : null;
+    const row = await this.findWhere({ key_hash: keyHash });
+    return row ? (await hydrate(this.db, [row]))[0]! : null;
   }
 
+  /** Finds a key without hydrating its direct grants or group assignments. */
   async findKeyMetadata(keyHash: string): Promise<CredentialMetadata | null> {
-    const row = await this.#findWhere({ key_hash: keyHash });
+    const row = await this.findWhere({ key_hash: keyHash });
     return row ? toMetadata(row) : null;
   }
 
+  /** Resolves the original client or a remembered registration, returning null if neither exists. */
   async findClient(userId: string, clientId: string): Promise<CredentialMetadata | null> {
-    const direct = await this.#findWhere({ user_id: userId, client_id: clientId });
+    const direct = await this.findWhere({ user_id: userId, client_id: clientId });
     if (direct) {
       return toMetadata(direct);
     }
-    const registration = await this.#db
+    const registration = await this.db
       .selectFrom('credential_clients')
       .select('credential_id')
       .where('user_id', '=', userId)
       .where('client_id', '=', clientId)
       .executeTakeFirst();
-    const registered = registration && (await this.#findWhere({ id: registration.credential_id }));
+    const registered = registration && (await this.findWhere({ id: registration.credential_id }));
     return registered ? toMetadata(registered) : null;
   }
 
   /** The apps of this user that keep their access when they register again (BE-46). */
   async listRemembered(userId: string): Promise<CredentialMetadata[]> {
-    const rows = await this.#db
+    const rows = await this.db
       .selectFrom('credentials')
       .selectAll()
       .where('user_id', '=', userId)
@@ -149,16 +168,18 @@ export class CredentialRepository {
     return rows.map(toMetadata);
   }
 
+  /** Associates a client registration with a credential without replacing an existing association. */
   async addRegistration(credentialId: string, userId: string, clientId: string): Promise<void> {
-    await this.#db
+    await this.db
       .insertInto('credential_clients')
       .values({ credential_id: credentialId, user_id: userId, client_id: clientId })
       .onConflict((conflict) => conflict.columns(['user_id', 'client_id']).doNothing())
       .execute();
   }
 
+  /** Counts credentials still waiting for approval. */
   async countPending(): Promise<number> {
-    const { count } = await this.#db
+    const { count } = await this.db
       .selectFrom('credentials')
       .select((expression) => expression.fn.countAll().as('count'))
       .where('status', '=', 'pending')
@@ -166,8 +187,9 @@ export class CredentialRepository {
     return Number(count);
   }
 
+  /** Creates an active API key and saves its direct grants and access groups in one transaction. */
   createApiKey({ name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey): Promise<Credential> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const created = await insertCredential(db, {
         ...emptyRow,
         type: 'api_key',
@@ -195,7 +217,7 @@ export class CredentialRepository {
     requestedMcpId,
     listedUserId,
   }: NewClient): Promise<CredentialMetadata> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       if (listedUserId !== undefined) {
         // Serialize with removal so a concurrent first registration cannot be left behind as pending (BE-60).
         const listed = await db
@@ -206,7 +228,7 @@ export class CredentialRepository {
           .returning('id')
           .executeTakeFirst();
         if (!listed) {
-          throw new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.');
+          throw mcpAccessErrors.credentialAccessDenied();
         }
       }
       return toMetadata(
@@ -225,13 +247,14 @@ export class CredentialRepository {
     });
   }
 
+  /** Updates the credential and its grants atomically, returning null for an absent ID. */
   async update(
     id: string,
-    { name, status, rememberApp, access, accessGroupIds }: CredentialChange,
+    { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds }: CredentialChange,
     ownerId: string | null = null,
   ): Promise<Credential | null> {
-    return this.#db.transaction().execute(async (db) => {
-      const row = await db
+    return this.db.transaction().execute(async (db) => {
+      let update = db
         .updateTable('credentials')
         .set({
           ...(name !== undefined && { name }),
@@ -239,11 +262,23 @@ export class CredentialRepository {
           ...(rememberApp !== undefined && { remember_app: Number(rememberApp) }),
           updated_at: new Date().toISOString(),
         })
-        .where('id', '=', id)
-        .returningAll()
-        .executeTakeFirst();
+        .where('id', '=', id);
+      // A revoke that commits after the service read must still win against activation.
+      if (status === 'active') {
+        update = update.where((eb) => eb.or([eb('type', '!=', 'api_key'), eb('status', '!=', 'revoked')]));
+      }
+      const row = await update.returningAll().executeTakeFirst();
       if (!row) {
+        if (
+          status === 'active' &&
+          (await db.selectFrom('credentials').select('id').where('id', '=', id).executeTakeFirst())
+        ) {
+          throw credentialErrors.apiKeyRevoked();
+        }
         return null;
+      }
+      if (expectedAccessGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'credential', id, expectedAccessGroupIds);
       }
       if (access !== undefined) {
         if (
@@ -252,7 +287,7 @@ export class CredentialRepository {
           row.user_id !== ownerId &&
           (await db.selectFrom('users').select('id').where('workos_user_id', '=', row.user_id).executeTakeFirst())
         ) {
-          throw new HttpProblem(409, 'client_follows_user', 'Change the access of the listed user instead.');
+          throw credentialErrors.clientFollowsUser();
         }
         await replaceAccess(db, 'credential', id, access);
       }
@@ -265,7 +300,7 @@ export class CredentialRepository {
 
   /** Adds the requested MCP for the owner, without changing other approvals (BE-57). */
   async admit(id: string, { mcpId, toolIds, rememberApp }: Admission): Promise<CredentialMetadata | null> {
-    return this.#db.transaction().execute(async (db) => {
+    return this.db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('credentials')
         .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
@@ -302,7 +337,7 @@ export class CredentialRepository {
     email: string,
     rememberApp: boolean,
   ): Promise<CredentialMetadata | null> {
-    const row = await this.#db
+    const row = await this.db
       .updateTable('credentials')
       .set({
         status: 'active',
@@ -327,8 +362,8 @@ export class CredentialRepository {
   }
 
   /** Reads status and effective tool names for one MCP in one statement (BE-62). */
-  async callAccess(id: string, mcpId: string, isOwner: boolean) {
-    const db = this.#db;
+  async callAccess(id: string, mcpId: string, isOwner: boolean): Promise<CredentialCallAccess | null> {
+    const db = this.db;
     const credentialMcp = db
       .selectFrom('credential_mcps')
       .select('mcp_id')
@@ -405,7 +440,7 @@ export class CredentialRepository {
       .select((eb) =>
         eb
           .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
-          .as('configured'),
+          .as('hasCredentialMcpGrant'),
       )
       .select((eb) =>
         eb
@@ -435,12 +470,15 @@ export class CredentialRepository {
     if (!first) {
       return null;
     }
-    return { ...first, names: rows.flatMap(({ name }) => (name === null ? [] : [name])) };
+    return {
+      ...first,
+      allowedToolNames: rows.flatMap(({ name }) => (name === null ? [] : [name])),
+    };
   }
 
   /** The write guard also covers concurrent requests that read the same old timestamp. */
   async markUsed(id: string, time: string, cutoff: string): Promise<void> {
-    await this.#db
+    await this.db
       .updateTable('credentials')
       .set({ last_used_at: time })
       .where('id', '=', id)
@@ -448,14 +486,18 @@ export class CredentialRepository {
       .execute();
   }
 
+  /** Deletes a credential with its grants, group memberships, and remembered registrations, returning whether it existed. */
   async delete(id: string): Promise<boolean> {
     return (
-      (await this.#db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined
+      (await this.db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined
     );
   }
 
-  #findWhere(where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>) {
-    return this.#db
+  /** Reads the first credential matching all supplied fields without resolving its access. */
+  private findWhere(
+    where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>,
+  ): Promise<Selectable<CredentialTable> | undefined> {
+    return this.db
       .selectFrom('credentials')
       .selectAll()
       .where((eb) => eb.and(where))
@@ -463,11 +505,12 @@ export class CredentialRepository {
   }
 }
 
-async function insertCredential(db: Kysely<Database>, row: NewRow) {
+/** Inserts a credential with a generated ID and matching creation and update timestamps. */
+async function insertCredential(db: Kysely<Database>, row: NewRow): Promise<Selectable<CredentialTable>> {
   const now = new Date().toISOString();
   return db
     .insertInto('credentials')
-    .values({ id: `crd_${randomUUID()}`, ...row, created_at: now, updated_at: now })
+    .values({ id: `${CREDENTIAL_ID_PREFIX}${randomUUID()}`, ...row, created_at: now, updated_at: now })
     .returningAll()
     .executeTakeFirstOrThrow();
 }

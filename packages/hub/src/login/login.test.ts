@@ -4,14 +4,32 @@ import { type TestContext, test } from 'node:test';
 import { API_KEY } from '../testing/fake-workos.ts';
 import { startTestHub } from '../testing/start-test-hub.ts';
 
-async function setup(t: TestContext) {
+type TestHub = Awaited<ReturnType<typeof startTestHub>>;
+type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
+
+interface FixtureCookie {
+  name: string;
+  value: string;
+}
+interface LoginResult {
+  started: TestResponse;
+  target: URL;
+  finished: TestResponse;
+  cookie: string;
+}
+interface LoginFixture extends TestHub {
+  login: (code?: string) => Promise<LoginResult>;
+  cookieHeader: (cookies: FixtureCookie[]) => string;
+}
+
+async function setup(t: TestContext): Promise<LoginFixture> {
   const hub = await startTestHub(t);
-  const cookieHeader = (cookies: { name: string; value: string }[]) =>
+  const cookieHeader = (cookies: FixtureCookie[]): string =>
     cookies
       .filter(({ value }) => value)
       .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
       .join('; ');
-  const login = async (code = 'good') => {
+  const login = async (code: string = 'good'): Promise<LoginResult> => {
     const started = await hub.visitor('GET', '/auth/login');
     const target = new URL(String(started.headers.location));
     const finished = await hub.visitor('GET', `/auth/callback?code=${code}&state=${target.searchParams.get('state')}`, {
@@ -66,7 +84,8 @@ test('a login answer works only in the browser that started it', async (t) => {
   const { login, visitor, cookieHeader } = await setup(t);
   const { started, target } = await login();
   const state = target.searchParams.get('state');
-  const callback = (query: string, cookie = '') => visitor('GET', `/auth/callback?${query}`, { headers: { cookie } });
+  const callback = (query: string, cookie: string = ''): Promise<TestResponse> =>
+    visitor('GET', `/auth/callback?${query}`, { headers: { cookie } });
   assert.equal((await callback(`code=good&state=${state}`)).body.code, 'login_expired');
   assert.equal((await callback('code=good&state=wrong', cookieHeader(started.cookies))).body.code, 'login_expired');
   assert.equal((await callback('error=access_denied')).body.code, 'login_failed');
@@ -91,7 +110,7 @@ test('renews a session that expired, and refuses a changed cookie', async (t) =>
 test('changing a secret needs a login from the last minutes, and the secret never comes back', async (t) => {
   const { login, visitor, owner, url, workos, paths } = await setup(t);
   const body = workos.settings;
-  const put = (cookie: string, input: object = body) =>
+  const put = (cookie: string, input: object = body): Promise<TestResponse> =>
     visitor('PUT', '/api/v1/integrations/workos', { headers: { cookie, origin: url }, body: input });
   workos.state.authTime = Math.floor(Date.now() / 1000) - 3600;
   assert.equal((await put((await login()).cookie)).body.code, 'fresh_login_needed');

@@ -4,8 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { appendLogLine } from '@exposemcp/shared';
+import type { Logger } from 'pino';
 import pino from 'pino';
 import { AuditLog, type AuditToolCall } from './audit-log.ts';
+
+interface AuditFixture {
+  dir: string;
+  logger: Logger;
+  diagnostics: string[];
+}
 
 const time = '2026-12-25T23:59:59.001Z';
 const call: AuditToolCall = {
@@ -24,7 +31,7 @@ const call: AuditToolCall = {
 };
 
 /** Uses real disk I/O and captures the Pino diagnostics without a platform startup. */
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext): Promise<AuditFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'mcp-audit-'));
   const diagnostics: string[] = [];
   const logger = pino(

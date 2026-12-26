@@ -1,3 +1,5 @@
+import { LOKI_ERROR_BODY_MAX_BYTES, LOKI_PUSH_PATH, LOKI_PUSH_TIMEOUT_MS } from './loki-constants.ts';
+import { lokiErrors } from './loki-errors.ts';
 export interface LokiConfig {
   url: string;
   username?: string;
@@ -7,14 +9,11 @@ export interface LokiConfig {
 
 export interface LokiStream {
   stream: Record<string, string>;
-  values: [string, string][];
+  values: [timestampNs: string, line: string][];
 }
 
 type PushOutcome = 'accepted' | 'too_old';
 
-const pushPath = '/loki/api/v1/push';
-const timeoutMs = 10_000;
-const errorBodyLimit = 16 * 1024;
 const ageRejection =
   /(?:^|\b\d+ errors? like: )\s*(?:entry for stream [^\n]*? has timestamp too old:|timestamp too old\b|(?:entry with timestamp [^\n]*? ignored, reason: ')?entry (?:too far behind|out of order)\b|greater_than_max_sample_age\b|too_far_behind\b|out_of_order\b)/im;
 
@@ -28,12 +27,12 @@ async function rejectsAge(response: Response): Promise<boolean> {
   let text = '';
   let bytes = 0;
   try {
-    while (bytes < errorBodyLimit) {
+    while (bytes < LOKI_ERROR_BODY_MAX_BYTES) {
       const { done, value } = await reader.read();
       if (done) {
         break;
       }
-      const chunk = value.subarray(0, errorBodyLimit - bytes);
+      const chunk = value.subarray(0, LOKI_ERROR_BODY_MAX_BYTES - bytes);
       bytes += chunk.byteLength;
       text += decoder.decode(chunk, { stream: true });
     }
@@ -54,7 +53,7 @@ function networkCause(error: unknown): Error | undefined {
   if (!/^(?:E[A-Z0-9]+|UND_ERR_[A-Z_]+)$/.test(cause.code)) {
     return undefined;
   }
-  return new Error(cause.code);
+  return lokiErrors.safeNetworkCause(cause.code);
 }
 
 /** Builds a credential-safe client for the official Loki JSON push endpoint. */
@@ -63,32 +62,32 @@ export function createLokiPush(config: LokiConfig): (streams: LokiStream[]) => P
   try {
     url = new URL(config.url);
   } catch {
-    throw new Error('Loki URL must be a valid absolute HTTP or HTTPS address.');
+    throw lokiErrors.invalidAbsoluteUrl();
   }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error('Loki URL must use HTTP or HTTPS without embedded credentials, a query or a fragment.');
+    throw lokiErrors.unsupportedUrlParts();
   }
   const basePath = url.pathname.replace(/\/+$/, '');
-  url.pathname = basePath.endsWith(pushPath) ? basePath : basePath + pushPath;
+  url.pathname = basePath.endsWith(LOKI_PUSH_PATH) ? basePath : basePath + LOKI_PUSH_PATH;
 
   const { username, password, tenantId } = config;
   const headers = new Headers({ 'Content-Type': 'application/json' });
   if (username !== undefined || password !== undefined) {
     if (!username || username.includes(':') || password === undefined) {
-      throw new Error('Loki basic auth requires a username without a colon and a password.');
+      throw lokiErrors.invalidBasicAuth();
     }
     headers.set('Authorization', `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`);
   }
   if (tenantId !== undefined) {
     if (!/^[\x21-\x7e]+$/.test(tenantId)) {
-      throw new Error('Loki tenant ID must have only visible ASCII characters and no spaces.');
+      throw lokiErrors.invalidTenantId();
     }
     headers.set('X-Scope-OrgID', tenantId);
   }
 
   return async (streams) => {
     let status: number;
-    const signal = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.timeout(LOKI_PUSH_TIMEOUT_MS);
     try {
       const response = await fetch(url, {
         method: 'POST',
@@ -110,27 +109,25 @@ export function createLokiPush(config: LokiConfig): (streams: LokiStream[]) => P
       }
     } catch (error) {
       if (signal.aborted) {
-        throw new Error('Loki push timed out after 10 seconds.');
+        throw lokiErrors.pushTimedOut();
       }
-      throw new Error('Loki push failed before receiving a usable response. Check the address and connection.', {
-        cause: networkCause(error),
-      });
+      throw lokiErrors.pushConnectionFailed(networkCause(error));
     }
     if (status === 401) {
-      throw new Error('Loki push failed (HTTP 401): authentication rejected. Check the username and password.');
+      throw lokiErrors.authenticationRejected();
     }
     if (status === 403) {
-      throw new Error('Loki push failed (HTTP 403): access denied. Check tenant and write permissions.');
+      throw lokiErrors.pushAccessDenied();
     }
     if (status === 429) {
-      throw new Error('Loki push failed (HTTP 429): rate limited.');
+      throw lokiErrors.pushRateLimited();
     }
     if (status === 260) {
-      throw new Error('Loki push failed (HTTP 260): ingestion is blocked.');
+      throw lokiErrors.ingestionBlocked();
     }
     if (status >= 200 && status < 300) {
-      throw new Error(`Loki push returned HTTP ${status} without the expected 204 acknowledgment.`);
+      throw lokiErrors.unexpectedAcknowledgment(status);
     }
-    throw new Error(`Loki push failed (HTTP ${status}).`);
+    throw lokiErrors.pushFailed(status);
   };
 }

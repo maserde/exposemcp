@@ -1,88 +1,106 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Logger } from 'pino';
 import type { AccessGroupTable, Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
-import { type AccessInput, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
+import { databaseErrorCodes } from '../db/db-constants.ts';
+import { accessLogEvents } from './access-constants.ts';
+import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
+import { type AccessGroup, AccessGroupRepository } from './access-group-repository.ts';
+import type { AccessInput, McpAccess } from './mcp-access.ts';
+
+interface CreateAccessGroupInput extends GroupInput {
+  name: string;
+}
 
 interface GroupInput {
   name?: string | undefined;
   access?: AccessInput[] | undefined;
+  expectedAccess?: McpAccess[] | undefined;
+}
+
+/** Orders MCP and tool IDs for stable access comparisons without mutating the input. */
+function orderedAccess(access: McpAccess[]): McpAccess[] {
+  return access
+    .map(({ mcpId, includeFutureTools, toolIds }) => ({ mcpId, includeFutureTools, toolIds: toolIds.toSorted() }))
+    .sort((a, b) => (a.mcpId < b.mcpId ? -1 : Number(a.mcpId > b.mcpId)));
 }
 
 /** Manages the named, reusable sets of grants in BE-62. */
 export class AccessGroupService {
-  readonly #db: Kysely<Database>;
-  readonly #logger: Logger;
+  private readonly groups: AccessGroupRepository;
+  private readonly logger: Logger;
 
   constructor(db: Kysely<Database>, logger: Logger) {
-    this.#db = db;
-    this.#logger = logger;
+    this.groups = new AccessGroupRepository(db);
+    this.logger = logger;
   }
 
-  async list() {
-    return this.#read(this.#db);
+  /** Returns access groups with their grants and membership counts. */
+  async list(): Promise<AccessGroup[]> {
+    return this.groups.list();
   }
 
-  async get(id: string) {
-    const [group] = await this.#read(this.#db, id);
+  /** Returns the access group and its grants or throws if it no longer exists. */
+  async get(id: string): Promise<AccessGroup> {
+    const [group] = await this.groups.list(id);
     if (!group) {
-      throw notFound(id);
+      throw accessGroupErrors.accessGroupNotFound(id);
     }
     return group;
   }
 
-  async create({ name, access }: GroupInput & { name: string }, requestId: string) {
-    return this.#save({ name, access }, 'access_group_created', requestId);
+  /** Creates a named access group with the supplied MCP and tool grants. */
+  async create({ name, access }: CreateAccessGroupInput, requestId: string): Promise<AccessGroup> {
+    return this.save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
   }
 
-  async update(id: string, input: GroupInput, requestId: string) {
-    return this.#save(input, 'access_group_changed', requestId, id);
+  /** Updates the grants inherited by group members, rejecting changes when the supplied snapshot is stale. */
+  async update(id: string, input: GroupInput, requestId: string): Promise<AccessGroup> {
+    return this.save(input, accessLogEvents.accessGroupChanged, requestId, id);
   }
 
   /** Removes the group and its assignments via cascading foreign keys. */
   async delete(id: string, requestId: string): Promise<void> {
-    const removed = await this.#db.deleteFrom('access_groups').where('id', '=', id).returningAll().executeTakeFirst();
+    const removed = await this.groups.delete(id);
     if (!removed) {
-      throw notFound(id);
+      throw accessGroupErrors.accessGroupNotFound(id);
     }
-    this.#log('access_group_removed', removed, [], requestId);
+    this.log(accessLogEvents.accessGroupRemoved, removed, [], requestId);
   }
 
   /** Saves metadata and grants in the same transaction. */
-  async #save({ name, access }: GroupInput, event: string, requestId: string, id?: string) {
+  private async save(
+    { name, access, expectedAccess }: GroupInput,
+    logEvent: LogEvent,
+    requestId: string,
+    existingId?: string,
+  ): Promise<AccessGroup> {
     const now = new Date().toISOString();
-    const groupId = id ?? `agr_${randomUUID()}`;
-    const group = await this.#db
-      .transaction()
-      .execute(async (db) => {
-        const row = await (id === undefined
-          ? db.insertInto('access_groups').values({ id: groupId, name: name!, created_at: now, updated_at: now })
-          : db
-              .updateTable('access_groups')
-              .set({ ...(name !== undefined && { name }), updated_at: now })
-              .where('id', '=', id)
-        )
-          .returningAll()
-          .executeTakeFirst();
-        if (!row) {
-          throw notFound(groupId);
-        }
-        if (access !== undefined) {
-          await replaceAccess(db, 'group', groupId, await resolveAccess(db, access));
-        }
-        const [result] = await this.#read(db, groupId);
-        return result!;
-      })
+    const id = existingId ?? `agr_${randomUUID()}`;
+    const checkAccess =
+      expectedAccess === undefined
+        ? undefined
+        : (saved: McpAccess[]): void => {
+            if (!isDeepStrictEqual(orderedAccess(saved), orderedAccess(expectedAccess))) {
+              throw mcpAccessErrors.resourceChanged();
+            }
+          };
+    const group = await this.groups
+      .save({ id, isNew: existingId === undefined, name, now, access, checkAccess })
       .catch((error: unknown) => {
         const code = (error as { code?: string }).code;
-        if (code === '23505' || code === 'SQLITE_CONSTRAINT_UNIQUE') {
-          throw new HttpProblem(409, 'access_group_exists', `An access group named "${name}" already exists.`);
+        if (code === databaseErrorCodes.postgresUniqueViolation || code === databaseErrorCodes.sqliteUniqueViolation) {
+          throw accessGroupErrors.alreadyExists(name);
         }
         throw error;
       });
-    this.#log(
-      event,
+    if (!group) {
+      throw accessGroupErrors.accessGroupNotFound(id);
+    }
+    this.log(
+      logEvent,
       group,
       group.access.map(({ mcpId }) => mcpId),
       requestId,
@@ -90,55 +108,13 @@ export class AccessGroupService {
     return group;
   }
 
-  /** Counts assignments without multiplying user and key rows. */
-  async #read(db: Kysely<Database>, id?: string) {
-    const query = db
-      .selectFrom('access_groups as groups')
-      .selectAll('groups')
-      .select((eb) => [
-        eb
-          .selectFrom('user_access_groups')
-          .select((sub) => sub.fn.countAll().as('count'))
-          .whereRef('access_group_id', '=', 'groups.id')
-          .as('userCount'),
-        eb
-          .selectFrom('credential_access_groups')
-          .innerJoin('credentials', 'credentials.id', 'credential_access_groups.credential_id')
-          .select((sub) => sub.fn.countAll().as('count'))
-          .where('credentials.type', '=', 'api_key')
-          .whereRef('access_group_id', '=', 'groups.id')
-          .as('apiKeyCount'),
-      ])
-      .orderBy('name')
-      .orderBy('id');
-    const rows = await (id === undefined ? query : query.where('groups.id', '=', id)).execute();
-    const access = await readAccess(
-      db,
-      'group',
-      rows.map((row) => row.id),
-    );
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      userCount: Number(row.userCount),
-      apiKeyCount: Number(row.apiKeyCount),
-      access: access.get(row.id) ?? [],
-    }));
-  }
-
   /** Logs owner changes without credentials or tool payloads. */
-  #log(
-    event: string,
+  private log(
+    logEvent: LogEvent,
     { id, name }: Pick<Selectable<AccessGroupTable>, 'id' | 'name'>,
     mcpIds: string[],
     requestId: string,
-  ) {
-    this.#logger.warn({ event, requestId, accessGroupId: id, name, mcpIds }, 'Changed an access group');
+  ): void {
+    this.logger.warn({ event: logEvent.event, requestId, accessGroupId: id, name, mcpIds }, logEvent.message);
   }
-}
-
-function notFound(id: string): HttpProblem {
-  return new HttpProblem(404, 'access_group_not_found', `There is no access group with the ID "${id}".`);
 }

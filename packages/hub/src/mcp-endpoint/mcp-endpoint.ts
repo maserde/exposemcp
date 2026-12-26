@@ -1,23 +1,27 @@
 import { randomUUID } from 'node:crypto';
-import { CallError, type McpSummary, type ToolResult } from '@exposemcp/shared';
-import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
-  createMcpHandler,
-  isLegacyRequest,
-  ProtocolError,
-  ProtocolErrorCode,
-  Server,
-} from '@modelcontextprotocol/server';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+  CallError,
+  callErrorCodes,
+  MAX_LOG_TOOL_NAME_CHARS,
+  type McpSummary,
+  type ToolResult,
+  toolCallLogEvents,
+} from '@exposemcp/shared';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import type { McpHandlerRequestOptions } from '@modelcontextprotocol/server';
+import { createMcpHandler, isLegacyRequest, Server } from '@modelcontextprotocol/server';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { ActivityStore } from '../activity/activity-store.ts';
+import { auditFileLogEvents } from '../audit/audit-constants.ts';
 import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
+import { relayErrors } from '../relays/relays-errors.ts';
+import { MCP_PATH } from './mcp-address.ts';
+import { mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
+import { mcpEndpointErrors } from './mcp-endpoint-errors.ts';
 import { OpenCalls } from './open-calls.ts';
-
-const SESSION_HEADER = 'mcp-session-id';
-const MAX_TOOL_NAME = 200;
 
 const cancelSchema = z.object({
   method: z.literal('notifications/cancelled'),
@@ -41,6 +45,7 @@ export interface CallAccess extends McpTarget {
   clientId: string | null;
   /** Whether the inputs of calls are written to the audit log (BE-22). */
   logInputs: boolean;
+  /** Checks whether the authorized credential may use the named tool on this MCP. */
   allows: (tool: string) => boolean;
 }
 
@@ -69,11 +74,17 @@ export function registerMcpEndpoint(
   const handler = createMcpHandler(({ authInfo }) => createServer(authInfo?.extra as unknown as CallContext), {
     // Always stream, so the SDK sends keep-alive data during silent calls. Cloudflare ends a silent request after 125 seconds.
     responseMode: 'sse',
-    onerror: (error) => logger.warn({ event: 'mcp_request_error', error }, 'The MCP endpoint reported an error'),
+    /** Logs failures reported by the MCP HTTP handler. */
+    onerror: (error: Error): void =>
+      logger.warn(
+        { event: mcpEndpointLogEvents.mcpRequestError.event, error },
+        mcpEndpointLogEvents.mcpRequestError.message,
+      ),
   });
 
   const nodeHandler = toNodeHandler({
-    async fetch(request, options) {
+    /** Adds a compatibility session ID to legacy MCP POST responses when the client did not supply one. */
+    async fetch(request: Request, options: McpHandlerRequestOptions | undefined): Promise<Response> {
       const response = await handler.fetch(request, options);
       if (
         request.method !== 'POST' ||
@@ -91,8 +102,9 @@ export function registerMcpEndpoint(
 
   app.route({
     method: ['GET', 'POST', 'DELETE'],
-    url: '/mcp',
-    handler: async (request, reply) => {
+    url: MCP_PATH,
+    /** Authorizes the request, handles matching cancellation notices, and hands the response to the MCP SDK. */
+    handler: async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
       const access = await authorize(request);
       const { credentialId } = access;
       const sessionId = request.headers[SESSION_HEADER]?.toString();
@@ -110,6 +122,7 @@ export function registerMcpEndpoint(
     },
   });
 
+  /** Builds a per-request MCP server that lists and calls only tools the credential may use. */
   function createServer(context: CallContext): Server {
     const server = new Server({ name: context.mcp, version: '1.0.0' }, { capabilities: { tools: {} } });
     server.setRequestHandler('tools/list', () =>
@@ -131,8 +144,7 @@ export function registerMcpEndpoint(
       return withProblem(context, () =>
         callTool(
           context,
-          // A longer name cannot be a real tool, and would only fill the logs.
-          params.name.slice(0, MAX_TOOL_NAME),
+          params.name,
           params.arguments ?? {},
           open ? AbortSignal.any([mcpReq.signal, open.signal]) : mcpReq.signal,
           (progress) => {
@@ -143,8 +155,8 @@ export function registerMcpEndpoint(
               .notify({ method: 'notifications/progress', params: { ...progress, progressToken } })
               .catch((error: unknown) => {
                 logger.debug(
-                  { event: 'progress_not_sent', requestId: context.requestId, error },
-                  'Could not send progress to the client',
+                  { event: mcpEndpointLogEvents.progressNotSent.event, requestId: context.requestId, error },
+                  mcpEndpointLogEvents.progressNotSent.message,
                 );
               });
           },
@@ -154,16 +166,17 @@ export function registerMcpEndpoint(
     return server;
   }
 
+  /** Returns the Relay's MCP report, throwing when the Relay or MCP is unavailable. */
   function findMcp({ relayId, mcp }: McpTarget): McpSummary {
     if (!relays.isOnline(relayId)) {
-      throw new CallError('relay_offline', `The Relay ${relayId} is not connected.`);
+      throw relayErrors.offline(relayId);
     }
     const summary = relays.mcps(relayId).find(({ name }) => name === mcp);
     if (!summary) {
-      throw new CallError('mcp_not_found', `The Relay ${relayId} has no MCP named "${mcp}".`);
+      throw mcpEndpointErrors.mcpNotFound(relayId, mcp);
     }
     if (summary.status === 'offline') {
-      throw new CallError('mcp_unavailable', `The MCP "${mcp}" is offline.`);
+      throw mcpEndpointErrors.mcpOffline(mcp);
     }
     return summary;
   }
@@ -172,10 +185,11 @@ export function registerMcpEndpoint(
   function checkTool(context: CallContext, tool: string): void {
     const { tools } = findMcp(context);
     if (!context.allows(tool) || !tools.some(({ name }) => name === tool)) {
-      throw new CallError('tool_not_found', `The MCP "${context.mcp}" has no tool named "${tool}".`);
+      throw mcpEndpointErrors.toolNotFound(context.mcp, tool);
     }
   }
 
+  /** Checks tool access, dispatches allowed calls through the Relay, and attempts to record the outcome. */
   async function callTool(
     context: CallContext,
     tool: string,
@@ -184,11 +198,13 @@ export function registerMcpEndpoint(
     onProgress: Parameters<RelayConnections['callTool']>[0]['onProgress'],
   ): Promise<ToolResult> {
     const { requestId, relayId, mcp, credentialId, credentialName, clientId, logInputs } = context;
-    const log = { requestId, relayId, mcp, tool, credentialId };
+    const log = { requestId, relayId, mcp, tool: tool.slice(0, MAX_LOG_TOOL_NAME_CHARS), credentialId };
     const started = performance.now();
-    const durationMs = () => Math.round(performance.now() - started);
+    /** Returns elapsed call time rounded to milliseconds. */
+    const durationMs = (): number => Math.round(performance.now() - started);
     const time = new Date().toISOString();
-    const record = async (result: AuditToolCall['result'], code: string | null) => {
+    /** Records the call outcome without letting activity or audit storage failures change the result. */
+    const record = async (result: AuditToolCall['result'], code: string | null): Promise<void> => {
       const duration = durationMs();
       try {
         activity?.record({
@@ -199,19 +215,22 @@ export function registerMcpEndpoint(
           credentialType: context.credentialType,
           mcpId: context.mcpId,
           mcp,
-          tool,
+          tool: log.tool,
           result,
           code,
           durationMs: duration,
           requestId,
         });
       } catch (error) {
-        logger.error({ event: 'activity_save_failed', requestId, error }, 'Could not save tool call activity');
+        logger.error(
+          { event: mcpEndpointLogEvents.activitySaveFailed.event, requestId, error },
+          mcpEndpointLogEvents.activitySaveFailed.message,
+        );
       }
       try {
         await audit.record({
           time,
-          message: 'A client called a tool',
+          message: auditFileLogEvents.toolCalled.message,
           ...log,
           credentialName,
           clientId,
@@ -221,30 +240,59 @@ export function registerMcpEndpoint(
           ...(logInputs && { inputs: args }),
         });
       } catch (error) {
-        logger.error({ event: 'tool_audit_failed', requestId, error }, 'Could not audit the tool call');
+        logger.error(
+          { event: mcpEndpointLogEvents.toolAuditFailed.event, requestId, error },
+          mcpEndpointLogEvents.toolAuditFailed.message,
+        );
       }
     };
-    logger.info({ event: 'tool_call_started', ...log }, 'Started a tool call');
+    logger.info({ event: toolCallLogEvents.started.event, ...log }, toolCallLogEvents.started.message);
     try {
       checkTool(context, tool);
       const result = await relays.callTool({ requestId, relayId, mcp, tool, arguments: args, signal, onProgress });
       logger.info(
-        { event: 'tool_call_finished', ...log, failed: result.isError ?? false, durationMs: durationMs() },
-        'Finished a tool call',
+        { event: toolCallLogEvents.finished.event, ...log, failed: result.isError ?? false, durationMs: durationMs() },
+        toolCallLogEvents.finished.message,
       );
       await record(result.isError ? 'failed' : 'success', null);
       return result;
     } catch (error) {
-      const code = error instanceof CallError ? error.code : 'internal_error';
-      logger[code === 'cancelled' ? 'info' : 'error'](
-        { event: 'tool_call_failed', ...log, code, error, durationMs: durationMs() },
-        'A tool call failed',
+      const code = error instanceof CallError ? error.code : callErrorCodes.internalError;
+      logger[code === callErrorCodes.cancelled ? 'info' : 'error'](
+        {
+          event: toolCallLogEvents.failed.event,
+          ...log,
+          code,
+          error: tool.length === log.tool.length ? error : longToolErrorForLog(error, tool, log.tool),
+          durationMs: durationMs(),
+        },
+        toolCallLogEvents.failed.message,
       );
-      const denied = code === 'tool_not_found' && !context.allows(tool);
-      await record(denied ? 'denied' : code === 'cancelled' ? 'cancelled' : 'failed', code);
+      const denied = code === callErrorCodes.toolNotFound && !context.allows(tool);
+      await record(denied ? 'denied' : code === callErrorCodes.cancelled ? 'cancelled' : 'failed', code);
       throw error;
     }
   }
+}
+
+interface ToolErrorLog {
+  type: string;
+  message: string;
+  stack: string | undefined;
+  code?: string;
+}
+
+/** Keeps the exact error on the wire but never logs a long tool name from its message or stack. */
+function longToolErrorForLog(error: unknown, tool: string, shortName: string): ToolErrorLog | undefined {
+  if (!(error instanceof Error)) {
+    return undefined;
+  }
+  return {
+    type: error.constructor.name,
+    message: error.message.replaceAll(tool, () => shortName),
+    stack: error.stack?.replaceAll(tool, () => shortName),
+    ...(error instanceof CallError && { code: error.code }),
+  };
 }
 
 /** Gives the client a stable code and the `requestId`, because many clients show only the message. */
@@ -252,16 +300,12 @@ async function withProblem<T>({ requestId }: CallContext, run: () => Promise<T>)
   try {
     return await run();
   } catch (error) {
-    const { code, message } =
-      error instanceof CallError ? error : new CallError('internal_error', 'Something went wrong.');
-    throw new ProtocolError(
-      code === 'tool_not_found' ? ProtocolErrorCode.InvalidParams : ProtocolErrorCode.InternalError,
-      `${message} (${code}, requestId ${requestId})`,
-      { code, requestId },
-    );
+    const { code, message } = error instanceof CallError ? error : mcpEndpointErrors.unexpectedCallFailure();
+    throw mcpEndpointErrors.toolCallProtocolFailure(code, message, requestId);
   }
 }
 
+/** Builds the Relay-scoped MCP identifier used to track and cancel calls. */
 function targetKey({ relayId, mcp }: McpTarget): string {
   return `${relayId}/${mcp}`;
 }

@@ -1,18 +1,67 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import type { OutgoingHttpHeaders } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
+import { createKeyPair, createLogger, type McpSummary, type ToolResult } from '@exposemcp/shared';
+import type { Cookie } from 'light-my-request';
 import pino from 'pino';
 import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
-import { RELAY_CONNECTION_PATH } from '../http/public-server.ts';
+import type { Hub } from '../hub.ts';
 import { createHub } from '../hub.ts';
+import type { HubPaths } from '../paths.ts';
 import { hubPaths } from '../paths.ts';
 import { setUpHub } from '../setup/set-up-hub.ts';
+import type { FakeWorkOs } from './fake-workos.ts';
 import { startFakeWorkOs } from './fake-workos.ts';
 
+type TestJson = ReturnType<typeof JSON.parse>;
+
+type TestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+type TestRequest = (method: TestMethod, path: string, options?: Inject) => Promise<TestHttpResponse>;
+
+interface TestHttpResponse {
+  status: number;
+  headers: OutgoingHttpHeaders;
+  cookies: Cookie[];
+  body: TestJson;
+}
+
+interface TestRelay {
+  id: TestJson;
+  relay: HubConnection;
+  /** Replaces the Relay fixture's MCP inventory and sends the new report to the Hub. */
+  report: (next: McpSummary[]) => void;
+}
+
+interface TestExposedMcp {
+  id: string;
+  url: string;
+  hostname: string;
+}
+
+interface TestHub {
+  hub: Hub;
+  paths: HubPaths;
+  url: string;
+  events: Record<string, TestJson>[];
+  workos: FakeWorkOs;
+  owner: TestRequest;
+  visitor: TestRequest;
+  logIn: () => Promise<TestHttpResponse>;
+  connectRelay: (
+    name: string,
+    mcps: McpSummary[],
+    callTool?: (call: ToolCall) => Promise<ToolResult>,
+  ) => Promise<TestRelay>;
+  expose: (name: string, hostname?: string) => Promise<TestExposedMcp>;
+  mcp: (hostname: string, token: string | null, method: string, params?: object) => Promise<TestHttpResponse>;
+}
+
+/** Polls a sync or async condition and throws when its retry budget is exhausted. */
 export async function waitFor(condition: () => boolean | Promise<boolean>): Promise<void> {
   for (let i = 0; i < 500; i++) {
     if (await condition()) {
@@ -23,6 +72,7 @@ export async function waitFor(condition: () => boolean | Promise<boolean>): Prom
   throw new Error('The condition was not true within 5 seconds');
 }
 
+/** Builds an online MCP report with a fixed protocol version and empty object schemas for the named tools. */
 export const online = (name: string, toolNames: string[]): McpSummary => ({
   name,
   status: 'online',
@@ -35,17 +85,27 @@ interface Inject {
   body?: object;
 }
 
+interface TestHubOptions {
+  cloudflareUrl?: string;
+  writeAppLogs?: boolean;
+}
+
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
-export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudflareUrl?: string } = {}) {
+export async function startTestHub(
+  t: TestContext,
+  { cloudflareUrl, writeAppLogs = false }: TestHubOptions = {},
+): Promise<TestHub> {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
   await mkdir(paths.logs);
   const workos = await startFakeWorkOs(t);
-  const events: Record<string, any>[] = [];
-  const logger = pino(
-    { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
-    { write: (line: string) => void events.push(JSON.parse(line)) },
-  );
+  const events: Record<string, TestJson>[] = [];
+  const logger = writeAppLogs
+    ? createLogger({ service: 'hub', dir: paths.logs, toStdout: false, level: 'debug' })
+    : pino(
+        { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
+        { write: (line: string): undefined => void events.push(JSON.parse(line)) },
+      );
   const hub = await createHub({ paths, logger, workosApi: workos.api, ...(cloudflareUrl && { cloudflareUrl }) });
   const relays: HubConnection[] = [];
   t.after(async () => {
@@ -60,9 +120,10 @@ export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudfla
   const url = `http://127.0.0.1:${port}`;
   await setUpHub(paths, { publicUrl: url, ownerEmail: 'owner@example.com', workos: workos.settings }, workos.api);
 
+  /** Builds a request function for either Hub listener that returns parsed JSON when present. */
   const inject =
-    (server: 'publicServer' | 'ownerServer') =>
-    async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, { headers = {}, body }: Inject = {}) => {
+    (server: 'publicServer' | 'ownerServer'): TestRequest =>
+    async (method: TestMethod, path: string, { headers = {}, body }: Inject = {}) => {
       const response = await hub[server].inject({
         method,
         url: path,
@@ -91,26 +152,30 @@ export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudfla
     /** Requests from the internet. */
     visitor,
     /** The first login connects the account of the fake WorkOS to the Hub. */
-    logIn: async () => {
+    logIn: async (): Promise<TestHttpResponse> => {
       const started = await visitor('GET', '/auth/login');
       const state = new URL(String(started.headers.location)).searchParams.get('state');
       const cookie = started.cookies.map(({ name, value }) => `${name}=${encodeURIComponent(value)}`).join('; ');
       return visitor('GET', `/auth/callback?code=good&state=${state}`, { headers: { cookie } });
     },
     /** Pairs and connects a Relay that offers these MCPs. */
-    connectRelay: async (name: string, mcps: McpSummary[], callTool?: (call: ToolCall) => Promise<ToolResult>) => {
+    connectRelay: async (
+      name: string,
+      mcps: McpSummary[],
+      callTool?: (call: ToolCall) => Promise<ToolResult>,
+    ): Promise<TestRelay> => {
       const { id } = (await owner('POST', '/api/v1/relays', { body: { name } })).body;
       const { token } = (await owner('POST', `/api/v1/relays/${id}/pairing-tokens`)).body;
       const keyPair = await createKeyPair();
       const paired = await visitor('POST', '/api/v1/pairings', { body: { token, publicKey: keyPair.publicKey } });
       const current = { mcps };
       const relay = new HubConnection({
-        url: `${url.replace('http', 'ws')}${RELAY_CONNECTION_PATH}`,
+        url: `${url.replace('http', 'ws')}/api/v1/relay-connection`,
         relayId: id,
         keyPair,
         hubPublicKey: paired.body.hubPublicKey,
-        onHubKeyChange: async () => {},
-        mcps: () => current.mcps,
+        onHubKeyChange: async (): Promise<void> => {},
+        mcps: (): McpSummary[] => current.mcps,
         callTool: callTool ?? (async ({ tool }) => ({ content: [{ type: 'text', text: `ran ${tool}` }] })),
         logger: pino({ level: 'silent' }),
       });
@@ -123,24 +188,25 @@ export async function startTestHub(t: TestContext, { cloudflareUrl }: { cloudfla
       return {
         id,
         relay,
-        report: (next: McpSummary[]) => {
+        report: (next: McpSummary[]): void => {
           current.mcps = next;
           relay.sendMcps();
         },
       };
     },
     /** Exposes an MCP and returns it. */
-    expose: async (name: string, hostname = `mcp-${name}.example.com`) => {
+    expose: async (name: string, hostname: string = `mcp-${name}.example.com`): Promise<TestExposedMcp> => {
       const { items } = (await owner('GET', '/api/v1/mcps')).body;
       const { id } = items.find((mcp: { name: string }) => mcp.name === name);
-      return (await owner('PATCH', `/api/v1/mcps/${id}`, { body: { exposed: true, hostname } })).body as {
-        id: string;
-        url: string;
-        hostname: string;
-      };
+      return (await owner('PATCH', `/api/v1/mcps/${id}`, { body: { exposed: true, hostname } })).body as TestExposedMcp;
     },
     /** One MCP request on the hostname of an MCP. */
-    mcp: async (hostname: string, token: string | null, method: string, params: object = {}) => {
+    mcp: async (
+      hostname: string,
+      token: string | null,
+      method: string,
+      params: object = {},
+    ): Promise<TestHttpResponse> => {
       const response = await visitor('POST', '/mcp', {
         headers: {
           host: hostname,
