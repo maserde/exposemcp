@@ -17,6 +17,8 @@ Each phase is finished, tested, inspected (ENG-09) and committed before the next
 
 ### R1: secrets, restore and log delivery
 
+**Finished on 2026-12-26** in `2a23a16` and `bcd8c20`. All four bugs have tests that fail without the fix.
+
 | ID | Problem | Checked | Fix |
 |---|---|---|---|
 | D-BUG-01 | The Relay can write secrets to its logs: configured values with fewer than 8 characters, and the complete error response of an MCP after a failed tool call | Reproduced | Log only safe fields of an error. Mask values that come from a variable, such as `${TOKEN}`, from 4 characters |
@@ -27,6 +29,8 @@ Each phase is finished, tested, inspected (ENG-09) and committed before the next
 ### R1b: errors and messages per domain
 
 Added on 2026-12-26 for ENG-14 in [2026-12-26-1929-engineering-errors-and-messages.md](../requirements/2026-12-26-1929-engineering-errors-and-messages.md). All error codes, messages and log events move into one errors file and one constants file per domain. Nothing changes for users, clients and logs. It comes before R2, so that the fixes there already use the final places.
+
+**Finished on 2026-12-26** in `9f1aede` (Relay and shared code) and `57bb21a` (Hub). A comparison of all texts and numbers in the code found none that was lost, changed or new. The OpenAPI document is identical.
 
 ### R2: other bugs
 
