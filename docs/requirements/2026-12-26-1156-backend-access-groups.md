@@ -7,6 +7,8 @@
 
 **Not built yet.** Version 0.2.0 still saves a separate copy of the access on each client.
 
+> **Update (2026-12-26):** Built in phase 7, for the release after 0.2.0. See the [result](../implementations/2026-12-26-1242-phase-7-result.md).
+
 ## Context
 
 The dashboard is the next step. The owner must be able to give the same access to several people and scripts, and to see what one person can use. With a copy on each client, the list of the user and the copies can become different.
