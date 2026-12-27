@@ -36,6 +36,8 @@ For the values and their tests, see [Configure WorkOS](configuration/workos.md).
 2. **Connect, Configuration:** turn on "Client ID Metadata Document" and "Dynamic Client Registration".
 3. **Applications, Redirects:** set the "Initiate login URI" to `https://hub.example.com/auth/login` and the default redirect URI to `https://hub.example.com/auth/callback`. Without the first one, invitation links do not work.
 
+Also add `https://mcp-*.example.com/mcp`, with your own domain, under **Connect, Configuration, MCP resource indicators**. See [MCP resource indicator](configuration/workos.md#mcp-resource-indicator).
+
 ### 3. Set up the tunnel
 
 Create an API token in Cloudflare with these permissions (details: [Configure Cloudflare](configuration/cloudflare.md)):
