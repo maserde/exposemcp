@@ -54,6 +54,7 @@ Use these terms. Add a term here when a new concept appears.
 | **Disconnect** | A user ends the login of their own client. It can connect again with a new login (BE-75) | revoke, block |
 | **Expose / hide** | Make an MCP public, or private again | publish, enable |
 | **Approve** | Allow a host MCP or a new client | accept, confirm |
+| **Management level** | What a Relay lets the Hub change in its MCPs: `off`, `url` or `all` (BE-79) | permission, mode, trust level |
 | **Pair / unpair** | Connect a Relay to the Hub, or remove it | register, link |
 
 > **Superseded by BE-53 (2026-12-26):** The terms Launcher and host runner are gone, and "Approve" is only used for a new client.
