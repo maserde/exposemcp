@@ -1,0 +1,158 @@
+# Hub commands
+
+The `hub` command runs inside the Hub container. Most commands talk to the running Hub. Three commands are for a stopped Hub: `encryption create`, `identity create` and `backup restore`. Start them with `docker compose run --rm hub hub <command>`.
+
+```bash
+docker compose exec hub hub <command>
+```
+
+## General rules
+
+- `--help` or `-h` shows all commands. `--json` prints the result as JSON.
+- You can use the name or the ID of a resource.
+- Options with `...` can be repeated. Unknown or extra options are refused.
+- Secrets are never options. The command asks for them and does not show them.
+- An error ends with its code and request ID: `<detail> (<code>, requestId <id>)`.
+
+## Setup and integrations
+
+| Command | What it does |
+| --- | --- |
+| `hub setup --url <url> --email <email> --client-id <id> --authkit-url <url>` | Sets the public address, the owner and the login. You can run it again |
+| `hub integrations list` | Shows the integrations |
+| `hub integrations set workos --client-id <id> --authkit-url <url>` | Changes the WorkOS settings |
+| `hub integrations set cloudflare` | Saves the Cloudflare token and creates the tunnel and DNS records |
+| `hub integrations set loki --url <url> [--username <name>] [--tenant <id>]` | Sends the logs to Loki |
+| `hub integrations remove <name>` | Removes the settings. The tunnel, DNS records and WorkOS addresses stay |
+| `hub addresses list` | Compares the public addresses with Cloudflare and WorkOS |
+| `hub addresses repair` | Creates or restores what is missing or changed |
+
+## Relays
+
+| Command | What it does |
+| --- | --- |
+| `hub relays list` | Shows the Relays with their status and management level |
+| `hub relays create <name>` | Creates a Relay and shows a pairing token |
+| `hub relays pair <name>` | Shows a new pairing token for an existing Relay |
+| `hub relays remove <name>` | Removes the Relay with its MCPs and all access to them |
+
+## MCPs
+
+| Command | What it does |
+| --- | --- |
+| `hub mcps list` | Shows all MCPs with their status and address |
+| `hub mcps expose <mcp> [--hostname <name>]` | Makes an MCP public |
+| `hub mcps hide <mcp>` | Makes it private again |
+| `hub mcps log-inputs <mcp> on\|off` | Turns the recording of inputs on or off |
+| `hub mcps config <mcp>` | Shows the configuration on the Relay |
+| `hub mcps add <name> --relay <relay> ...` | Adds an MCP to a Relay |
+| `hub mcps edit <mcp> ...` | Changes its configuration |
+| `hub mcps uninstall <mcp>` | Deletes it from the Relay. The record in the Hub stays |
+| `hub mcps remove <mcp>` | Forgets an MCP that its Relay no longer offers |
+
+### Options of add and edit
+
+| Option | For | Meaning |
+| --- | --- | --- |
+| `--url <url>` | Address | The address of the MCP |
+| `--type http\|sse` | Address | The transport. The default is `http` |
+| `--header "Name: value"` ... | Address | Sets a header |
+| `--remove-header <name>` ... | Address | Only for `edit` |
+| `--command <program>` | Program | The program |
+| `--arg=<value>` ... | Program | One argument. In `edit`, this replaces all arguments |
+| `--env "NAME=value"` ... | Program | Sets a variable |
+| `--remove-env <name>` ... | Program | Only for `edit` |
+| `--secret <NAME>` ... | Both | Only for `edit`. Asks for a new value of this secret |
+
+Options for an address and for a program cannot be mixed. These commands need a [management level](../guides/manage-from-hub.md).
+
+## Tools
+
+| Command | What it does |
+| --- | --- |
+| `hub tools list <mcp>` | Shows the tools of an MCP |
+| `hub tools pending` | Shows new and changed tools |
+| `hub tools review <mcp> [--tool <name>]...` | Marks tools as reviewed. This gives no access |
+
+## Access options
+
+Several commands use the same options:
+
+| Option | Meaning |
+| --- | --- |
+| `--mcp <mcp>` ... | Gives access to this MCP, with its current tools |
+| `--tool <name>` ... | Only these tools. Needs exactly one `--mcp` |
+| `--future-tools` | Also tools that appear later. Needs `--mcp` |
+| `--access-group <group>` ... | Gives an access group |
+
+## API keys
+
+| Command | What it does |
+| --- | --- |
+| `hub keys list` | Shows the API keys |
+| `hub keys create <name> --days <n> [access options]` | Creates a key and shows it once |
+| `hub keys access <name> --mcp <mcp>...` | Replaces the direct access. Groups stay |
+| `hub keys revoke <name>` | Blocks the key forever |
+| `hub keys remove <name>` | Deletes the key |
+
+## Clients
+
+| Command | What it does |
+| --- | --- |
+| `hub clients list` | Shows the apps, also those that wait |
+| `hub clients approve <id> [--mcp <mcp>]... [--tool <name>]... [--future-tools] [--remember-app]` | Approves an app. Without `--mcp`, it gets the MCP that it asked for |
+| `hub clients access <name> --mcp <mcp>...` | Replaces the access of the app |
+| `hub clients revoke <name>` | Blocks the app |
+| `hub clients remove <name>` | Forgets the app |
+| `hub clients auto-approve [on [--mcp <mcp>]... \| off]` | Shows or changes auto-approval |
+
+The access of an app of a listed user cannot be changed here, because it follows the user.
+
+## Users
+
+| Command | What it does |
+| --- | --- |
+| `hub users list` | Shows the people on the list |
+| `hub users allow <email> [access options]` | Adds and invites a person, or updates their access |
+| `hub users invite <email>` | Sends the invitation again |
+| `hub users show <email>` | Shows each tool and where the access comes from |
+| `hub users remove <email>` | Removes the person and blocks all their apps |
+
+## Access groups
+
+| Command | What it does |
+| --- | --- |
+| `hub access-groups list` | Shows the groups |
+| `hub access-groups show <group>` | Shows the access, people and keys of a group |
+| `hub access-groups create <name>` | Creates an empty group |
+| `hub access-groups allow <group> --mcp <mcp>...` | Adds access |
+| `hub access-groups disallow <group> --mcp <mcp>...` | Takes access away |
+| `hub access-groups assign <group> --user <email>\|--key <key>` | Gives the group to a person or key |
+| `hub access-groups unassign <group> --user <email>\|--key <key>` | Takes it away |
+| `hub access-groups remove <group>` | Deletes the group |
+
+## Activity and logs
+
+| Command | What it does |
+| --- | --- |
+| `hub activity list [filters]` | Shows tool calls |
+| `hub logs --request <id>` | Shows all log lines of one request |
+
+| Filter | Value |
+| --- | --- |
+| `--user <email>` | Calls of a person |
+| `--client <name>` or `--key <name>` | Calls of an app or a key. Not both |
+| `--mcp <mcp>` | One MCP |
+| `--result <result>` | `success`, `failed`, `denied` or `cancelled` |
+| `--since <time>`, `--until <time>` | `30m`, `2h`, `7d`, a UTC date or an ISO time |
+| `--limit <n>` | 1 to 1000. The default is 50 |
+
+## Keys and backups
+
+| Command | What it does | Hub |
+| --- | --- | --- |
+| `hub identity rotate` | Replaces the key of the Hub, signed with the old one | Running |
+| `hub identity create` | Creates a new key after a loss. Every Relay must be paired again | Stopped |
+| `hub encryption create` | Creates a new encryption key after a loss, and deletes all saved settings and recorded inputs | Stopped |
+| `hub backup export` | Writes an encrypted export | Running |
+| `hub backup restore <file> [--replace]` | Restores an export or a copy of the database | Stopped |

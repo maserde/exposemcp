@@ -1,0 +1,100 @@
+# Error codes
+
+Every error has a fixed code and a request ID. Use the code to find the meaning here, and the request ID to find the cause in the logs with `hub logs --request <id>`.
+
+## Tool calls
+
+These codes are in the MCP error of a tool call.
+
+| Code | Meaning | What to do |
+| --- | --- | --- |
+| `relay_offline` | The Relay is not connected | Check `npx @exposemcp/relay status` |
+| `connection_lost` | The connection broke during the call | Check whether the tool ran before you repeat it |
+| `mcp_not_found` | The Relay does not have this MCP | Check `mcp.json` |
+| `mcp_unavailable` | The Relay cannot reach the MCP | Read the log of the Relay |
+| `tool_not_found` | The tool does not exist or is not allowed | Check the access of the client |
+| `too_many_calls` | 100 calls are open for this Relay | Wait and try again |
+| `message_too_large` | Inputs or result are over the limit | Ask for less data |
+| `cancelled` | The client stopped the call | Nothing |
+| `internal_error` | An unexpected error | Read the logs |
+
+## MCP endpoint
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| (none) | 401 | No valid token or API key. Apps start the login after this answer |
+| `client_not_approved` | 403 | The app waits for approval |
+| `too_many_pending_clients` | 403 | 100 apps already wait |
+| `access_denied` | 403 | The client is blocked or has no access to this MCP |
+| `not_found` | 404 | No exposed MCP has this hostname |
+
+## Login and session
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `unauthenticated` | 401 | No valid session |
+| `login_expired` | 400 | The login took more than 10 minutes. Start again |
+| `login_not_allowed` | 403 | This account cannot log in. The log has the reason |
+| `login_failed` | varies | The login did not finish. The log has the reason |
+| `owner_required` | 403 | Only the owner can do this |
+| `user_required` | 403 | Only a user on the list can do this |
+| `fresh_login_needed` | 403 | Log in again, then repeat the change |
+| `wrong_origin` | 403 | The request does not come from the address of the Hub |
+| `owner_login_needed` | 409 | The owner must log in once first |
+
+## Requests in general
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `invalid_request` | 400 | The request cannot be read |
+| `validation_failed` | 422 | One or more fields are not valid. See `errors` |
+| `not_found` | 404 | The route or resource does not exist |
+| `resource_changed` | 409 | It changed after you read it. Read it again |
+| `internal_error` | 500 | An unexpected error |
+
+## Relays and MCPs
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `relay_not_found` | 404 | No Relay has this ID |
+| `relay_name_taken` | 409 | Another Relay has this name |
+| `pairing_token_invalid` | 401 | The token is wrong, used or older than 15 minutes |
+| `key_change_refused` | 403 | The signature of the key change is not valid |
+| `relay_offline` | 503 | The Relay is not connected |
+| `relay_management_not_supported` | 409 | The Relay is too old for this. Update it |
+| `relay_management_not_allowed` | 409 | The management level does not allow it |
+| `relay_change_failed` | 502 | The Relay could not save the change |
+| `relay_change_unknown` | 502 | No answer. Check the result before you repeat |
+| `secret_not_readable` | 422 | The Relay restarted in between. Repeat the command |
+| `mcp_not_found` | 404 | No MCP has this ID |
+| `mcp_name_taken` | 409 | The Relay already has an MCP with this name |
+| `mcp_in_use` | 409 | The Relay still offers the MCP. Uninstall it first |
+| `hostname_taken` | 409 | Another MCP or the Hub uses this hostname |
+| `tool_not_found` | 404 | No tool has this ID |
+
+## People and credentials
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `user_exists` | 409 | The person is already on the list |
+| `user_not_found` | 404 | No person has this ID |
+| `invitation_refused` | 422, 502 | WorkOS did not send the invitation |
+| `invitation_not_needed` | 409 | The person already has an account |
+| `client_not_found` | 404 | No app has this ID |
+| `client_blocked` | 409 | The owner blocked this app, so the user cannot disconnect it |
+| `client_follows_user` | 409 | This app uses the access of its user. Change the user |
+| `credential_not_found` | 404 | No credential has this ID |
+| `api_key_revoked` | 409 | A revoked key cannot become active again |
+| `access_group_exists` | 409 | A group with this name exists |
+| `access_group_not_found` | 404 | No group has this ID |
+
+## Setup and other services
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `setup_needed` | 409, 503 | Run `hub setup` first |
+| `integration_test_failed` | 422 | The service refused the new settings. They were not saved |
+| `integration_not_configured` | 404 | This integration is not set up |
+| `integration_unavailable` | 503 | WorkOS, Cloudflare or Loki cannot be reached |
+| `public_address_incomplete` | 502 | The change is saved, but a step failed. Run `hub addresses repair` |
+| `activity_unavailable` | 503 | The activity list cannot be read. Tool calls still work |

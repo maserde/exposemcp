@@ -4,6 +4,8 @@ ExposeMCP is a self-hosted gateway for developers who want an AI app to use priv
 
 This is an early **0.x** release. The setup and interfaces may change.
 
+**Full documentation:** the [user manual](manual/README.md) has the [prerequisites](manual/prerequisites.md), [quickstart](manual/quickstart.md), [concepts and terms](manual/glossary.md), [how it works](manual/how-it-works.md), guides and technical reference.
+
 ```mermaid
 flowchart LR
     A[AI app] --> C[Cloudflare]
