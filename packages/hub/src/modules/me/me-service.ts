@@ -2,9 +2,8 @@ import type { Logger } from 'pino';
 import { auditActors, auditFileLogEvents } from '../../audit/audit-constants.ts';
 import type { AuditLog } from '../../audit/audit-log.ts';
 import { HttpProblem } from '../../http/problem.ts';
-import { loginErrors } from '../../login/login-errors.ts';
-import type { WorkOsConnection } from '../../workos/workos-connection.ts';
-import { safeProviderError } from '../../workos/workos-error-details.ts';
+import type { WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
+import { safeProviderError } from '../../integrations/workos/workos-error-details.ts';
 import { isClientDisconnected } from '../credentials/client-connection.ts';
 import type {
   CredentialMetadata,
@@ -12,6 +11,7 @@ import type {
   OwnClient,
   SignedInUser,
 } from '../credentials/credential-repository.ts';
+import { loginErrors } from '../login/login-errors.ts';
 import type { McpService, OwnMcp } from '../mcps/mcp-service.ts';
 import type { User, UserRepository } from '../users/user-repository.ts';
 import { ownClientLogEvents } from './me-constants.ts';

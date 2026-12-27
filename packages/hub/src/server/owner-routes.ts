@@ -1,24 +1,24 @@
-import { registerActivityRoutes } from '../activity/activity-routes.ts';
-import type { ActivityStore } from '../activity/activity-store.ts';
 import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
-import { registerPublicAddressRoutes } from '../external-resources/public-address-routes.ts';
-import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import type { RestApp } from '../http/rest-app.ts';
 import { registerAccessGroupRoutes } from '../modules/access-groups/access-group-routes.ts';
 import type { AccessGroupService } from '../modules/access-groups/access-group-service.ts';
+import { registerActivityRoutes } from '../modules/activity/activity-routes.ts';
+import type { ActivityStore } from '../modules/activity/activity-store.ts';
 import type { AutoApproval } from '../modules/auto-approval/auto-approval.ts';
 import { registerAutoApprovalRoutes } from '../modules/auto-approval/auto-approval-routes.ts';
 import { registerCredentialRoutes } from '../modules/credentials/credential-routes.ts';
 import type { CredentialService } from '../modules/credentials/credential-service.ts';
+import { registerPublicAddressRoutes } from '../modules/external-resources/public-address-routes.ts';
+import type { PublicAddresses } from '../modules/external-resources/public-addresses.ts';
+import { registerIntegrationRoutes } from '../modules/integration-settings/integration-routes.ts';
+import type { IntegrationService } from '../modules/integration-settings/integration-service.ts';
 import { registerMcpRoutes } from '../modules/mcps/mcp-routes.ts';
 import type { McpService } from '../modules/mcps/mcp-service.ts';
+import { registerRelayOwnerRoutes } from '../modules/relays/relay-routes.ts';
+import type { RelayService } from '../modules/relays/relay-service.ts';
 import { registerUserRoutes } from '../modules/users/user-routes.ts';
 import type { UserService } from '../modules/users/user-service.ts';
-import { registerRelayOwnerRoutes } from '../relays/relay-routes.ts';
-import type { RelayService } from '../relays/relay-service.ts';
-import { registerIntegrationRoutes } from '../settings/integration-routes.ts';
-import type { IntegrationService } from '../settings/integration-service.ts';
 import { ownerAuditEvents } from './server-constants.ts';
 
 export interface OwnerServices {

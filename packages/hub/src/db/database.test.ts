@@ -16,21 +16,21 @@ import type {
 import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import pino from 'pino';
-import { ExternalResourceRepository } from '../external-resources/external-resource-repository.ts';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
 import { AccessGroupService } from '../modules/access-groups/access-group-service.ts';
 import type { Credential, CredentialMetadata } from '../modules/credentials/credential-repository.ts';
 import { CredentialRepository } from '../modules/credentials/credential-repository.ts';
 import { CredentialService, type CredentialServiceOptions } from '../modules/credentials/credential-service.ts';
+import { ExternalResourceRepository } from '../modules/external-resources/external-resource-repository.ts';
 import { McpRepository } from '../modules/mcps/mcp-repository.ts';
+import { PairingTokenRepository } from '../modules/relays/pairing-token-repository.ts';
+import { RelayConnections } from '../modules/relays/relay-connections.ts';
+import { RelayRepository } from '../modules/relays/relay-repository.ts';
+import { RelayService, type RelayServiceOptions } from '../modules/relays/relay-service.ts';
 import { UserRepository } from '../modules/users/user-repository.ts';
-import { RelayConnections } from '../relays/relay-connections.ts';
-import { RelayService, type RelayServiceOptions } from '../relays/relay-service.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
-import { PairingTokenRepository } from './pairing-token-repository.ts';
-import { RelayRepository } from './relay-repository.ts';
 
 interface ReportedToolDefinition {
   [key: string]: unknown;

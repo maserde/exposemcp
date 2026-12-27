@@ -1,6 +1,6 @@
 import Sqlite from 'better-sqlite3';
 import { type Generated, Kysely, SqliteDialect } from 'kysely';
-import type { ExternalResourceType } from '../external-resources/external-resource.ts';
+import type { ExternalResourceType } from '../modules/external-resources/external-resource.ts';
 
 export interface RelayTable {
   id: string;

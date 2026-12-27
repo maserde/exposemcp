@@ -19,7 +19,7 @@ import { SdkErrorCode, SdkHttpError } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import type { HubIdentity } from '../../../hub/src/identity/hub-identity-store.ts';
-import { type RelayCall, RelayConnections } from '../../../hub/src/relays/relay-connections.ts';
+import { type RelayCall, RelayConnections } from '../../../hub/src/modules/relays/relay-connections.ts';
 import { HubConnection, type ToolCall } from './hub-connection.ts';
 
 interface HubConnectionFixture {

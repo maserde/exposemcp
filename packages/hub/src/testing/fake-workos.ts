@@ -2,8 +2,8 @@ import { createServer, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { TestContext } from 'node:test';
 import { exportJWK, generateKeyPair, type JWTPayload, SignJWT } from 'jose';
+import type { WorkOsApi } from '../integrations/workos/workos-connection.ts';
 import type { IntegrationSettings } from '../settings/integrations.ts';
-import type { WorkOsApi } from '../workos/workos-connection.ts';
 
 interface FakeWorkOsUser {
   id: string;

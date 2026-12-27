@@ -1,8 +1,8 @@
 import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { httpErrors } from '../../http/http-errors.ts';
+import type { AuthKitMcpIdentity, WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
 import type { HubSettingsStore } from '../../settings/hub-settings.ts';
-import type { AuthKitMcpIdentity, WorkOsConnection } from '../../workos/workos-connection.ts';
 import type { AutoApproval } from '../auto-approval/auto-approval.ts';
 import { hashApiKey, isApiKey } from '../credentials/api-key.ts';
 import { isSameApp } from '../credentials/client-app.ts';

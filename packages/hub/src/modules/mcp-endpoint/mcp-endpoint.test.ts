@@ -15,7 +15,7 @@ import { HubConnection, type ToolCall } from '../../../../relay/src/hub-connecti
 import { McpRegistry } from '../../../../relay/src/mcp-registry.ts';
 import type { AuditToolCall } from '../../audit/audit-log.ts';
 import { HttpProblem, sendProblem } from '../../http/problem.ts';
-import { RelayConnections } from '../../relays/relay-connections.ts';
+import { RelayConnections } from '../relays/relay-connections.ts';
 import { registerMcpEndpoint } from './mcp-endpoint.ts';
 
 interface FixtureTool {

@@ -1,9 +1,9 @@
 import { readSecret } from '@exposemcp/shared';
 import { z } from 'zod';
-import { PUBLIC_ADDRESSES_PATH } from '../external-resources/external-resources-constants.ts';
-import type { PublicAddressResponse } from '../external-resources/public-address-routes.ts';
 import { httpsUrl } from '../http/schemas.ts';
-import type { IntegrationResponse } from '../settings/integration-routes.ts';
+import { PUBLIC_ADDRESSES_PATH } from '../modules/external-resources/external-resources-constants.ts';
+import type { PublicAddressResponse } from '../modules/external-resources/public-address-routes.ts';
+import type { IntegrationResponse } from '../modules/integration-settings/integration-routes.ts';
 import { integrationSchemas } from '../settings/integrations.ts';
 import { replaceEncryptionKey, setUpHub } from '../setup/set-up-hub.ts';
 import { cliErrors } from './cli-errors.ts';
