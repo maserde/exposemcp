@@ -8,6 +8,20 @@ import {
 } from '@exposemcp/shared';
 
 export const relayErrors = {
+  /** The Relay does not speak the MCP management protocol. */
+  managementNotSupported: (): HttpProblem =>
+    new HttpProblem(409, 'relay_management_not_supported', 'This Relay does not support MCP management.'),
+  /** The Relay cannot accept a new operation right now. */
+  managementUnavailable: (): HttpProblem =>
+    new HttpProblem(503, 'relay_offline', 'The Relay is not available for MCP management.'),
+  /** A change was sent but its outcome cannot be confirmed. */
+  managementUnknown: (): HttpProblem =>
+    new HttpProblem(
+      502,
+      'relay_change_unknown',
+      'The change may have been made. Nothing was repeated. Check the current state before trying again.',
+    ),
+
   /** The Relay has the maximum open calls. */
   tooManyOpenCalls: (relayId: string): CallError =>
     new CallError(callErrorCodes.tooManyCalls, `The Relay ${relayId} already has ${MAX_OPEN_CALLS} open calls.`),

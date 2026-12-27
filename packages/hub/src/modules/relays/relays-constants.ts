@@ -13,6 +13,12 @@ export const relaysLogEvents = {
   relayMessageInvalid: { event: 'relay_message_invalid', message: 'The Relay sent a message that is not valid' },
   relayDisconnected: { event: 'relay_disconnected', message: 'The Relay disconnected' },
   relayConnected: { event: 'relay_connected', message: 'The Relay connected' },
+  managementSent: { event: 'relay_management_sent', message: 'Sent an MCP management operation' },
+  managementResult: { event: 'relay_management_result', message: 'Finished an MCP management operation' },
+  managementSendFailed: {
+    event: 'relay_management_send_failed',
+    message: 'Could not sign or send the MCP management operation',
+  },
   relayManagementLevelChanged: {
     event: 'relay_management_level_changed',
     message: 'The Relay reported a different management level',
@@ -33,3 +39,5 @@ export const relayNameConflict = {
 } as const;
 
 export const PAIRING_TOKEN_RANDOM_BYTES = 32;
+
+export const relayManagementLimits = { responseTimeoutMs: 15_000, pendingPerRelay: 20 } as const;

@@ -1,7 +1,17 @@
-import type { McpResponse, ToolResponse } from '@exposemcp/hub/modules/mcps/mcp-schemas.ts';
-import { MCPS_PATH, TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
+import type { McpConfigurationResponse, McpResponse, ToolResponse } from '@exposemcp/hub/modules/mcps/mcp-schemas.ts';
+import { MCP_CONFIGURATION_SEGMENT, MCPS_PATH, TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
+import type { RelayResponse } from '@exposemcp/hub/modules/relays/relay-schemas.ts';
+import type { ManagedUrlEntry } from '@exposemcp/shared';
 import { cliErrors } from './cli-errors.ts';
-import { type Command, type CommandInput, type CommandResult, findOne, table } from './command.ts';
+import {
+  type Command,
+  type CommandInput,
+  type CommandResult,
+  findOne,
+  required,
+  table,
+  terminalText,
+} from './command.ts';
 
 export type Mcp = McpResponse;
 export type Tool = ToolResponse;
@@ -22,7 +32,143 @@ async function updateMcp(
   return { data, text: describe(data) };
 }
 
+/** Returns the owner API address of the configuration of this MCP. */
+function configurationPath(id: string): string {
+  return `${MCPS_PATH}/${id}${MCP_CONFIGURATION_SEGMENT}`;
+}
+
+/** Validates the optional command-line transport without coercion. */
+function transport(type: string | undefined, fallback: ManagedUrlEntry['type']): ManagedUrlEntry['type'] {
+  if (type === undefined) {
+    return fallback;
+  }
+  if (type !== 'http' && type !== 'sse') {
+    throw cliErrors.invalidMcpTransport();
+  }
+  return type;
+}
+
+/** Applies requested header removal and replacement independent of name casing. */
+function editHeaders(
+  options: CommandInput['options'],
+  current?: Record<string, string>,
+): Record<string, string> | undefined {
+  if (!current && !options.header?.length) {
+    return undefined;
+  }
+  const headers = new Map(Object.entries(current ?? {}).map(([name, value]) => [name.toLowerCase(), { name, value }]));
+  for (const name of options['remove-header'] ?? []) {
+    headers.delete(name.toLowerCase());
+  }
+  for (const line of options.header ?? []) {
+    const split = line.indexOf(':');
+    if (split <= 0) {
+      throw cliErrors.invalidMcpHeader();
+    }
+    const name = line.slice(0, split).trim();
+    headers.set(name.toLowerCase(), { name, value: line.slice(split + 1).trim() });
+  }
+  return Object.fromEntries([...headers.values()].map(({ name, value }) => [name, value]));
+}
+
+/** Displays a URL configuration, identifying locally written values that are hidden. */
+function describeConfiguration(data: McpConfigurationResponse): string {
+  const { transport, hidden, configuration, headerNames } = data;
+  if (hidden) {
+    return [
+      `Transport: ${terminalText(transport)}`,
+      'Address and header values are hidden because the entry was written on the Relay.',
+      `Headers: ${headerNames.map(terminalText).join(', ')}`,
+    ].join('\n');
+  }
+  return [
+    `Transport: ${terminalText(transport)}`,
+    `Address: ${terminalText(configuration.url)}`,
+    ...Object.entries(configuration.headers ?? {}).map(
+      ([name, value]) => `${terminalText(name)}: ${terminalText(value)}`,
+    ),
+  ].join('\n');
+}
+
 export const mcpCommands: Record<string, Command> = {
+  'mcps add': {
+    input: { maxArgs: 1, options: ['relay', 'url', 'type', 'header'] },
+    usage: '<name> --relay <relay> --url <address> [--type http|sse] [--header "Name: value"]...',
+    help: 'On the Relay: Add a private URL MCP',
+    run: async ({ api, args, options }): Promise<CommandResult<Mcp>> => {
+      const name = required(args[0], 'the name of the MCP');
+      const relay = required(options.relay, '--relay');
+      const url = required(options.url, '--url');
+      const { id: relayId } = findOne(await api.list<RelayResponse>('/api/v1/relays'), 'Relay', relay);
+      const headers = editHeaders(options);
+      const data = await api.call<Mcp>('POST', MCPS_PATH, {
+        relayId,
+        name,
+        configuration: { url, type: transport(options.type, 'http'), ...(headers && { headers }) },
+      });
+      return { data, text: `Added "${data.name}". It is private. To expose it, run hub mcps expose ${data.id}.` };
+    },
+  },
+  'mcps config': {
+    input: { maxArgs: 1, options: [] },
+    usage: '<mcp>',
+    help: 'On the Relay: Show the MCP configuration',
+    run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
+      const { id } = await findMcp(input);
+      const data = await input.api.call<McpConfigurationResponse>('GET', configurationPath(id));
+      return { data, text: describeConfiguration(data) };
+    },
+  },
+  'mcps edit': {
+    input: { maxArgs: 1, options: ['url', 'type', 'header', 'remove-header'] },
+    usage: '<mcp> [--url <address>] [--type http|sse] [--header "Name: value"]... [--remove-header <name>]...',
+    help: 'On the Relay: Edit a URL MCP',
+    run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
+      const { options, api } = input;
+      if (
+        options.url === undefined &&
+        options.type === undefined &&
+        !options.header?.length &&
+        !options['remove-header']?.length
+      ) {
+        throw cliErrors.mcpEditRequired();
+      }
+      const { id, name, exposed } = await findMcp(input);
+      const path = configurationPath(id);
+      const current = await api.call<McpConfigurationResponse>('GET', path);
+      const url = options.url ?? current.configuration?.url;
+      if (url === undefined) {
+        throw cliErrors.hiddenMcpAddressRequired();
+      }
+      const type = transport(options.type, current.transport);
+      const headers = editHeaders(options, current.configuration?.headers);
+      const data = await api.call<McpConfigurationResponse>('PUT', path, {
+        expectedRevision: current.revision,
+        configuration: { url, type, ...(headers && { headers }) },
+      });
+      const updated = exposed ? await api.call<Mcp>('GET', `${MCPS_PATH}/${id}`) : undefined;
+      const oldHeaders = current.hidden ? ' The old headers were replaced.' : '';
+      const hidden =
+        updated && !updated.exposed ? ` It is now private. To expose it again, run hub mcps expose ${id}.` : '';
+      return { data, text: `Edited "${name}".${oldHeaders}${hidden}` };
+    },
+  },
+  'mcps uninstall': {
+    input: { maxArgs: 1, options: [] },
+    usage: '<mcp>',
+    help: 'On the Relay: Uninstall an MCP without forgetting it in the Hub',
+    run: async (input): Promise<CommandResult<Mcp>> => {
+      const { id, name } = await findMcp(input);
+      const path = configurationPath(id);
+      const { revision } = await input.api.call<McpConfigurationResponse>('GET', path);
+      await input.api.call('DELETE', `${path}?${new URLSearchParams({ expectedRevision: revision })}`);
+      const data = await input.api.call<Mcp>('GET', `${MCPS_PATH}/${id}`);
+      return {
+        data,
+        text: `Uninstalled "${name}". The record stays in the Hub, hidden. To forget it, run hub mcps remove ${id}.`,
+      };
+    },
+  },
   'mcps list': {
     input: { maxArgs: 0, options: [] },
     usage: '',
@@ -72,7 +218,7 @@ export const mcpCommands: Record<string, Command> = {
   'mcps remove': {
     input: { maxArgs: 1, options: [] },
     usage: '<mcp>',
-    help: 'Forget an MCP that its Relay no longer offers, with all access to it',
+    help: 'In the Hub: Forget an MCP that its Relay no longer offers, with all access to it',
     run: async (input: CommandInput): Promise<CommandResult<Mcp>> => {
       const data = await findMcp(input);
       await input.api.call('DELETE', `${MCPS_PATH}/${data.id}`);

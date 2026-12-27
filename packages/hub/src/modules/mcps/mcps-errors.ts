@@ -1,10 +1,46 @@
-import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import { type FieldError, HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import { accessErrorMessages } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
 
 export const mcpErrors = {
   /** The Relay still offers this MCP. */
-  mcpInUse: (): HttpProblem =>
-    new HttpProblem(409, 'mcp_in_use', 'The Relay still offers this MCP. Remove it from mcp.json first, or hide it.'),
+  mcpInUse: (managed: boolean): HttpProblem =>
+    new HttpProblem(
+      409,
+      'mcp_in_use',
+      managed
+        ? 'The Relay still offers this MCP. Run hub mcps uninstall first, or hide it.'
+        : 'The Relay still offers this MCP. Remove it from mcp.json first, or hide it.',
+    ),
+  /** The Relay currently refuses management of this entry. */
+  managementNotAllowed: (): HttpProblem =>
+    new HttpProblem(409, 'relay_management_not_allowed', 'This Relay does not allow management of this MCP.'),
+  /** The name is already reserved on the Hub or Relay. */
+  mcpNameTaken: (): HttpProblem => new HttpProblem(409, 'mcp_name_taken', 'This Relay already uses this MCP name.'),
+  /** The configuration is stale or another change is still running. */
+  configurationChanged: (): HttpProblem =>
+    new HttpProblem(
+      409,
+      'resource_changed',
+      'The configuration changed or another change is running. Read it again before trying.',
+    ),
+  /** The Relay no longer offers the named MCP. */
+  configurationNotFound: (): HttpProblem => new HttpProblem(404, 'mcp_not_found', 'The Relay no longer has this MCP.'),
+  /** The submitted configuration was not accepted. */
+  invalidConfiguration: (errors?: FieldError[]): HttpProblem =>
+    new HttpProblem(
+      422,
+      'validation_failed',
+      'One or more configuration fields are not valid.',
+      errors ? { errors } : {},
+    ),
+  /** The Relay did not commit the operation. */
+  relayChangeFailed: (): HttpProblem =>
+    new HttpProblem(
+      502,
+      'relay_change_failed',
+      'The MCP configuration was not changed. Check the Relay logs with the request ID.',
+    ),
+
   /** No tool has this ID. */
   toolNotFound: (id: string): HttpProblem =>
     new HttpProblem(404, 'tool_not_found', `There is no tool with the ID "${id}".`),

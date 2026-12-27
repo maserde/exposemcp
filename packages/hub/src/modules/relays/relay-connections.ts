@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { HubIdentity } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import {
   authenticateSchema,
@@ -9,7 +10,9 @@ import {
   HUB_IDENTITY,
   MAX_HUB_KEY_CHANGES,
   MAX_OPEN_CALLS,
+  type ManagedResult,
   type ManagementLevel,
+  type ManageOperation,
   type McpSummary,
   type Progress,
   type PublicKey,
@@ -19,6 +22,7 @@ import {
   receiveMessage,
   relayMessageSchema,
   sendMessage,
+  signManageProof,
   signProof,
   startHeartbeat,
   type ToolResult,
@@ -26,7 +30,7 @@ import {
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
-import { relayCloseReasons, relaysLogEvents } from './relays-constants.ts';
+import { relayCloseReasons, relayManagementLimits, relaysLogEvents } from './relays-constants.ts';
 import { relayErrors } from './relays-errors.ts';
 
 export interface RelayCall {
@@ -45,7 +49,19 @@ interface OpenCall {
   onProgress: (progress: Progress) => void;
 }
 
+interface PendingManagement {
+  finish: (outcome: ManagedResult | HttpProblem) => void;
+  lost: () => void;
+}
+
+interface ConnectionNonces {
+  hubNonce: string;
+  relayNonce: string;
+}
+
 interface RelayConnection {
+  nonces: ConnectionNonces;
+  pendingManagement: Map<string, PendingManagement>;
   socket: WebSocket;
   mcps: McpSummary[];
   managementLevel: ManagementLevel | null;
@@ -61,6 +77,7 @@ export interface RelayConnectionsOptions {
   onMcps?: (relayId: string, mcps: McpSummary[]) => void;
   logger: Logger;
   heartbeatIntervalMs?: number;
+  managementTimeoutMs?: number;
 }
 
 /** The connected Relays, and the calls that are open on them (BE-25, BE-26). */
@@ -134,9 +151,96 @@ export class RelayConnections {
 
   /** Terminates every tracked Relay socket, including connections still authenticating. */
   close(): void {
-    for (const socket of this.sockets.keys()) {
+    for (const [socket, relayId] of this.sockets) {
+      this.remove(relayId, this.relays.get(relayId), socket);
       socket.terminate();
     }
+  }
+
+  /** Signs, sends and waits for one operation on the current Relay connection. */
+  async manage(relayId: string, requestId: string, operation: ManageOperation): Promise<ManagedResult> {
+    const { logger } = this;
+    const log = { relayId, requestId, mcp: operation.name, action: operation.action };
+    const event = relaysLogEvents.managementResult;
+    const relay = this.relays.get(relayId);
+    if (
+      !relay ||
+      relay.socket.readyState !== relay.socket.OPEN ||
+      relay.pendingManagement.size >= relayManagementLimits.pendingPerRelay
+    ) {
+      logger.info({ event: event.event, ...log, result: 'unavailable' }, event.message);
+      throw relayErrors.managementUnavailable();
+    }
+    if (relay.managementLevel === null) {
+      logger.info({ event: event.event, ...log, result: 'unavailable' }, event.message);
+      throw relayErrors.managementNotSupported();
+    }
+    const id = randomUUID();
+    const change = JSON.stringify(operation);
+    return new Promise<ManagedResult>((resolve, reject) => {
+      let sent = false;
+      /** Clears the timer and releases the slot before settling the request. */
+      const finish = (outcome: ManagedResult | HttpProblem): void => {
+        if (!relay.pendingManagement.delete(id)) {
+          return;
+        }
+        clearTimeout(timer);
+        const result =
+          outcome instanceof HttpProblem
+            ? sent && operation.action !== 'read'
+              ? 'unknown'
+              : 'unavailable'
+            : outcome.status === 'done'
+              ? 'done'
+              : outcome.code;
+        logger.info({ event: event.event, ...log, result }, event.message);
+        if (outcome instanceof HttpProblem) {
+          reject(outcome);
+        } else {
+          resolve(outcome);
+        }
+      };
+      /** Treats a sent write as uncertain and a read or unsent write as unavailable. */
+      const lost = (): void =>
+        finish(
+          sent && operation.action !== 'read' ? relayErrors.managementUnknown() : relayErrors.managementUnavailable(),
+        );
+      const timer = setTimeout(lost, this.options.managementTimeoutMs ?? relayManagementLimits.responseTimeoutMs);
+      relay.pendingManagement.set(id, { finish, lost });
+      Promise.resolve()
+        .then(() =>
+          signManageProof(this.options.identity().keyPair, { ...relay.nonces, relayId, id, requestId, change }),
+        )
+        .then((proof): void => {
+          if (!relay.pendingManagement.has(id)) {
+            return;
+          }
+          if (this.relays.get(relayId) !== relay || relay.socket.readyState !== relay.socket.OPEN) {
+            lost();
+            return;
+          }
+          sendMessage(relay.socket, { type: 'manage', id, requestId, change, proof });
+          sent = true;
+          const sentEvent = relaysLogEvents.managementSent;
+          logger.info({ event: sentEvent.event, ...log }, sentEvent.message);
+        })
+        .catch((error: unknown) => {
+          const failure = relaysLogEvents.managementSendFailed;
+          const code = error instanceof Error && 'code' in error ? error.code : undefined;
+          logger.error(
+            {
+              event: failure.event,
+              ...log,
+              error: {
+                type: error instanceof Error ? error.name : typeof error,
+                ...(typeof code === 'string' && /^[A-Z][A-Z0-9_]+$/.test(code) && { code }),
+              },
+            },
+            failure.message,
+          );
+          lost();
+        });
+    });
   }
 
   /** Sends a tool call to an online Relay and tracks its result, progress, and cancellation. */
@@ -203,7 +307,7 @@ export class RelayConnections {
     if (socket.readyState !== socket.OPEN) {
       throw relayErrors.closedDuringIdentityCheck();
     }
-    this.listen(socket, relayId);
+    this.listen(socket, relayId, { hubNonce, relayNonce });
     sendMessage(socket, {
       type: 'authenticated',
       proof: hubProof,
@@ -213,21 +317,36 @@ export class RelayConnections {
   }
 
   /** Accepts inventory updates and routes tool messages to pending calls, closing the socket on protocol errors. */
-  private listen(socket: WebSocket, relayId: string): void {
-    const relay: RelayConnection = { socket, mcps: [], managementLevel: null, openCalls: new Map() };
+  private listen(socket: WebSocket, relayId: string, nonces: ConnectionNonces): void {
+    const relay: RelayConnection = {
+      socket,
+      nonces,
+      mcps: [],
+      managementLevel: null,
+      openCalls: new Map(),
+      pendingManagement: new Map(),
+    };
     socket.on('message', (data) => {
       let message: RelayMessage;
       try {
         message = parseMessage(relayMessageSchema, data);
       } catch (error) {
         this.logger.error(
-          { event: relaysLogEvents.relayMessageInvalid.event, relayId, error },
+          {
+            event: relaysLogEvents.relayMessageInvalid.event,
+            relayId,
+            errorType: error instanceof Error ? error.name : undefined,
+          },
           relaysLogEvents.relayMessageInvalid.message,
         );
         return this.end(socket, relayId, CLOSE_CODES.protocolError, relayCloseReasons.invalidMessage);
       }
       if (message.type === 'mcps') {
         return this.updateMcps(relayId, relay, message.mcps, message.managementLevel ?? null);
+      }
+      if (message.type === 'managed') {
+        relay.pendingManagement.get(message.id)?.finish(message.result);
+        return;
       }
       // A late message of a call that was already cancelled has no open call. This is normal.
       const call = relay.openCalls.get(message.id);
@@ -297,7 +416,13 @@ export class RelayConnections {
   }
 
   /** Rejects the connection's pending calls and clears the active Relay only if it still owns that entry. */
-  private remove(relayId: string, relay: RelayConnection): void {
+  private remove(relayId: string, relay: RelayConnection | undefined, socket?: WebSocket): void {
+    if (!relay || (socket && socket !== relay.socket)) {
+      return;
+    }
+    for (const operation of relay.pendingManagement.values()) {
+      operation.lost();
+    }
     if (this.relays.get(relayId) === relay) {
       this.relays.delete(relayId);
     }

@@ -109,7 +109,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     logger,
     cloudflareUrl,
   });
-  const mcpService = new McpService({ mcps, connections, hubSettings, addresses, logger });
+  const mcpService = new McpService({ mcps, relays, connections, hubSettings, addresses, logger });
   const logDelivery = new LogDelivery({
     dir: paths.logs,
     checkpointFile: paths.lokiCheckpoint,

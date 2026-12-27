@@ -59,7 +59,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
       requestId: request.id,
       actor: request.actor,
       resourceId: pathId ?? createdId ?? route.split('/').at(-1)!,
-      details: { method: request.method, route },
+      details: { method: request.method, route, ...request.ownerChangeDetails },
     });
   });
 }

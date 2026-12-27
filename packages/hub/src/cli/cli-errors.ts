@@ -5,6 +5,16 @@ interface NamedMatch {
 }
 
 export const cliErrors = {
+  /** Requires a supported URL MCP transport. */
+  invalidMcpTransport: (): Error => new Error('Use http or sse for --type.'),
+  /** Requires the separator that identifies a header name and value. */
+  invalidMcpHeader: (): Error => new Error('Use --header "Name: value".'),
+  /** Requires a replacement address when the old one is hidden. */
+  hiddenMcpAddressRequired: (): Error =>
+    new Error('This entry was written on the Relay. Give --url. The old headers will be replaced.'),
+  /** Requires an explicit change option for an edit. */
+  mcpEditRequired: (): Error => new Error('Give --url, --type, --header, or --remove-header to edit the MCP.'),
+
   /** The setup input failed schema validation. */
   invalidSetupInput: (details: string): Error => new Error(details),
   /** The integration argument is missing or not supported. */

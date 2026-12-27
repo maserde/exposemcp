@@ -1,4 +1,10 @@
 import { timestamp } from '@exposemcp/hub/http/schemas.ts';
+import {
+  managedConfigurationSchema,
+  managedRevisionSchema,
+  managedUrlEntrySchema,
+  mcpNameSchema,
+} from '@exposemcp/shared';
 import { z } from 'zod';
 
 export const mcpSchema = z.object({
@@ -27,3 +33,21 @@ export const toolSchema = z.object({
 });
 
 export type ToolResponse = z.infer<typeof toolSchema>;
+
+export const createMcpSchema = z.strictObject({
+  relayId: z.string().min(1),
+  name: mcpNameSchema,
+  configuration: managedUrlEntrySchema,
+});
+export const replaceMcpConfigurationSchema = z.strictObject({
+  configuration: managedUrlEntrySchema,
+  expectedRevision: managedRevisionSchema,
+});
+export const removeMcpConfigurationSchema = z.strictObject({ expectedRevision: managedRevisionSchema });
+export const mcpConfigurationSchema = z.discriminatedUnion('hidden', [
+  managedConfigurationSchema.options[0].omit({ entry: true }).extend({ configuration: z.null() }),
+  managedConfigurationSchema.options[1].omit({ entry: true }).extend({ configuration: managedUrlEntrySchema }),
+]);
+export type McpConfigurationResponse = z.output<typeof mcpConfigurationSchema>;
+export type CreateMcpInput = z.output<typeof createMcpSchema>;
+export type ReplaceMcpConfigurationInput = z.output<typeof replaceMcpConfigurationSchema>;
