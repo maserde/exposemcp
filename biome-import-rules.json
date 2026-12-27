@@ -1,0 +1,519 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "overrides": [
+    {
+      "includes": ["packages/hub/src/server/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**/{cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "server/ imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/cli/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**/{server,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "cli/ imports only setup, modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/setup/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**/{server,cli,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "setup/ imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/integrations/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**/{server,cli,setup,testing,modules}/**", "../**/{hub,main}.ts"],
+                    "message": "integrations/ imports only base parts, and never a module (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/http/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**/{server,cli,setup,testing,modules,integrations,db,identity,settings}/**",
+                      "../**/{hub,main}.ts"
+                    ],
+                    "message": "http/ is a base part. It may import only audit/ (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/settings/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**/{server,cli,setup,testing,modules,integrations,audit,identity}/**",
+                      "../**/{hub,main}.ts"
+                    ],
+                    "message": "settings/ is a base part. It may import only db/ and http/ (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/db/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**/{server,cli,setup,testing,modules,integrations,http,audit,identity,settings}/**",
+                      "../**/{hub,main}.ts"
+                    ],
+                    "message": "db/ is a base part. It may import no other folder (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/audit/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**/{server,cli,setup,testing,modules,integrations,http,db,identity,settings}/**",
+                      "../**/{hub,main}.ts"
+                    ],
+                    "message": "audit/ is a base part. It may import no other folder (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/identity/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../**/{server,cli,setup,testing,modules,integrations,http,db,audit,settings}/**",
+                      "../**/{hub,main}.ts"
+                    ],
+                    "message": "identity/ is a base part. It may import no other folder (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**"],
+                    "message": "A module imports no other module, until it is allowed in biome-import-rules.json without a cycle (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/users/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../access-grants/**"],
+                    "message": "The module users may import only these modules: access-grants (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/access-groups/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../access-grants/**"],
+                    "message": "The module access-groups may import only these modules: access-grants (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/credentials/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../access-grants/**", "!../users/**"],
+                    "message": "The module credentials may import only these modules: access-grants and users (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/login/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../users/**"],
+                    "message": "The module login may import only these modules: users (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/external-resources/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../login/**"],
+                    "message": "The module external-resources may import only these modules: login (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/relays/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../external-resources/**"],
+                    "message": "The module relays may import only these modules: external-resources (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/mcps/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "!../../**",
+                      "!../access-grants/**",
+                      "!../external-resources/**",
+                      "!../relays/**"
+                    ],
+                    "message": "The module mcps may import only these modules: access-grants, external-resources and relays (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/auto-approval/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "!../../**",
+                      "!../access-grants/**",
+                      "!../credentials/**",
+                      "!../mcps/**",
+                      "!../users/**"
+                    ],
+                    "message": "The module auto-approval may import only these modules: access-grants, credentials, mcps and users (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/me/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "!../../**",
+                      "!../credentials/**",
+                      "!../login/**",
+                      "!../mcps/**",
+                      "!../users/**"
+                    ],
+                    "message": "The module me may import only these modules: credentials, login, mcps and users (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/integration-settings/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../*/**", "!../../**", "!../external-resources/**"],
+                    "message": "The module integration-settings may import only these modules: external-resources (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/mcp-endpoint/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "../*/**",
+                      "!../../**",
+                      "!../access-grants/**",
+                      "!../activity/**",
+                      "!../auto-approval/**",
+                      "!../credentials/**",
+                      "!../external-resources/**",
+                      "!../mcps/**",
+                      "!../relays/**",
+                      "!../users/**"
+                    ],
+                    "message": "The module mcp-endpoint may import only these modules: access-grants, activity, auto-approval, credentials, external-resources, mcps, relays and users (ENG-18)."
+                  },
+                  {
+                    "group": ["../**/{server,cli,setup,testing}/**", "../**/{hub,main}.ts"],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

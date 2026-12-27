@@ -87,6 +87,12 @@ The response shapes of `relays`, `external-resources` and `integration-settings`
 
 ### S4: remove the last cycles, and check the directions
 
+**Finished on 2026-12-27.** Claude did this phase. No folders of the Hub import each other in both directions any more, also not through types. The checks have the same results as in S1.
+
+- 4.3: the four errors are the group `setupNeededErrors` in `settings/settings-errors.ts`.
+- 4.6: Biome is enough. The rules are in `biome-import-rules.json`, which `biome.json` includes. A new module may import no other module until the file allows it. 76 test imports proved the rules: every wrong direction was refused, and every allowed one passed.
+- The review of S2 by ClickUp Brain found one rule that was still in a repository: the check for unknown access groups. It is now in `access-grants.ts`.
+
 | # | Work | Removes |
 |---|---|---|
 | 4.1 | `mcp-address.ts` moves to `external-resources` | `mcps` and `external-resources` need it, and `mcp-endpoint` uses both |
