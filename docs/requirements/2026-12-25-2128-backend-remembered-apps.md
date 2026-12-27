@@ -2,16 +2,15 @@
 
 - **Date:** 2026-12-25 21:28 WIB
 - **Scope:** Approval of client apps, MVP
-- **Supersedes:** part of BE-09 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** none
+- **Related:** BE-09, BE-57, BE-60
 
 ## Context
 
 Checked with a real Gemini account on 2026-12-25:
 
-- Gemini registers as a new app, with a new `client_id`, each time an MCP is added.
-- Adding the MCP fails while the app waits for approval. The next try is a new registration, so an approval for one `client_id` never helped.
-- Both registrations had the same user and exactly the same redirect addresses. These addresses belong to Google and contain an ID that stayed the same.
+- Gemini registers as a new app, with a new `client_id`, each time an MCP is added. So an approval for one `client_id` never helps.
+- Adding the MCP fails while the app waits for approval.
+- Two registrations had the same user and exactly the same redirect addresses. These addresses belong to Google.
 
 ## Decision
 

@@ -2,12 +2,7 @@
 
 - **Date:** 2026-12-25 18:10 WIB
 - **Scope:** How the Hub manages Cloudflare Tunnel, DNS and WorkOS, MVP
-- **Supersedes:** part of BE-15 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md)
-- **Superseded by:** none
-
-## Context
-
-Requirement R2 asks for one place to manage the integrations. Today, tunnel hostnames, DNS and WorkOS Resource Indicators are edited by hand in two external dashboards.
+- **Related:** BE-15, BE-39
 
 ## Decisions
 
@@ -15,9 +10,9 @@ Requirement R2 asks for one place to manage the integrations. Today, tunnel host
 
 **Status:** Accepted
 
-**Decision:** Daily management of tunnels, DNS and WorkOS happens in the Hub, through the dashboard or CLI. The external dashboards are needed only for settings that have no documented API.
+**Decision:** Daily management of tunnels, DNS and WorkOS happens in the Hub, through the console or CLI. The external dashboards are needed only for settings that have no documented API.
 
-**What the APIs cover (vendor docs checked 2026-12-25, not tested with a real account):**
+**What the APIs cover (vendor docs checked 2026-12-25):**
 
 | Task | Through API |
 |---|---|
@@ -29,7 +24,7 @@ Requirement R2 asks for one place to manage the integrations. Today, tunnel host
 | Enable Google login and enter Google credentials | No API found, WorkOS dashboard |
 | Enable client registration (CIMD, DCR) | No API found, WorkOS dashboard |
 
-**Details (Accepted 2026-12-25):**
+**Rules:**
 - The Hub shows a checklist with links for the manual WorkOS steps, and checks the result where it can.
 - Exposing an MCP runs the needed API calls in order. If one fails, the Hub shows which step failed and can retry it safely.
 - The Hub changes or deletes only the resources it created, and records their IDs.
@@ -43,11 +38,5 @@ Requirement R2 asks for one place to manage the integrations. Today, tunnel host
 
 ## References
 
-- [Cloudflare: create a tunnel by API](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel-api/)
-- [Cloudflare: tunnel run parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/)
-- [Cloudflare: Universal SSL limits](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/)
-- [WorkOS: OAuth resource API](https://workos.com/docs/reference/authkit/oauth-resource.md)
-- [WorkOS: redirect URI API](https://workos.com/docs/reference/authkit/redirect-uri.md)
-- [WorkOS: Connect applications API](https://workos.com/docs/reference/workos-connect/applications.md)
-- [WorkOS: Google OAuth](https://workos.com/docs/integrations/google-oauth.md)
-- [WorkOS: AuthKit for MCP](https://workos.com/docs/authkit/mcp.md)
+- Cloudflare: [create a tunnel by API](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel-api/), [tunnel run parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/run-parameters/), [Universal SSL limits](https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/limitations/)
+- WorkOS: [OAuth resource API](https://workos.com/docs/reference/authkit/oauth-resource.md), [redirect URI API](https://workos.com/docs/reference/authkit/redirect-uri.md), [Connect applications API](https://workos.com/docs/reference/workos-connect/applications.md), [Google OAuth](https://workos.com/docs/integrations/google-oauth.md), [AuthKit for MCP](https://workos.com/docs/authkit/mcp.md)

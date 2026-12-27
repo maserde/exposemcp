@@ -2,26 +2,23 @@
 
 - **Date:** 2026-12-25 19:47 WIB
 - **Scope:** Sending logs to Loki, and the path of Hub CLI commands, MVP
-- **Supersedes:** parts of BE-34 in [2026-12-25-1848-backend-observability.md](2026-12-25-1848-backend-observability.md) and BE-30 in [2026-12-25-1838-backend-rest-api.md](2026-12-25-1838-backend-rest-api.md)
-- **Superseded by:** [2026-12-25-2104-backend-relay-logs.md](2026-12-25-2104-backend-relay-logs.md) (part of BE-42)
+- **Related:** BE-23, BE-30, BE-34, BE-45
 
 ## Decisions
 
 ### BE-42. Logs are sent from the daily files
 
-**Status:** Accepted, partly superseded by BE-45
+**Status:** Accepted
 
-**Decision:** The Hub reads its own daily log files, sends new lines to Loki's HTTP API, and saves the last sent position. The Relay sends its logs to the Hub in the same way.
-
-> **Superseded by BE-45 (2026-12-25):** The Relay does not send its logs. Only the Hub sends logs, and only to Loki.
+**Decision:** The Hub reads its own daily log files, sends new lines to Loki's HTTP API, and saves the last sent position.
 
 **Rules:**
-- The position moves only after Loki, or the Hub, confirmed the lines. A line can arrive twice after a crash, but it is not lost.
+- The position moves only after Loki confirmed the lines. A line can arrive twice after a crash, but it is not lost.
 - Lines that are older than Loki accepts are skipped with a warning.
 
-**Why:** BE-23 promises that no logs are lost when Loki is down. The existing transport `pino-loki` 3.0.0 cannot do this: its README says that the current batch is lost when Loki is not reachable.
+**Why:** BE-23 promises that no logs are lost when Loki is down.
 
-**Alternative rejected:** `pino-loki`. It needs less own code, but breaks the promise in BE-23.
+**Alternative rejected:** the transport `pino-loki` 3.0.0. It needs less own code, but its README says that the current batch is lost when Loki is not reachable.
 
 **Limit:** logs are kept for 7 days when Loki is connected. Lines that could not be sent in that time stay out of Loki.
 
@@ -35,9 +32,9 @@
 - Only the operating system user of the Hub can open the socket. The public server does not offer it.
 - A request through the socket has the rights of the owner, because Docker access already means full control (BE-16).
 
-**Why:** A command is a separate process and cannot close connections that the running Hub holds. Through the API, a change has an immediate effect, and validation and logs are the same as in the dashboard.
+**Why:** a command is a separate process and cannot close connections that the running Hub holds. Through the API, a change has an immediate effect, and validation and logs are the same as in the console.
 
-**Alternative rejected:** Use the services directly in the CLI process. Removed access could stay active for a short time.
+**Alternative rejected:** use the services directly in the CLI process. Removed access could stay active for a short time.
 
 ## References
 
