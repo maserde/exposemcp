@@ -39,6 +39,19 @@ npm run build -w @exposemcp/relay
 docker compose build
 ```
 
+## Short commands with make
+
+The [Makefile](Makefile) has short commands for the steps above and for development. `make` shows them all. It needs Bash, and the targets with a container need Docker.
+
+| Command | What it does |
+| --- | --- |
+| `make verify` | Runs the checks, all tests with a temporary PostgreSQL, and the Relay build. |
+| `make test-linux` | Runs all tests in a Linux container, one file at a time. Some problems appear only there. It takes about four minutes and needs 1 GB of free memory in Docker. |
+| `make dev-hub`, `make dev-relay`, `make dev-mcp` | Run a Hub, a Relay or the dummy MCP from the source. |
+| `make hub ARGS="..."`, `make relay ARGS="..."` | Run a command of the development Hub or Relay. |
+
+The development Hub and Relay keep their data in `data/`, which Git ignores. They do not change a Hub or Relay that is installed on the same machine.
+
 ## Repository map
 
 `packages/` contains the npm workspaces:

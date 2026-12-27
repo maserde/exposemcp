@@ -16,9 +16,10 @@ jobs:
       contents: read
     uses: ./.github/workflows/check.yml
 
+  # Runs together with the checks, so a wrong version is found at once.
   version:
-    needs: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -67,8 +68,9 @@ jobs:
           JS
 
   image:
-    needs: version
+    needs: [checks, version]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
@@ -94,6 +96,7 @@ jobs:
   relay:
     needs: [version, image]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -136,6 +139,7 @@ jobs:
   release:
     needs: relay
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
@@ -146,4 +150,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ github.ref_name }}
-        run: gh release create --verify-tag --title "$RELEASE_TAG" --notes '' -- "$RELEASE_TAG" compose.yml
+        # The release can exist already, when this job is repeated after a failure.
+        run: |
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload --clobber -- "$RELEASE_TAG" compose.yml
+          else
+            gh release create --verify-tag --title "$RELEASE_TAG" --notes '' -- "$RELEASE_TAG" compose.yml
+          fi

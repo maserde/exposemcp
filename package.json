@@ -12,7 +12,7 @@
   "scripts": {
     "check": "tsc --noEmit && biome check --error-on-warnings",
     "format": "biome check --write --unsafe",
-    "test": "node --test \"packages/*/src/**/*.test.ts\""
+    "test": "node --test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
