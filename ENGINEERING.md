@@ -1,394 +1,271 @@
 # Engineering standards
 
-The only place for the engineering standards of ExposeMCP (ENG-21): the rules that are true now. Mandatory for every change by every person and agent, also a small fix, a test or a delegated task.
+Only place for ExposeMCP engineering standards (ENG-21), true now. Mandatory: every change, every person and agent, also small fixes, tests, delegated tasks.
 
-- **Existing code is not proof of a standard.** New code follows the standards, even where older code does not. Do not rewrite old code in passing (ENG-13).
-- **If a standard does not fit your case,** ask the owner. Do not make your own exception.
-- **IDs:** `ENG` is a standard of this file. `BE`, `FE` and `INF` are decisions in [docs/requirements/](docs/requirements/).
+- Existing code ≠ proof of a standard. New code follows standards. No rewriting old code in passing (ENG-13).
+- Standard does not fit → ask owner. No own exceptions.
+- `ENG` = standard here. `BE`, `FE`, `INF` = decisions in [docs/requirements/](docs/requirements/).
 
 ## Principles
 
 ### ENG-01. Keep code simple, small and readable
 
-- **KISS:** the simplest solution that meets the current requirement. No options, layers or abstractions for needs that do not exist yet.
-- **DRY:** each rule or piece of knowledge has one place in the code. Look for existing code before you write new code.
-- **Readable before short:** clear names, small functions with one purpose. Do not shorten code if it gets harder to understand.
-- **When they conflict:** a little repeated code is better than a shared abstraction that makes both places harder to read. Code that only looks similar is not duplication.
+- KISS: simplest solution for current requirement. No options, layers, abstractions for future needs.
+- DRY: each rule/knowledge in one place. Search existing code first.
+- Readable > short: clear names, small single-purpose functions.
+- Conflict: little repetition beats shared abstraction that hurts both places. Similar-looking code ≠ duplication.
 
 ### ENG-02. Look for an existing library or SDK first
 
-Build something yourself only when necessary. Order of choice:
+Order: 1. existing project code, 2. Node.js/framework built-in, 3. official vendor SDK, 4. trusted library, 5. own code (reason in decision record or PR).
 
-1. Code that already exists in this project
-2. A feature built into Node.js or the framework
-3. An official SDK from the vendor
-4. A trusted library
-5. Our own code, with the reason written in the decision record or pull request
-
-A trusted library is actively maintained and widely used, has no known unfixed serious security problem, has a licence that fits this project, and solves a real part of the problem. A few simple lines do not need a library. Check the current version and documentation, do not rely on memory. Pin versions with the lockfile.
+Trusted = actively maintained, widely used, no known unfixed serious security issue, fitting licence, solves a real part. Few simple lines need no library. Check current version and docs, not memory. Pin with lockfile.
 
 ### ENG-03. Never write our own security code
 
-Encryption, hashing, signatures, tokens, random values, login, sessions and input validation use trusted libraries.
-
-- Do not design cryptography or a login protocol. Use a known standard through a library that supports it.
-- If no trusted library fits, stop and ask the owner.
-- Our own code only decides policy, such as which credential can use which tool.
-
-**Why:** small mistakes in security code are easy to make and hard to notice.
+Encryption, hashing, signatures, tokens, random values, login, sessions, input validation: trusted libraries. No own cryptography or login protocol; use known standard via library. None fits → stop, ask owner. Own code only decides policy (which credential may use which tool).
 
 ### ENG-13. A refactoring needs a reason in the code
 
-A refactoring solves a problem that can be shown in the code. It is the smallest change that solves it, and does not change what users, clients and stored data see.
+Solves a problem visible in code, smallest change, no visible change for users, clients, stored data.
 
-- **KISS, DRY and YAGNI:** first remove work, then think about a cache or a new layer. One rule has one owner. Similar code with different reasons to change stays separate.
-- **SOLID and separation of concerns:** split code only when it has different reasons to change, or when a detail of storage or a vendor decides a business rule.
-- **Performance:** compare the cost before and after with the same data. Without a measurement, nobody claims that something is faster.
-- **When two principles conflict:** correct and compatible behavior comes first. If both ways are equally good, the current code stays.
+- KISS/DRY/YAGNI: remove work before adding cache or layer. One rule, one owner. Similar code with different reasons to change stays separate.
+- SOLID/separation: split only for different reasons to change, or when storage/vendor detail decides a business rule.
+- No "faster" claim without measurement: same data, before and after.
+- Principles conflict: correct and compatible behavior first. Equal → keep current code.
 
 ### INF-06. Everything in this repository is public
 
-Never write secrets, real hostnames, personal data, or details about the owner's own machine, accounts or current setup into code, documents or commit messages. Write the general finding instead. Complete decision: [infrastructure-public-project](docs/requirements/2026-12-26-0430-infrastructure-public-project.md).
+Never write secrets, real hostnames, personal data, or details of owner's machine, accounts, setup into code, docs, commit messages. Write general finding. [Full decision](docs/requirements/2026-12-26-0430-infrastructure-public-project.md).
 
 ## Structure and imports
 
 ### ENG-06. One repository with npm workspaces
 
-All parts are npm workspaces in `packages/`: `hub`, `relay`, `shared` and `dummy-mcp` (only for tests). Code that both Hub and Relay need is in `shared`.
+npm workspaces in `packages/`: `hub`, `relay`, `shared`, `dummy-mcp` (tests only). Code needed by Hub and Relay → `shared`.
 
 ### ENG-18. The Hub is organized in feature modules
 
-The Hub is one program divided into feature modules. Each feature has its own folder in `packages/hub/src/modules/` with all its layers. Routes call services, services call repositories.
+One program. Each feature: own folder in `packages/hub/src/modules/`, all layers inside. Routes → services → repositories. Files in `modules/users/`:
 
-```text
-modules/users/
-  user-routes.ts       HTTP only: checks the input and calls the service
-  user-schemas.ts      response shapes that another module or the CLI uses
-  user-service.ts      rules, no SQL
-  user-repository.ts   SQL only
-  users-errors.ts      errors of this module (ENG-14)
-  users-constants.ts   log events, limits and paths of this module (ENG-14)
-  user.test.ts         tests are next to the code
-```
+- `user-routes.ts`: HTTP only (check input, call service)
+- `user-schemas.ts`: response shapes used by another module or CLI
+- `user-service.ts`: rules, no SQL
+- `user-repository.ts`: SQL only
+- `users-errors.ts`, `users-constants.ts`: errors; log events, limits, paths (ENG-14)
+- `user.test.ts`: tests next to code
 
-- Only repositories contain queries. A repository is in the module of its feature, not in `db/`.
-- `http/` contains only tools for all features and imports no feature. Registration of routes is in `server/`.
-- Clients for other systems are in `integrations/`.
-- A split never divides a database transaction.
+Rules: queries only in repositories, located in feature module, not `db/`. `http/` = tools for all features, imports no feature. Route registration in `server/`. Clients for other systems in `integrations/`. A split never divides a database transaction.
 
 | Folder | May import |
 |---|---|
-| `hub.ts`, `main.ts` | Everything |
-| `server/` | Modules, `integrations/` and the base parts |
-| `cli/`, `setup/` | Modules, `integrations/` and the base parts. `cli/` also uses `setup/` |
-| `modules/` | Other modules without a cycle, `integrations/` and the base parts |
-| `integrations/` | The base parts, never a module |
-| Base parts: `http/`, `db/`, `audit/`, `identity/`, `settings/` | Only other base parts, without a cycle |
+| `hub.ts`, `main.ts` | everything |
+| `server/` | modules, `integrations/`, base parts |
+| `cli/`, `setup/` | modules, `integrations/`, base parts; `cli/` also `setup/` |
+| `modules/` | other modules (no cycle), `integrations/`, base parts |
+| `integrations/` | base parts, never a module |
+| base parts: `http/`, `db/`, `audit/`, `identity/`, `settings/` | only other base parts, no cycle |
 
-- Imports of types count too. The rules do not apply to tests.
-- `paths.ts` and `hub-constants.ts` import no other folder, so every folder may use them.
-- `npm run check` refuses an import in a wrong direction. Exact list, also per module: [`biome-import-rules.json`](biome-import-rules.json).
-- If a rule stops your import, change the design first. Ask the owner before you allow a new direction.
+- Type imports count. Rules do not apply to tests.
+- `paths.ts`, `hub-constants.ts` import no other folder, so all may use them.
+- `npm run check` refuses wrong direction; exact list, also per module: [`biome-import-rules.json`](biome-import-rules.json).
+- Rule blocks your import → change design first. New direction needs owner OK.
 
-Steps to add a feature: [CONTRIBUTING.md](CONTRIBUTING.md#add-a-hub-feature).
+Add a feature: [CONTRIBUTING.md](CONTRIBUTING.md#add-a-hub-feature).
 
 ### ENG-19. Imports from other folders use the name of the package
 
-The name of a package stands for its `src` folder. A file in the same folder is imported with `./`.
+Package name = its `src` folder: `@exposemcp/hub/http/problem.ts`. Same folder: `./mcps-errors.ts`.
 
-```ts
-import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
-import { mcpErrors } from './mcps-errors.ts';
-```
-
-- Never write `../http/problem.ts` or `./http/problem.ts`, also not in tests.
-- No other alias (`@/`, `#src/`, `paths` in `tsconfig.json`), because Node runs the code directly.
-- Each `package.json` has `"./*": "./src/*"` in `exports`, a new package too.
-- Between packages, code imports only the main file of `@exposemcp/shared`. The Hub never imports the Relay, and the Relay never imports the Hub. Tests may.
-- Paths of files that are not imports, such as `new URL('../main.ts', import.meta.url)`, stay relative.
+- Never `../http/problem.ts` or `./http/problem.ts`, also in tests.
+- No other alias (`@/`, `#src/`, `paths` in `tsconfig.json`): Node runs code directly.
+- Every `package.json`, also new ones: `"./*": "./src/*"` in `exports`.
+- Between packages import only main file of `@exposemcp/shared`. Hub never imports Relay, Relay never imports Hub. Tests may.
+- Non-import file paths, e.g. `new URL('../main.ts', import.meta.url)`, stay relative.
 
 ## Names
 
 ### ENG-04. Learn the existing names and shapes before adding new ones
 
-Names, terms, and request and response shapes are the same across the whole project.
+Names, terms, request/response shapes identical project-wide.
 
-- One thing has one name in code, database, API, CLI, console and documents.
-- Before you decide a name or shape, read the code for the same resource, then similar ones, and reuse what is there. Extend a schema if a field is missing. No second shape for the same thing.
-- Shared schemas are defined once. TypeScript types are derived from them.
-- If existing code is inconsistent or conflicts with a decision, tell the owner. Do not add a third variant.
+- One thing, one name: code, database, API, CLI, console, docs.
+- Before new name/shape: read code of same resource, then similar; reuse. Missing field → extend schema. No second shape.
+- Shared schemas defined once; TypeScript types derived from them.
+- Existing code inconsistent or against a decision → tell owner. No third variant.
 
 ### ENG-11. The project is called ExposeMCP
 
-**ExposeMCP** in texts, `exposemcp` in code, packages and paths. Description: "a self-hosted MCP gateway to reach private MCP servers safely over the internet". Older documents say "MCP platform".
+**ExposeMCP** in text, `exposemcp` in code, packages, paths. "a self-hosted MCP gateway to reach private MCP servers safely over the internet". Older docs: "MCP platform".
 
 ### ENG-17. The web interface of the Hub is called "console"
 
-- Not "dashboard". That word stays correct for another product's website, such as the WorkOS dashboard. In older documents, "dashboard" means the console.
-- In log messages and code, "console" never means the terminal. Use "terminal" or "CLI".
+Not "dashboard" (only for other products, e.g. WorkOS dashboard; in older docs it means console). In logs and code "console" never means terminal: use "terminal" or "CLI".
 
 ### Glossary
 
-Use these terms. Add a term here when a new concept appears.
+Add new concepts here.
 
-| Term | Meaning | Do not use |
+| Term | Meaning | Not |
 |---|---|---|
-| **Hub** | The public service | server, gateway |
-| **Relay** | The private service next to the MCPs | agent, node, worker |
-| **MCP** | One MCP server that a Relay offers | service, integration |
-| **Tool** | One function of an MCP | action, command |
-| **Client** | An app that calls MCPs, such as Claude | consumer, user, grant |
-| **Owner** | The person who manages the Hub | admin, user |
-| **User** | A person on the list, who can log in and whose clients get access without waiting (BE-60, BE-65) | allowed user, member |
-| **Console** | The web interface of the Hub, for the owner and users (ENG-17) | dashboard, platform, admin panel |
-| **Role** | `owner` or `user`: what a person can do in the console (BE-65) | permission, access group |
-| **Access group** | A named set of MCPs and tools for users and API keys (BE-62) | role, team, user group |
-| **Credential** | What a client uses to get access: an OAuth grant or an API key | token (for the general term) |
-| **API key** | A credential for scripts | static token, access key |
+| **Hub** | public service | server, gateway |
+| **Relay** | private service next to MCPs | agent, node, worker |
+| **MCP** | one MCP server a Relay offers | service, integration |
+| **Tool** | one function of an MCP | action, command |
+| **Client** | app that calls MCPs (e.g. Claude) | consumer, user, grant |
+| **Owner** | person managing the Hub | admin, user |
+| **User** | listed person; can log in, their clients get access without waiting (BE-60, BE-65) | allowed user, member |
+| **Console** | Hub web interface for owner and users (ENG-17) | dashboard, platform, admin panel |
+| **Role** | `owner` or `user`: abilities in console (BE-65) | permission, access group |
+| **Access group** | named set of MCPs and tools for users and API keys (BE-62) | role, team, user group |
+| **Credential** | what a client uses for access: OAuth grant or API key | token (as general term) |
+| **API key** | credential for scripts | static token, access key |
 | **Integration** | WorkOS, Cloudflare or Loki | provider, connector |
-| **Management level** | What a Relay lets the Hub change in its MCPs: `off`, `url` or `all` (BE-79) | permission, mode, trust level |
-| **Pair / unpair** | Connect a Relay to the Hub, or remove it | register, link |
-| **Expose / hide** | Make an MCP public, or private again | publish, enable |
-| **Uninstall** | Take an MCP out of the configuration of its Relay. Its record in the Hub stays (BE-84) | delete |
-| **Remove** (an MCP) | Forget the record of an MCP in the Hub, after its Relay no longer offers it (BE-84) | delete |
-| **Approve** | Allow a new client | accept, confirm |
-| **Invite** | Ask WorkOS to send the invitation email to a user (BE-77) | add, allow |
-| **Disconnect** | A user ends the login of their own client. It can connect again with a new login (BE-75) | revoke, block |
+| **Management level** | what a Relay lets the Hub change in its MCPs: `off`, `url`, `all` (BE-79) | permission, mode, trust level |
+| **Pair / unpair** | connect Relay to Hub / remove it | register, link |
+| **Expose / hide** | make MCP public / private again | publish, enable |
+| **Uninstall** | take MCP out of Relay configuration; Hub record stays (BE-84) | delete |
+| **Remove** (an MCP) | forget Hub record after Relay no longer offers it (BE-84) | delete |
+| **Approve** | allow a new client | accept, confirm |
+| **Invite** | ask WorkOS to send invitation email to a user (BE-77) | add, allow |
+| **Disconnect** | user ends login of own client; can reconnect with new login (BE-75) | revoke, block |
 
 ## REST API
 
-The Hub API follows REST conventions (BE-30). Not for the MCP endpoint, the Relay WebSocket connection or the OAuth discovery documents, which follow their own protocols.
+REST conventions (BE-30) for Hub API. Not for MCP endpoint, Relay WebSocket, OAuth discovery documents (own protocols).
 
-| Topic | Rule | Example |
-|---|---|---|
-| Base path | Versioned | `/api/v1` |
-| Resources | Plural nouns in kebab-case, no verbs | `/api/v1/api-keys` |
-| Methods | `GET` reads, `POST` creates, `PATCH` changes part, `PUT` replaces, `DELETE` removes | `DELETE /api/v1/api-keys/{id}` |
-| State changes | Change the resource, not a custom action | `PATCH /api/v1/mcps/{id}` with `{ "exposed": true }` |
-| Nesting | One level at most | `/api/v1/mcps/{id}/tools` |
-| JSON fields | camelCase, times in UTC ISO 8601 | `"createdAt": "2026-12-25T11:40:00Z"` |
-| Lists | Cursor pagination with a maximum page size, filters in the query | `?limit=50&cursor=...&status=online` |
-| Errors | Problem Details (RFC 9457) for all errors | `application/problem+json` |
+- Base path versioned: `/api/v1`
+- Resources: plural kebab-case nouns, no verbs: `/api/v1/api-keys`
+- `GET` read, `POST` create, `PATCH` partial change, `PUT` replace, `DELETE` remove (`DELETE /api/v1/api-keys/{id}`)
+- State change = change resource, no custom action: `PATCH /api/v1/mcps/{id}` `{ "exposed": true }`
+- Max one nesting level: `/api/v1/mcps/{id}/tools`
+- JSON camelCase; times UTC ISO 8601: `"2026-12-25T11:40:00Z"`
+- Lists: cursor pagination, max page size, filters in query: `?limit=50&cursor=...&status=online`
+- All errors: Problem Details (RFC 9457), `application/problem+json`
 
-| Code | Used when |
-|---|---|
-| 200, 201, 204 | Success, created (with a `Location` header), success without content |
-| 202 | Accepted but still running, for example the steps to expose an MCP (BE-18) |
-| 400, 422 | The request cannot be read, or its values are not valid |
-| 401, 403, 404 | Not logged in, not allowed, not found |
-| 409 | Conflict with the current state, for example a duplicate name |
-| 429 | Too many requests |
-| 502, 503 | Cloudflare, WorkOS or a Relay failed or is not reachable |
+Status codes: 200, 201 (with `Location`), 204 success; 202 accepted, still running (e.g. exposing an MCP, BE-18); 400 unreadable, 422 invalid values; 401, 403, 404 not logged in / not allowed / not found; 409 state conflict (e.g. duplicate name); 429 too many requests; 502, 503 Cloudflare, WorkOS or Relay failed/unreachable.
 
-- Every route has a schema for input and output. Fastify validates it, and the OpenAPI document is generated from it.
-- Secrets are never returned (BE-11). An API key is returned only once, when created (BE-09).
-- Error messages contain no internal details. The real error goes to the log.
-- The API uses the login session in a secure cookie, with protection against cross-site requests. It does not accept MCP API keys.
-- A breaking change needs a new version. Adding an optional field does not.
-- The CLI calls the API of the running Hub over a local socket (BE-43).
+- Every route has input and output schema; Fastify validates; OpenAPI generated from it.
+- Secrets never returned (BE-11). API key returned once, at creation (BE-09).
+- No internal details in error messages; real error goes to log.
+- Auth: login session in secure cookie with cross-site request protection. MCP API keys not accepted.
+- Breaking change → new version. New optional field is not breaking.
+- CLI calls running Hub's API over local socket (BE-43).
 
 ### Base shapes (ENG-04)
 
-A resource has the same shape in list, single read, create and update responses, returned directly. Resource, list and error:
+Same resource shape in list, read, create, update responses, returned directly.
 
 ```json
 { "id": "mcp_01", "name": "grafana", "relayId": "rly_01", "exposed": true, "status": "online",
   "createdAt": "2026-12-25T11:40:00Z", "updatedAt": "2026-12-25T11:40:00Z" }
-
 { "items": [], "nextCursor": null }
-
 { "type": "about:blank", "title": "Validation failed", "status": 422, "code": "validation_failed",
   "detail": "One or more fields are not valid.",
   "errors": [{ "field": "expiresAt", "message": "Must be in the future." }], "requestId": "..." }
 ```
 
-- `id` is always text. References to another resource end in `Id`.
-- Times end in `At`. Yes/no fields have no prefix, such as `exposed`.
-- Fixed values, such as `status` and `code`, are lowercase with underscores.
-- An empty value is `null`. The field is not left out.
-- The same field has the same name, type and meaning in every response.
+`id` always text; references end in `Id`; times end in `At`; yes/no fields have no prefix (`exposed`); fixed values (`status`, `code`) lowercase_underscore; empty = `null`, never omitted; same field = same name, type, meaning everywhere.
 
 ## Code
 
 ### ENG-12. Named values, written types and descriptions
 
-- **Named values:** a text or number with a business, technical or protocol meaning has a name, with its unit when it has one, in the errors or constants file of its domain (ENG-14).
-- **Written types:** parameters and return values have a written type. Structured data has a named type that says what it is, such as `CreateApiKeyInput`.
-- **Descriptions:** each named function and method, also private, has one short sentence that says what it does. Comments inside a function only explain a reason that the code cannot show.
+- Named values: text/number with business, technical or protocol meaning gets a name (with unit), in domain's errors or constants file (ENG-14).
+- Written types on parameters and return values. Structured data: named type saying what it is (`CreateApiKeyInput`).
+- Each named function/method, also private: one-sentence description. Inner comments only explain reasons code cannot show.
 
-| Value | Name? | Example |
-|---|---|---|
-| Meaning not clear from the value itself | Yes | `4` becomes `MIN_VARIABLE_SECRET_CHARS` |
-| Used in more than one place and must stay the same | Yes, one name | the path between Hub and Relay |
-| A limit, time, size, file right or code of another system | Yes | `RETRY_LIMIT`, `'23505'` |
-| An error code, error message or log event, also when used once | Yes (ENG-14) | `credential_not_found` |
-| Text that TypeScript checks against a named type, and standard HTTP numbers | No | `status === 'active'`, `404` |
-| Other text that explains itself and is used once | No | a help text of the CLI |
+Name it: meaning unclear from value (`4` → `MIN_VARIABLE_SECRET_CHARS`); used in several places and must match (Hub–Relay path); limit, time, size, file right, other system's code (`RETRY_LIMIT`, `'23505'`); error code, message, log event, even if used once (`credential_not_found`).
+No name: text TypeScript checks against named type (`status === 'active'`); standard HTTP numbers (`404`); other self-explaining one-off text (CLI help). Never a name that only repeats the value (`ERROR_LEVEL = 'error'`).
 
-A name that only repeats the value, such as `ERROR_LEVEL = 'error'`, is not allowed.
-
-**Exceptions:**
-- Small inline callbacks, such as `users.map((user) => user.id)`, need no written types. Named functions, methods and exported functions always need them.
-- Tests need no descriptions, their title says what they check. Shared test helpers in `testing/` folders need them.
+Exceptions: small inline callbacks (`users.map((user) => user.id)`) need no types (named, method, exported functions always do). Tests need no descriptions (title says it); shared helpers in `testing/` do.
 
 ### ENG-20. Complex conditions are split into named variables
 
-Split a complex condition into variables whose names say what each part means, so it reads like a sentence.
+Complex = mixes `&&` and `||` with unnamed comparisons/calls, or so many parts that reader must stop. Split into variables so it reads like a sentence.
 
-```ts
-// Not like this
-if (
-  current.managementLevel !== 'all' &&
-  ((action !== 'add' && !urlEntrySchema.safeParse(raw).success) ||
-    (writesEntry && isObject(newEntry) && Object.hasOwn(newEntry, 'command')))
-) {
-
-// Like this
-const canManageCommands = current.managementLevel === 'all';
-const isExistingEntryUrl = urlEntrySchema.safeParse(raw).success;
-const touchesNonUrlEntry = action !== 'add' && !isExistingEntryUrl;
-const writesCommand = isObject(newEntry) && Object.hasOwn(newEntry, 'command');
-if (!canManageCommands && (touchesNonUrlEntry || writesCommand)) {
-```
-
-- A condition is complex when it mixes `&&` and `||` with unnamed comparisons or calls, or has so many parts that a reader must stop to understand it.
-- The name says the meaning, not the comparison: `canManageCommands`, not `levelIsAll`. It starts with a word such as `is`, `has`, `can`, `needs`, `touches` or `writes`. Prefer a positive name.
-- A part needed in more than one place is a function with a name.
-- A short list of simple checks with only `&&` or only `||` can stay.
-- A variable is always calculated, but the right side of `&&` and `||` is not. If a part has an effect, is slow, or can fail when an earlier part is false, keep the order with an earlier `return` or a function.
-
-**Why:** many conditions decide about security, such as what the Hub may change on a Relay. A mistake in them must be easy to see in a review.
+- Name = meaning, not comparison (`canManageCommands`, not `levelIsAll`); starts `is`, `has`, `can`, `needs`, `touches`, `writes`...; prefer positive.
+- Part needed in several places → named function.
+- Short list with only `&&` or only `||` may stay.
+- Variables are always evaluated, `&&`/`||` short-circuit: if part has effect, is slow, or can fail when earlier part is false, keep order with early `return` or function.
 
 ### ENG-15. Class members use the TypeScript modifiers
 
-- Private members use the keyword `private`, not `#name`. `protected` only when a subclass needs the member. `public` is not written.
-- `private` is checked only by TypeScript, so private values are visible when an object is logged or changed to JSON. Never log or send an object of a class as a whole, only named fields.
-- No parameter properties (`constructor(private db: Database)`), because Node runs the code without a build step. Declare and assign the fields.
+- `private`, not `#name`. `protected` only if subclass needs it. `public` not written.
+- `private` is TypeScript-only, values show when logged or JSON-serialized: never log/send a class object whole, only named fields.
+- No parameter properties (`constructor(private db: Database)`): no build step. Declare and assign fields.
 
 ### ENG-16. TypeScript rules
 
-| Rule | Checked by |
-|---|---|
-| `private` instead of `#name`, and no written `public` (ENG-15) | Biome |
-| A private field that never gets a new value is `readonly` | Biome |
-| `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch` and `noUncheckedSideEffectImports` are on | TypeScript |
-| Data from outside (request, file, token, answer of a vendor) is checked before it gets a type | Review |
-| No `any` outside of tests | Biome |
-| `!` only if the value cannot be missing | Review |
-| A forced cast (`as unknown as`) needs a reason, such as a type of a library | Review |
-| `interface` for objects, `type` for unions and types derived from others | Review |
+- Biome: `private` not `#name`, no `public` (ENG-15); private never-reassigned field is `readonly`; no `any` outside tests.
+- tsc: `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUncheckedSideEffectImports` on.
+- Review: outside data (request, file, token, vendor answer) checked before typed; `!` only if value cannot be missing; `as unknown as` needs reason (e.g. library type); `interface` for objects, `type` for unions and derived types.
 
 ## Errors and logs
 
 ### ENG-14. Error codes, messages and log events are in one place per domain
 
-Never written inside the logic. A domain is: in the Hub, a module in `src/modules/`, a client in `src/integrations/`, or another folder directly in `src/`. In other packages, a folder in `src/`.
+Never inside logic. Domain: in Hub a module in `src/modules/`, client in `src/integrations/`, or other folder directly in `src/`; other packages: folder in `src/`.
 
-| File in the domain folder | Contains |
-|---|---|
-| `<domain>-errors.ts` | Every error of the domain: status, code and message together, one named function per error |
-| `<domain>-constants.ts` | Log events with their message, and limits, times and sizes with their unit, in named groups |
-
-```ts
-// modules/credentials/credentials-errors.ts
-export const credentialErrors = {
-  /** No credential has this ID. */
-  credentialNotFound: (id: string): HttpProblem =>
-    new HttpProblem(404, 'credential_not_found', `There is no credential with the ID "${id}".`),
-};
-
-// The logic
-throw credentialErrors.credentialNotFound(id);
-```
-
-- Create a file only when the domain has such values. No file for all domains together.
-- An error or event has one owner; another domain imports it from there. What Hub and Relay both need is in `packages/shared`.
-- The same code with a different message is a separate function in the same group, because the reason differs.
-- These stay in the logic: words that TypeScript checks against a named type, standard HTTP numbers, SQL, and help texts of CLI commands.
-- Codes, messages and events do not change when they move.
-- The function name says what happened, so the reader does not need to open the second file.
+- `<domain>-errors.ts`: all errors, each one named function with status, code, message together, grouped in an object (`throw credentialErrors.credentialNotFound(id);` returns `HttpProblem`).
+- `<domain>-constants.ts`: log events with message; limits, times, sizes with unit; named groups.
+- Create only if domain has such values. No global file.
+- One owner per error/event, others import it. Shared by Hub and Relay → `packages/shared`.
+- Same code, different message = separate function in same group.
+- Stays in logic: words TypeScript checks against named type, standard HTTP numbers, SQL, CLI help texts.
+- Codes, messages, events unchanged when moved.
+- Function name says what happened.
 
 ### ENG-05. Code must be easy to debug
 
-A developer who did not write the code can find out from the logs what went wrong, where and why. A feature is not finished until its start, result and failures are logged.
+Outsider must learn from logs what failed, where, why. Feature unfinished until start, result, failures are logged.
 
-- Never catch an error without handling or logging it.
-- Log the real cause: actual message, type and provider code. Never replace it with a general message.
-- An error log says what was tried, what failed and with which IDs. Logged once, where handled, not in every layer.
-- Every log line of a flow contains its `requestId`, in Hub and Relay. Every error response too.
-- Same field names everywhere: `time`, `level`, `service`, `event`, `requestId`, `relayId`, `mcp`, `durationMs`, `message`, `error`.
-- Levels: `error` needs attention, `warn` is unusual but handled, `info` is a normal step, `debug` is off by default.
-- Never log secrets, tokens or tool results.
-- Logging never breaks a feature. If Loki is slow or down, calls continue.
-- Test at least one failure of each flow, and check that the log explains it.
+- Never catch without handling or logging.
+- Log real cause (message, type, provider code), never a generic replacement.
+- Error log: what was tried, what failed, which IDs. Once, where handled, not every layer.
+- `requestId` in every log line of a flow (Hub and Relay) and every error response.
+- Field names: `time`, `level`, `service`, `event`, `requestId`, `relayId`, `mcp`, `durationMs`, `message`, `error`.
+- Levels: `error` needs attention; `warn` unusual but handled; `info` normal step; `debug` off by default.
+- Never log secrets, tokens, tool results.
+- Logging never breaks a feature; calls continue if Loki slow/down.
+- Test ≥1 failure per flow; check log explains it.
 
-Where logs go: [backend-observability](docs/requirements/2026-12-25-1848-backend-observability.md) and the decisions it links.
+Log destinations: [backend-observability](docs/requirements/2026-12-25-1848-backend-observability.md) and linked decisions.
 
 ## Tests, commits and inspection
 
 ### ENG-07. Tests use the test runner of Node.js
 
-- Use `node:test` and `node:assert`.
-- Every bug fix has a test that fails without the fix.
-- Write all expected values (codes, messages, limits, paths) as plain values. A test that uses the constant of the code cannot find a wrong constant.
-- Database code is tested on SQLite and PostgreSQL (BE-31). Set `TEST_POSTGRES_URL` to a test database, otherwise the PostgreSQL tests are skipped.
+- `node:test`, `node:assert`.
+- Every bug fix has a test that fails without it.
+- Expected values (codes, messages, limits, paths) as literals, never code constants.
+- DB code tested on SQLite and PostgreSQL (BE-31); set `TEST_POSTGRES_URL` to test database, else PostgreSQL tests skip.
 
 ### ENG-08. Commit in phases, and only finished work
 
-- Commit in small steps that follow the order of their dependencies.
-- A commit contains only finished work: it builds, and its tests pass at that commit.
-- Code that needs another part is committed after that part, never before.
-- Commit messages contain no AI attribution.
+Small steps in dependency order. Commit only finished work (builds, tests pass at it). Dependent code after what it needs. No AI attribution in messages.
 
 ### ENG-10. Biome formats and checks all code
 
-- `npm run format` formats and applies fixes. `npm run check` fails when types, formatting or lint rules are not right. Run both before every commit. Biome sets the style, not the author.
-- Every `if`, `else` and loop has curly braces, each statement is on its own line, lines have at most 120 characters.
-- A rule is turned off only in `biome.json` or with a comment that gives the reason.
+- Before every commit: `npm run format` (fixes), `npm run check` (types, format, lint, documents). Biome sets style.
+- Braces on every `if`/`else`/loop, one statement per line, ≤120 characters.
+- Disable rule only in `biome.json` or with comment giving reason.
 
 ### ENG-09. Inspect the code with WebStorm at the end of every phase
 
-A phase is finished only after these steps, before the next phase starts:
+Phase finished only after:
 
-1. Run the WebStorm inspection on every file changed in the phase.
-2. Fix the real findings. If a finding stays on purpose, write the reason in the phase result.
-3. Read the changed code for what an inspection does not find: classes or functions with several purposes, repeated code, deep nesting, unclear names, unused options.
-4. Run all tests again. The cleanup does not change behavior.
+1. WebStorm inspection on every changed file.
+2. Fix real findings; reason in phase result for any kept.
+3. Read changes for what inspection misses: multi-purpose classes/functions, repetition, deep nesting, unclear names, unused options.
+4. All tests again; cleanup changes no behavior.
 
 ## How this file changes
 
 ### ENG-21. Engineering standards are only in this file
 
-- **A new standard** gets the next `ENG` number and its own section under the fitting topic, with the rules and why, plus rejected alternatives and risks if there were any. No document in `docs/requirements/`, no summary in `AGENTS.md` or another file.
-- **A changed standard** is changed in its section, so the text is always what is true now. It keeps its number.
-- **A removed standard** loses its section. Its number is never used again.
-- **Only the owner decides.** Add, change or remove a standard only after the owner agreed. Until then a proposal stays in the conversation or a plan.
-- **Each of these changes** also gets a line in the history below, in the same commit. Git keeps the old text.
-
-**Why:** the owner asked for it. The standards were spread over fifteen documents and summarized in `AGENTS.md`; a reader had to combine them, and some old text was no longer true.
-
-**Risk (Low):** a changed section does not show its old text, as decision records in `docs/requirements/` do. The history and Git show it.
-
-### History
-
-The linked documents have the original text, rejected alternatives and risks. They are not changed anymore. If one differs from this file, this file is right. Each row means "Added" unless it says otherwise.
-
-| Date | ID | Change |
-|---|---|---|
-| 2026-12-25 | ENG-01, ENG-02, ENG-03 | [principles](docs/requirements/2026-12-25-1837-engineering-principles.md) |
-| 2026-12-25 | BE-30 | [REST API](docs/requirements/2026-12-25-1838-backend-rest-api.md) |
-| 2026-12-25 | ENG-04 | [consistent names and shapes](docs/requirements/2026-12-25-1840-engineering-consistency.md) |
-| 2026-12-25 | ENG-05 | [observability](docs/requirements/2026-12-25-1848-backend-observability.md) |
-| 2026-12-25 | ENG-06, ENG-07, ENG-08 | [repository, tests and commits](docs/requirements/2026-12-25-1917-engineering-repository.md) |
-| 2026-12-25 | ENG-09 | [code inspection](docs/requirements/2026-12-25-1953-engineering-code-inspection.md) |
-| 2026-12-25 | ENG-10 | [formatter and linter](docs/requirements/2026-12-25-1956-engineering-formatter-and-linter.md) |
-| 2026-12-26 | ENG-04, ENG-06 | Changed by BE-53: [no Launcher and no host runner](docs/requirements/2026-12-26-0106-backend-relay-on-host.md) |
-| 2026-12-26 | ENG-11 | [project name](docs/requirements/2026-12-26-0330-engineering-project-name.md) |
-| 2026-12-26 | ENG-12, ENG-13 | [code quality](docs/requirements/2026-12-26-1909-engineering-code-quality.md) |
-| 2026-12-26 | ENG-14 | Added, and changed ENG-12: [errors and messages](docs/requirements/2026-12-26-1929-engineering-errors-and-messages.md) |
-| 2026-12-26 | ENG-15, ENG-16 | [TypeScript conventions](docs/requirements/2026-12-26-2130-engineering-typescript-conventions.md) |
-| 2026-12-26 | ENG-17 | Added, and changed ENG-04: [console](docs/requirements/2026-12-26-2330-engineering-console-name.md) |
-| 2026-12-27 | ENG-18 | Added, and changed ENG-14: [project structure](docs/requirements/2026-12-27-0900-engineering-project-structure.md) |
-| 2026-12-27 | ENG-19 | [import alias](docs/requirements/2026-12-27-0943-engineering-import-alias.md) |
-| 2026-12-27 | ENG-20 | [readable conditions](docs/requirements/2026-12-27-1211-engineering-readable-conditions.md) |
-| 2026-12-27 | ENG-21 | Added, with this file. The glossary of ENG-04 also got "Uninstall" and "Remove" (BE-84) |
+- New: next `ENG` number, own section under fitting topic. No document in `docs/requirements/`, no summary in `AGENTS.md` or elsewhere.
+- Changed: edit its section (always current truth), keep number.
+- Removed: delete section; number never reused.
+- Only owner decides. Until agreed, proposal stays in conversation or plan.
+- Same commit: history line, and reasons (with rejected alternatives, risks) and examples, in [background](docs/concepts/2026-12-27-1954-engineering-standards-background.md). Rules never go there.

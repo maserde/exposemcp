@@ -1,75 +1,80 @@
 # AGENTS.md
 
-Guide for AI agents working on this project. This file has the way of working, and [ENGINEERING.md](ENGINEERING.md) has the engineering standards. There are no other files with rules for agents: `CLAUDE.md` only imports this one.
+Way of working for AI agents. Engineering standards: [ENGINEERING.md](ENGINEERING.md). No other agent rule files; `CLAUDE.md` only imports this one.
 
 ## What this project is
 
-**ExposeMCP** is a self-hosted MCP gateway to reach private MCP servers safely over the internet. In code, packages and paths the name is `exposemcp` (ENG-11). It has two parts:
+**ExposeMCP**: self-hosted MCP gateway to reach private MCP servers safely over the internet. In code, packages, paths: `exposemcp` (ENG-11).
 
-- **Hub:** the public service. It owns the console (the web interface), authentication, exposure and access control.
-- **Relay:** the private service that runs next to the MCPs. It owns MCP configuration and MCP secrets.
+- **Hub:** public service; owns console (web UI), authentication, exposure, access control.
+- **Relay:** private service next to the MCPs; owns MCP configuration and secrets.
 
-The code is in `packages/`: `hub` (runs in Docker), `relay` (a normal program on the host that starts the MCPs directly, BE-53), `shared` (used by both) and `dummy-mcp` (only for tests). Node runs the TypeScript directly, without a build step. Only the Relay is also built into one file for npm, with `npm run build -w @exposemcp/relay` (BE-54). Format a change with `npm run format`, and check it with `npm run check` and `npm test`. The newest result document in `docs/implementations/` shows what is finished.
+`packages/`: `hub` (Docker), `relay` (normal program on host, starts MCPs directly, BE-53), `shared` (both), `dummy-mcp` (tests only). Node runs TypeScript directly, no build; only Relay also built into one npm file: `npm run build -w @exposemcp/relay` (BE-54). `npm run format`; check with `npm run check` and `npm test`. Newest result document in `docs/implementations/` shows what is finished.
 
 ## Engineering standards
 
-**Read [ENGINEERING.md](ENGINEERING.md) completely before you write code.** It is the only place for the engineering standards, and they are mandatory for every change, also for a small fix, a test or a delegated task. It is not loaded automatically, so open it yourself.
+**Read [ENGINEERING.md](ENGINEERING.md) completely before you write code.** Not loaded automatically: open it. Only place for standards; mandatory for every change, also small fix, test, delegated task.
 
-- **A new or changed standard** goes only into that file, in the way that ENG-21 describes. Do not repeat a standard here or in `docs/`.
-- **If you delegate work,** tell the other agent to read this file, `ENGINEERING.md` and the documents for its task, and check the result against them yourself.
+- New/changed standard: only there, per ENG-21. Never repeat a standard here or in `docs/`.
+- Delegating: tell the other agent to read this file, `ENGINEERING.md` and its task's documents; check result against them yourself.
 
 ## Decision records
 
-Every document in `docs/` is treated as an Architecture Decision Record (ADR). Together they record what was decided and why.
+Everything in `docs/` is an ADR (what was decided and why). Documents hold **only what is true now**; git keeps old text.
 
-- `docs/requirements/`: decisions, meaning what we build and why.
-- `docs/implementations/`: implementation plans, meaning in which order we build. File name: `<YYYY-MM-DD-HHmm>-<name>.md`. If a plan and a decision differ, the decision is right.
-- `docs/concepts/`: explanations of how something works, such as [the credentials](docs/concepts/2026-12-26-2114-credentials-and-usages.md). They decide nothing. If an explanation and a decision differ, the decision is right. Update the explanation when the behavior changes.
+- `docs/requirements/`: decisions (what, why).
+- `docs/implementations/`: plans and results, `<YYYY-MM-DD-HHmm>-<name>.md`.
+- `docs/concepts/`: explanations, e.g. [credentials](docs/concepts/2026-12-26-2114-credentials-and-usages.md). Decide nothing. Update when behavior changes.
+
+Plan or explanation differs from decision → decision is right.
+
+### How to write them
+
+People and agents read them.
+
+- Plain short sentences, conclusion first, bullets; tables only to compare. No narrative, no repeated text; one fact in one place, link by ID.
+- Decision keeps: rule with numbers, names, limits, exceptions; why (1–2 sentences); rejected alternatives (one line each); risks, open items, external sources.
+- Plan/result, outcome first: status, what was built, differences from plan, not verified, open items. Unfinished plan keeps remaining steps.
+- Concept: current behavior only.
+- `npm run check` fails on broken links, duplicate decision IDs and superseded notes. It cannot find contradictions: search `docs/` yourself.
 
 ### Before you work
 
-1. List `docs/requirements/` and read the documents for the area you will change. Read the current plan in `docs/implementations/`, and do not start work from a plan that is still Proposed.
+1. List `docs/requirements/`, read documents for your area. Read current plan in `docs/implementations/`; never start from a Proposed plan.
 2. Follow every **Accepted** decision.
-3. Do not build on a **Proposed** decision until the user confirms it.
-4. If a request conflicts with an accepted decision, name the decision ID and ask the user before you continue.
+3. Do not build on **Proposed** decision until user confirms.
+4. Request conflicts with accepted decision → name its ID, ask user first.
 
 ### When a decision is made
 
-Record it in the same session. A decision that exists only in a conversation is lost.
+Record in same session, else it is lost. Exception: `ENG` standards get no document, only [ENGINEERING.md](ENGINEERING.md) (ENG-21).
 
-- **File name:** `docs/requirements/<YYYY-MM-DD-HHmm>-<area>.md`, in local time. Example: `2026-12-25-1804-backend.md`.
-- **Header:** date, scope, `Supersedes` and `Superseded by`.
-- **Each decision:** an ID, a status, the decision, why, rejected alternatives when there were any, and consequences or risks.
-- **IDs:** area prefix and number, such as `BE-01` (backend), `FE-01` (frontend) and `INF-01` (infrastructure). Continue the numbering across files and never reuse an ID.
-- **Status:** `Proposed`, `Accepted`, `Rejected` or `Superseded by <ID>`.
-- Mark a decision as Accepted only when the user agreed to it.
-- **Exception:** an engineering standard (`ENG`) gets no document here. It is recorded only in [ENGINEERING.md](ENGINEERING.md) (ENG-21).
-- Separate checked facts from assumptions, and link the source of external facts.
-- Never write secrets, tokens or `.env` values in a document.
+- File: `docs/requirements/<YYYY-MM-DD-HHmm>-<area>.md`, local time, e.g. `2026-12-25-1804-backend.md`.
+- Header: date, scope, `Related` IDs if any.
+- Each decision: ID, status, decision, why, rejected alternatives if any, consequences/risks.
+- IDs: area prefix + number (`BE-01` backend, `FE-01` frontend, `INF-01` infrastructure); continue across files, never reuse.
+- Status: `Proposed`, `Accepted`, `Rejected`, `Superseded by <ID>`. Accepted only if user agreed.
+- Separate checked facts from assumptions; link source of external facts.
+- Never write secrets, tokens, `.env` values.
 
 ### When a decision changes
 
-This applies when a decision changes, and also when the implementation ends up different from what a document says.
+Also when implementation ends up different from a document. Engineering standards: follow ENG-21 instead.
 
-For an engineering standard, follow ENG-21 in [ENGINEERING.md](ENGINEERING.md) instead. For every other decision, do not rewrite or delete the old text. Record the change in a new document, then mark exactly which old statements it replaces:
+Implementation differs from accepted decision without user agreement → ask first. Never change a decision just to match code.
 
-- **Whole decision replaced:** change its status to `Superseded by <ID>`.
-- **Only some statements replaced:** keep the status and add `, partly superseded by <ID>`. Directly below each replaced statement, add this note:
+Edit the document that owns the statement, in place: write what is true now, delete the old text. No "superseded" notes.
 
-  `> **Superseded by <ID> (<YYYY-MM-DD>):** <what is true now, in one sentence>`
-
-- **Headers:** in the old document, add the new file and the affected IDs to `Superseded by`. In the new document, list the old file and IDs in `Supersedes`.
-
-If the implementation differs from an accepted decision and the user has not agreed to the change, ask the user first. Do not supersede a decision only to match the code.
-
-These other edits to an existing document are allowed: status changes, closing open items, new glossary terms, typo fixes and broken links.
+- New decision replaces a whole one: keep the old heading (IDs stay, never reused) with one line `Superseded by <ID>.`
+- New decisions still get their own ID and document.
+- The commit message names every changed ID, so `git log --grep BE-34` finds the change.
 
 ### Before you finish a task
 
-This is the last step of every task that changed code, configuration or a decision:
+Last step of every task that changed code, configuration or a decision:
 
-1. Read your complete diff again and compare it with each standard in [ENGINEERING.md](ENGINEERING.md). Fix what does not follow them.
-2. Compare the final result with every decision it touches, in all documents, not only the newest one.
-3. Search `docs/` for other statements that are no longer true, including requirements, tables, risks and open items.
-4. Mark each one as superseded, as described above.
-5. Tell the user which statements were superseded and by which ID, or say that none were.
+1. Reread full diff against every standard in [ENGINEERING.md](ENGINEERING.md); fix.
+2. Compare result with every decision it touches, in all documents, not only newest.
+3. Search `docs/` for statements no longer true: requirements, tables, risks, open items.
+4. Correct each one, as above.
+5. Tell user which decisions changed, by ID, or that none did.

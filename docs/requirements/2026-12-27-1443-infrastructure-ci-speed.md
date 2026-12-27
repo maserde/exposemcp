@@ -2,21 +2,7 @@
 
 - **Date:** 2026-12-27 14:43 WIB
 - **Scope:** How GitHub Actions runs the checks and a release, and how much memory the tests need
-- **Supersedes:** none. INF-08 ([2026-12-26-0600-infrastructure-release.md](2026-12-26-0600-infrastructure-release.md)) stays true: a release still runs all checks before it publishes something
-- **Superseded by:** none
-
-## Facts
-
-| Measured | Result |
-|---|---|
-| Release of 0.5.0 | 391 seconds, of which the tests took 164 |
-| Slowest test file | `commands.test.ts` with 136 seconds. A run cannot be faster than its slowest file |
-| Image for Intel and ARM | 69 seconds, because the installation of the packages for ARM was emulated |
-| Start of the `hub` command | 190 ms, and 138 ms when Node.js keeps the compiled code |
-| Memory of one encrypted export or restore | About 330 MB. It does not grow with more exports: two of these buffers are the maximum in one process |
-| Memory of one test process with exports | Up to 850 MB |
-
-The first release run of 0.5.0 failed after the tag was set, because of a test that could only fail on Linux. A complete test run in Docker on a computer with little free memory lost test files without an error message, because Linux stopped the processes.
+- **Related:** [INF-08](2026-12-26-0600-infrastructure-release.md). A release still runs all checks before it publishes something
 
 ## Decision
 
@@ -33,12 +19,17 @@ The first release run of 0.5.0 failed after the tag was set, because of a test t
 - **A failed release can be repeated:** the last job also works when the GitHub release exists already. Every job has a time limit.
 - **Memory:** `make test-linux` runs one test file at a time. The memory for the password protection of the `age` format is not reduced.
 
-**Why:** the time was in one step and one file, so parallel jobs help only together with a smaller file. A problem that is found before the tag needs no new version and no moved tag.
+**Why:** a problem that is found before the tag needs no new version and no moved tag. The first release run of 0.5.0 failed after the tag was set, because of a test that could only fail on Linux.
 
-**Rejected alternatives:**
+**Measured before the change:**
+- The release of 0.5.0 took 391 seconds, of which the tests took 164 and the image took 69. The slowest test file took 136, and a run cannot be faster than its slowest file.
+- The `hub` command starts in 190 ms, and in 138 ms with the compile cache.
+- One encrypted export or restore needs about 330 MB, and two of these buffers are the maximum in one process. A test process with exports needs up to 850 MB. With little free memory, Linux stops test processes without an error message.
+
+**Alternatives rejected:**
 - **No tests in a release, because the commit was tested on `main`:** faster, but a tag can also point to a commit that was never tested. It would also change INF-08.
 - **A lower work factor for `age`:** needs less memory, but makes guessing the password of a backup cheaper.
-- **A separate ARM machine for the image:** needs a second build and a step that joins both images. Without the emulated installation, this is not necessary.
+- **A separate ARM machine for the image:** needs a second build and a step that joins both images. It is not necessary without the emulated installation.
 
 **Risks:**
 - **Low:** a new library with native code for only one platform would break the image of the other platform. The build does not show this, so check it when such a library is added.

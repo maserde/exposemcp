@@ -2,12 +2,7 @@
 
 - **Date:** 2026-12-25 18:21 WIB
 - **Scope:** How logged tool inputs are stored in files and in Loki, MVP
-- **Supersedes:** part of BE-22 in [2026-12-25-1820-backend-logging.md](2026-12-25-1820-backend-logging.md)
-- **Superseded by:** none
-
-## Context
-
-BE-22 said that logged inputs are stored encrypted. BE-23 sends logs to Loki, where encrypted text cannot be searched. The owner enables inputs to find which client ran a query or command, so search is the main use.
+- **Related:** BE-22, BE-23
 
 ## Decisions
 
@@ -17,14 +12,12 @@ BE-22 said that logged inputs are stored encrypted. BE-23 sends logs to Loki, wh
 
 **Decision:** When inputs are enabled for an MCP:
 
-| Place | Inputs are |
-|---|---|
-| Loki | Readable and searchable, in a separate log stream |
-| Local log files | Encrypted, readable only through the Hub |
+- **Loki:** inputs are readable and searchable, in a separate log stream.
+- **Local log files:** inputs are encrypted, and readable only through the Hub.
 
 **Rules:**
 - The Hub shows a clear warning when inputs are enabled.
-- Known secret fields are still hidden before the input is written anywhere.
+- Known secret fields are hidden before the input is written anywhere.
 
 **Why:** Search in Grafana is the reason to enable inputs, and copied log files or backups reveal nothing.
 
