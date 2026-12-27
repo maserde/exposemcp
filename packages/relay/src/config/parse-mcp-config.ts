@@ -1,26 +1,20 @@
-import { HOSTNAME_LABEL_PATTERN } from '@exposemcp/shared';
+import {
+  commandEntrySchema,
+  httpUrlSchema,
+  mcpNameSchema,
+  urlEntrySchema,
+  VARIABLE_REFERENCE,
+} from '@exposemcp/shared';
 import { z } from 'zod';
 import { configErrors } from './config-errors.ts';
+import { entryEnvironment, managedRecord, type ProvenanceSnapshot } from './managed-provenance.ts';
 
-/** The Hub uses the same rule, because the name can become part of a hostname. */
-const mcpNameSchema = z.string().regex(HOSTNAME_LABEL_PATTERN);
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
-const stringMap = z.record(z.string(), z.string());
-const urlEntrySchema = z.strictObject({
-  url: z.string().min(1),
-  type: z.enum(['http', 'sse']).default('http'),
-  headers: stringMap.optional(),
-});
-const httpUrlSchema = z.url({ protocol: /^https?$/ });
-const commandEntrySchema = z.strictObject({
-  command: z.string().min(1),
-  args: z.array(z.string()).optional(),
-  env: stringMap.optional(),
-});
 
 interface McpEntryIdentity {
   name: string;
   variableValues?: readonly string[];
+  hasManagedSecrets?: boolean;
 }
 export type McpUrlEntry = McpEntryIdentity & z.output<typeof urlEntrySchema>;
 export type McpCommandEntry = McpEntryIdentity & z.output<typeof commandEntrySchema>;
@@ -31,7 +25,6 @@ export interface McpConfig {
 }
 
 type Environment = Record<string, string | undefined>;
-const VARIABLE_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)}/g;
 const JSON_ERROR_POSITION = / at position \d+ \(line (\d+) column (\d+)\)$/;
 
 /** Expands references once and records the values that need log masking. */
@@ -104,7 +97,7 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
 }
 
 /** Parse a complete config and collect entry failures without losing valid MCPs. */
-export function parseMcpConfig(text: string, env: Environment): McpConfig {
+export function parseMcpConfig(text: string, env: Environment, snapshot?: ProvenanceSnapshot): McpConfig {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -120,7 +113,12 @@ export function parseMcpConfig(text: string, env: Environment): McpConfig {
   const result: McpConfig = { entries: [], errors: [] };
   for (const [name, entry] of Object.entries(config.data.mcpServers)) {
     try {
-      result.entries.push(parseEntry(name, entry, env));
+      const parsed = parseEntry(name, entry, snapshot ? entryEnvironment(entry, env, name, snapshot) : env);
+      const record = snapshot && managedRecord(snapshot.provenance, name);
+      if (record && parsed.variableValues?.length) {
+        parsed.hasManagedSecrets = true;
+      }
+      result.entries.push(parsed);
     } catch (error) {
       if (!(error instanceof Error)) {
         throw error;

@@ -10,7 +10,11 @@ import { createHub } from '@exposemcp/hub/hub.ts';
 import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { hubPaths } from '@exposemcp/hub/paths.ts';
 import { setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
-import { HubConnection, type ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
+import {
+  HubConnection,
+  type HubConnectionOptions,
+  type ToolCall,
+} from '@exposemcp/relay/hub-connection/hub-connection.ts';
 import { createKeyPair, createLogger, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import type { HTTPMethods } from 'fastify';
 import type { Cookie } from 'light-my-request';
@@ -55,6 +59,7 @@ interface TestHub {
     name: string,
     mcps: McpSummary[],
     callTool?: (call: ToolCall) => Promise<ToolResult>,
+    management?: Pick<HubConnectionOptions, 'manage' | 'managementLevel'>,
   ) => Promise<TestRelay>;
   expose: (name: string, hostname?: string) => Promise<TestExposedMcp>;
   mcp: (hostname: string, token: string | null, method: string, params?: object) => Promise<TestHttpResponse>;
@@ -169,6 +174,7 @@ export async function startTestHub(
       name: string,
       mcps: McpSummary[],
       callTool?: (call: ToolCall) => Promise<ToolResult>,
+      management?: Pick<HubConnectionOptions, 'manage' | 'managementLevel'>,
     ): Promise<TestRelay> => {
       const { id } = (await owner('POST', '/api/v1/relays', { body: { name } })).body;
       const { token } = (await owner('POST', `/api/v1/relays/${id}/pairing-tokens`)).body;
@@ -182,6 +188,9 @@ export async function startTestHub(
         hubPublicKey: paired.body.hubPublicKey,
         onHubKeyChange: async (): Promise<void> => {},
         mcps: (): McpSummary[] => current.mcps,
+        managementLevel: () => 'off',
+        manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
+        ...management,
         callTool: callTool ?? (async ({ tool }) => ({ content: [{ type: 'text', text: `ran ${tool}` }] })),
         logger: pino({ level: 'silent' }),
       });

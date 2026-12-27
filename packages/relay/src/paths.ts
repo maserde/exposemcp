@@ -1,9 +1,15 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { RELAY_ENV_FILENAME, RELAY_MCP_CONFIG_FILENAME, RELAY_PAIRING_FILENAME } from '@exposemcp/shared';
+import {
+  RELAY_ENV_FILENAME,
+  RELAY_HUB_MCPS_FILENAME,
+  RELAY_MCP_CONFIG_FILENAME,
+  RELAY_PAIRING_FILENAME,
+} from '@exposemcp/shared';
 
 export interface RelayPaths {
   config: string;
+  hubMcps: string;
   backups: string;
   restoreMarker: string;
   restoreInProgress: string;
@@ -19,6 +25,7 @@ export interface RelayPaths {
 export function relayPaths(dataDir: string): RelayPaths {
   return {
     config: join(dataDir, RELAY_MCP_CONFIG_FILENAME),
+    hubMcps: join(dataDir, RELAY_HUB_MCPS_FILENAME),
     backups: join(dataDir, 'backups'),
     /** The running Relay reloads after every restored file is in place. */
     restoreMarker: join(dataDir, 'backups', '.restored'),

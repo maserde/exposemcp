@@ -4,6 +4,7 @@
 - **Scope:** The name of the web interface of the Hub in code, API, CLI and documents
 - **Supersedes:** the word "dashboard" for this web interface in all older documents. Extends the glossary of ENG-04 in [2026-12-25-1840-engineering-consistency.md](2026-12-25-1840-engineering-consistency.md)
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decision
 

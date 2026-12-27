@@ -67,6 +67,8 @@ test('provider and Relay errors omit synthetic secrets from production logs', as
     hubPublicKey: (await createKeyPair()).publicKey,
     onHubKeyChange: async () => {},
     mcps: () => [],
+    managementLevel: () => 'off',
+    manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
     callTool: async () => ({ content: [] }),
     logger: createLogger({ service: 'relay', dir: paths.logs, toStdout: false, level: 'debug' }),
   });

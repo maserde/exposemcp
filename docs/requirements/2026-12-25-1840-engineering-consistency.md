@@ -4,6 +4,7 @@
 - **Scope:** Names in all code and docs, and request and response shapes of the Hub API
 - **Supersedes:** none. Extends ENG-01 in [2026-12-25-1837-engineering-principles.md](2026-12-25-1837-engineering-principles.md) and BE-30 in [2026-12-25-1838-backend-rest-api.md](2026-12-25-1838-backend-rest-api.md)
 - **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (three terms of the glossary), [2026-12-26-2330-engineering-console-name.md](2026-12-26-2330-engineering-console-name.md) (the word "dashboard")
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decisions
 
@@ -33,6 +34,8 @@
 
 Use these terms. Add a term here when a new concept appears.
 
+> **Superseded by ENG-21 (2026-12-27):** The current glossary is in [ENGINEERING.md](../../ENGINEERING.md#glossary). New terms are added there.
+
 | Term | Meaning | Do not use |
 |---|---|---|
 | **Hub** | The public service | server, gateway |
@@ -54,6 +57,7 @@ Use these terms. Add a term here when a new concept appears.
 | **Disconnect** | A user ends the login of their own client. It can connect again with a new login (BE-75) | revoke, block |
 | **Expose / hide** | Make an MCP public, or private again | publish, enable |
 | **Approve** | Allow a host MCP or a new client | accept, confirm |
+| **Management level** | What a Relay lets the Hub change in its MCPs: `off`, `url` or `all` (BE-79) | permission, mode, trust level |
 | **Pair / unpair** | Connect a Relay to the Hub, or remove it | register, link |
 
 > **Superseded by BE-53 (2026-12-26):** The terms Launcher and host runner are gone, and "Approve" is only used for a new client.

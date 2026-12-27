@@ -4,6 +4,7 @@
 - **Scope:** The Hub API used by the dashboard, MVP
 - **Supersedes:** none. Extends BE-29 in [2026-12-25-1837-backend-web-framework.md](2026-12-25-1837-backend-web-framework.md)
 - **Superseded by:** [2026-12-25-1947-backend-log-delivery-and-cli.md](2026-12-25-1947-backend-log-delivery-and-cli.md) (part of BE-30)
+- **Current rules of BE-30:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21)
 
 ## Decisions
 

@@ -1,12 +1,18 @@
+import { isDeepStrictEqual } from 'node:util';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import type { OwnerChangeDetails } from '@exposemcp/hub/http/rest-app.ts';
 import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
 import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
+import type { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
+import { relayErrors } from '@exposemcp/hub/modules/relays/relays-errors.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
-import type { McpSummary } from '@exposemcp/shared';
+import type { ManagedConfiguration, ManagedEntry, ManageOperation, McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
+import type { CreateMcpInput, McpConfigurationResponse, ReplaceMcpConfigurationInput } from './mcp-schemas.ts';
 import { mcpLogEvents } from './mcps-constants.ts';
 import { mcpErrors } from './mcps-errors.ts';
 
@@ -26,10 +32,16 @@ export interface CatalogTool extends Omit<Tool, 'definition'> {
 
 export interface McpServiceOptions {
   mcps: McpRepository;
+  relays: RelayRepository;
   connections: RelayConnections;
   hubSettings: HubSettingsStore;
   addresses: PublicAddresses;
   logger: Logger;
+}
+
+interface ManagementContext {
+  requestId: string;
+  onSaved: (details: OwnerChangeDetails) => void;
 }
 
 /** The MCPs that the Relays offer, and what the owner decided about them. */
@@ -37,6 +49,8 @@ export class McpService {
   private readonly options: McpServiceOptions;
   /** Reports are saved one after another, so an older one never overwrites a newer one. */
   private saving: Promise<void> = Promise.resolve();
+  private readonly configurationChanges = new Set<string>();
+  private readonly exposing = new Map<string, number>();
 
   constructor(options: McpServiceOptions) {
     this.options = options;
@@ -77,8 +91,112 @@ export class McpService {
     return this.toResponse(await this.find(id));
   }
 
-  /** Saves MCP changes before reconciling public addresses when exposure or hostname is supplied (BE-39). */
+  /** Adds a URL MCP on a Relay and makes sure the Hub has its private catalog record. */
+  async add(input: CreateMcpInput, context: ManagementContext): Promise<ReportedMcp> {
+    const { relayId, name, configuration, secrets } = input;
+    const { mcps, relays } = this.options;
+    if (!(await relays.findById(relayId))) {
+      throw relayErrors.relayNotFound(relayId);
+    }
+    await this.saving;
+    if (await mcps.findByRelayAndName(relayId, name)) {
+      throw mcpErrors.mcpNameTaken();
+    }
+    this.requireCommandManagement(relayId, configuration);
+    await this.sendManagement(relayId, { action: 'add', name, entry: configuration, secrets }, context);
+    const save = this.saving.then(async () => {
+      await mcps.saveReported(relayId, name, []);
+      return await mcps.findByRelayAndName(relayId, name);
+    });
+    this.saving = save.then(
+      () => undefined,
+      () => undefined,
+    );
+    const record = await save;
+    if (!record) {
+      throw mcpErrors.mcpNameTaken();
+    }
+    return this.toResponse(record);
+  }
+
+  /** Reads the current configuration without saving it in the Hub. */
+  async readConfiguration(id: string, requestId: string): Promise<McpConfigurationResponse> {
+    const mcp = await this.find(id);
+    return toConfigurationResponse(await this.currentConfiguration(mcp, requestId));
+  }
+
+  /** Replaces a configuration, hiding an exposed MCP first when its target could change. */
+  async replaceConfiguration(
+    id: string,
+    input: ReplaceMcpConfigurationInput,
+    context: ManagementContext,
+  ): Promise<McpConfigurationResponse> {
+    this.beginConfigurationChange(id);
+    try {
+      const mcp = await this.find(id);
+      const { configuration, expectedRevision, secrets } = input;
+      this.requireCommandManagement(mcp.relayId, configuration);
+      const current = await this.currentConfiguration(mcp, context.requestId);
+      if (current.revision !== expectedRevision) {
+        throw mcpErrors.configurationChanged();
+      }
+      const changesTarget = current.hidden || changesExposedTarget(current.entry, configuration);
+      if (mcp.exposed && changesTarget) {
+        await this.hideForChange(mcp, context);
+      }
+      const replaced = await this.sendManagement(
+        mcp.relayId,
+        { action: 'replace', name: mcp.name, entry: configuration, expectedRevision, secrets },
+        context,
+      );
+      if (!replaced) {
+        throw relayErrors.managementUnknown();
+      }
+      return toConfigurationResponse(replaced);
+    } finally {
+      this.configurationChanges.delete(id);
+    }
+  }
+
+  /** Hides an exposed MCP, then removes its Relay configuration but keeps its Hub record. */
+  async removeConfiguration(id: string, expectedRevision: string, context: ManagementContext): Promise<void> {
+    this.beginConfigurationChange(id);
+    try {
+      const mcp = await this.find(id);
+      const current = await this.currentConfiguration(mcp, context.requestId);
+      if (current.revision !== expectedRevision) {
+        throw mcpErrors.configurationChanged();
+      }
+      await this.hideForChange(mcp, context);
+      await this.sendManagement(mcp.relayId, { action: 'remove', name: mcp.name, expectedRevision }, context);
+    } finally {
+      this.configurationChanges.delete(id);
+    }
+  }
+
+  /** Keeps an exposure change from overlapping a configuration change. */
   async update(id: string, change: McpChange, onSaved?: () => void): Promise<ReportedMcp> {
+    if (change.exposed !== true) {
+      return this.updateRecord(id, change, onSaved);
+    }
+    if (this.configurationChanges.has(id)) {
+      throw mcpErrors.configurationChanged();
+    }
+    this.exposing.set(id, (this.exposing.get(id) ?? 0) + 1);
+    try {
+      return await this.updateRecord(id, change, onSaved);
+    } finally {
+      const remaining = (this.exposing.get(id) ?? 1) - 1;
+      if (remaining) {
+        this.exposing.set(id, remaining);
+      } else {
+        this.exposing.delete(id);
+      }
+    }
+  }
+
+  /** Saves MCP changes before reconciling public addresses when exposure or hostname is supplied (BE-39). */
+  private async updateRecord(id: string, change: McpChange, onSaved?: () => void): Promise<ReportedMcp> {
     const mcp = await this.find(id);
     const hostname =
       change.hostname ?? mcp.hostname ?? (change.exposed ? await this.defaultHostname(mcp.name) : undefined);
@@ -108,7 +226,8 @@ export class McpService {
   async delete(id: string, onSaved?: () => void): Promise<void> {
     const mcp = await this.find(id);
     if (this.summary(mcp)) {
-      throw mcpErrors.mcpInUse();
+      const level = this.options.connections.managementLevel(mcp.relayId);
+      throw mcpErrors.mcpInUse(level === 'url' || level === 'all');
     }
     if (await this.options.mcps.delete(id)) {
       onSaved?.();
@@ -153,6 +272,75 @@ export class McpService {
   /** Waits for outstanding Relay report writes to settle, with write failures logged separately. */
   async close(): Promise<void> {
     await this.saving;
+  }
+
+  /** Refuses a known URL-only connection before sending command settings. */
+  private requireCommandManagement(relayId: string, entry: ManagedEntry): void {
+    if ('command' in entry && this.options.connections.managementLevel(relayId) === 'url') {
+      throw mcpErrors.managementNotAllowed();
+    }
+  }
+
+  /** Reserves an MCP before any asynchronous exposure or configuration work. */
+  private beginConfigurationChange(id: string): void {
+    if (this.configurationChanges.has(id) || this.exposing.has(id)) {
+      throw mcpErrors.configurationChanged();
+    }
+    this.configurationChanges.add(id);
+  }
+
+  /** Saves the hide through the same public-address path as an explicit owner hide. */
+  private async hideForChange(mcp: Mcp, { onSaved }: ManagementContext): Promise<void> {
+    if (mcp.exposed) {
+      await this.updateRecord(mcp.id, { exposed: false }, () => onSaved({ relayId: mcp.relayId, mcp: mcp.name }));
+    }
+  }
+
+  /** Reads the Relay's current configuration and rejects absent success payloads. */
+  private async currentConfiguration(mcp: Mcp, requestId: string): Promise<ManagedConfiguration> {
+    const state = await this.sendManagement(
+      mcp.relayId,
+      { action: 'read', name: mcp.name },
+      { requestId, onSaved: () => undefined },
+    );
+    if (!state) {
+      throw mcpErrors.relayChangeFailed();
+    }
+    return state;
+  }
+
+  /** Maps safe Relay results to owner errors and audits confirmed or uncertain changes. */
+  private async sendManagement(
+    relayId: string,
+    operation: ManageOperation,
+    { requestId, onSaved }: ManagementContext,
+  ): Promise<ManagedConfiguration | null> {
+    const details = { relayId, mcp: operation.name };
+    try {
+      const result = await this.options.connections.manage(relayId, requestId, operation);
+      if (result.status === 'done') {
+        if (operation.action !== 'read') {
+          onSaved(details);
+        }
+        return result.configuration;
+      }
+      const errors = {
+        not_allowed: mcpErrors.managementNotAllowed,
+        name_taken: mcpErrors.mcpNameTaken,
+        not_found: mcpErrors.configurationNotFound,
+        changed: mcpErrors.configurationChanged,
+        invalid: mcpErrors.invalidConfiguration,
+        failed: mcpErrors.relayChangeFailed,
+        secret_missing: (): HttpProblem => mcpErrors.secretsMissing(result.secretNames ?? []),
+        secret_not_readable: mcpErrors.secretNotReadable,
+      };
+      throw errors[result.code]();
+    } catch (error) {
+      if (error instanceof HttpProblem && error.code === relayErrors.managementUnknown().code) {
+        onSaved(details);
+      }
+      throw error;
+    }
   }
 
   /** Saves a reported MCP catalog and logs any review needs or write failure. */
@@ -229,4 +417,28 @@ export class McpService {
 /** Returns catalog fields with a nullable description, without exposing the full tool definition. */
 function toToolResponse({ definition, ...tool }: Tool): CatalogTool {
   return { ...tool, description: definition.description ?? null };
+}
+
+/** Maps the protocol entry to the configuration property of the owner API. */
+function toConfigurationResponse(state: ManagedConfiguration): McpConfigurationResponse {
+  const { transport, headerNames, revision, secretNames = [] } = state;
+  const fields = { transport, headerNames, revision, secretNames, envNames: state.envNames ?? [] };
+  return state.hidden
+    ? { ...fields, hidden: true, configuration: null }
+    : { ...fields, hidden: false, configuration: state.entry };
+}
+
+/** Detects target changes while ignoring header and encrypted secret changes. */
+function changesExposedTarget(previous: ManagedEntry, next: ManagedEntry): boolean {
+  if ('command' in previous && 'command' in next) {
+    return (
+      previous.command !== next.command ||
+      !isDeepStrictEqual(previous.args ?? [], next.args ?? []) ||
+      !isDeepStrictEqual(previous.env ?? {}, next.env ?? {})
+    );
+  }
+  if ('url' in previous && 'url' in next) {
+    return previous.url !== next.url || previous.type !== next.type;
+  }
+  return true;
 }

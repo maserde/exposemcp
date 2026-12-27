@@ -4,6 +4,7 @@
 - **Scope:** How the code is organized, tested and committed
 - **Supersedes:** none
 - **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (part of ENG-06)
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decisions
 

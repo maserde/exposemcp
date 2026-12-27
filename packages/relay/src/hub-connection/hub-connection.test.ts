@@ -13,6 +13,7 @@ import {
   MAX_HUB_KEY_CHANGES,
   MAX_MESSAGE_BYTES,
   MAX_OPEN_CALLS,
+  type ManagedResult,
   type McpSummary,
   type PublicKey,
   signHubKeyChange,
@@ -58,11 +59,12 @@ interface Setup {
   hubIdentity?: HubIdentity;
   heartbeatIntervalMs?: number;
   callTool?: (call: ToolCall) => Promise<ReturnType<typeof text>>;
+  manage?: () => Promise<ManagedResult>;
 }
 
 async function setup(
   t: TestContext,
-  { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool }: Setup = {},
+  { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool, manage }: Setup = {},
 ): Promise<HubConnectionFixture> {
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
   const events: Record<string, unknown>[] = [];
@@ -94,6 +96,8 @@ async function setup(
     hubPublicKey: trustedHubKey ?? hubKeys.publicKey,
     onHubKeyChange: async (key: PublicKey) => void savedHubKeys.push(key),
     mcps: () => mcps,
+    managementLevel: (): 'off' => 'off',
+    manage: manage ?? (async () => ({ status: 'refused' as const, code: 'not_allowed' as const })),
     logger,
     heartbeatIntervalMs,
     callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))),
@@ -183,6 +187,8 @@ test('an address that cannot be reached is not logged as a failed login', async 
     hubPublicKey: keyPair.publicKey,
     onHubKeyChange: async () => {},
     mcps: () => mcps,
+    managementLevel: (): 'off' => 'off',
+    manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
     callTool: async () => text(''),
     logger: pino(
       { serializers: { error: pino.stdSerializers.err } },
@@ -279,6 +285,55 @@ test('limits the size of messages and the number of open calls, and stays connec
 });
 
 /** Checks that the Relay logs safe error facts and leaves the wire response unchanged. */
+test('a management answer that is too large closes the connection and does not stop the Relay', async (t) => {
+  const { relays, has } = await setup(t, {
+    manage: async () => ({
+      status: 'done',
+      configuration: {
+        transport: 'http',
+        headerNames: ['x'.repeat(17 * 1024 * 1024)],
+        envNames: [],
+        revision: 'a'.repeat(64),
+        hidden: true,
+        entry: null,
+        secretNames: [],
+      },
+    }),
+  });
+  await waitFor(() => relays.isOnline('rly_1'));
+  await assert.rejects(
+    relays.manage('rly_1', 'req-large', { action: 'remove', name: 'dummy', expectedRevision: 'a'.repeat(64) }),
+    (error: unknown) => error instanceof Error && 'code' in error && error.code === 'relay_change_unknown',
+  );
+  assert.ok(has('hub_management_failed'));
+  await waitFor(() => relays.isOnline('rly_1'));
+});
+
+test('refuses more waiting management operations than the limit, and accepts them again afterwards', async (t) => {
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = 0;
+  const { relays, sockets, has } = await setup(t, {
+    manage: async () => {
+      started++;
+      await released;
+      return { status: 'done', configuration: null };
+    },
+  });
+  await waitFor(() => relays.isOnline('rly_1'));
+  const operation = { action: 'read', name: 'dummy' } as const;
+  const waiting = Array.from({ length: 20 }, (_, index) => relays.manage('rly_1', `req-${index}`, operation));
+  await waitFor(() => started === 20);
+  // The Hub has the same limit, so this message goes directly to the Relay, as from a compromised Hub.
+  sockets[0]?.send(JSON.stringify({ type: 'manage', id: 'extra', requestId: 'extra', change: '{}', proof: 'x' }));
+  await waitFor(() => has('hub_management_too_many'));
+  release();
+  assert.equal((await Promise.all(waiting)).length, 20);
+  assert.deepEqual(await relays.manage('rly_1', 'req-after', operation), { status: 'done', configuration: null });
+});
+
 test('reports HTTP status and network failure without logging the HTTP body or stdio cause text', async (t: TestContext): Promise<void> => {
   const connectionRefusedCode = 'ECONNREFUSED';
   const httpBody = 'fixture private response body';

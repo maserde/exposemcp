@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createKeyPair, keyPairSchema } from '@exposemcp/shared/identity/key-pair.ts';
-import { createPrivateFile, readPrivateFile, replacePrivateFile } from './private-file.ts';
+import { z } from 'zod';
+import { createPrivateFile, readPrivateFile, replacePrivateFile, withFileLock } from './private-file.ts';
 
 test('keeps private data for the owner only, and never replaces it by accident', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'private-'));
@@ -31,4 +32,29 @@ test('a damaged file is an error that does not show its content', async (t) => {
         /damaged/.test(error.message) && !JSON.stringify([error.message, String(error.cause)]).includes('very-secret'),
     );
   }
+});
+
+test('a lock keeps every change of parallel writers, and names the lock file if it stays', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'private-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const file = join(dir, 'count.json');
+  await createPrivateFile(file, 0);
+  await Promise.all(
+    Array.from({ length: 20 }, () =>
+      withFileLock(file, async () => replacePrivateFile(file, ((await readPrivateFile(file, z.number())) ?? 0) + 1)),
+    ),
+  );
+  assert.equal(await readPrivateFile(file, z.number()), 20);
+  await assert.rejects(
+    withFileLock(file, async () => {
+      throw new Error('failed change');
+    }),
+    /failed change/,
+  );
+  assert.deepEqual(await readdir(dir), ['count.json'], 'no lock or temporary file stays');
+  await writeFile(`${file}.lock`, '');
+  await assert.rejects(
+    withFileLock(file, async () => undefined),
+    /Another process changes .*count\.json\. .*delete .*count\.json\.lock/,
+  );
 });

@@ -1,10 +1,14 @@
+import type { ManagedRequest } from '@exposemcp/relay/config/managed-mcps.ts';
 import { errorStackFrames, mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import {
+  advertiseEncryptionKey,
   authenticatedSchema,
   CallError,
   callErrorCodes,
   challengeSchema,
   createNonce,
+  type EncryptionAdvertisement,
+  type EncryptionPublicKey,
   followHubKeyChanges,
   HANDSHAKE_TIMEOUT_MS,
   HUB_IDENTITY,
@@ -13,18 +17,24 @@ import {
   type KeyPair,
   MAX_LOG_TOOL_NAME_CHARS,
   MAX_MESSAGE_BYTES,
+  type ManagedResult,
+  type ManagementLevel,
   type McpSummary,
+  managementLimits,
+  manageOperationSchema,
   type Progress,
   type PublicKey,
   parseMessage,
   RELAY_PROTOCOL_VERSION,
   type RelayMessage,
   receiveMessage,
+  safeMessageIssues,
   sendMessage,
   signProof,
   startHeartbeat,
   type ToolResult,
   toolCallLogEvents,
+  verifyManageProof,
   verifyProof,
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
@@ -52,11 +62,23 @@ export interface HubConnectionOptions {
   onHubKeyChange: (publicKey: PublicKey) => Promise<void>;
   /** Returns the current MCP inventory for reporting to the Hub. */
   mcps: () => McpSummary[];
+  /** Returns the locally configured management level for reporting to the Hub. */
+  managementLevel: () => ManagementLevel;
+  encryptionPublicKey?: EncryptionPublicKey | undefined;
   /** Runs a tool call against the named MCP and returns its result. */
   callTool: (call: ToolCall) => Promise<ToolResult>;
+  /** Runs one verified configuration operation, unless its connection has ended before its turn. */
+  manage: (request: ManagedRequest, isConnected: () => boolean) => Promise<ManagedResult>;
   logger: Logger;
   heartbeatIntervalMs?: number;
 }
+
+interface ConnectionNonces {
+  hubNonce: string;
+  relayNonce: string;
+}
+
+type ManageMessage = Extract<HubMessage, { type: 'manage' }>;
 
 /** Keeps one connection to the Hub, and runs the calls that arrive on it (BE-25, BE-26). */
 export class HubConnection {
@@ -66,6 +88,9 @@ export class HubConnection {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private socket: WebSocket | undefined;
   private ready = false;
+  /** Waiting operations of all connections, because operations of an ended one can still wait. */
+  private pendingManagement = 0;
+  private encryptionAdvertisement: EncryptionAdvertisement | undefined;
   private hubPublicKey: PublicKey;
   private retryMs: number = hubConnectionLimits.firstRetryMs;
 
@@ -128,10 +153,15 @@ export class HubConnection {
     });
   }
 
-  /** Sends the current MCP list. Call this when an MCP or its tools changed. */
+  /** Sends the current MCP inventory and management level to the Hub. */
   sendMcps(): void {
     if (this.ready && this.socket) {
-      this.send(this.socket, { type: 'mcps', mcps: this.options.mcps() });
+      this.send(this.socket, {
+        type: 'mcps',
+        mcps: this.options.mcps(),
+        managementLevel: this.options.managementLevel(),
+        encryptionKey: this.encryptionAdvertisement,
+      });
     }
   }
 
@@ -187,7 +217,14 @@ export class HubConnection {
     if (this.socket !== socket || this.closed) {
       return;
     }
-    this.listen(socket);
+    const publicKey = this.options.encryptionPublicKey;
+    this.encryptionAdvertisement = publicKey
+      ? await advertiseEncryptionKey(keyPair, { relayId, hubNonce, relayNonce }, publicKey)
+      : undefined;
+    if (this.socket !== socket || this.closed) {
+      return;
+    }
+    this.listen(socket, { hubNonce, relayNonce });
     this.ready = true;
     this.retryMs = hubConnectionLimits.firstRetryMs;
     this.sendMcps();
@@ -195,7 +232,8 @@ export class HubConnection {
   }
 
   /** Dispatches Hub calls and cancellations, aborting outstanding calls when the socket closes. */
-  private listen(socket: WebSocket): void {
+  private listen(socket: WebSocket, nonces: ConnectionNonces): void {
+    const usedManagementIds = new Set<string>();
     const running = new Map<string, AbortController>();
     socket.once('close', () => {
       for (const controller of running.values()) {
@@ -208,10 +246,36 @@ export class HubConnection {
         message = parseMessage(hubMessageSchema, data);
       } catch (error) {
         this.logger.error(
-          { event: hubConnectionLogEvents.invalidMessage.event, error },
+          {
+            event: hubConnectionLogEvents.invalidMessage.event,
+            error: mcpErrorForLog(error),
+            issues: safeMessageIssues(error),
+          },
           hubConnectionLogEvents.invalidMessage.message,
         );
         return socket.terminate();
+      }
+      if (message.type === 'manage') {
+        if (this.pendingManagement >= managementLimits.pendingPerRelay) {
+          const event = hubConnectionLogEvents.tooManyManagementChanges;
+          this.logger.warn({ event: event.event, requestId: message.requestId }, event.message);
+          return this.send(socket, {
+            type: 'managed',
+            id: message.id,
+            result: { status: 'refused', code: 'failed' },
+          });
+        }
+        this.pendingManagement++;
+        this.runManagement(socket, message, nonces, usedManagementIds)
+          .catch((error: unknown) => {
+            // Without an answer, the result is unknown to the Hub. A closed connection tells it so (BE-82).
+            this.logManagementFailure(message.requestId, error);
+            socket.terminate();
+          })
+          .finally(() => {
+            this.pendingManagement--;
+          });
+        return;
       }
       if (message.type === 'cancel') {
         return running.get(message.id)?.abort();
@@ -221,6 +285,72 @@ export class HubConnection {
       running.set(id, controller);
       void this.run(socket, id, { ...call, signal: controller.signal }).finally(() => running.delete(id));
     });
+  }
+
+  /** Verifies proof and replay protection before parsing or running an MCP operation. */
+  private async runManagement(
+    socket: WebSocket,
+    message: ManageMessage,
+    nonces: ConnectionNonces,
+    used: Set<string>,
+  ): Promise<void> {
+    const { id, requestId, change, proof } = message;
+    if (used.has(id)) {
+      this.rejectManagement(socket, requestId, 'repeated_id');
+      return;
+    }
+    used.add(id);
+    const hubPublicKey = this.hubPublicKey;
+    try {
+      await verifyManageProof(proof, hubPublicKey, { ...nonces, id, requestId, change, relayId: this.options.relayId });
+    } catch (error) {
+      this.rejectManagement(socket, requestId, 'invalid_proof', error);
+      return;
+    }
+    if (socket.readyState !== socket.OPEN) {
+      return;
+    }
+    let result: ManagedResult;
+    let operation: ReturnType<typeof manageOperationSchema.safeParse> | undefined;
+    try {
+      operation = manageOperationSchema.safeParse(JSON.parse(change));
+    } catch {
+      // JSON errors may quote the change, so only log the refusal code.
+    }
+    if (!operation?.success) {
+      const event = hubConnectionLogEvents.invalidManagementChange;
+      this.logger.warn({ event: event.event, requestId, code: 'invalid' }, event.message);
+      result = { status: 'refused', code: 'invalid' };
+    } else {
+      try {
+        result = await this.options.manage(
+          { requestId, operation: operation.data, hubPublicKey },
+          () => socket.readyState === socket.OPEN,
+        );
+      } catch (error) {
+        this.logManagementFailure(requestId, error);
+        result = { status: 'refused', code: 'failed' };
+      }
+    }
+    this.send(socket, { type: 'managed', id, result });
+  }
+
+  /** Logs the cause of an unexpected failure without the content of the operation. */
+  private logManagementFailure(requestId: string, error: unknown): void {
+    const event = hubConnectionLogEvents.managementFailed;
+    this.logger.error({ event: event.event, requestId, error: mcpErrorForLog(error) }, event.message);
+  }
+
+  /** Terminates a connection that sent a replay or invalid management proof. */
+  private rejectManagement(
+    socket: WebSocket,
+    requestId: string,
+    code: 'repeated_id' | 'invalid_proof',
+    error?: unknown,
+  ): void {
+    const event = hubConnectionLogEvents.managementProofRejected;
+    this.logger.error({ event: event.event, requestId, code, error: mcpErrorForLog(error) }, event.message);
+    socket.terminate();
   }
 
   /** Runs one tool call and sends its result or platform error to the Hub. */

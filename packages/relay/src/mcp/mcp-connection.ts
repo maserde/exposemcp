@@ -4,7 +4,7 @@ import type { McpEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import type { LogEvent, McpSummary, ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { mcpLimits, mcpLogEvents } from './mcp-constants.ts';
-import { connectionErrorForLog, mcpLogFilter } from './mcp-error-diagnostics.ts';
+import { connectionErrorForLog, mcpErrorForLog, mcpLogFilter } from './mcp-error-diagnostics.ts';
 import { mcpErrors } from './mcp-errors.ts';
 import { McpSession, type ToolCallOptions } from './mcp-session.ts';
 
@@ -88,12 +88,16 @@ export class McpConnection {
   private async runSession(earlierFailures: number): Promise<boolean> {
     const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.options;
     const isStdio = 'command' in this.entry;
+    const hideOutput = !isStdio && this.entry.hasManagedSecrets;
     const filter = mcpLogFilter(this.entry);
     const lastOutput: string[] = [];
     const session = new McpSession(this.entry, {
       healthCheckIntervalMs,
       healthCheckTimeoutMs,
       onLog: (text: string): void => {
+        if (hideOutput) {
+          return;
+        }
         const line = filter(text).slice(0, mcpLimits.maxOutputLineChars);
         logger.debug({ event: mcpLogEvents.output.event, mcp: this.name, line }, mcpLogEvents.output.message);
         lastOutput.push(line);
@@ -110,7 +114,12 @@ export class McpConnection {
     const logEnd = ({ event, message }: LogEvent, error: unknown, level: 'warn' | 'debug'): void => {
       if (!this.stop.signal.aborted) {
         logger[level](
-          { event, mcp: this.name, error: connectionErrorForLog(error, filter), ...(isStdio && { lastOutput }) },
+          {
+            event,
+            mcp: this.name,
+            error: hideOutput ? mcpErrorForLog(error) : connectionErrorForLog(error, filter),
+            ...(isStdio && { lastOutput }),
+          },
           message,
         );
       }

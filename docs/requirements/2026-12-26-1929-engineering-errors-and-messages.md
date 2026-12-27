@@ -4,6 +4,7 @@
 - **Scope:** Error codes, error messages, log events and other named values in all packages
 - **Supersedes:** parts of ENG-12 in [2026-12-26-1909-engineering-code-quality.md](2026-12-26-1909-engineering-code-quality.md)
 - **Superseded by:** [2026-12-27-0900-engineering-project-structure.md](2026-12-27-0900-engineering-project-structure.md) (part of ENG-14)
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decisions
 

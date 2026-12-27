@@ -4,6 +4,7 @@
 - **Scope:** How files of this project import each other, in all packages
 - **Supersedes:** none. Extends ENG-18 in [2026-12-27-0900-engineering-project-structure.md](2026-12-27-0900-engineering-project-structure.md)
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decision
 

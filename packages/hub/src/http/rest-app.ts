@@ -45,6 +45,7 @@ export function createRestApp(logger: Logger): RestApp {
   app.setNotFoundHandler((request, reply) => sendProblem(httpErrors.addressNotFound(), request, reply));
   app.decorateRequest('actor', null);
   app.decorateRequest('ownerChangeSaved', false);
+  app.decorateRequest('ownerChangeDetails', null);
   app.decorateRequest('consoleSession', null);
   app.register(cookie);
   app.register(swagger, {
@@ -56,14 +57,23 @@ export function createRestApp(logger: Logger): RestApp {
 }
 
 /** Lets the owner audit hook distinguish a committed change from a failure before persistence. */
-export function markOwnerChangeSaved(request: FastifyRequest): () => void {
-  return (): void => {
+export function markOwnerChangeSaved(request: FastifyRequest): (details?: OwnerChangeDetails) => void {
+  return (details): void => {
     request.ownerChangeSaved = true;
+    if (details) {
+      request.ownerChangeDetails = details;
+    }
   };
+}
+
+export interface OwnerChangeDetails {
+  relayId: string;
+  mcp: string;
 }
 
 declare module 'fastify' {
   interface FastifyRequest {
     ownerChangeSaved: boolean;
+    ownerChangeDetails: OwnerChangeDetails | null;
   }
 }

@@ -4,6 +4,7 @@
 - **Scope:** Errors, connection logs and end-to-end feature logs of the whole platform, MVP
 - **Supersedes:** part of BE-23 in [2026-12-25-1820-backend-logging.md](2026-12-25-1820-backend-logging.md). Extends the error shape of ENG-04 in [2026-12-25-1840-engineering-consistency.md](2026-12-25-1840-engineering-consistency.md)
 - **Superseded by:** [2026-12-25-1947-backend-log-delivery-and-cli.md](2026-12-25-1947-backend-log-delivery-and-cli.md) (part of BE-34), [2026-12-25-2104-backend-relay-logs.md](2026-12-25-2104-backend-relay-logs.md) (part of BE-34); part of BE-34 by BE-52 in [2026-12-26-0044-backend-local-service-logs.md](2026-12-26-0044-backend-local-service-logs.md), [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (part of BE-34)
+- **Current rules of ENG-05:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21)
 
 ## Context
 

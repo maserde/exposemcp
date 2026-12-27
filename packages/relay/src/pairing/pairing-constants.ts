@@ -5,6 +5,10 @@ export const pairingLogEvents = {
     event: 'waiting_for_pairing',
     message: 'Waiting for setup. Pair this Relay with "npx @exposemcp/relay pair <hub address>"',
   },
+  managementLevelChanged: {
+    event: 'management_level_changed',
+    message: 'Changed the management level',
+  },
   readFailed: {
     event: 'pairing_failed',
     message: 'Could not read the pairing. Pair this Relay again with "npx @exposemcp/relay pair"',

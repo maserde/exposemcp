@@ -5,6 +5,34 @@ interface NamedMatch {
 }
 
 export const cliErrors = {
+  /** Rejects options for two different transports in one command. */
+  mixedMcpTransports: (): Error => new Error('Use either URL options or command options, not both.'),
+  /** Requires a program when the previous command is not available. */
+  hiddenMcpCommandRequired: (): Error => new Error('Give --command to replace a hidden or new command entry.'),
+  /** Requires an assignment with a normal environment variable name. */
+  invalidMcpEnvironment: (): Error => new Error('Use --env "NAME=value" with a valid variable name.'),
+  /** Points to Node’s unambiguous form for argument values that start with a dash. */
+  ambiguousMcpArgument: (): Error => new Error('Use --arg=-y for argument values that start with a dash.'),
+
+  /** Requires a verified public key before any secret is requested. */
+  relayEncryptionKeyRequired: (): Error =>
+    new Error('This Relay has no verified encryption key. Connect it and try again.'),
+  /** Refuses a missing value without printing what was entered. */
+  mcpSecretRequired: (): Error => new Error('Give a non-empty value for each secret.'),
+  /** Refuses rotating a name not used by the proposed configuration. */
+  unknownMcpSecret: (): Error => new Error('Use --secret only for a referenced secret in this MCP.'),
+
+  /** Requires a supported URL MCP transport. */
+  invalidMcpTransport: (): Error => new Error('Use http or sse for --type.'),
+  /** Requires the separator that identifies a header name and value. */
+  invalidMcpHeader: (): Error => new Error('Use --header "Name: value".'),
+  /** Requires a replacement address when the old one is hidden. */
+  hiddenMcpAddressRequired: (): Error =>
+    new Error('This entry was written on the Relay. Give --url. The old headers will be replaced.'),
+  /** Requires an explicit change option for an edit. */
+  mcpEditRequired: (): Error =>
+    new Error('Give a URL, command, header, argument, environment, or secret option to edit the MCP.'),
+
   /** The setup input failed schema validation. */
   invalidSetupInput: (details: string): Error => new Error(details),
   /** The integration argument is missing or not supported. */

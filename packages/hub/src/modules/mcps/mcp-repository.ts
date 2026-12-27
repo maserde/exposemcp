@@ -95,6 +95,17 @@ export class McpRepository {
     return row ? toMcp(row) : null;
   }
 
+  /** Returns the saved MCP that uses this name on the given Relay. */
+  async findByRelayAndName(relayId: string, name: string): Promise<Mcp | null> {
+    const row = await this.db
+      .selectFrom('mcps')
+      .selectAll()
+      .where('relay_id', '=', relayId)
+      .where('name', '=', name)
+      .executeTakeFirst();
+    return row ? toMcp(row) : null;
+  }
+
   /** Returns the saved MCP for a hostname, even if it is hidden. */
   async findByHostname(hostname: string): Promise<Mcp | null> {
     const row = await this.db.selectFrom('mcps').selectAll().where('hostname', '=', hostname).executeTakeFirst();

@@ -4,6 +4,7 @@
 - **Scope:** All code in this project: Hub, Relay, host runner, CLI and frontend
 - **Supersedes:** part of BE-26 in [2026-12-25-1828-backend-relay-identity.md](2026-12-25-1828-backend-relay-identity.md)
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decisions
 

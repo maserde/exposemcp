@@ -4,6 +4,7 @@
 - **Scope:** All code in this project
 - **Supersedes:** none. Extends ENG-01 in [2026-12-25-1837-engineering-principles.md](2026-12-25-1837-engineering-principles.md) and ENG-09 in [2026-12-25-1953-engineering-code-inspection.md](2026-12-25-1953-engineering-code-inspection.md)
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Context
 

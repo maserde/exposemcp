@@ -29,7 +29,12 @@ export function mcpLogFilter(entry: McpEntry): McpLogFilter {
     addLogValue(secrets, value, mcpLimits.minLiteralSecretChars, isHttp);
   }
   for (const value of entry.variableValues ?? []) {
-    addLogValue(secrets, value, mcpLimits.minVariableSecretChars, isHttp);
+    addLogValue(
+      secrets,
+      value,
+      !isHttp && entry.hasManagedSecrets ? mcpLimits.minManagedSecretChars : mcpLimits.minVariableSecretChars,
+      isHttp,
+    );
     if (isHttp && value.length >= mcpLimits.minVariableSecretChars) {
       secrets.add(encodeURI(value.toWellFormed()));
     }

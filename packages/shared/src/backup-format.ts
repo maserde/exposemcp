@@ -9,6 +9,7 @@ import {
   HUB_ENCRYPTION_KEY_FILENAME,
   HUB_IDENTITY_FILENAME,
   RELAY_ENV_FILENAME,
+  RELAY_HUB_MCPS_FILENAME,
   RELAY_MCP_CONFIG_FILENAME,
   RELAY_PAIRING_FILENAME,
 } from './backup-constants.ts';
@@ -32,6 +33,7 @@ const fileSchemas = {
     .strictObject({
       [RELAY_MCP_CONFIG_FILENAME]: file.optional(),
       [RELAY_ENV_FILENAME]: file.optional(),
+      [RELAY_HUB_MCPS_FILENAME]: file.optional(),
       [RELAY_PAIRING_FILENAME]: file.optional(),
     })
     .refine((files) => Object.values(files).some((value) => value !== undefined)),

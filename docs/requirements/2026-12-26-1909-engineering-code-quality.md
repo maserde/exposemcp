@@ -4,6 +4,7 @@
 - **Scope:** All code in this project. The existing code follows in the phases of the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md)
 - **Supersedes:** none. Extends ENG-01, ENG-04 and ENG-05
 - **Superseded by:** [2026-12-26-1929-engineering-errors-and-messages.md](2026-12-26-1929-engineering-errors-and-messages.md) (parts of ENG-12)
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decisions
 

@@ -3,7 +3,7 @@
 - **Date:** 2026-12-26 01:06 WIB
 - **Scope:** How the Relay and its MCPs run, how the Relay is installed, and what Docker Compose starts, MVP
 - **Supersedes:** BE-06, BE-17, BE-20, BE-32, BE-33, BE-35, BE-36, BE-37, BE-40, BE-48, BE-49, BE-50, BE-51 and BE-52. Parts of BE-01, BE-02, BE-04, BE-05, BE-16, BE-28, BE-34, INF-01, INF-02, INF-03, INF-04 and ENG-06. Each replaced statement has a note in its document
-- **Superseded by:** [2026-12-26-0140-backend-relay-linux-boot.md](2026-12-26-0140-backend-relay-linux-boot.md) (part of BE-54), [2026-12-26-0330-engineering-project-name.md](2026-12-26-0330-engineering-project-name.md) (part of BE-54), [2026-12-26-0400-backend-relay-npx.md](2026-12-26-0400-backend-relay-npx.md) (part of BE-54)
+- **Superseded by:** [2026-12-26-0140-backend-relay-linux-boot.md](2026-12-26-0140-backend-relay-linux-boot.md) (part of BE-54), [2026-12-26-0330-engineering-project-name.md](2026-12-26-0330-engineering-project-name.md) (part of BE-54), [2026-12-26-0400-backend-relay-npx.md](2026-12-26-0400-backend-relay-npx.md) (part of BE-54), [2026-12-27-1035-backend-mcp-management.md](2026-12-27-1035-backend-mcp-management.md) (part of BE-53)
 
 ## Context
 
@@ -15,12 +15,14 @@ The owner decided to remove the isolation and to accept the risks. The last vers
 
 ### BE-53. The Relay is a normal program on the host and starts MCPs directly
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by BE-79
 
 **Decision:** The Relay runs outside Docker, as the normal OS user. It starts every MCP with a `command` through the official MCP SDK, as the same user. There is no isolation, no approval, no separate user, no Launcher and no host runner.
 
 **Rules:**
 - The Hub can never add an MCP or change a command. Only someone on the machine of the Relay can, in `mcp.json` (BE-02).
+
+  > **Superseded by BE-79 (2026-12-27):** This is the default. Someone on the machine can allow the Hub to manage URL MCPs, or all MCPs.
 - `relay pair` shows the risks once and asks for a "yes". Scripts use `--accept-risks`.
 - `mcp.json` has two kinds of entries: `url` (with `type` and `headers`) and `command` (with `args` and `env`). `runtime` and `image` do not exist. An MCP from an image uses `"command": "docker", "args": ["run", "-i", "--rm", ...]`.
 - Local addresses such as `http://127.0.0.1:64344/stream` for an IDE work directly.
