@@ -253,7 +253,11 @@ export class HubConnection {
         return socket.terminate();
       }
       if (message.type === 'manage') {
-        void this.runManagement(socket, message, nonces, usedManagementIds);
+        this.runManagement(socket, message, nonces, usedManagementIds).catch((error: unknown) => {
+          // Without an answer, the result is unknown to the Hub. A closed connection tells it so (BE-82).
+          this.logManagementFailure(message.requestId, error);
+          socket.terminate();
+        });
         return;
       }
       if (message.type === 'cancel') {
@@ -304,12 +308,17 @@ export class HubConnection {
       try {
         result = await this.options.manage({ requestId, operation: operation.data, hubPublicKey });
       } catch (error) {
-        const event = hubConnectionLogEvents.managementFailed;
-        this.logger.error({ event: event.event, requestId, error: mcpErrorForLog(error) }, event.message);
+        this.logManagementFailure(requestId, error);
         result = { status: 'refused', code: 'failed' };
       }
     }
     this.send(socket, { type: 'managed', id, result });
+  }
+
+  /** Logs the cause of an unexpected failure without the content of the operation. */
+  private logManagementFailure(requestId: string, error: unknown): void {
+    const event = hubConnectionLogEvents.managementFailed;
+    this.logger.error({ event: event.event, requestId, error: mcpErrorForLog(error) }, event.message);
   }
 
   /** Terminates a connection that sent a replay or invalid management proof. */

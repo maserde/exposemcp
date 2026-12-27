@@ -1,4 +1,9 @@
-export const managedEntryLimits = { addressChars: 2048, headerValueChars: 4096, headers: 50 } as const;
+export const managedEntryLimits = {
+  addressChars: 2048,
+  headerNameChars: 256,
+  headerValueChars: 4096,
+  headers: 50,
+} as const;
 
 export const managedEntryMessages = {
   entryKind: 'Use exactly one of url or command.',
@@ -7,6 +12,7 @@ export const managedEntryMessages = {
   addressProtocol: 'Use an HTTP or HTTPS address.',
   addressCredentials: 'The address must not include a username or password.',
   headerCount: 'Use at most 50 headers.',
+  headerNameLength: 'Use a header name with at most 256 characters.',
   headerValueLength: 'Use a header value with at most 4096 characters.',
   invalidHeader: 'Use a valid HTTP header name and value.',
   secretHeader: 'Use a secret reference in this header.',
@@ -24,6 +30,7 @@ export const managedCommandLimits = {
   arguments: 100,
   argumentChars: 4096,
   variables: 100,
+  variableNameChars: 256,
   variableValueChars: 4096,
 } as const;
 export const managedCommandMessages = {
@@ -31,6 +38,6 @@ export const managedCommandMessages = {
   argumentList: 'Use a list of arguments.',
   argument: 'Arguments must not contain NUL characters.',
   environment: 'Environment values must not contain NUL characters.',
-  name: 'Use a valid environment variable name.',
+  name: 'Use a valid environment variable name with at most 256 characters.',
   variableCount: 'Use at most 100 environment variables.',
 } as const;

@@ -80,6 +80,11 @@ const managedHeaders = z
       return;
     }
     for (const [name, value] of headers) {
+      if (name.length > managedEntryLimits.headerNameChars) {
+        // The long name is not part of the error, because errors are sent back.
+        ctx.issues.push({ code: 'custom', message: managedEntryMessages.headerNameLength, input: ctx.value });
+        continue;
+      }
       const message =
         managedSecretHeaders.has(name.toLowerCase()) && !mcpReferenceNames(value).length
           ? managedEntryMessages.secretHeader
@@ -99,7 +104,10 @@ export const managedUrlEntrySchema = urlEntrySchema.extend({
 });
 export type ManagedUrlEntry = z.output<typeof managedUrlEntrySchema>;
 
-export const environmentNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, managedCommandMessages.name);
+export const environmentNameSchema = z
+  .string()
+  .max(managedCommandLimits.variableNameChars, managedCommandMessages.name)
+  .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, managedCommandMessages.name);
 const argument = z
   .string()
   .max(managedCommandLimits.argumentChars)

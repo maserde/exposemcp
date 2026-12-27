@@ -13,6 +13,7 @@ import {
   MAX_HUB_KEY_CHANGES,
   MAX_MESSAGE_BYTES,
   MAX_OPEN_CALLS,
+  type ManagedResult,
   type McpSummary,
   type PublicKey,
   signHubKeyChange,
@@ -58,11 +59,12 @@ interface Setup {
   hubIdentity?: HubIdentity;
   heartbeatIntervalMs?: number;
   callTool?: (call: ToolCall) => Promise<ReturnType<typeof text>>;
+  manage?: () => Promise<ManagedResult>;
 }
 
 async function setup(
   t: TestContext,
-  { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool }: Setup = {},
+  { pairedKey, trustedHubKey, hubIdentity, heartbeatIntervalMs, callTool, manage }: Setup = {},
 ): Promise<HubConnectionFixture> {
   const [hubKeys, relayKeys] = await Promise.all([createKeyPair(), createKeyPair()]);
   const events: Record<string, unknown>[] = [];
@@ -95,7 +97,7 @@ async function setup(
     onHubKeyChange: async (key: PublicKey) => void savedHubKeys.push(key),
     mcps: () => mcps,
     managementLevel: (): 'off' => 'off',
-    manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
+    manage: manage ?? (async () => ({ status: 'refused' as const, code: 'not_allowed' as const })),
     logger,
     heartbeatIntervalMs,
     callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))),
@@ -283,6 +285,30 @@ test('limits the size of messages and the number of open calls, and stays connec
 });
 
 /** Checks that the Relay logs safe error facts and leaves the wire response unchanged. */
+test('a management answer that is too large closes the connection and does not stop the Relay', async (t) => {
+  const { relays, has } = await setup(t, {
+    manage: async () => ({
+      status: 'done',
+      configuration: {
+        transport: 'http',
+        headerNames: ['x'.repeat(17 * 1024 * 1024)],
+        envNames: [],
+        revision: 'a'.repeat(64),
+        hidden: true,
+        entry: null,
+        secretNames: [],
+      },
+    }),
+  });
+  await waitFor(() => relays.isOnline('rly_1'));
+  await assert.rejects(
+    relays.manage('rly_1', 'req-large', { action: 'remove', name: 'dummy', expectedRevision: 'a'.repeat(64) }),
+    (error: unknown) => error instanceof Error && 'code' in error && error.code === 'relay_change_unknown',
+  );
+  assert.ok(has('hub_management_failed'));
+  await waitFor(() => relays.isOnline('rly_1'));
+});
+
 test('reports HTTP status and network failure without logging the HTTP body or stdio cause text', async (t: TestContext): Promise<void> => {
   const connectionRefusedCode = 'ECONNREFUSED';
   const httpBody = 'fixture private response body';
