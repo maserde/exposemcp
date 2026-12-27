@@ -91,6 +91,19 @@ WebStorm inspection: only weak warnings and two style warnings, without an effec
 
 ### M4: command MCPs
 
+**Finished on 2026-12-27.** ClickUp Brain wrote the code and tests. Claude reviewed them, sent four corrections, and split the complex conditions of all phases into named variables (ENG-20). All tests pass on SQLite and PostgreSQL. The parts of the Relay and the Hub are one commit, because both need the same message format.
+
+Details that the decision did not name:
+
+- **References** are allowed in `args` and in the values of `env`, but not in `command`. A secret for a command cannot be used for an address, or the other way around.
+- **A changed command keeps its secrets.** Only a change between a command and an address needs every secret again. This adds no new risk, because at `all` a compromised Hub can read them anyway (BE-79).
+- **Plain values** in `args` and `env` are accepted, and the Hub can see them. The Hub cannot know if such a value is a secret.
+- **A damaged entry** in `mcp.json` can be seen as hidden and uninstalled at the level `all`.
+- **Lowering the level** from `all` to `url` does not stop command MCPs that already run.
+- **Logs:** the output of a command stays in the log of the Relay with the secret values replaced, also for secrets from the Hub. Without it, nobody could find out why a command does not start. A secret that the program prints in another form, such as Base64, is not replaced. The stricter rule of M3 is only for addresses.
+
+WebStorm inspection: only weak warnings and three style warnings, without an effect on behavior.
+
 | # | Work | Package |
 |---|---|---|
 | 4.1 | Allow `command` entries at the level `all` | `relay`, `hub` |
