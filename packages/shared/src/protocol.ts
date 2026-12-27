@@ -5,6 +5,7 @@ import {
 } from '@exposemcp/shared/connection/connection-constants.ts';
 import { z } from 'zod';
 import { managedUrlEntrySchema, mcpNameSchema } from './mcp-entry.ts';
+import { encryptedSecretsSchema, encryptionAdvertisementSchema, secretNameSchema } from './mcp-secret.ts';
 
 const id = z.string().min(1).max(MAX_MESSAGE_ID_CHARS);
 
@@ -47,11 +48,17 @@ export type ManagementLevel = z.infer<typeof managementLevelSchema>;
 export const managedRevisionSchema = z.string().regex(/^[0-9a-f]{64}$/);
 export const manageOperationSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('read'), name: mcpNameSchema }),
-  z.strictObject({ action: z.literal('add'), name: mcpNameSchema, entry: z.unknown() }),
+  z.strictObject({
+    action: z.literal('add'),
+    name: mcpNameSchema,
+    entry: z.unknown(),
+    secrets: encryptedSecretsSchema.optional(),
+  }),
   z.strictObject({
     action: z.literal('replace'),
     name: mcpNameSchema,
     entry: z.unknown(),
+    secrets: encryptedSecretsSchema.optional(),
     expectedRevision: managedRevisionSchema,
   }),
   z.strictObject({ action: z.literal('remove'), name: mcpNameSchema, expectedRevision: managedRevisionSchema }),
@@ -61,6 +68,7 @@ export type ManageOperation = z.infer<typeof manageOperationSchema>;
 const managedConfigFields = {
   transport: z.enum(['http', 'sse']),
   headerNames: z.array(z.string()),
+  secretNames: z.array(secretNameSchema).optional(),
   revision: managedRevisionSchema,
 };
 export const managedConfigurationSchema = z.discriminatedUnion('hidden', [
@@ -76,11 +84,17 @@ export const managedRefusalCodeSchema = z.enum([
   'changed',
   'invalid',
   'failed',
+  'secret_missing',
+  'secret_not_readable',
 ]);
 export type ManagedRefusalCode = z.infer<typeof managedRefusalCodeSchema>;
 export const managedResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('done'), configuration: managedConfigurationSchema.nullable() }),
-  z.object({ status: z.literal('refused'), code: managedRefusalCodeSchema.catch('failed') }),
+  z.object({
+    status: z.literal('refused'),
+    code: managedRefusalCodeSchema.catch('failed'),
+    secretNames: z.array(secretNameSchema).optional(),
+  }),
 ]);
 export type ManagedResult = z.infer<typeof managedResultSchema>;
 
@@ -105,6 +119,7 @@ export const relayMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('mcps'),
     mcps: z.array(mcpSummarySchema),
     managementLevel: managementLevelSchema.optional().catch(undefined),
+    encryptionKey: encryptionAdvertisementSchema.optional().catch(undefined),
   }),
   z.object({ type: z.literal('progress'), id, progress: progressSchema }),
   z.object({ type: z.literal('result'), id, result: toolResultSchema }),

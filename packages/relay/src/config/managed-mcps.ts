@@ -6,7 +6,8 @@ import { mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import { type Pairing, readPairing } from '@exposemcp/relay/pairing/pairing.ts';
 import type { RelayPaths } from '@exposemcp/relay/paths.ts';
 import {
-  createPrivateFile,
+  decryptMcpSecret,
+  type EncryptedSecret,
   fileSystemErrorCodes,
   fileSystemModes,
   type ManagedConfiguration,
@@ -15,26 +16,34 @@ import {
   type ManagedUrlEntry,
   type ManageOperation,
   managedUrlEntrySchema,
+  mcpReferenceNames,
   type PublicKey,
-  readPrivateFile,
   urlEntrySchema,
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
-import { z } from 'zod';
 import { configErrors } from './config-errors.ts';
 import { managedConfigConstants, managedConfigLogEvents } from './managed-mcps-constants.ts';
+import {
+  cleanProvenance,
+  committedManagedPart,
+  configFileIdentity,
+  type ManagedPart,
+  managedRecord,
+  type Provenance,
+  type ProvenanceSnapshot,
+  readProvenance,
+  selectManagedPart,
+  writeProvenance,
+} from './managed-provenance.ts';
 import { parseMcpConfig } from './parse-mcp-config.ts';
 
-const provenanceSchema = z.looseObject({
-  mcps: z.record(z.string(), z.looseObject({ entry: managedUrlEntrySchema })),
-});
-type Provenance = z.output<typeof provenanceSchema>;
 interface RawConfig extends Record<string, unknown> {
   mcpServers: Record<string, unknown>;
 }
 export interface ManagedSnapshot {
   text: string;
   envText: string | null;
+  ownership?: ProvenanceSnapshot;
 }
 export interface ManagedRequest {
   requestId: string;
@@ -47,6 +56,7 @@ interface ManagedMcpsOptions {
   logger: Logger;
   restoreIsActive: () => Promise<boolean>;
   apply: (snapshot: ManagedSnapshot) => void;
+  encryptionKey?: () => CryptoKey | undefined;
 }
 interface ConfigWrite {
   text: string;
@@ -54,6 +64,7 @@ interface ConfigWrite {
   restoreGeneration: string | null;
   oldProvenance: Provenance | null;
   provenance: Provenance;
+  changedName: string | undefined;
 }
 
 /** Reads and changes URL MCPs after the connection has authenticated the operation. */
@@ -128,7 +139,7 @@ export class ManagedMcps {
     if (previous === null && action !== 'add') {
       return refused('not_found');
     }
-    const config: RawConfig = previous === null ? { mcpServers: {} } : readConfig(previous);
+    const config: RawConfig = previous === null ? { mcpServers: {} } : readManagedConfig(previous);
     const exists = Object.hasOwn(config.mcpServers, name);
     if (action === 'add' && exists) {
       return refused('name_taken');
@@ -152,46 +163,58 @@ export class ManagedMcps {
     if (checked && !checked.success) {
       return refused('invalid');
     }
-    const oldProvenance = await readPrivateFile(paths.hubMcps, provenanceSchema);
+    const configFile = await configFileIdentity(paths.config);
+    const oldProvenance = await readProvenance(paths.hubMcps);
+    const currentRecord = managedRecord(oldProvenance, name);
+    const currentPart = selectManagedPart(raw, currentRecord, configFile);
+    const committedPart = currentPart ?? committedManagedPart(currentRecord, configFile);
     if (action === 'read' && existing.success) {
       if ((await restoreIsActive()) || restoreGeneration !== (await readOptional(paths.restoreFinished))) {
         return refused('failed');
       }
-      const known = oldProvenance?.mcps;
-      const saved = known && Object.hasOwn(known, name) ? known[name]?.entry : undefined;
-      const entry = saved && isDeepStrictEqual(saved, raw) ? saved : null;
-      return { status: 'done', configuration: this.configuration(existing.data, entry, previous ?? '') };
+      if (oldProvenance) {
+        await this.cleanup(oldProvenance, config.mcpServers, configFile, logger);
+      }
+      return { status: 'done', configuration: this.configuration(existing.data, currentPart, previous ?? '') };
     }
     const entry = checked?.data;
-    const provenance: Provenance = { ...oldProvenance, mcps: { ...oldProvenance?.mcps } };
+    const provenance: Provenance = { mcps: { ...oldProvenance?.mcps } };
+    let part: ManagedPart | undefined;
     if (entry) {
+      const encrypted = operation.action === 'add' || operation.action === 'replace' ? (operation.secrets ?? []) : [];
+      const retained = existing.success && existing.data.url === entry.url ? committedPart : undefined;
+      const secrets = await this.prepareSecrets(current.relayId, name, entry, encrypted, retained, logger);
+      if ('status' in secrets) {
+        return secrets;
+      }
+      part = { entry, ...(Object.keys(secrets.values).length ? { secrets: secrets.values } : {}) };
       config.mcpServers[name] = entry;
-      provenance.mcps[name] = { entry };
+      provenance.mcps[name] = { ...part, ...(committedPart && { previous: committedPart }) };
     } else {
       delete config.mcpServers[name];
     }
-    for (const savedName of Object.keys(provenance.mcps)) {
-      if (!Object.hasOwn(config.mcpServers, savedName)) {
-        delete provenance.mcps[savedName];
-      }
-    }
     const text = `${JSON.stringify(config, null, managedConfigConstants.indentSpaces)}\n`;
     const envText = await readOptional(paths.env);
-    const parsed = parseMcpConfig(text, { ...parseEnv(envText ?? ''), ...env });
+    const parsed = parseMcpConfig(text, { ...parseEnv(envText ?? ''), ...env }, { provenance, configFile: null });
     if (entry && !parsed.entries.some((candidate) => candidate.name === name)) {
       return refused('invalid');
     }
-    const result = await this.commit({ text, previous, restoreGeneration, oldProvenance, provenance }, logger);
+    const result = await this.commit(
+      { text, previous, restoreGeneration, oldProvenance, provenance, changedName: entry ? name : undefined },
+      logger,
+    );
     if (result) {
       return refused(result);
     }
     try {
-      apply({ text, envText });
+      const committedFile = await configFileIdentity(paths.config);
+      const clean = await this.cleanup(provenance, config.mcpServers, committedFile, logger);
+      apply({ text, envText, ownership: { provenance: clean, configFile: committedFile } });
     } catch (error) {
       const event = managedConfigLogEvents.applyFailed;
       logger.error({ event: event.event, error: mcpErrorForLog(error) }, event.message);
     }
-    return { status: 'done', configuration: entry ? this.configuration(entry, entry, text) : null };
+    return { status: 'done', configuration: part ? this.configuration(part.entry, part, text) : null };
   }
 
   /** Replaces the config target atomically and rolls back provenance if the config did not commit. */
@@ -208,8 +231,14 @@ export class ManagedMcps {
           : (await stat(target)).mode & fileSystemModes.permissionBitsMask;
       await writeFile(temporary, input.text, { flag: 'wx', mode: fileSystemModes.ownerOnlyFileMode });
       await chmod(temporary, mode);
-      await writeProvenance(paths.hubMcps, input.provenance);
-      provenanceChanged = true;
+      const record = input.changedName ? input.provenance.mcps[input.changedName] : undefined;
+      if (record) {
+        if (record.previous) {
+          record.commitFile = (await configFileIdentity(temporary)) ?? undefined;
+        }
+        await writeProvenance(paths.hubMcps, input.provenance);
+        provenanceChanged = true;
+      }
       if ((await restoreIsActive()) || input.restoreGeneration !== (await readOptional(paths.restoreFinished))) {
         return 'failed';
       }
@@ -234,19 +263,89 @@ export class ManagedMcps {
     return undefined;
   }
 
+  /** Checks all reference names and decrypts each supplied secret for this exact entry. */
+  private async prepareSecrets(
+    relayId: string,
+    mcp: string,
+    entry: ManagedUrlEntry,
+    encrypted: EncryptedSecret[],
+    previous: ManagedPart | undefined,
+    logger: Logger,
+  ): Promise<{ values: Record<string, string> } | ManagedResult> {
+    const address = entry.url;
+    const names = mcpReferenceNames(address, ...Object.values(entry.headers ?? {}));
+    const supplied = new Map(encrypted.map((item) => [item.name, item.encryptedValue]));
+    if (encrypted.some(({ name }) => !names.includes(name))) {
+      return refused('invalid');
+    }
+    const saved = previous?.entry.url === address ? (previous.secrets ?? {}) : {};
+    const missing = names.filter((name) => !supplied.has(name) && !Object.hasOwn(saved, name));
+    if (missing.length) {
+      return { status: 'refused', code: 'secret_missing', secretNames: missing };
+    }
+    const key = this.options.encryptionKey?.();
+    const values: [string, string][] = [];
+    for (const name of names) {
+      const encryptedValue = supplied.get(name);
+      if (encryptedValue === undefined) {
+        const value = saved[name];
+        if (value !== undefined) {
+          values.push([name, value]);
+        }
+        continue;
+      }
+      try {
+        if (!key) {
+          throw configErrors.managedEncryptionKeyUnavailable();
+        }
+        values.push([name, await decryptMcpSecret(key, encryptedValue, { relayId, mcp, address, name })]);
+      } catch {
+        const event = managedConfigLogEvents.secretReadFailed;
+        logger.error(
+          { event: event.event, secretName: name, reason: key ? 'decrypt_failed' : 'key_unavailable' },
+          event.message,
+        );
+        return refused('secret_not_readable');
+      }
+    }
+    return { values: Object.fromEntries(values) };
+  }
+
+  /** Retries removal of inactive provenance without changing a committed result. */
+  async cleanup(
+    provenance: Provenance,
+    servers: Record<string, unknown>,
+    file: string | null,
+    logger: Logger,
+  ): Promise<Provenance> {
+    const clean = cleanProvenance(provenance, servers, file);
+    if (!isDeepStrictEqual(clean, provenance)) {
+      try {
+        await writeProvenance(this.options.paths.hubMcps, clean);
+      } catch (error) {
+        const event = managedConfigLogEvents.cleanupFailed;
+        logger.error({ event: event.event, error: mcpErrorForLog(error) }, event.message);
+        return provenance;
+      }
+    }
+    return clean;
+  }
+
   /** Returns an opaque revision of the full configuration text using a per-process key. */
   private revision(text: string): string {
     return createHmac('sha256', this.revisionKey).update(text).digest('hex');
   }
 
   /** Returns only header names for a locally written entry. */
-  private configuration(existing: ManagedUrlEntry, entry: ManagedUrlEntry | null, text: string): ManagedConfiguration {
+  private configuration(existing: ManagedUrlEntry, part: ManagedPart | undefined, text: string): ManagedConfiguration {
     const fields = {
       transport: existing.type,
       headerNames: Object.keys(existing.headers ?? {}),
       revision: this.revision(text),
     };
-    return entry ? { ...fields, hidden: false, entry } : { ...fields, hidden: true, entry: null };
+    return part
+      ? { ...fields, hidden: false, entry: part.entry, secretNames: Object.keys(part.secrets ?? {}) }
+      : { ...fields, hidden: true, entry: null, secretNames: [] };
   }
 }
 
@@ -256,7 +355,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Reads the raw map without discarding unknown fields or invalid entries. */
-function readConfig(text: string): RawConfig {
+export function readManagedConfig(text: string): RawConfig {
   const value: unknown = JSON.parse(text);
   if (!isObject(value) || !Object.hasOwn(value, 'mcpServers') || !isObject(value.mcpServers)) {
     throw configErrors.invalidServerMap();
@@ -301,19 +400,4 @@ async function configTarget(file: string): Promise<string> {
     throw error;
   }
   return realpath(file);
-}
-
-/** Replaces the provenance privately without leaving a staging file behind. */
-async function writeProvenance(path: string, data: Provenance | null): Promise<void> {
-  if (!data) {
-    await rm(path, { force: true });
-    return;
-  }
-  const temporary = [path, randomUUID(), 'next'].join('.');
-  try {
-    await createPrivateFile(temporary, data);
-    await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
 }

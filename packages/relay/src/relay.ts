@@ -3,12 +3,21 @@ import { readFile, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { configLogEvents } from '@exposemcp/relay/config/config-constants.ts';
-import { ManagedMcps, type ManagedRequest } from '@exposemcp/relay/config/managed-mcps.ts';
-import { parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
+import { ManagedMcps, type ManagedRequest, readManagedConfig } from '@exposemcp/relay/config/managed-mcps.ts';
+import { managedConfigLogEvents } from '@exposemcp/relay/config/managed-mcps-constants.ts';
+import {
+  configFileIdentity,
+  type ProvenanceSnapshot,
+  readProvenance,
+} from '@exposemcp/relay/config/managed-provenance.ts';
+import { type McpEntry, parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { HubConnection, type ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
+import { mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import { type Pairing, readPairing, saveHubKey } from '@exposemcp/relay/pairing/pairing.ts';
 import { pairingLogEvents } from '@exposemcp/relay/pairing/pairing-constants.ts';
 import {
+  createEncryptionKey,
+  type EncryptionKey,
   fileSystemErrorCodes,
   type ManagedResult,
   type ManagementLevel,
@@ -35,6 +44,7 @@ type RelayFileChange = 'config' | 'pairing' | 'all';
 interface ConfigFiles {
   text: string | null;
   envText: string | null;
+  ownership?: ProvenanceSnapshot;
 }
 
 interface RestoreObservation {
@@ -49,6 +59,8 @@ export class Relay {
   private readonly logger: Logger;
   private readonly registry: McpRegistry;
   private readonly managedMcps: ManagedMcps;
+  private encryptionKey: EncryptionKey | undefined;
+  private appliedEntries: McpEntry[] = [];
   private pairing: Pairing | null = null;
   private hub: HubConnection | undefined;
   private loads: Promise<void> = Promise.resolve();
@@ -63,6 +75,7 @@ export class Relay {
     this.registry = new McpRegistry(options.logger, () => this.hub?.sendMcps());
     this.managedMcps = new ManagedMcps({
       ...options,
+      encryptionKey: (): CryptoKey | undefined => this.encryptionKey?.privateKey,
       restoreIsActive: (): Promise<boolean> => this.restoreIsActive(),
       apply: (value): void => this.applyConfig({ status: 'fulfilled', value }, false),
     });
@@ -71,6 +84,12 @@ export class Relay {
   /** Watches the Relay settings for changes and loads the initial MCP configuration and Hub pairing. */
   async start(): Promise<void> {
     const { paths, pollIntervalMs: interval = relayConstants.filePollIntervalMs } = this.options;
+    this.encryptionKey ??= await createEncryptionKey();
+    watchFile(paths.hubMcps, { interval }, (current, previous) => {
+      if (current.nlink > 0 || previous.nlink > 0) {
+        void this.load('config');
+      }
+    });
     watchFile(paths.config, { interval }, () => void this.load('config'));
     watchFile(paths.env, { interval }, () => void this.load('config'));
     watchFile(paths.pairing, { interval }, () => void this.load('pairing'));
@@ -90,6 +109,7 @@ export class Relay {
     const { paths } = this.options;
     this.stop.abort();
     unwatchFile(paths.config);
+    unwatchFile(paths.hubMcps);
     unwatchFile(paths.env);
     unwatchFile(paths.pairing);
     unwatchFile(paths.restoreMarker);
@@ -152,6 +172,22 @@ export class Relay {
       this.lastRestore = restored;
       // If the pairing changed, do not publish the newly restored config to the old Hub.
       this.applyPairing(pairing, applyRestore);
+      if (config.status === 'fulfilled' && config.value?.ownership?.provenance && config.value.text !== null) {
+        try {
+          const ownership = config.value.ownership;
+          const servers = readManagedConfig(config.value.text).mcpServers;
+          if (ownership.provenance) {
+            ownership.provenance = await this.managedMcps.cleanup(
+              ownership.provenance,
+              servers,
+              ownership.configFile,
+              this.logger,
+            );
+          }
+        } catch {
+          // Preserve ownership information if the primary config cannot be parsed.
+        }
+      }
       this.applyConfig(config, applyRestore);
       return;
     }
@@ -191,9 +227,18 @@ export class Relay {
 
   /** Reads config and substitutions without changing the registry. */
   private async readConfig(): Promise<ConfigFiles> {
-    const { config, env } = this.options.paths;
+    const { config, env, hubMcps } = this.options.paths;
     const text = await readOptional(config);
-    return { text, envText: text === null ? null : await readOptional(env) };
+    const configFile = await configFileIdentity(config);
+    let ownership: ProvenanceSnapshot;
+    try {
+      ownership = { provenance: await readProvenance(hubMcps), configFile };
+    } catch (error) {
+      const event = managedConfigLogEvents.provenanceUnreadable;
+      this.logger.error({ event: event.event, error: mcpErrorForLog(error) }, event.message);
+      ownership = { provenance: null, configFile, unavailable: true };
+    }
+    return { text, envText: text === null ? null : await readOptional(env), ownership };
   }
 
   /** A broken file never stops MCPs that already run. */
@@ -204,14 +249,23 @@ export class Relay {
       return;
     }
     try {
-      if (config.value === undefined || isDeepStrictEqual(config.value, this.appliedConfig)) {
+      if (config.value === undefined) {
         return;
       }
-      const { text, envText } = config.value;
+      const { text, envText, ownership } = config.value;
+      const pending =
+        ownership?.provenance && Object.values(ownership.provenance.mcps).some((record) => record.previous);
+      const comparable =
+        !pending && ownership ? { ...config.value, ownership: { ...ownership, configFile: null } } : config.value;
+      const applied = this.appliedConfig;
+      if (isDeepStrictEqual(comparable, applied)) {
+        return;
+      }
       if (text === null) {
         if (restored) {
           this.registry.apply([]);
-          this.appliedConfig = config.value;
+          this.appliedEntries = [];
+          this.appliedConfig = comparable;
           return;
         }
         this.appliedConfig = undefined;
@@ -222,12 +276,20 @@ export class Relay {
         return;
       }
       const secrets = parseEnv(envText ?? '');
-      const { entries, errors } = parseMcpConfig(text, { ...secrets, ...env });
+      const { entries, errors } = parseMcpConfig(text, { ...secrets, ...env }, ownership);
       for (const { name, message } of errors) {
         this.logger.error({ event: configLogEvents.invalidMcp.event, mcp: name }, message);
       }
+      if (ownership?.unavailable) {
+        for (const old of this.appliedEntries) {
+          if (errors.some(({ name }) => name === old.name)) {
+            entries.push(old);
+          }
+        }
+      }
       this.registry.apply(entries);
-      this.appliedConfig = config.value;
+      this.appliedEntries = entries;
+      this.appliedConfig = comparable;
       this.logger.info(
         { event: configLogEvents.loaded.event, mcps: entries.map(({ name }) => name) },
         configLogEvents.loaded.message,
@@ -292,6 +354,7 @@ export class Relay {
         mcps: (): McpSummary[] => this.registry.mcps(),
         managementLevel: (): ManagementLevel => this.pairing?.managementLevel ?? 'off',
         callTool: (call: ToolCall): Promise<ToolResult> => this.registry.callTool(call),
+        encryptionPublicKey: this.encryptionKey?.publicKey,
         manage: (request): Promise<ManagedResult> => this.manage(pairing, request),
         onHubKeyChange: (publicKey: PublicKey): Promise<void> => saveHubKey(paths.pairing, publicKey),
         logger,

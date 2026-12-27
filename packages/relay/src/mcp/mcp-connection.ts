@@ -4,7 +4,7 @@ import type { McpEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import type { LogEvent, McpSummary, ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { mcpLimits, mcpLogEvents } from './mcp-constants.ts';
-import { connectionErrorForLog, mcpLogFilter } from './mcp-error-diagnostics.ts';
+import { connectionErrorForLog, mcpErrorForLog, mcpLogFilter } from './mcp-error-diagnostics.ts';
 import { mcpErrors } from './mcp-errors.ts';
 import { McpSession, type ToolCallOptions } from './mcp-session.ts';
 
@@ -94,6 +94,9 @@ export class McpConnection {
       healthCheckIntervalMs,
       healthCheckTimeoutMs,
       onLog: (text: string): void => {
+        if (this.entry.hasManagedSecrets) {
+          return;
+        }
         const line = filter(text).slice(0, mcpLimits.maxOutputLineChars);
         logger.debug({ event: mcpLogEvents.output.event, mcp: this.name, line }, mcpLogEvents.output.message);
         lastOutput.push(line);
@@ -110,7 +113,12 @@ export class McpConnection {
     const logEnd = ({ event, message }: LogEvent, error: unknown, level: 'warn' | 'debug'): void => {
       if (!this.stop.signal.aborted) {
         logger[level](
-          { event, mcp: this.name, error: connectionErrorForLog(error, filter), ...(isStdio && { lastOutput }) },
+          {
+            event,
+            mcp: this.name,
+            error: this.entry.hasManagedSecrets ? mcpErrorForLog(error) : connectionErrorForLog(error, filter),
+            ...(isStdio && { lastOutput }),
+          },
           message,
         );
       }

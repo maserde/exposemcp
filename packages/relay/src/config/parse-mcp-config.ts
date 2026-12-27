@@ -7,12 +7,14 @@ import {
 } from '@exposemcp/shared';
 import { z } from 'zod';
 import { configErrors } from './config-errors.ts';
+import { entryEnvironment, managedRecord, type ProvenanceSnapshot } from './managed-provenance.ts';
 
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
 
 interface McpEntryIdentity {
   name: string;
   variableValues?: readonly string[];
+  hasManagedSecrets?: boolean;
 }
 export type McpUrlEntry = McpEntryIdentity & z.output<typeof urlEntrySchema>;
 export type McpCommandEntry = McpEntryIdentity & z.output<typeof commandEntrySchema>;
@@ -95,7 +97,7 @@ function parseEntry(name: string, value: unknown, env: Environment): McpEntry {
 }
 
 /** Parse a complete config and collect entry failures without losing valid MCPs. */
-export function parseMcpConfig(text: string, env: Environment): McpConfig {
+export function parseMcpConfig(text: string, env: Environment, snapshot?: ProvenanceSnapshot): McpConfig {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -111,7 +113,12 @@ export function parseMcpConfig(text: string, env: Environment): McpConfig {
   const result: McpConfig = { entries: [], errors: [] };
   for (const [name, entry] of Object.entries(config.data.mcpServers)) {
     try {
-      result.entries.push(parseEntry(name, entry, env));
+      const parsed = parseEntry(name, entry, snapshot ? entryEnvironment(entry, env, name, snapshot) : env);
+      const record = snapshot && managedRecord(snapshot.provenance, name);
+      if (record && parsed.variableValues?.length && 'url' in parsed) {
+        parsed.hasManagedSecrets = true;
+      }
+      result.entries.push(parsed);
     } catch (error) {
       if (!(error instanceof Error)) {
         throw error;

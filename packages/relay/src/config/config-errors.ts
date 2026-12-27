@@ -1,4 +1,8 @@
 export const configErrors = {
+  /** No ephemeral key is available for decrypting a supplied secret. */
+  managedEncryptionKeyUnavailable: (): Error => new Error('The Relay encryption key is not available.'),
+  /** Ownership must be readable before references can be expanded. */
+  invalidManagedProvenance: (): Error => new Error('hub-mcps.json cannot be read. MCPs with references cannot start.'),
   /** A referenced environment variable is not set. */
   missingEnvironmentVariable: (variable: string, name: string): Error =>
     new Error(`Missing environment variable ${variable} for MCP ${name}.`),

@@ -17,14 +17,20 @@ for (const type of ['http', 'sse'] as const) {
   test(`accepts a managed ${type} entry and rejects unsafe settings without echoing them`, () => {
     const valid = { url: address, type, headers: { 'X-Info': 'ok' } };
     assert.deepEqual(managedUrlEntrySchema.parse(valid), valid);
+    const templated = {
+      ...valid,
+      url: `${address}?token=${reference}`,
+      headers: { Authorization: `Bearer ${reference}` },
+    };
+    assert.deepEqual(managedUrlEntrySchema.parse(templated), templated);
     const invalid = [
       { url: 'file:///tmp/test' },
       { url: 'https://user:password@example.invalid/mcp' },
-      { url: address + reference },
+      { url: `https://${reference}.invalid/mcp` },
+      { url: `https://example.invalid:${reference}/mcp` },
       { url: address + 'x'.repeat(2048) },
       { headers: { 'Bad Name': 'valid' } },
       { headers: { Good: 'private-marker\r\n' } },
-      { headers: { Good: `private-marker${reference}` } },
       { headers: { Good: 'x'.repeat(4097) } },
       { headers: Object.fromEntries(Array.from({ length: 51 }, (_, i) => [`X-Foo-${i}`, 'x'])) },
       { headers: { AUTHORIZATION: 'private-marker' } },

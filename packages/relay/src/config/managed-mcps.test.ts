@@ -4,13 +4,16 @@ import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { type Pairing, saveManagementLevel } from '@exposemcp/relay/pairing/pairing.ts';
 import { relayPaths } from '@exposemcp/relay/paths.ts';
 import { Relay } from '@exposemcp/relay/relay.ts';
 import {
   authenticateSchema,
+  createEncryptionKey,
   createKeyPair,
   createNonce,
+  encryptMcpSecret,
   type ManagedResult,
   type ManageOperation,
   receiveMessage,
@@ -23,6 +26,7 @@ import {
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ManagedMcps } from './managed-mcps.ts';
+import { configFileIdentity, writeProvenance } from './managed-provenance.ts';
 
 const reference = '$' + '{EXAMPLE}';
 const entry = {
@@ -83,14 +87,10 @@ async function connect(t: TestContext, level: 'off' | 'url' | 'all') {
   });
   const initial = receiveMessage(socket, relayMessageSchema, 2000);
   sendMessage(socket, { type: 'authenticated', proof, keyChanges: [] });
-  assert.equal(
-    (
-      await initial.catch((error: unknown) => {
-        throw new Error(fixture.log.join(''), { cause: error });
-      })
-    ).type,
-    'mcps',
-  );
+  const list = await initial;
+  assert.equal(list.type, 'mcps');
+  assert.ok(list.encryptionKey);
+  const encryptionKey = list.encryptionKey.publicKey;
   let count = 0;
   const pending = new Map<string, (result: ManagedResult) => void>();
   socket.on('message', (data) => {
@@ -121,7 +121,7 @@ async function connect(t: TestContext, level: 'off' | 'url' | 'all') {
       sendMessage(socket, message);
     });
   };
-  return { ...fixture, socket, run, frame };
+  return { ...fixture, socket, run, frame, encryptionKey, relayId };
 }
 
 /** Asserts success and returns a non-null configuration for the next operation. */
@@ -156,10 +156,13 @@ for (const level of ['off', 'url', 'all'] as const) {
     assert.deepEqual(configured(await run({ action: 'read', name })), added);
     assert.equal((await stat(paths.config)).mode & 0o777, 0o600);
     assert.deepEqual(await run({ action: 'add', name, entry }), { status: 'refused', code: 'name_taken' });
-    assert.deepEqual(await run({ action: 'add', name: 'reference', entry: { ...entry, url: entry.url + reference } }), {
-      status: 'refused',
-      code: 'invalid',
-    });
+    assert.deepEqual(
+      await run({ action: 'add', name: 'reference', entry: { ...entry, url: `https://${reference}.invalid/mcp` } }),
+      {
+        status: 'refused',
+        code: 'invalid',
+      },
+    );
     await writeFile(
       paths.config,
       JSON.stringify({
@@ -395,4 +398,141 @@ test('refuses a direct management operation while a restore marker is active', {
   await writeFile(paths.restoreInProgress, 'fixture');
   assert.deepEqual(await run({ action: 'add', name: 'restore', entry }), { status: 'refused', code: 'failed' });
   await assert.rejects(stat(paths.config), { code: 'ENOENT' });
+});
+
+test('direct management cannot read local values, reuse another MCP secret, or decrypt an old key', {
+  timeout: 8000,
+}, async (t) => {
+  const { paths, run, encryptionKey, relayId } = await connect(t, 'url');
+  const domain = 'http://127.0.0.1:1/scoped';
+  const templated = { url: domain, type: 'http' as const, headers: { Authorization: `Bearer ${reference}` } };
+  await writeFile(paths.env, 'EXAMPLE=local-marker\n');
+  await writeFile(paths.config, JSON.stringify({ mcpServers: { manual: templated } }));
+  const manual = configured(await run({ action: 'read', name: 'manual' }));
+  assert.equal(manual.hidden, true);
+  assert.deepEqual(
+    await run({ action: 'replace', name: 'manual', expectedRevision: manual.revision, entry: templated }),
+    { status: 'refused', code: 'secret_missing', secretNames: ['EXAMPLE'] },
+  );
+  assert.deepEqual(await run({ action: 'add', name: 'scoped', entry: templated }), {
+    status: 'refused',
+    code: 'secret_missing',
+    secretNames: ['EXAMPLE'],
+  });
+  const own = await encryptMcpSecret(encryptionKey, {
+    relayId,
+    mcp: 'scoped',
+    address: domain,
+    name: 'EXAMPLE',
+    value: 'scoped-marker',
+  });
+  const added = configured(await run({ action: 'add', name: 'scoped', entry: templated, secrets: [own] }));
+  assert.deepEqual(added.secretNames, ['EXAMPLE']);
+  assert.deepEqual(await run({ action: 'add', name: 'other', entry: templated, secrets: [own] }), {
+    status: 'refused',
+    code: 'secret_not_readable',
+  });
+  const restarted = await connect(t, 'url');
+  assert.notDeepEqual(restarted.encryptionKey, encryptionKey);
+  assert.deepEqual(await restarted.run({ action: 'add', name: 'scoped', entry: templated, secrets: [own] }), {
+    status: 'refused',
+    code: 'secret_not_readable',
+  });
+});
+
+test('a running Relay keeps provenance inodes stable after load, add, edit, and crash cleanup', {
+  timeout: 10000,
+}, async (t) => {
+  const { paths, run, encryptionKey, relayId } = await connect(t, 'url');
+  const initial = { ...entry, type: 'http' as const };
+  const withSecret = { ...initial, headers: { Authorization: reference } };
+  const secret = await encryptMcpSecret(encryptionKey, {
+    relayId,
+    mcp: 'secured',
+    address: initial.url,
+    name: 'EXAMPLE',
+    value: 'inode-secret',
+  });
+  const old = { entry: { ...initial, url: 'http://127.0.0.1:1/previous' } };
+  const provenance = { mcps: { plain: { entry: initial }, interrupted: { entry: initial, previous: old } } };
+  await writeFile(paths.config, JSON.stringify({ mcpServers: { plain: initial, interrupted: initial } }));
+  await writeProvenance(paths.hubMcps, provenance);
+  const beforeCleanup = await configFileIdentity(paths.hubMcps);
+  await delay(350);
+  const clean = JSON.parse(await readFile(paths.hubMcps, 'utf8'));
+  assert.deepEqual(clean, { mcps: { plain: { entry: initial }, interrupted: { entry: initial } } });
+  const cleanInode = await configFileIdentity(paths.hubMcps);
+  assert.ok(cleanInode);
+  assert.notEqual(cleanInode, beforeCleanup);
+  await delay(350);
+  assert.equal(
+    await configFileIdentity(paths.hubMcps),
+    cleanInode,
+    'plain and cleaned records must not trigger rewrites',
+  );
+  const added = configured(await run({ action: 'add', name: 'secured', entry: withSecret, secrets: [secret] }));
+  const addedInode = await configFileIdentity(paths.hubMcps);
+  assert.notEqual(addedInode, cleanInode);
+  await delay(350);
+  assert.equal(await configFileIdentity(paths.hubMcps), addedInode, 'adding secrets commits once');
+  configured(await run({ action: 'replace', name: 'secured', expectedRevision: added.revision, entry: initial }));
+  const editedInode = await configFileIdentity(paths.hubMcps);
+  assert.notEqual(editedInode, addedInode);
+  await delay(350);
+  assert.equal(await configFileIdentity(paths.hubMcps), editedInode, 'removing secrets commits once');
+  const edited = JSON.parse(await readFile(paths.hubMcps, 'utf8'));
+  assert.deepEqual(edited.mcps.secured, { entry: initial });
+});
+
+test('logs one safe event with the secret name when the private key is unavailable', async (t) => {
+  const { keys, paths, logger, log } = await disk(t);
+  const pairing: Pairing = {
+    relayId: 'relay',
+    hubUrl: 'http://localhost',
+    keyPair: keys,
+    hubPublicKey: keys.publicKey,
+    managementLevel: 'url',
+  };
+  await replacePrivateFile(paths.pairing, pairing);
+  const { publicKey } = await createEncryptionKey();
+  const secret = await encryptMcpSecret(publicKey, {
+    relayId: 'relay',
+    mcp: 'secured',
+    address: entry.url,
+    name: 'EXAMPLE',
+    value: 'must-not-log-this-secret',
+  });
+  const manager = new ManagedMcps({
+    paths,
+    logger,
+    env: {},
+    restoreIsActive: async () => false,
+    apply: () => undefined,
+  });
+  const result = await manager.run(
+    pairing,
+    {
+      requestId: 'missing-key-request',
+      hubPublicKey: keys.publicKey,
+      operation: {
+        action: 'add',
+        name: 'secured',
+        entry: { ...entry, headers: { Authorization: reference } },
+        secrets: [secret],
+      },
+    },
+    false,
+  );
+  assert.deepEqual(result, { status: 'refused', code: 'secret_not_readable' });
+  const errors = log
+    .map((line) => JSON.parse(line))
+    .filter(({ event }) => event === 'mcp_management_secret_read_failed');
+  assert.equal(errors.length, 1);
+  const [{ requestId, mcp, secretName, reason }] = errors;
+  assert.deepEqual(
+    { requestId, mcp, secretName, reason },
+    { requestId: 'missing-key-request', mcp: 'secured', secretName: 'EXAMPLE', reason: 'key_unavailable' },
+  );
+  assert.ok(!log.join('').includes(secret.encryptedValue));
+  assert.doesNotMatch(log.join(''), /must-not-log-this-secret|The Relay encryption key is not available/);
 });

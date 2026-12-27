@@ -2,6 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
+import { readManagedConfig } from '@exposemcp/relay/config/managed-mcps.ts';
+import {
+  cleanProvenance,
+  configFileIdentity,
+  type Provenance,
+  parseProvenance,
+} from '@exposemcp/relay/config/managed-provenance.ts';
 import { type McpConfig, parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { validatePairingBackup } from '@exposemcp/relay/pairing/pairing.ts';
 import type { RelayPaths } from '@exposemcp/relay/paths.ts';
@@ -12,6 +19,7 @@ import {
   fileSystemModes,
   makeBackupDirectory,
   RELAY_ENV_FILENAME,
+  RELAY_HUB_MCPS_FILENAME,
   RELAY_MCP_CONFIG_FILENAME,
   RELAY_PAIRING_FILENAME,
   readBackup,
@@ -23,6 +31,7 @@ import { cliErrors } from './cli-errors.ts';
 
 interface RelayBackupPaths {
   [RELAY_ENV_FILENAME]: string;
+  [RELAY_HUB_MCPS_FILENAME]: string;
   [RELAY_MCP_CONFIG_FILENAME]: string;
   [RELAY_PAIRING_FILENAME]: string;
 }
@@ -32,10 +41,11 @@ export interface RelayRestoreResult {
   warnings: McpConfig['errors'];
 }
 
-/** Maps only the three backed-up files, in installation order. */
+/** Maps the backed-up files, in installation order. */
 function backupPaths(paths: RelayPaths): RelayBackupPaths {
   return {
     [RELAY_ENV_FILENAME]: paths.env,
+    [RELAY_HUB_MCPS_FILENAME]: paths.hubMcps,
     [RELAY_MCP_CONFIG_FILENAME]: paths.config,
     [RELAY_PAIRING_FILENAME]: paths.pairing,
   };
@@ -59,9 +69,11 @@ export async function exportRelay(
   output: string | undefined,
   getPassword: () => Promise<string> = () => readBackupPassword(true),
 ): Promise<string> {
+  const [config, ownership] = await Promise.all([readOptionalFile(paths.config), readOptionalFile(paths.hubMcps)]);
   const files = {
+    [RELAY_HUB_MCPS_FILENAME]: await exportOwnership(paths.config, config, ownership),
     [RELAY_ENV_FILENAME]: await readOptionalFile(paths.env),
-    [RELAY_MCP_CONFIG_FILENAME]: await readOptionalFile(paths.config),
+    [RELAY_MCP_CONFIG_FILENAME]: config,
     [RELAY_PAIRING_FILENAME]: await readOptionalFile(paths.pairing),
   };
   if (Object.values(files).every((value) => value === undefined)) {
@@ -70,6 +82,25 @@ export async function exportRelay(
   const file = resolve(output ?? `exposemcp-relay-${backupTimestamp()}.age`);
   await writeBackup(file, 'relay', files, await getPassword());
   return file;
+}
+
+/** Normalizes valid snapshots and preserves original bytes if either file cannot be parsed. */
+async function exportOwnership(
+  path: string,
+  config: string | undefined,
+  ownership: string | undefined,
+): Promise<string | undefined> {
+  if (ownership === undefined || config === undefined) {
+    return ownership;
+  }
+  try {
+    const provenance = parseProvenance(decodeText(Buffer.from(ownership, 'base64'), RELAY_HUB_MCPS_FILENAME));
+    const { mcpServers } = readManagedConfig(decodeText(Buffer.from(config, 'base64'), RELAY_MCP_CONFIG_FILENAME));
+    const normalized = cleanProvenance(provenance, mcpServers, await configFileIdentity(path));
+    return Buffer.from(JSON.stringify(normalized)).toString('base64');
+  } catch {
+    return ownership;
+  }
 }
 
 /** Rejects invalid text and NUL bytes without exposing the content. */
@@ -87,7 +118,11 @@ function decodeText(bytes: Buffer, name: string): string {
 }
 
 /** Applies the runtime parser, preserving its per-MCP warnings for the owner. */
-function configWarnings(config: Buffer | undefined, env: Buffer | undefined): McpConfig['errors'] {
+function configWarnings(
+  config: Buffer | undefined,
+  env: Buffer | undefined,
+  provenance: Provenance | null,
+): McpConfig['errors'] {
   let secrets: ReturnType<typeof parseEnv> = {};
   if (env) {
     const text = decodeText(env, RELAY_ENV_FILENAME);
@@ -100,7 +135,11 @@ function configWarnings(config: Buffer | undefined, env: Buffer | undefined): Mc
   if (!config) {
     return [];
   }
-  return parseMcpConfig(decodeText(config, RELAY_MCP_CONFIG_FILENAME), { ...secrets, ...process.env }).errors;
+  return parseMcpConfig(
+    decodeText(config, RELAY_MCP_CONFIG_FILENAME),
+    { ...secrets, ...process.env },
+    { provenance, configFile: null },
+  ).errors;
 }
 
 /** Authenticates and validates a Relay export before replacing any active files. */
@@ -118,7 +157,13 @@ export async function restoreRelay(
       : Buffer.from(archive[RELAY_MCP_CONFIG_FILENAME], 'base64');
   const env =
     archive[RELAY_ENV_FILENAME] === undefined ? undefined : Buffer.from(archive[RELAY_ENV_FILENAME], 'base64');
-  const warnings = configWarnings(config, env);
+  const managed = archive[RELAY_HUB_MCPS_FILENAME];
+  let provenance: Provenance | null = null;
+  if (managed !== undefined) {
+    const value = decodeText(Buffer.from(managed, 'base64'), RELAY_HUB_MCPS_FILENAME);
+    provenance = parseProvenance(value);
+  }
+  const warnings = configWarnings(config, env, provenance);
   // Validate pairing in memory with its existing schema before creating a staging folder.
   const pairing =
     archive[RELAY_PAIRING_FILENAME] === undefined ? undefined : Buffer.from(archive[RELAY_PAIRING_FILENAME], 'base64');
@@ -131,6 +176,7 @@ export async function restoreRelay(
   const stage = await mkdtemp(join(paths.backups, '.restore-'));
   try {
     const contents = {
+      [RELAY_HUB_MCPS_FILENAME]: managed === undefined ? undefined : Buffer.from(managed, 'base64'),
       [RELAY_ENV_FILENAME]: env,
       [RELAY_MCP_CONFIG_FILENAME]: config,
       [RELAY_PAIRING_FILENAME]: pairing,

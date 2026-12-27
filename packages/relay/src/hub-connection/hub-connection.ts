@@ -1,11 +1,14 @@
 import type { ManagedRequest } from '@exposemcp/relay/config/managed-mcps.ts';
 import { errorStackFrames, mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import {
+  advertiseEncryptionKey,
   authenticatedSchema,
   CallError,
   callErrorCodes,
   challengeSchema,
   createNonce,
+  type EncryptionAdvertisement,
+  type EncryptionPublicKey,
   followHubKeyChanges,
   HANDSHAKE_TIMEOUT_MS,
   HUB_IDENTITY,
@@ -24,6 +27,7 @@ import {
   RELAY_PROTOCOL_VERSION,
   type RelayMessage,
   receiveMessage,
+  safeMessageIssues,
   sendMessage,
   signProof,
   startHeartbeat,
@@ -59,6 +63,7 @@ export interface HubConnectionOptions {
   mcps: () => McpSummary[];
   /** Returns the locally configured management level for reporting to the Hub. */
   managementLevel: () => ManagementLevel;
+  encryptionPublicKey?: EncryptionPublicKey | undefined;
   /** Runs a tool call against the named MCP and returns its result. */
   callTool: (call: ToolCall) => Promise<ToolResult>;
   /** Runs one verified configuration operation. */
@@ -82,6 +87,7 @@ export class HubConnection {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private socket: WebSocket | undefined;
   private ready = false;
+  private encryptionAdvertisement: EncryptionAdvertisement | undefined;
   private hubPublicKey: PublicKey;
   private retryMs: number = hubConnectionLimits.firstRetryMs;
 
@@ -151,6 +157,7 @@ export class HubConnection {
         type: 'mcps',
         mcps: this.options.mcps(),
         managementLevel: this.options.managementLevel(),
+        encryptionKey: this.encryptionAdvertisement,
       });
     }
   }
@@ -207,6 +214,13 @@ export class HubConnection {
     if (this.socket !== socket || this.closed) {
       return;
     }
+    const publicKey = this.options.encryptionPublicKey;
+    this.encryptionAdvertisement = publicKey
+      ? await advertiseEncryptionKey(keyPair, { relayId, hubNonce, relayNonce }, publicKey)
+      : undefined;
+    if (this.socket !== socket || this.closed) {
+      return;
+    }
     this.listen(socket, { hubNonce, relayNonce });
     this.ready = true;
     this.retryMs = hubConnectionLimits.firstRetryMs;
@@ -229,7 +243,11 @@ export class HubConnection {
         message = parseMessage(hubMessageSchema, data);
       } catch (error) {
         this.logger.error(
-          { event: hubConnectionLogEvents.invalidMessage.event, error: mcpErrorForLog(error) },
+          {
+            event: hubConnectionLogEvents.invalidMessage.event,
+            error: mcpErrorForLog(error),
+            issues: safeMessageIssues(error),
+          },
           hubConnectionLogEvents.invalidMessage.message,
         );
         return socket.terminate();

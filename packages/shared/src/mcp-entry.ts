@@ -2,6 +2,7 @@ import { validateHeaderName, validateHeaderValue } from 'node:http';
 import { z } from 'zod';
 import { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
 import { managedEntryLimits, managedEntryMessages, managedSecretHeaders } from './mcp-entry-constants.ts';
+import { mcpSecretMessages } from './mcp-secret-constants.ts';
 
 /** Matches references wherever the Relay can expand them. */
 export const VARIABLE_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)}/g;
@@ -20,9 +21,11 @@ export const commandEntrySchema = z.strictObject({
   env: stringMap.optional(),
 });
 
-/** Checks for a variable reference without advancing the shared pattern. */
-function hasVariableReference(text: string): boolean {
-  return text.search(VARIABLE_REFERENCE) !== -1;
+/** Finds distinct reference names in the exact order they occur. */
+export function mcpReferenceNames(...texts: string[]): string[] {
+  return [
+    ...new Set(texts.flatMap((text) => [...text.matchAll(VARIABLE_REFERENCE)].flatMap((match) => match[1] ?? []))),
+  ];
 }
 
 /** Checks header syntax without exposing the parser error. */
@@ -41,11 +44,18 @@ const managedAddress = z
   .max(managedEntryLimits.addressChars, managedEntryMessages.addressLength)
   .check((ctx) => {
     const { value } = ctx;
-    const address = httpUrlSchema.safeParse(value);
-    if (hasVariableReference(value)) {
-      ctx.issues.push({ code: 'custom', message: managedEntryMessages.variableReference, input: value });
-    } else if (!address.success) {
+    const parts = /^(https?:\/\/[^/?#\\]+)([^#]*)(#.*)?$/i.exec(value);
+    const authority = parts?.[1];
+    const suffix = parts?.[2] ?? '';
+    const fragment = parts?.[3] ?? '';
+    const address = httpUrlSchema.safeParse(value.replace(VARIABLE_REFERENCE, 'reference'));
+    if (!authority || !address.success) {
       ctx.issues.push({ code: 'custom', message: managedEntryMessages.addressProtocol, input: value });
+    } else if (
+      mcpReferenceNames(authority, fragment).length ||
+      (mcpReferenceNames(suffix).length && !/^[/?]/.test(suffix))
+    ) {
+      ctx.issues.push({ code: 'custom', message: mcpSecretMessages.addressReference, input: value });
     } else {
       const { username, password } = new URL(address.data);
       if (username || password) {
@@ -56,7 +66,7 @@ const managedAddress = z
 
 const managedHeaders = z
   .record(z.string(), z.string().max(managedEntryLimits.headerValueChars, managedEntryMessages.headerValueLength))
-  .describe('At most 50 valid HTTP headers. Environment references and secret headers are not allowed.')
+  .describe('At most 50 valid HTTP headers. Secret headers require a reference.')
   .check((ctx) => {
     const headers = Object.entries(ctx.value);
     if (headers.length > managedEntryLimits.headers) {
@@ -64,10 +74,9 @@ const managedHeaders = z
       return;
     }
     for (const [name, value] of headers) {
-      const message = managedSecretHeaders.has(name.toLowerCase())
-        ? managedEntryMessages.secretHeader
-        : hasVariableReference(value)
-          ? managedEntryMessages.variableReference
+      const message =
+        managedSecretHeaders.has(name.toLowerCase()) && !mcpReferenceNames(value).length
+          ? managedEntryMessages.secretHeader
           : !isValidHeader(name, value)
             ? managedEntryMessages.invalidHeader
             : undefined;

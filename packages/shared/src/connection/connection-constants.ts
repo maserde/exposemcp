@@ -47,3 +47,6 @@ export const MAX_HANDSHAKE_RELAY_ID_CHARS = 100;
 export const MAX_MESSAGE_ID_CHARS = 100;
 
 export const MAX_PAIRING_TOKEN_CHARS = 200;
+
+export const MAX_LOG_SCHEMA_ISSUES = 12;
+export const MAX_LOG_SCHEMA_PATH_CHARS = 160;

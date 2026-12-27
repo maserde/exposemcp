@@ -323,6 +323,8 @@ export class McpService {
         changed: mcpErrors.configurationChanged,
         invalid: mcpErrors.invalidConfiguration,
         failed: mcpErrors.relayChangeFailed,
+        secret_missing: mcpErrors.invalidConfiguration,
+        secret_not_readable: mcpErrors.invalidConfiguration,
       };
       throw errors[result.code]();
     } catch (error) {
