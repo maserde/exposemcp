@@ -235,7 +235,7 @@ export class RelayConnections {
         call?.onProgress(message.progress);
       } else if (message.type === 'result') {
         call?.resolve(message.result);
-      } else {
+      } else if (message.type === 'error') {
         call?.reject(relayErrors.reportedCallFailure(message.error.code, message.error.message));
       }
     });

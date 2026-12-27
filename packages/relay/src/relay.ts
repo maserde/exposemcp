@@ -3,12 +3,14 @@ import { readFile, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { configLogEvents } from '@exposemcp/relay/config/config-constants.ts';
+import { ManagedMcps, type ManagedRequest } from '@exposemcp/relay/config/managed-mcps.ts';
 import { parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { HubConnection, type ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
 import { type Pairing, readPairing, saveHubKey } from '@exposemcp/relay/pairing/pairing.ts';
 import { pairingLogEvents } from '@exposemcp/relay/pairing/pairing-constants.ts';
 import {
   fileSystemErrorCodes,
+  type ManagedResult,
   type ManagementLevel,
   type McpSummary,
   type PublicKey,
@@ -46,6 +48,7 @@ export class Relay {
   private readonly options: RelayOptions;
   private readonly logger: Logger;
   private readonly registry: McpRegistry;
+  private readonly managedMcps: ManagedMcps;
   private pairing: Pairing | null = null;
   private hub: HubConnection | undefined;
   private loads: Promise<void> = Promise.resolve();
@@ -58,6 +61,11 @@ export class Relay {
     this.options = options;
     this.logger = options.logger;
     this.registry = new McpRegistry(options.logger, () => this.hub?.sendMcps());
+    this.managedMcps = new ManagedMcps({
+      ...options,
+      restoreIsActive: (): Promise<boolean> => this.restoreIsActive(),
+      apply: (value): void => this.applyConfig({ status: 'fulfilled', value }, false),
+    });
   }
 
   /** Watches the Relay settings for changes and loads the initial MCP configuration and Hub pairing. */
@@ -103,6 +111,17 @@ export class Relay {
         }
       });
     return this.loads;
+  }
+
+  /** Places an authenticated management operation on the same queue as file loads. */
+  private manage(pairing: Pairing, request: ManagedRequest): Promise<ManagedResult> {
+    const restore = this.restoreIsActive().catch(() => true);
+    const result = this.loads.then(async () => this.managedMcps.run(pairing, request, await restore));
+    this.loads = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   /** Validates the entire read before applying it, including when a complete rollback fell between the checks. */
@@ -273,6 +292,7 @@ export class Relay {
         mcps: (): McpSummary[] => this.registry.mcps(),
         managementLevel: (): ManagementLevel => this.pairing?.managementLevel ?? 'off',
         callTool: (call: ToolCall): Promise<ToolResult> => this.registry.callTool(call),
+        manage: (request): Promise<ManagedResult> => this.manage(pairing, request),
         onHubKeyChange: (publicKey: PublicKey): Promise<void> => saveHubKey(paths.pairing, publicKey),
         logger,
       });

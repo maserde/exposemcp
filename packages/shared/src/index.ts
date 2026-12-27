@@ -30,6 +30,7 @@ export {
   HUB_ENCRYPTION_KEY_FILENAME,
   HUB_IDENTITY_FILENAME,
   RELAY_ENV_FILENAME,
+  RELAY_HUB_MCPS_FILENAME,
   RELAY_MCP_CONFIG_FILENAME,
   RELAY_PAIRING_FILENAME,
 } from './backup-constants.ts';
@@ -38,6 +39,8 @@ export * from './call-error.ts';
 export * from './close-on-stop.ts';
 export { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 export { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
+export * from './manage-proof.ts';
+export * from './mcp-entry.ts';
 export * from './private-file.ts';
 export * from './protocol.ts';
 export * from './restore-files.ts';

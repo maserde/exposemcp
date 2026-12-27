@@ -1,22 +1,14 @@
-import { HOSTNAME_LABEL_PATTERN } from '@exposemcp/shared';
+import {
+  commandEntrySchema,
+  httpUrlSchema,
+  mcpNameSchema,
+  urlEntrySchema,
+  VARIABLE_REFERENCE,
+} from '@exposemcp/shared';
 import { z } from 'zod';
 import { configErrors } from './config-errors.ts';
 
-/** The Hub uses the same rule, because the name can become part of a hostname. */
-const mcpNameSchema = z.string().regex(HOSTNAME_LABEL_PATTERN);
 const configSchema = z.object({ mcpServers: z.record(z.string(), z.unknown()) });
-const stringMap = z.record(z.string(), z.string());
-const urlEntrySchema = z.strictObject({
-  url: z.string().min(1),
-  type: z.enum(['http', 'sse']).default('http'),
-  headers: stringMap.optional(),
-});
-const httpUrlSchema = z.url({ protocol: /^https?$/ });
-const commandEntrySchema = z.strictObject({
-  command: z.string().min(1),
-  args: z.array(z.string()).optional(),
-  env: stringMap.optional(),
-});
 
 interface McpEntryIdentity {
   name: string;
@@ -31,7 +23,6 @@ export interface McpConfig {
 }
 
 type Environment = Record<string, string | undefined>;
-const VARIABLE_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)}/g;
 const JSON_ERROR_POSITION = / at position \d+ \(line (\d+) column (\d+)\)$/;
 
 /** Expands references once and records the values that need log masking. */

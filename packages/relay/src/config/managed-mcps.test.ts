@@ -1,0 +1,398 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { type Pairing, saveManagementLevel } from '@exposemcp/relay/pairing/pairing.ts';
+import { relayPaths } from '@exposemcp/relay/paths.ts';
+import { Relay } from '@exposemcp/relay/relay.ts';
+import {
+  authenticateSchema,
+  createKeyPair,
+  createNonce,
+  type ManagedResult,
+  type ManageOperation,
+  receiveMessage,
+  relayMessageSchema,
+  replacePrivateFile,
+  sendMessage,
+  signManageProof,
+  signProof,
+} from '@exposemcp/shared';
+import pino from 'pino';
+import { type WebSocket, WebSocketServer } from 'ws';
+import { ManagedMcps } from './managed-mcps.ts';
+
+const reference = '$' + '{EXAMPLE}';
+const entry = {
+  url: 'http://127.0.0.1:1/relay-address-marker',
+  type: 'http',
+  headers: { Sample: 'relay-header-marker' },
+};
+
+/** Creates an isolated Relay filesystem and captures its structured logs. */
+async function disk(t: TestContext) {
+  const dir = await mkdtemp(join(tmpdir(), 'managed-relay-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const paths = relayPaths(dir);
+  const keys = await createKeyPair();
+  const log: string[] = [];
+  const logger = pino({ level: 'debug' }, { write: (line: string) => log.push(line) });
+  return { dir, paths, keys, log, logger };
+}
+
+/** Speaks the protocol directly to the Relay without Hub API validation. */
+async function connect(t: TestContext, level: 'off' | 'url' | 'all') {
+  const fixture = await disk(t);
+  const { paths, keys, logger } = fixture;
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  t.after(() => {
+    for (const peer of server.clients) {
+      peer.terminate();
+    }
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const relayId = 'test-relay';
+  const pairing: Pairing = {
+    relayId,
+    hubUrl: `http://127.0.0.1:${address.port}`,
+    keyPair: await createKeyPair(),
+    hubPublicKey: keys.publicKey,
+    managementLevel: level,
+  };
+  await replacePrivateFile(paths.pairing, pairing);
+  const relay = new Relay({ paths, env: {}, logger, pollIntervalMs: 100 });
+  t.after(() => relay.close());
+  const connected = once(server, 'connection');
+  await relay.start();
+  const [socket] = (await connected) as [WebSocket];
+  const hubNonce = createNonce();
+  const auth = receiveMessage(socket, authenticateSchema, 2000);
+  sendMessage(socket, { type: 'challenge', protocolVersion: 1, nonce: hubNonce });
+  const { nonce: relayNonce } = await auth;
+  const proof = await signProof(keys, {
+    issuer: 'hub',
+    audience: relayId,
+    purpose: 'hub_connect',
+    hubNonce,
+    relayNonce,
+  });
+  const initial = receiveMessage(socket, relayMessageSchema, 2000);
+  sendMessage(socket, { type: 'authenticated', proof, keyChanges: [] });
+  assert.equal(
+    (
+      await initial.catch((error: unknown) => {
+        throw new Error(fixture.log.join(''), { cause: error });
+      })
+    ).type,
+    'mcps',
+  );
+  let count = 0;
+  const pending = new Map<string, (result: ManagedResult) => void>();
+  socket.on('message', (data) => {
+    const message = relayMessageSchema.parse(JSON.parse(data.toString()));
+    if (message.type === 'managed') {
+      pending.get(message.id)?.(message.result);
+      pending.delete(message.id);
+    }
+  });
+  /** Signs the requested operation, optionally sending different text after signing. */
+  const frame = async (operation: ManageOperation, alter = false) => {
+    const id = `op-${++count}`;
+    const requestId = `request-${count}`;
+    const change = JSON.stringify(operation);
+    return {
+      type: 'manage',
+      id,
+      requestId,
+      change: alter ? `${change} ` : change,
+      proof: await signManageProof(keys, { relayId, hubNonce, relayNonce, id, requestId, change }),
+    };
+  };
+  /** Runs a signed operation and resolves only for its matching response. */
+  const run = async (operation: ManageOperation): Promise<ManagedResult> => {
+    const message = await frame(operation);
+    return new Promise((resolve) => {
+      pending.set(message.id, resolve);
+      sendMessage(socket, message);
+    });
+  };
+  return { ...fixture, socket, run, frame };
+}
+
+/** Asserts success and returns a non-null configuration for the next operation. */
+function configured(result: ManagedResult) {
+  assert.equal(result.status, 'done');
+  assert.ok(result.configuration);
+  return result.configuration;
+}
+
+for (const level of ['off', 'url', 'all'] as const) {
+  test(`checks all URL actions directly on a Relay at level ${level}`, { timeout: 8000 }, async (t) => {
+    const { paths, log, run } = await connect(t, level);
+    const name = 'constructor';
+    if (level === 'off') {
+      for (const action of ['add', 'read', 'replace', 'remove'] as const) {
+        const revision = '0'.repeat(64);
+        const operation =
+          action === 'add'
+            ? { action, name, entry }
+            : action === 'replace'
+              ? { action, name, entry, expectedRevision: revision }
+              : action === 'remove'
+                ? { action, name, expectedRevision: revision }
+                : { action, name };
+        assert.deepEqual(await run(operation), { status: 'refused', code: 'not_allowed' });
+      }
+      return;
+    }
+    assert.deepEqual(await run({ action: 'read', name }), { status: 'refused', code: 'not_found' });
+    const added = configured(await run({ action: 'add', name, entry }));
+    assert.deepEqual(added.entry, entry);
+    assert.deepEqual(configured(await run({ action: 'read', name })), added);
+    assert.equal((await stat(paths.config)).mode & 0o777, 0o600);
+    assert.deepEqual(await run({ action: 'add', name, entry }), { status: 'refused', code: 'name_taken' });
+    assert.deepEqual(await run({ action: 'add', name: 'reference', entry: { ...entry, url: entry.url + reference } }), {
+      status: 'refused',
+      code: 'invalid',
+    });
+    await writeFile(
+      paths.config,
+      JSON.stringify({
+        other: true,
+        mcpServers: {
+          [name]: { ...entry, headers: { Example: 'local-marker' } },
+          command: { command: 'no-test-program' },
+          damaged: { nope: 1 },
+        },
+        last: 7,
+      }),
+    );
+    const hidden = configured(await run({ action: 'read', name }));
+    assert.equal(hidden.hidden, true);
+    assert.equal(hidden.entry, null);
+    assert.deepEqual(hidden.headerNames, ['Example']);
+    for (const blocked of ['command', 'damaged']) {
+      assert.deepEqual(await run({ action: 'read', name: blocked }), { status: 'refused', code: 'not_allowed' });
+      assert.deepEqual(await run({ action: 'replace', name: blocked, entry, expectedRevision: hidden.revision }), {
+        status: 'refused',
+        code: 'not_allowed',
+      });
+      assert.deepEqual(await run({ action: 'remove', name: blocked, expectedRevision: hidden.revision }), {
+        status: 'refused',
+        code: 'not_allowed',
+      });
+      assert.deepEqual(await run({ action: 'add', name: blocked, entry }), { status: 'refused', code: 'name_taken' });
+    }
+    assert.deepEqual(await run({ action: 'replace', name, entry, expectedRevision: added.revision }), {
+      status: 'refused',
+      code: 'changed',
+    });
+    const other = { ...entry, type: 'sse' };
+    const replaced = configured(
+      await run({ action: 'replace', name, entry: other, expectedRevision: hidden.revision }),
+    );
+    assert.equal(replaced.transport, 'sse');
+    const patched = JSON.parse(await readFile(paths.config, 'utf8'));
+    assert.deepEqual(Object.keys(patched), ['other', 'mcpServers', 'last']);
+    assert.deepEqual(Object.keys(patched.mcpServers), [name, 'command', 'damaged']);
+    assert.deepEqual(await run({ action: 'remove', name, expectedRevision: replaced.revision }), {
+      status: 'done',
+      configuration: null,
+    });
+    assert.deepEqual(JSON.parse(await readFile(paths.hubMcps, 'utf8')), { mcps: {} });
+    await saveManagementLevel(paths.pairing, 'off');
+    assert.deepEqual(await run({ action: 'add', name, entry }), { status: 'refused', code: 'not_allowed' });
+    assert.doesNotMatch(log.join(''), /relay-address-marker|relay-header-marker|local-marker/);
+  });
+}
+
+for (const replay of [true, false]) {
+  test(`closes without answering a ${replay ? 'replayed ID' : 'changed proof text'}`, { timeout: 8000 }, async (t) => {
+    const { socket, frame, paths, log } = await connect(t, 'url');
+    const message = await frame({ action: 'read', name: 'missing' }, !replay);
+    if (replay) {
+      const answer = receiveMessage(socket, relayMessageSchema, 2000);
+      sendMessage(socket, message);
+      assert.equal((await answer).type, 'managed');
+    }
+    const closed = once(socket, 'close');
+    const answers: unknown[] = [];
+    socket.on('message', (data) => answers.push(JSON.parse(data.toString())));
+    sendMessage(socket, message);
+    await closed;
+    assert.deepEqual(answers, []);
+    assert.match(log.join(''), /hub_management_proof_rejected/);
+    await assert.rejects(stat(paths.config), { code: 'ENOENT' });
+  });
+}
+
+test('preserves a config symlink and its target mode; refuses damaged config or provenance', {
+  timeout: 8000,
+}, async (t) => {
+  const { dir, paths, run } = await connect(t, 'url');
+  const name = 'files';
+  const target = join(dir, 'local-settings');
+  await writeFile(target, '{private-broken-marker');
+  await symlink(target, paths.config);
+  assert.deepEqual(await run({ action: 'add', name, entry }), { status: 'refused', code: 'failed' });
+  await writeFile(target, '{"mcpServers":{}}');
+  await chmod(target, 0o640);
+  await mkdir(paths.hubMcps);
+  assert.deepEqual(await run({ action: 'add', name, entry }), { status: 'refused', code: 'failed' });
+  assert.equal(await readFile(target, 'utf8'), '{"mcpServers":{}}');
+  await rm(paths.hubMcps, { recursive: true });
+  configured(await run({ action: 'add', name, entry }));
+  assert.equal((await lstat(paths.config)).isSymbolicLink(), true);
+  assert.equal((await stat(target)).mode & 0o777, 0o640);
+  assert.deepEqual(
+    (await readdir(dir)).filter((name) => name.endsWith('.next')),
+    [],
+  );
+});
+
+test('does not overwrite an intervening edit or commit while restore is active', async (t) => {
+  const { paths, keys, logger } = await disk(t);
+  const pairing: Pairing = {
+    relayId: 'relay',
+    hubUrl: 'http://localhost',
+    keyPair: keys,
+    hubPublicKey: keys.publicKey,
+    managementLevel: 'url',
+  };
+  await replacePrivateFile(paths.pairing, pairing);
+  const text = '{"mcpServers":{},"edited":true}';
+  let checks = 0;
+  const manager = new ManagedMcps({
+    paths,
+    env: {},
+    logger,
+    apply: () => assert.fail('must not apply'),
+    restoreIsActive: async () => {
+      if (++checks === 2) {
+        await writeFile(paths.config, text);
+      }
+      return false;
+    },
+  });
+  const request = {
+    requestId: 'test',
+    hubPublicKey: keys.publicKey,
+    operation: { action: 'add' as const, name: 'local', entry },
+  };
+  assert.deepEqual(await manager.run(pairing, request, true), { status: 'refused', code: 'failed' });
+  checks = 0;
+  assert.deepEqual(await manager.run(pairing, request, false), { status: 'refused', code: 'changed' });
+  assert.equal(await readFile(paths.config, 'utf8'), text);
+  await assert.rejects(stat(paths.hubMcps), { code: 'ENOENT' });
+});
+
+test('serializes simultaneous changes and refuses a replace without an entry', { timeout: 8000 }, async (t) => {
+  const { run, paths } = await connect(t, 'url');
+  const name = 'simultaneous';
+  const original = configured(await run({ action: 'add', name, entry }));
+  const expectedRevision = original.revision;
+  const malformed = { action: 'replace' as const, name, expectedRevision };
+  assert.deepEqual(await run(malformed as ManageOperation), { status: 'refused', code: 'invalid' });
+  assert.deepEqual(configured(await run({ action: 'read', name })), original);
+  const results = await Promise.all([
+    run({ ...malformed, entry: { ...entry, url: 'http://127.0.0.1:1/first' } }),
+    run({ ...malformed, entry: { ...entry, url: 'http://127.0.0.1:1/second' } }),
+  ]);
+  assert.deepEqual(results.map(({ status }) => status).sort(), ['done', 'refused']);
+  assert.deepEqual(
+    results.find(({ status }) => status === 'refused'),
+    { status: 'refused', code: 'changed' },
+  );
+  const state = JSON.parse(await readFile(paths.config, 'utf8'));
+  assert.match(state.mcpServers[name].url, /\/(first|second)$/);
+});
+
+test('keeps a dangling config symlink when adding its first MCP', { timeout: 8000 }, async (t) => {
+  const { run, dir, paths } = await connect(t, 'url');
+  const target = join(dir, 'missing-config');
+  await symlink('missing-config', paths.config);
+  configured(await run({ action: 'add', name: 'demo', entry }));
+  assert.equal((await lstat(paths.config)).isSymbolicLink(), true);
+  assert.deepEqual(JSON.parse(await readFile(target, 'utf8')), { mcpServers: { demo: entry } });
+});
+
+test('reads, repairs, and removes URL entries with missing variables', { timeout: 8000 }, async (t) => {
+  const { paths, run } = await connect(t, 'url');
+  const local = { url: reference, headers: { 'X-Local': reference } };
+  await writeFile(paths.config, JSON.stringify({ mcpServers: { repair: local, uninstall: local } }));
+  const hidden = configured(await run({ action: 'read', name: 'repair' }));
+  assert.equal(hidden.hidden, true);
+  assert.equal(hidden.entry, null);
+  assert.deepEqual(hidden.headerNames, ['X-Local']);
+  assert.deepEqual(await run({ action: 'replace', name: 'repair', expectedRevision: hidden.revision, entry: local }), {
+    status: 'refused',
+    code: 'invalid',
+  });
+  const repaired = configured(
+    await run({ action: 'replace', name: 'repair', expectedRevision: hidden.revision, entry }),
+  );
+  assert.deepEqual(repaired.entry, entry);
+  assert.deepEqual(await run({ action: 'remove', name: 'uninstall', expectedRevision: repaired.revision }), {
+    status: 'done',
+    configuration: null,
+  });
+  assert.deepEqual(JSON.parse(await readFile(paths.config, 'utf8')), { mcpServers: { repair: entry } });
+});
+
+test('rolls back provenance on rename failure and keeps a committed change if apply fails', async (t) => {
+  const { dir, paths, keys, logger, log } = await disk(t);
+  const pairing: Pairing = {
+    relayId: 'relay',
+    hubUrl: 'http://localhost',
+    keyPair: keys,
+    hubPublicKey: keys.publicKey,
+    managementLevel: 'url',
+  };
+  await replacePrivateFile(paths.pairing, pairing);
+  const previous = '{"mcpServers":{}}';
+  await writeFile(paths.config, previous);
+  let checks = 0;
+  let breakRename = true;
+  const manager = new ManagedMcps({
+    paths,
+    env: {},
+    logger,
+    apply: (): never => {
+      throw new Error('private apply cause');
+    },
+    restoreIsActive: async (): Promise<boolean> => {
+      if (++checks === 2 && breakRename) {
+        const staged = (await readdir(dir)).find((name) => name.startsWith('mcp.json.') && name.endsWith('.next'));
+        assert.ok(staged);
+        await rm(join(dir, staged));
+      }
+      return false;
+    },
+  });
+  const request = {
+    requestId: 'commit-test',
+    hubPublicKey: keys.publicKey,
+    operation: { action: 'add' as const, name: 'commit', entry },
+  };
+  assert.deepEqual(await manager.run(pairing, request, false), { status: 'refused', code: 'failed' });
+  assert.equal(await readFile(paths.config, 'utf8'), previous);
+  await assert.rejects(stat(paths.hubMcps), { code: 'ENOENT' });
+  breakRename = false;
+  assert.deepEqual(configured(await manager.run(pairing, request, false)).entry, entry);
+  assert.match(log.join(''), /mcp_management_apply_failed/);
+  assert.doesNotMatch(log.join(''), /private apply cause|relay-address-marker|relay-header-marker/);
+  assert.deepEqual(JSON.parse(await readFile(paths.config, 'utf8')), { mcpServers: { commit: entry } });
+});
+
+test('refuses a direct management operation while a restore marker is active', { timeout: 8000 }, async (t) => {
+  const { paths, run } = await connect(t, 'url');
+  await mkdir(paths.backups);
+  await writeFile(paths.restoreInProgress, 'fixture');
+  assert.deepEqual(await run({ action: 'add', name: 'restore', entry }), { status: 'refused', code: 'failed' });
+  await assert.rejects(stat(paths.config), { code: 'ENOENT' });
+});

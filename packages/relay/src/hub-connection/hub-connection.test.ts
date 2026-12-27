@@ -95,6 +95,7 @@ async function setup(
     onHubKeyChange: async (key: PublicKey) => void savedHubKeys.push(key),
     mcps: () => mcps,
     managementLevel: (): 'off' => 'off',
+    manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
     logger,
     heartbeatIntervalMs,
     callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))),
@@ -185,6 +186,7 @@ test('an address that cannot be reached is not logged as a failed login', async 
     onHubKeyChange: async () => {},
     mcps: () => mcps,
     managementLevel: (): 'off' => 'off',
+    manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
     callTool: async () => text(''),
     logger: pino(
       { serializers: { error: pino.stdSerializers.err } },

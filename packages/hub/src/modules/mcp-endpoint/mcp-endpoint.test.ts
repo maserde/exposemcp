@@ -150,6 +150,7 @@ async function setup(t: TestContext, options: McpTestOptions = {}): Promise<McpE
     onHubKeyChange: async () => {},
     mcps: () => options.reported ?? mcps,
     managementLevel: () => 'off',
+    manage: async () => ({ status: 'refused' as const, code: 'not_allowed' as const }),
     callTool: options.callTool ?? callTool,
     logger,
   });

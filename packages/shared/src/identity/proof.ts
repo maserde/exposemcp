@@ -12,7 +12,7 @@ export interface ProofSubject {
   issuer: string;
   audience: string;
   /** Prevents that a proof for one action is accepted for another one (BE-26). */
-  purpose: 'relay_connect' | 'hub_connect' | 'change_key';
+  purpose: 'relay_connect' | 'hub_connect' | 'change_key' | 'manage_mcps';
   /** Everything else that the proof is about, such as the random values of both sides. */
   [claim: string]: string;
 }
