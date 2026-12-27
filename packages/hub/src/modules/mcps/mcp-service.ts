@@ -1,10 +1,10 @@
 import type { McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { HubSettingsStore } from '../../settings/hub-settings.ts';
-import { setupErrors } from '../../setup/setup-errors.ts';
+import { setupNeededErrors } from '../../settings/settings-errors.ts';
 import type { McpAccess } from '../access-grants/access-grant-repository.ts';
+import { mcpResourceUrl } from '../external-resources/mcp-address.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
-import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 import { mcpLogEvents } from './mcps-constants.ts';
@@ -183,7 +183,7 @@ export class McpService {
   private async defaultHostname(name: string): Promise<string> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
-      throw setupErrors.publicAddressOrHostnameRequired();
+      throw setupNeededErrors.publicAddressOrHostnameRequired();
     }
     const { hostname } = new URL(settings.publicUrl);
     return `mcp-${name}.${hostname.split('.').slice(1).join('.')}`;

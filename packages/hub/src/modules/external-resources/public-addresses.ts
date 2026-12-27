@@ -2,22 +2,21 @@ import { rename, writeFile } from 'node:fs/promises';
 import { fileSystemModes } from '@exposemcp/shared';
 import type { WorkOS } from '@workos-inc/node';
 import type { Logger } from 'pino';
+import type { ExternalResourceType } from '../../db/database.ts';
 import { CloudflareApi, type Zone } from '../../integrations/cloudflare/cloudflare-api.ts';
+import type { ExternalResources } from '../../integrations/external-resource.ts';
 import type { WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
 import { oauthResources, redirectUris } from '../../integrations/workos/workos-resources.ts';
 import type { HubSettingsStore } from '../../settings/hub-settings.ts';
 import type { IntegrationSettings, Integrations } from '../../settings/integrations.ts';
 import { settingsLogEvents } from '../../settings/settings-constants.ts';
-import { integrationErrors } from '../../settings/settings-errors.ts';
+import { integrationErrors, setupNeededErrors } from '../../settings/settings-errors.ts';
 import type { SettingsRepository } from '../../settings/settings-repository.ts';
-import { setupErrors } from '../../setup/setup-errors.ts';
 import { CALLBACK_PATH } from '../login/login-constants.ts';
-import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
-import type { McpRepository } from '../mcps/mcp-repository.ts';
-import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
 import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
 import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
 import { externalResourceErrors } from './external-resources-errors.ts';
+import { mcpResourceUrl } from './mcp-address.ts';
 import { ResourceKeeper, type ResourceResult, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
 
 interface PublicAddressUpdate {
@@ -37,12 +36,17 @@ export interface PublicAddressState {
   error: string | null;
 }
 
+/** The part of the MCP list that decides which addresses are needed. */
+export interface McpHostnames {
+  list(): Promise<{ exposed: boolean; hostname: string | null }[]>;
+}
+
 export interface PublicAddressesOptions {
   saved: ExternalResourceRepository;
   settings: SettingsRepository;
   hubSettings: HubSettingsStore;
   integrations: Integrations;
-  mcps: McpRepository;
+  mcps: McpHostnames;
   workos: WorkOsConnection;
   tunnelTokenFile: string;
   logger: Logger;
@@ -85,7 +89,7 @@ export class PublicAddresses {
   async testCloudflare({ apiToken }: IntegrationSettings<'cloudflare'>): Promise<void> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
-      throw setupErrors.publicAddressRequired();
+      throw setupNeededErrors.publicAddressRequired();
     }
     const { hostname } = new URL(settings.publicUrl);
     try {

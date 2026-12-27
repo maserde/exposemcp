@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
 import type { Database, UserTable } from '../../db/database.ts';
 import { databaseErrorCodes } from '../../db/db-constants.ts';
+import type { UserProfile } from '../../integrations/workos/workos-connection.ts';
 import { type McpAccess, readAccess, readGroups, replaceAccess } from '../access-grants/access-grant-repository.ts';
 import {
   checkExpectedGroups,
@@ -46,8 +47,6 @@ export interface UserChange {
   accessGroupIds?: string[] | undefined;
   expectedAccessGroupIds?: string[] | undefined;
 }
-
-export type UserProfile = Pick<User, 'name' | 'pictureUrl'>;
 
 type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
 

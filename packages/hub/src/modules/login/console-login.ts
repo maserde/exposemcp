@@ -14,7 +14,7 @@ import { safeProviderError } from '../../integrations/workos/workos-error-detail
 import { workosErrors } from '../../integrations/workos/workos-errors.ts';
 import type { Encryption } from '../../settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '../../settings/hub-settings.ts';
-import { setupErrors } from '../../setup/setup-errors.ts';
+import { setupNeededErrors } from '../../settings/settings-errors.ts';
 import type { UserRepository } from '../users/user-repository.ts';
 import {
   CALLBACK_PATH,
@@ -260,7 +260,7 @@ export class ConsoleLogin {
   private async settings(): Promise<HubSettings> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
-      throw setupErrors.hubNotSetUp();
+      throw setupNeededErrors.hubNotSetUp();
     }
     return settings;
   }

@@ -4,11 +4,9 @@ import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { HttpProblem } from '../../http/problem.ts';
-import type { UserProfile } from '../../modules/users/user-repository.ts';
 import type { IntegrationSettings, Integrations } from '../../settings/integrations.ts';
 import { settingsLogEvents } from '../../settings/settings-constants.ts';
-import { integrationErrors } from '../../settings/settings-errors.ts';
-import { setupErrors } from '../../setup/setup-errors.ts';
+import { integrationErrors, setupNeededErrors } from '../../settings/settings-errors.ts';
 import {
   MAX_CLIENT_PAGES,
   MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,
@@ -18,6 +16,12 @@ import {
 } from './workos-constants.ts';
 import { safeProviderError } from './workos-error-details.ts';
 import { workosErrors } from './workos-errors.ts';
+
+/** The profile of a WorkOS user, as the users list stores it. */
+export interface UserProfile {
+  name: string | null;
+  pictureUrl: string | null;
+}
 
 export interface AuthKitMcpIdentity {
   userId: string;
@@ -246,7 +250,7 @@ export class WorkOsConnection {
   private async connect(): Promise<Connection> {
     const settings = await this.integrations.find('workos');
     if (!settings) {
-      throw setupErrors.workosNotSetUp();
+      throw setupNeededErrors.workosNotSetUp();
     }
     if (this.current && JSON.stringify(this.current.settings) === JSON.stringify(settings)) {
       return this.current;

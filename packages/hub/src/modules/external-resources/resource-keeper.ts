@@ -1,5 +1,6 @@
 import type { Logger } from 'pino';
-import type { ExternalResources, ExternalResourceType } from './external-resource.ts';
+import type { ExternalResourceType } from '../../db/database.ts';
+import type { ExternalResources } from '../../integrations/external-resource.ts';
 import type { ExternalResourceRepository } from './external-resource-repository.ts';
 import { externalResourcesLogEvents } from './external-resources-constants.ts';
 

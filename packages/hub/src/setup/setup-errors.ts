@@ -1,6 +1,3 @@
-import { httpProblemCodes } from '../http/http-constants.ts';
-import { HttpProblem } from '../http/problem.ts';
-
 export const setupErrors = {
   /** The Hub already has an encryption key. */
   encryptionKeyAlreadyExists: (): Error => new Error('The Hub still has its encryption key.'),
@@ -31,29 +28,4 @@ export const setupErrors = {
     ),
   /** The backup file format is not supported. */
   unsupportedBackupFormat: (): Error => new Error('Use a Hub export (.age) or an automatic database backup (.sqlite).'),
-
-  /** WorkOS is not configured. */
-  workosNotSetUp: (): HttpProblem =>
-    new HttpProblem(
-      503,
-      httpProblemCodes.setupNeeded,
-      'WorkOS is not set up yet. Run "hub setup" in the Hub container.',
-    ),
-  /** The Hub has not been set up. */
-  hubNotSetUp: (): HttpProblem =>
-    new HttpProblem(
-      503,
-      httpProblemCodes.setupNeeded,
-      'The Hub is not set up yet. Run "hub setup" in the Hub container.',
-    ),
-  /** The public address is not configured. */
-  publicAddressRequired: (): HttpProblem =>
-    new HttpProblem(409, httpProblemCodes.setupNeeded, 'The Hub has no public address yet. Run "hub setup" first.'),
-  /** Setup or an explicit hostname is required. */
-  publicAddressOrHostnameRequired: (): HttpProblem =>
-    new HttpProblem(
-      409,
-      httpProblemCodes.setupNeeded,
-      'The Hub has no public address yet. Run "hub setup" first, or give a hostname.',
-    ),
 };

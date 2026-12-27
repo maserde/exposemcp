@@ -1,5 +1,5 @@
 import Cloudflare, { NotFoundError } from 'cloudflare';
-import type { ExternalResources, FoundResource } from '../../modules/external-resources/external-resource.ts';
+import type { ExternalResources, FoundResource } from '../external-resource.ts';
 import { CLOUDFLARE_MAX_RETRIES, CLOUDFLARE_TIMEOUT_MS, NO_RETRIES, TUNNEL_SERVICE } from './cloudflare-constants.ts';
 import { cloudflareErrors } from './cloudflare-errors.ts';
 

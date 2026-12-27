@@ -1,6 +1,5 @@
 import Sqlite from 'better-sqlite3';
 import { type Generated, Kysely, SqliteDialect } from 'kysely';
-import type { ExternalResourceType } from '../modules/external-resources/external-resource.ts';
 
 export interface RelayTable {
   id: string;
@@ -115,6 +114,9 @@ export interface AccessGroupTable {
   created_at: string;
   updated_at: string;
 }
+
+/** Everything that the Hub creates at Cloudflare and WorkOS (BE-18). */
+export type ExternalResourceType = 'tunnel' | 'dns_record' | 'oauth_resource' | 'redirect_uri';
 
 /** What the Hub created at Cloudflare and WorkOS (BE-18). */
 export interface ExternalResourceTable {

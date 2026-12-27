@@ -1,6 +1,5 @@
 import type { Kysely } from 'kysely';
-import type { Database } from '../../db/database.ts';
-import type { ExternalResourceType } from './external-resource.ts';
+import type { Database, ExternalResourceType } from '../../db/database.ts';
 
 export interface SavedResource {
   type: ExternalResourceType;

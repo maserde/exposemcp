@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
-import { MCP_PATH, mcpResourceUrl } from './mcp-address.ts';
+import { MCP_PATH, mcpResourceUrl } from '../external-resources/mcp-address.ts';
 import type { McpAuthorizer } from './mcp-authorizer.ts';
 import { OAUTH_SCOPES, RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
 

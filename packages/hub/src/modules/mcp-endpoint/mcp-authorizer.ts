@@ -9,9 +9,9 @@ import { isSameApp } from '../credentials/client-app.ts';
 import { isClientDisconnected } from '../credentials/client-connection.ts';
 import type { CredentialMetadata, CredentialRepository } from '../credentials/credential-repository.ts';
 import { credentialErrors } from '../credentials/credentials-errors.ts';
+import { mcpResourceUrl } from '../external-resources/mcp-address.ts';
 import type { Mcp, McpRepository } from '../mcps/mcp-repository.ts';
 import type { UserRepository } from '../users/user-repository.ts';
-import { mcpResourceUrl } from './mcp-address.ts';
 import type { CallAccess } from './mcp-endpoint.ts';
 import {
   CREDENTIAL_LAST_USED_INTERVAL_MS,

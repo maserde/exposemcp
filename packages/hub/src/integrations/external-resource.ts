@@ -1,6 +1,3 @@
-/** Everything that the Hub creates at Cloudflare and WorkOS (BE-18). */
-export type ExternalResourceType = 'tunnel' | 'dns_record' | 'oauth_resource' | 'redirect_uri';
-
 export interface FoundResource {
   id: string;
   /** The name of what was found. A wildcard address can cover another name. */

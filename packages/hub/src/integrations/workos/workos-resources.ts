@@ -1,6 +1,6 @@
 import { NotFoundException, type WorkOS } from '@workos-inc/node';
 import { z } from 'zod';
-import type { ExternalResources, FoundResource } from '../../modules/external-resources/external-resource.ts';
+import type { ExternalResources, FoundResource } from '../external-resource.ts';
 
 type GetSdk = () => Promise<WorkOS>;
 
