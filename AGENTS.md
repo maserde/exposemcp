@@ -13,9 +13,7 @@ The code is in `packages/`: `hub` (runs in Docker), `relay` (a normal program on
 
 ## Engineering standards
 
-**Read [ENGINEERING.md](ENGINEERING.md) completely before you write code.** It is the only place for the engineering standards, and they are mandatory for every change, also for a small fix, a test or a delegated task. Tools that support imports load it here:
-
-@ENGINEERING.md
+**Read [ENGINEERING.md](ENGINEERING.md) completely before you write code.** It is the only place for the engineering standards, and they are mandatory for every change, also for a small fix, a test or a delegated task. It is not loaded automatically, so open it yourself.
 
 - **A new or changed standard** goes only into that file, in the way that ENG-21 describes. Do not repeat a standard here or in `docs/`.
 - **If you delegate work,** tell the other agent to read this file, `ENGINEERING.md` and the documents for its task, and check the result against them yourself.
