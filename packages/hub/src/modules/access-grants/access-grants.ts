@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Kysely } from 'kysely';
-import { mcpAccessErrors } from '../../access/access-errors.ts';
 import type { Database } from '../../db/database.ts';
 import { type McpAccess, readAccess, readGroups, readKnownMcps } from './access-grant-repository.ts';
+import { accessGrantErrors } from './access-grants-errors.ts';
 
 export interface AccessInput {
   mcpId: string;
@@ -37,20 +37,20 @@ export async function resolveAccess(
   }
   const ids = [...new Set(access.map(({ mcpId }) => mcpId))];
   if (ids.length !== access.length) {
-    throw mcpAccessErrors.duplicateMcp(field);
+    throw accessGrantErrors.duplicateMcp(field);
   }
   const known = await readKnownMcps(db, ids);
   return access.map(({ mcpId, includeFutureTools, toolIds }) => {
     const mcp = known.get(mcpId);
     if (!mcp) {
-      throw mcpAccessErrors.unknownMcp(field, mcpId);
+      throw accessGrantErrors.unknownMcp(field, mcpId);
     }
     const unknown = toolIds?.find((id) => !mcp.tools.has(id));
     if (unknown !== undefined) {
-      throw mcpAccessErrors.unknownTool(field, unknown);
+      throw accessGrantErrors.unknownTool(field, unknown);
     }
     if (!toolIds && mcp.tools.size === 0 && !includeFutureTools) {
-      throw mcpAccessErrors.noKnownTools(field, mcp.name);
+      throw accessGrantErrors.noKnownTools(field, mcp.name);
     }
     return { mcpId, includeFutureTools, toolIds: [...new Set(toolIds ?? mcp.tools)] };
   });
@@ -65,7 +65,7 @@ export async function checkExpectedGroups(
 ): Promise<void> {
   const saved = (await readGroups(db, owner, [id])).get(id) ?? [];
   if (!isDeepStrictEqual(saved.toSorted(), expected.toSorted())) {
-    throw mcpAccessErrors.resourceChanged();
+    throw accessGrantErrors.resourceChanged();
   }
 }
 

@@ -3,10 +3,15 @@ import type { Logger } from 'pino';
 import { httpErrors } from '../http/http-errors.ts';
 import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
+import {
+  CREDENTIAL_LAST_USED_INTERVAL_MS,
+  MAX_PENDING_CLIENTS,
+  mcpAuthorizationLogEvents,
+} from '../mcp-endpoint/mcp-endpoint-constants.ts';
+import { mcpAuthorizationErrors } from '../mcp-endpoint/mcp-endpoint-errors.ts';
+import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { AuthKitMcpIdentity, WorkOsConnection } from '../workos/workos-connection.ts';
-import { accessLogEvents, CREDENTIAL_LAST_USED_INTERVAL_MS, MAX_PENDING_CLIENTS } from './access-constants.ts';
-import { mcpAccessErrors } from './access-errors.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
 import type { AutoApproval } from './auto-approval.ts';
 import { isSameApp } from './client-app.ts';
@@ -67,10 +72,10 @@ export class McpAuthorizer {
       }
     }
     if (credential.type === 'api_key' && (!access || access.status === 'revoked')) {
-      throw mcpAccessErrors.credentialRequired(mcp.hostname);
+      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
     if (!access || access.status === 'revoked' || (listedId !== null && access.listedId !== listedId)) {
-      throw mcpAccessErrors.credentialAccessDenied();
+      throw credentialErrors.credentialAccessDenied();
     }
     requireCurrentClientLogin(access.disconnectedAt, issuedAt, mcp.hostname);
     if (access.status === 'pending') {
@@ -78,7 +83,7 @@ export class McpAuthorizer {
         const { id: credentialId, name: clientName, userEmail, clientId } = credential;
         this.options.logger.warn(
           {
-            event: accessLogEvents.clientNeedsApproval.event,
+            event: mcpAuthorizationLogEvents.clientNeedsApproval.event,
             requestId: request.id,
             credentialId,
             clientId,
@@ -86,20 +91,20 @@ export class McpAuthorizer {
             userEmail,
             mcp: mcp.name,
           },
-          accessLogEvents.clientNeedsApproval.message,
+          mcpAuthorizationLogEvents.clientNeedsApproval.message,
         );
       }
       if (access.listedId !== null) {
-        throw mcpAccessErrors.credentialAccessDenied();
+        throw credentialErrors.credentialAccessDenied();
       }
-      throw mcpAccessErrors.clientNotApproved(credential.id);
+      throw mcpAuthorizationErrors.clientNotApproved(credential.id);
     }
     // A migrated client must not fall back to its saved grants when the listed identity cannot be linked.
     if (
       access.requiresLink ||
       (access.listedId === null ? !access.hasCredentialMcpGrant : !access.allowedToolNames.length)
     ) {
-      throw mcpAccessErrors.credentialAccessDenied();
+      throw credentialErrors.credentialAccessDenied();
     }
     const now = Date.now();
     const cutoff = new Date(now - CREDENTIAL_LAST_USED_INTERVAL_MS).toISOString();
@@ -109,12 +114,12 @@ export class McpAuthorizer {
       } catch (error) {
         this.options.logger.error(
           {
-            event: accessLogEvents.credentialLastUsedFailed.event,
+            event: mcpAuthorizationLogEvents.credentialLastUsedFailed.event,
             requestId: request.id,
             credentialId: credential.id,
             error,
           },
-          accessLogEvents.credentialLastUsedFailed.message,
+          mcpAuthorizationLogEvents.credentialLastUsedFailed.message,
         );
       }
     }
@@ -140,7 +145,7 @@ export class McpAuthorizer {
   private async findCredential({ headers, id }: FastifyRequest, mcp: Mcp): Promise<ResolvedMcpCredential> {
     const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
     if (!token) {
-      throw mcpAccessErrors.credentialRequired(mcp.hostname);
+      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
     if (isApiKey(token)) {
       return {
@@ -153,14 +158,14 @@ export class McpAuthorizer {
     }
     const user = await this.options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!), id);
     if (!user) {
-      throw mcpAccessErrors.credentialRequired(mcp.hostname);
+      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
     const { credentials, autoApproval, logger, users, workos, hubSettings } = this.options;
     const settings = await hubSettings.find();
     const isOwner = user.userId === settings?.ownerUserId;
     const known = (await credentials.findClient(user.userId, user.clientId)) ?? (await this.recognizeApp(user, mcp));
     if (known?.status === 'revoked') {
-      throw mcpAccessErrors.credentialAccessDenied();
+      throw credentialErrors.credentialAccessDenied();
     }
     requireCurrentClientLogin(known?.disconnectedAt ?? null, user.issuedAt, mcp.hostname);
     let listed = isOwner ? undefined : await users.findLinked(user.userId);
@@ -175,13 +180,18 @@ export class McpAuthorizer {
       const linked = await users.link(candidate.id, user.userId, profile.name, profile.pictureUrl);
       if (linked) {
         logger.info(
-          { event: accessLogEvents.userLinked.event, requestId: id, userId: linked.id, userEmail: linked.email },
-          accessLogEvents.userLinked.message,
+          {
+            event: mcpAuthorizationLogEvents.userLinked.event,
+            requestId: id,
+            userId: linked.id,
+            userEmail: linked.email,
+          },
+          mcpAuthorizationLogEvents.userLinked.message,
         );
       }
       listed = linked ?? (await users.findLinked(user.userId));
       if (!listed) {
-        throw mcpAccessErrors.credentialAccessDenied();
+        throw credentialErrors.credentialAccessDenied();
       }
     }
     const client =
@@ -198,7 +208,7 @@ export class McpAuthorizer {
     const credential = await this.options.credentials.findKeyMetadata(hashApiKey(key));
     const expiresAt = Date.parse(credential?.expiresAt ?? '');
     if (!credential || credential.status === 'revoked' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
-      throw mcpAccessErrors.credentialRequired(mcp.hostname);
+      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
     return credential;
   }
@@ -218,13 +228,13 @@ export class McpAuthorizer {
     await credentials.addRegistration(client.id, userId, clientId);
     logger.warn(
       {
-        event: accessLogEvents.clientRecognized.event,
+        event: mcpAuthorizationLogEvents.clientRecognized.event,
         credentialId: client.id,
         clientId,
         clientName: client.name,
         mcp: mcp.name,
       },
-      accessLogEvents.clientRecognized.message,
+      mcpAuthorizationLogEvents.clientRecognized.message,
     );
     return client;
   }
@@ -238,7 +248,7 @@ export class McpAuthorizer {
   ): Promise<CredentialMetadata> {
     const { credentials, workos } = this.options;
     if (listedUserId === undefined && (await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
-      throw mcpAccessErrors.tooManyPendingClients();
+      throw mcpAuthorizationErrors.tooManyPendingClients();
     }
     const app = await workos.findClientApp(clientId);
     const client = {
@@ -268,6 +278,6 @@ function requireCurrentClientLogin(
   hostname: string | null,
 ): void {
   if (disconnectedAt !== null && (issuedAt === null || issuedAt <= disconnectedAt)) {
-    throw mcpAccessErrors.credentialRequired(hostname);
+    throw mcpAuthorizationErrors.credentialRequired(hostname);
   }
 }

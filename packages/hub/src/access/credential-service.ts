@@ -3,9 +3,10 @@ import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.ts';
 import { type AccessInput, resolveAccess } from '../modules/access-grants/access-grants.ts';
+import { accessGrantErrors } from '../modules/access-grants/access-grants-errors.ts';
+import { credentialLogEvents } from '../modules/credentials/credentials-constants.ts';
+import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import { accessLogEvents } from './access-constants.ts';
-import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
 import { createApiKey, hashApiKey } from './api-key.ts';
 import { canRemember } from './client-app.ts';
 import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';
@@ -68,7 +69,7 @@ export class CredentialService {
       throw credentialErrors.expirationMustBeFuture();
     }
     if (!access.length && !accessGroupIds.length) {
-      throw mcpAccessErrors.accessRequired();
+      throw accessGrantErrors.accessRequired();
     }
     const key = createApiKey();
     const credential = await this.options.credentials.createApiKey({
@@ -79,7 +80,7 @@ export class CredentialService {
       access: await resolveAccess(this.options.db, access),
       accessGroupIds,
     });
-    this.log(accessLogEvents.apiKeyCreated, credential);
+    this.log(credentialLogEvents.apiKeyCreated, credential);
     return { ...credential, key };
   }
 
@@ -107,7 +108,7 @@ export class CredentialService {
     if (!updated) {
       throw credentialErrors.credentialNotFound(id);
     }
-    this.log(accessLogEvents.credentialChanged, updated);
+    this.log(credentialLogEvents.credentialChanged, updated);
     return updated;
   }
 
@@ -115,7 +116,7 @@ export class CredentialService {
   async delete(type: CredentialType, id: string): Promise<void> {
     const credential = await this.get(type, id);
     await this.options.credentials.delete(id);
-    this.log(accessLogEvents.credentialDeleted, credential);
+    this.log(credentialLogEvents.credentialDeleted, credential);
   }
 
   /** Owner apps do not follow list entries, including after a setup change. */

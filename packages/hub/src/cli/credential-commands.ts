@@ -1,8 +1,10 @@
 import { DAY_MS } from '@exposemcp/shared';
-import { API_KEYS_PATH, AUTO_APPROVAL_PATH, CLIENTS_PATH, TOOLS_PATH } from '../access/access-constants.ts';
 import type { AutoApprovalResponse } from '../access/auto-approval-routes.ts';
 import { isClientDisconnected } from '../access/client-connection.ts';
 import type { ApiKeyResponse, ClientResponse, CreatedApiKeyResponse } from '../access/credential-routes.ts';
+import { AUTO_APPROVAL_PATH } from '../modules/auto-approval/auto-approval-constants.ts';
+import { API_KEYS_PATH, CLIENTS_PATH } from '../modules/credentials/credentials-constants.ts';
+import { TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
 import {
   ACCESS_USAGE,
   GROUP_USAGE,

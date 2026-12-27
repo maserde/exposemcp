@@ -2,7 +2,11 @@ import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
 import { accessGroupIds, accessInput, accessSchema } from '../modules/access-grants/access-grants-schemas.ts';
-import { API_KEYS_PATH, CLIENTS_PATH, MAX_CREDENTIAL_NAME_CHARS } from './access-constants.ts';
+import {
+  API_KEYS_PATH,
+  CLIENTS_PATH,
+  MAX_CREDENTIAL_NAME_CHARS,
+} from '../modules/credentials/credentials-constants.ts';
 import type { CredentialType } from './credential-repository.ts';
 import type { CreatedCredential, CredentialService } from './credential-service.ts';
 

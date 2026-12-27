@@ -5,10 +5,11 @@ import type { Database } from '../db/database.ts';
 import { HttpProblem } from '../http/problem.ts';
 import type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
 import { type AccessInput, resolveAccess } from '../modules/access-grants/access-grants.ts';
+import { accessGrantErrors } from '../modules/access-grants/access-grants-errors.ts';
+import { userLogEvents } from '../modules/users/users-constants.ts';
+import { userErrors } from '../modules/users/users-errors.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
-import { accessLogEvents } from './access-constants.ts';
-import { mcpAccessErrors, userErrors } from './access-errors.ts';
 import type { CreatedUser, EffectiveUserTool, User, UserRepository } from './user-repository.ts';
 
 interface ResolvedUserAccess {
@@ -74,17 +75,17 @@ export class UserService {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
     const settings = await this.options.hubSettings.find();
     if (email === settings?.ownerEmail) {
-      throw mcpAccessErrors.ownerCannotBeListed();
+      throw userErrors.ownerCannotBeListed();
     }
     const change = await this.resolve(input);
     if (!change.access?.length && !change.accessGroupIds?.length) {
-      throw mcpAccessErrors.accessRequired();
+      throw accessGrantErrors.accessRequired();
     }
     const user = await this.options.users.create(email, change, settings?.ownerUserId ?? null);
     if (!user) {
       throw userErrors.alreadyExists(email);
     }
-    this.log(accessLogEvents.userCreated, user, requestId);
+    this.log(userLogEvents.userCreated, user, requestId);
     let invitation: InvitationResult;
     try {
       invitation = await this.sendInvitation(email, requestId);
@@ -121,7 +122,7 @@ export class UserService {
     if (!user) {
       throw userErrors.userNotFound(id);
     }
-    this.log(accessLogEvents.userChanged, user);
+    this.log(userLogEvents.userChanged, user);
     return user;
   }
 
@@ -136,8 +137,8 @@ export class UserService {
       throw userErrors.userNotFound(id);
     }
     this.options.logger.warn(
-      { event: accessLogEvents.userRemoved.event, userEmail: user.email, credentialIds },
-      accessLogEvents.userRemoved.message,
+      { event: userLogEvents.userRemoved.event, userEmail: user.email, credentialIds },
+      userLogEvents.userRemoved.message,
     );
   }
 
@@ -155,7 +156,7 @@ export class UserService {
     expectedAccessGroupIds,
   }: UserInput): Promise<ResolvedUserAccess> {
     if (mcpIds !== undefined && access !== undefined) {
-      throw mcpAccessErrors.conflictingAccessOptions();
+      throw userErrors.conflictingAccessOptions();
     }
     const input =
       mcpIds === undefined ? access : [...new Set(mcpIds)].map((mcpId) => ({ mcpId, includeFutureTools: false }));

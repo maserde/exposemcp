@@ -10,8 +10,8 @@ import {
   replaceGroups,
 } from '../modules/access-grants/access-grant-repository.ts';
 import { checkExpectedGroups, readEffectiveUserAccess } from '../modules/access-grants/access-grants.ts';
-import { CREDENTIAL_ID_PREFIX } from './access-constants.ts';
-import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
+import { CREDENTIAL_ID_PREFIX } from '../modules/credentials/credentials-constants.ts';
+import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
 import { isClientDisconnected } from './client-connection.ts';
 
 import { clientsWithSavedEmail } from './user-repository.ts';
@@ -317,7 +317,7 @@ export class CredentialRepository {
           .returning('id')
           .executeTakeFirst();
         if (!listed) {
-          throw mcpAccessErrors.credentialAccessDenied();
+          throw credentialErrors.credentialAccessDenied();
         }
       }
       return toMetadata(

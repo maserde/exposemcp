@@ -1,5 +1,8 @@
 import { CallError, type CallErrorCode, callErrorCodes } from '@exposemcp/shared';
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
+import { httpProblemCodes } from '../http/http-constants.ts';
+import { HttpProblem } from '../http/problem.ts';
+import { OAUTH_SCOPES, RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
 
 export const mcpEndpointErrors = {
   /** The Relay has no MCP with the requested name. */
@@ -19,4 +22,24 @@ export const mcpEndpointErrors = {
       `${message} (${code}, requestId ${requestId})`,
       { code, requestId },
     ),
+};
+
+export const mcpAuthorizationErrors = {
+  /** The Hub owner has not approved this client. */
+  clientNotApproved: (id: string): HttpProblem =>
+    new HttpProblem(403, 'client_not_approved', `The owner of the Hub must approve this client first (${id}).`),
+  /** The pending-client limit was reached. */
+  tooManyPendingClients: (): HttpProblem =>
+    new HttpProblem(
+      403,
+      'too_many_pending_clients',
+      'Too many clients wait for approval. The owner of the Hub must approve or remove some first.',
+    ),
+  /** Challenges for a valid credential and tells the MCP client where to log in via the RFC 9728 resource metadata header. */
+  credentialRequired: (hostname: string | null): HttpProblem =>
+    new HttpProblem(401, httpProblemCodes.unauthenticated, 'A valid credential is needed.', {
+      headers: {
+        'www-authenticate': `Bearer error="invalid_token", error_description="Login needed", resource_metadata="https://${hostname}${RESOURCE_METADATA_PATH}/mcp", scope="${OAUTH_SCOPES.join(' ')}"`,
+      },
+    }),
 };

@@ -1,0 +1,38 @@
+import { httpErrors } from '../../http/http-errors.ts';
+import { HttpProblem } from '../../http/problem.ts';
+
+export const accessErrorMessages = {
+  /** Describes a missing MCP in a problem or a field error. */
+  mcpNotFound: (id: string): string => `There is no MCP with the ID "${id}".`,
+  /** Describes a missing access group in a problem or a field error. */
+  accessGroupNotFound: (id: string): string => `There is no access group with the ID "${id}".`,
+};
+
+export const accessGrantErrors = {
+  /** The access list no longer matches the snapshot on which the change is based. */
+  resourceChanged: (): HttpProblem =>
+    new HttpProblem(409, 'resource_changed', 'Access changed since it was read. Read it again and try again.'),
+  /** The listed user needs at least one grant. */
+  accessRequired: (): HttpProblem =>
+    httpErrors.invalidFields([{ field: 'access', message: 'Choose at least one MCP or access group.' }]),
+  /** The access list refers to an unknown group. */
+  unknownAccessGroup: (id: string): HttpProblem =>
+    httpErrors.invalidFields([{ field: 'accessGroupIds', message: accessErrorMessages.accessGroupNotFound(id) }]),
+  /** The MCP has no known allowed tools. */
+  noKnownTools: (field: string, mcpName: string): HttpProblem =>
+    httpErrors.invalidFields([
+      {
+        field,
+        message: `The MCP "${mcpName}" has no known tools yet. Wait until it is online, or also allow future tools.`,
+      },
+    ]),
+  /** The access list refers to an unknown tool. */
+  unknownTool: (field: string, toolId: string): HttpProblem =>
+    httpErrors.invalidFields([{ field, message: `The MCP has no tool with the ID "${toolId}".` }]),
+  /** The access list refers to an unknown MCP. */
+  unknownMcp: (field: string, mcpId: string): HttpProblem =>
+    httpErrors.invalidFields([{ field, message: accessErrorMessages.mcpNotFound(mcpId) }]),
+  /** The access list repeats an MCP. */
+  duplicateMcp: (field: string): HttpProblem =>
+    httpErrors.invalidFields([{ field, message: 'Contains the same MCP more than once.' }]),
+};

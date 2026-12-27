@@ -1,0 +1,26 @@
+import { httpErrors } from '../../http/http-errors.ts';
+import { HttpProblem } from '../../http/problem.ts';
+
+export const userErrors = {
+  /** Old and new access options cannot be combined. */
+  conflictingAccessOptions: (): HttpProblem =>
+    httpErrors.invalidFields([{ field: 'access', message: 'Use either mcpIds or access, not both.' }]),
+  /** The Hub owner cannot be listed as a user. */
+  ownerCannotBeListed: (): HttpProblem =>
+    httpErrors.invalidFields([
+      { field: 'email', message: 'This is the owner. Use the auto-approval of the owner instead.' },
+    ]),
+  /** This email is already on the user list. */
+  alreadyExists: (email: string): HttpProblem =>
+    new HttpProblem(409, 'user_exists', `"${email}" is already on the list.`),
+  /** A linked person can already sign in and needs no invitation. */
+  invitationNotNeeded: (): HttpProblem =>
+    new HttpProblem(
+      409,
+      'invitation_not_needed',
+      'This user is already linked to a WorkOS account and does not need an invitation.',
+    ),
+  /** No user has this ID. */
+  userNotFound: (id: string): HttpProblem =>
+    new HttpProblem(404, 'user_not_found', `There is no user with the ID "${id}".`),
+};

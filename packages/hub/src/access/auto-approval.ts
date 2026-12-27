@@ -2,10 +2,15 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
+import { accessGrantErrors } from '../modules/access-grants/access-grants-errors.ts';
+import {
+  AUTO_APPROVAL_SETTING,
+  autoApprovalAuditEvents,
+  autoApprovalLogEvents,
+} from '../modules/auto-approval/auto-approval-constants.ts';
+import { autoApprovalErrors } from '../modules/auto-approval/auto-approval-errors.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
-import { AUTO_APPROVAL_SETTING, accessAuditEvents, accessLogEvents } from './access-constants.ts';
-import { mcpAccessErrors } from './access-errors.ts';
 import { canRemember } from './client-app.ts';
 import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 import type { Mcp, McpRepository } from './mcp-repository.ts';
@@ -53,22 +58,28 @@ export class AutoApproval {
     const ownerUserId = await this.ownerUserId();
     // Before the first login, the Hub does not know which account belongs to the owner.
     if (!ownerUserId) {
-      throw mcpAccessErrors.ownerLoginNeeded();
+      throw autoApprovalErrors.ownerLoginNeeded();
     }
     for (const id of mcpIds ?? []) {
       if (!(await mcps.findById(id))) {
-        throw mcpAccessErrors.unknownMcp('mcpIds', id);
+        throw accessGrantErrors.unknownMcp('mcpIds', id);
       }
     }
     await settings.save(AUTO_APPROVAL_SETTING, { ownerUserId, mcpIds });
-    logger.warn({ event: accessLogEvents.autoApprovalOn.event, mcpIds }, accessLogEvents.autoApprovalOn.message);
+    logger.warn(
+      { event: autoApprovalLogEvents.autoApprovalOn.event, mcpIds },
+      autoApprovalLogEvents.autoApprovalOn.message,
+    );
     return this.get();
   }
 
   /** Disables future auto-approval without revoking existing grants. */
   async turnOff(): Promise<void> {
     await this.options.settings.delete(AUTO_APPROVAL_SETTING);
-    this.options.logger.info({ event: accessLogEvents.autoApprovalOff.event }, accessLogEvents.autoApprovalOff.message);
+    this.options.logger.info(
+      { event: autoApprovalLogEvents.autoApprovalOff.event },
+      autoApprovalLogEvents.autoApprovalOff.message,
+    );
   }
 
   /** Preserves owner-only, per-client auto-approval (BE-57). */
@@ -82,14 +93,14 @@ export class AutoApproval {
     if (!toolIds.length) {
       logger.warn(
         {
-          event: accessLogEvents.clientNotAdmitted.event,
+          event: autoApprovalLogEvents.clientNotAdmitted.event,
           requestId,
           credentialId: client.id,
           clientId: client.clientId,
           clientName: client.name,
           mcp: mcp.name,
         },
-        accessLogEvents.clientNotAdmitted.message,
+        autoApprovalLogEvents.clientNotAdmitted.message,
       );
       return false;
     }
@@ -133,7 +144,7 @@ export class AutoApproval {
   ): void {
     const { audit, logger } = this.options;
     audit.recordChange({
-      event: accessAuditEvents.clientAdmitted,
+      event: autoApprovalAuditEvents.clientAdmitted,
       requestId,
       actor: auditActors.autoApproval,
       resourceId: id,
@@ -141,14 +152,14 @@ export class AutoApproval {
     });
     logger.warn(
       {
-        event: accessLogEvents.clientAdmitted.event,
+        event: autoApprovalLogEvents.clientAdmitted.event,
         requestId,
         credentialId: id,
         clientId,
         clientName: name,
         mcp: mcp.name,
       },
-      accessLogEvents.clientAdmitted.message,
+      autoApprovalLogEvents.clientAdmitted.message,
     );
   }
 

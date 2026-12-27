@@ -3,11 +3,11 @@ import type { Logger } from 'pino';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
+import { mcpLogEvents } from '../modules/mcps/mcps-constants.ts';
+import { mcpErrors } from '../modules/mcps/mcps-errors.ts';
 import type { RelayConnections } from '../relays/relay-connections.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { setupErrors } from '../setup/setup-errors.ts';
-import { accessLogEvents } from './access-constants.ts';
-import { mcpAccessErrors } from './access-errors.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 
 export interface ReportedMcp extends Mcp {
@@ -90,13 +90,13 @@ export class McpService {
       ...(change.hostname !== null && hostname !== undefined && { hostname }),
     });
     if (!updated) {
-      throw mcpAccessErrors.mcpNotFound(id);
+      throw mcpErrors.mcpNotFound(id);
     }
     onSaved?.();
     const { name, relayId, exposed, logInputs } = updated;
     this.options.logger.info(
-      { event: accessLogEvents.mcpChanged.event, relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
-      accessLogEvents.mcpChanged.message,
+      { event: mcpLogEvents.mcpChanged.event, relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
+      mcpLogEvents.mcpChanged.message,
     );
     if (change.exposed !== undefined || change.hostname !== undefined) {
       await this.options.addresses.updateOrFail(updated.hostname);
@@ -108,14 +108,14 @@ export class McpService {
   async delete(id: string, onSaved?: () => void): Promise<void> {
     const mcp = await this.find(id);
     if (this.summary(mcp)) {
-      throw mcpAccessErrors.mcpInUse();
+      throw mcpErrors.mcpInUse();
     }
     if (await this.options.mcps.delete(id)) {
       onSaved?.();
     }
     this.options.logger.info(
-      { event: accessLogEvents.mcpDeleted.event, relayId: mcp.relayId, mcp: mcp.name },
-      accessLogEvents.mcpDeleted.message,
+      { event: mcpLogEvents.mcpDeleted.event, relayId: mcp.relayId, mcp: mcp.name },
+      mcpLogEvents.mcpDeleted.message,
     );
     await this.options.addresses.updateOrFail(null);
   }
@@ -136,7 +136,7 @@ export class McpService {
   async markToolReviewed(id: string): Promise<CatalogTool> {
     const tool = await this.options.mcps.markToolReviewed(id);
     if (!tool) {
-      throw mcpAccessErrors.toolNotFound(id);
+      throw mcpErrors.toolNotFound(id);
     }
     return toToolResponse(tool);
   }
@@ -163,18 +163,18 @@ export class McpService {
       if (toReview.length > 0) {
         logger.warn(
           {
-            event: accessLogEvents.toolsNeedReview.event,
+            event: mcpLogEvents.toolsNeedReview.event,
             relayId,
             mcp: name,
             tools: toReview.map((tool) => ({ name: tool.name, review: tool.review })),
           },
-          accessLogEvents.toolsNeedReview.message,
+          mcpLogEvents.toolsNeedReview.message,
         );
       }
     } catch (error) {
       logger.error(
-        { event: accessLogEvents.mcpNotSaved.event, relayId, mcp: name, error },
-        accessLogEvents.mcpNotSaved.message,
+        { event: mcpLogEvents.mcpNotSaved.event, relayId, mcp: name, error },
+        mcpLogEvents.mcpNotSaved.message,
       );
     }
   }
@@ -196,7 +196,7 @@ export class McpService {
     const taken =
       (await mcps.findByHostname(hostname)) || (settings && new URL(settings.publicUrl).hostname === hostname);
     if (taken) {
-      throw mcpAccessErrors.hostnameTaken(hostname);
+      throw mcpErrors.hostnameTaken(hostname);
     }
   }
 
@@ -204,7 +204,7 @@ export class McpService {
   private async find(id: string): Promise<Mcp> {
     const mcp = await this.options.mcps.findById(id);
     if (!mcp) {
-      throw mcpAccessErrors.mcpNotFound(id);
+      throw mcpErrors.mcpNotFound(id);
     }
     return mcp;
   }

@@ -3,7 +3,7 @@ import { requireFreshLogin } from '../http/console-session.ts';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, problemSchema, timestamp, toPage } from '../http/schemas.ts';
 import { accessGroupIds, accessInput, accessSchema } from '../modules/access-grants/access-grants-schemas.ts';
-import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from './access-constants.ts';
+import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from '../modules/users/users-constants.ts';
 import type { UserService } from './user-service.ts';
 
 const path = USERS_PATH;

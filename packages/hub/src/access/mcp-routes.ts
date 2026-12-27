@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { markOwnerChangeSaved, type RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
-import { MAX_MCP_HOSTNAME_CHARS, MCPS_PATH, TOOLS_PATH } from './access-constants.ts';
+import { MAX_MCP_HOSTNAME_CHARS, MCPS_PATH, TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
 import type { McpService } from './mcp-service.ts';
 
 export const mcpSchema = z.object({

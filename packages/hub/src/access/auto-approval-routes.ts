@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { requireFreshLogin } from '../http/console-session.ts';
 import type { RestApp } from '../http/rest-app.ts';
 import { noContent } from '../http/schemas.ts';
-import { AUTO_APPROVAL_PATH, MAX_AUTO_APPROVAL_MCPS } from './access-constants.ts';
+import { AUTO_APPROVAL_PATH, MAX_AUTO_APPROVAL_MCPS } from '../modules/auto-approval/auto-approval-constants.ts';
 import type { AutoApproval } from './auto-approval.ts';
 
 const path = AUTO_APPROVAL_PATH;

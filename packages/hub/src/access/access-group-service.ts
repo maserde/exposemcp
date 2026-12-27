@@ -7,8 +7,9 @@ import type { AccessGroupTable, Database } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
 import type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
 import type { AccessInput } from '../modules/access-grants/access-grants.ts';
-import { accessLogEvents } from './access-constants.ts';
-import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
+import { accessGrantErrors } from '../modules/access-grants/access-grants-errors.ts';
+import { accessGroupLogEvents } from '../modules/access-groups/access-groups-constants.ts';
+import { accessGroupErrors } from '../modules/access-groups/access-groups-errors.ts';
 import { type AccessGroup, AccessGroupRepository } from './access-group-repository.ts';
 
 interface CreateAccessGroupInput extends GroupInput {
@@ -54,12 +55,12 @@ export class AccessGroupService {
 
   /** Creates a named access group with the supplied MCP and tool grants. */
   async create({ name, access }: CreateAccessGroupInput, requestId: string): Promise<AccessGroup> {
-    return this.save({ name, access }, accessLogEvents.accessGroupCreated, requestId);
+    return this.save({ name, access }, accessGroupLogEvents.accessGroupCreated, requestId);
   }
 
   /** Updates the grants inherited by group members, rejecting changes when the supplied snapshot is stale. */
   async update(id: string, input: GroupInput, requestId: string): Promise<AccessGroup> {
-    return this.save(input, accessLogEvents.accessGroupChanged, requestId, id);
+    return this.save(input, accessGroupLogEvents.accessGroupChanged, requestId, id);
   }
 
   /** Removes the group and its assignments via cascading foreign keys. */
@@ -68,7 +69,7 @@ export class AccessGroupService {
     if (!removed) {
       throw accessGroupErrors.accessGroupNotFound(id);
     }
-    this.log(accessLogEvents.accessGroupRemoved, removed, [], requestId);
+    this.log(accessGroupLogEvents.accessGroupRemoved, removed, [], requestId);
   }
 
   /** Saves metadata and grants in the same transaction. */
@@ -85,7 +86,7 @@ export class AccessGroupService {
         ? undefined
         : (saved: McpAccess[]): void => {
             if (!isDeepStrictEqual(orderedAccess(saved), orderedAccess(expectedAccess))) {
-              throw mcpAccessErrors.resourceChanged();
+              throw accessGrantErrors.resourceChanged();
             }
           };
     const group = await this.groups

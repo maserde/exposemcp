@@ -3,10 +3,10 @@ import { auditActors, auditFileLogEvents } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
 import { HttpProblem } from '../http/problem.ts';
 import { loginErrors } from '../login/login-errors.ts';
+import { ownClientLogEvents } from '../modules/me/me-constants.ts';
+import { ownClientErrors } from '../modules/me/me-errors.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { safeProviderError } from '../workos/workos-error-details.ts';
-import { accessLogEvents } from './access-constants.ts';
-import { ownClientErrors } from './access-errors.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import type { CredentialMetadata, CredentialRepository, OwnClient, SignedInUser } from './credential-repository.ts';
 import type { McpService, OwnMcp } from './mcp-service.ts';
@@ -58,7 +58,7 @@ export class MeService {
       clientDisconnectStarted: start,
       clientDisconnectFailed: failure,
       clientDisconnectFinished: done,
-    } = accessLogEvents;
+    } = ownClientLogEvents;
     const context = { requestId, credentialId: id, listedUserId: user.listedUserId };
     logger.info({ ...context, event: start.event }, start.message);
     try {

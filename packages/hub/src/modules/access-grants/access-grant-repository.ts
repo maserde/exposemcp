@@ -1,7 +1,7 @@
 import { type Kysely, sql } from 'kysely';
-import { TOOL_GRANT_INSERT_BATCH_ROWS } from '../../access/access-constants.ts';
-import { mcpAccessErrors } from '../../access/access-errors.ts';
 import type { Database } from '../../db/database.ts';
+import { TOOL_GRANT_INSERT_BATCH_ROWS } from './access-grants-constants.ts';
+import { accessGrantErrors } from './access-grants-errors.ts';
 
 export interface McpAccess {
   mcpId: string;
@@ -151,7 +151,7 @@ export async function replaceGroups(
     );
     const missing = ids.find((group) => !found.has(group));
     if (missing !== undefined) {
-      throw mcpAccessErrors.unknownAccessGroup(missing);
+      throw accessGrantErrors.unknownAccessGroup(missing);
     }
   }
   const table = owner === 'user' ? 'user_access_groups' : 'credential_access_groups';
