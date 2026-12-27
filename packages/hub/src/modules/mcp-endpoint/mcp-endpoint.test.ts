@@ -4,6 +4,11 @@ import type { AddressInfo } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import type { AuditToolCall } from '@exposemcp/hub/audit/audit-log.ts';
+import { HttpProblem, sendProblem } from '@exposemcp/hub/http/problem.ts';
+import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
+import { HubConnection, type ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
+import { McpRegistry } from '@exposemcp/relay/mcp-registry.ts';
 import { CallError, createKeyPair, type McpSummary, type ToolResult } from '@exposemcp/shared';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Client as OldClient } from '@modelcontextprotocol/sdk/client/index.js';
@@ -11,11 +16,6 @@ import { StreamableHTTPClientTransport as OldTransport } from '@modelcontextprot
 import fastify from 'fastify';
 import pino from 'pino';
 import { WebSocketServer } from 'ws';
-import { HubConnection, type ToolCall } from '../../../../relay/src/hub-connection/hub-connection.ts';
-import { McpRegistry } from '../../../../relay/src/mcp-registry.ts';
-import type { AuditToolCall } from '../../audit/audit-log.ts';
-import { HttpProblem, sendProblem } from '../../http/problem.ts';
-import { RelayConnections } from '../relays/relay-connections.ts';
 import { registerMcpEndpoint } from './mcp-endpoint.ts';
 
 interface FixtureTool {

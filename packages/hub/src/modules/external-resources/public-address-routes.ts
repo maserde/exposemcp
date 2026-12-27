@@ -1,6 +1,6 @@
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, pageQuery } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
-import type { RestApp } from '../../http/rest-app.ts';
-import { listOf, pageQuery } from '../../http/schemas.ts';
 import { PUBLIC_ADDRESSES_PATH } from './external-resources-constants.ts';
 import { publicAddressSchema } from './public-address-schemas.ts';
 import type { PublicAddresses } from './public-addresses.ts';

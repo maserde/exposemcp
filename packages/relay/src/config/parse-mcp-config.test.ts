@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mcpLogFilter } from '../mcp/mcp-error-diagnostics.ts';
+import { mcpLogFilter } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import { parseMcpConfig } from './parse-mcp-config.ts';
 
 /** Serialize fixture entries in the on-disk format. */

@@ -1,14 +1,17 @@
+import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
+import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
+import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
+import { canRemember } from '@exposemcp/hub/modules/credentials/client-app.ts';
+import type {
+  CredentialMetadata,
+  CredentialRepository,
+} from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import type { User } from '@exposemcp/hub/modules/users/user-repository.ts';
+import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import type { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { auditActors } from '../../audit/audit-constants.ts';
-import type { AuditLog } from '../../audit/audit-log.ts';
-import type { HubSettingsStore } from '../../settings/hub-settings.ts';
-import type { SettingsRepository } from '../../settings/settings-repository.ts';
-import { accessGrantErrors } from '../access-grants/access-grants-errors.ts';
-import { canRemember } from '../credentials/client-app.ts';
-import type { CredentialMetadata, CredentialRepository } from '../credentials/credential-repository.ts';
-import type { Mcp, McpRepository } from '../mcps/mcp-repository.ts';
-import type { User } from '../users/user-repository.ts';
 import { AUTO_APPROVAL_SETTING, autoApprovalAuditEvents, autoApprovalLogEvents } from './auto-approval-constants.ts';
 import { autoApprovalErrors } from './auto-approval-errors.ts';
 

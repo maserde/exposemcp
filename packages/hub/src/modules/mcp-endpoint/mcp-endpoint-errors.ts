@@ -1,7 +1,7 @@
+import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import { CallError, type CallErrorCode, callErrorCodes } from '@exposemcp/shared';
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
-import { httpProblemCodes } from '../../http/http-constants.ts';
-import { HttpProblem } from '../../http/problem.ts';
 import { OAUTH_SCOPES, RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
 
 export const mcpEndpointErrors = {

@@ -1,11 +1,11 @@
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, noContent, pageQuery, problemSchema, toPage } from '@exposemcp/hub/http/schemas.ts';
+import type { SignedInUser } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import { clientSchema } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
+import { mcpSchema, toolSchema } from '@exposemcp/hub/modules/mcps/mcp-schemas.ts';
+import { userSchema } from '@exposemcp/hub/modules/users/user-schemas.ts';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { RestApp } from '../../http/rest-app.ts';
-import { listOf, noContent, pageQuery, problemSchema, toPage } from '../../http/schemas.ts';
-import type { SignedInUser } from '../credentials/credential-repository.ts';
-import { clientSchema } from '../credentials/credential-schemas.ts';
-import { mcpSchema, toolSchema } from '../mcps/mcp-schemas.ts';
-import { userSchema } from '../users/user-schemas.ts';
 import { ME_PATH } from './me-constants.ts';
 import type { MeService } from './me-service.ts';
 

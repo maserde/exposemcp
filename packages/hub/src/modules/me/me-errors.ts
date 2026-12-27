@@ -1,4 +1,4 @@
-import { HttpProblem } from '../../http/problem.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const ownClientErrors = {
   /** The client is not connected or does not belong to the signed-in person. */

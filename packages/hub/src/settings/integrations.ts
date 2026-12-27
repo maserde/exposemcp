@@ -1,5 +1,5 @@
+import { httpsUrl } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
-import { httpsUrl } from '../http/schemas.ts';
 import type { Encryption } from './encryption.ts';
 import { MIN_INTEGRATION_SECRET_HINT_CHARS } from './settings-constants.ts';
 import type { SettingsRepository } from './settings-repository.ts';

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import type { Database, McpTable, ToolTable } from '@exposemcp/hub/db/database.ts';
+import { grantFutureTool } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import type { Tool as ToolDefinition } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
-import type { Database, McpTable, ToolTable } from '../../db/database.ts';
-import { grantFutureTool } from '../access-grants/access-grant-repository.ts';
 import { MCP_ID_PREFIX } from './mcps-constants.ts';
 
 export interface Mcp {

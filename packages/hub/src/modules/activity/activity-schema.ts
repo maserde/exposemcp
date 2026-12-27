@@ -1,5 +1,5 @@
+import { pageQuery, timestamp } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
-import { pageQuery, timestamp } from '../../http/schemas.ts';
 
 export const activityResult = z.enum(['success', 'failed', 'denied', 'cancelled']);
 export const activityItem = z.object({

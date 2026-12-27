@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { startTestHub } from '../testing/start-test-hub.ts';
+import { startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 test('unknown addresses, broken JSON and wrong input give a problem response', async (t) => {
   const { url, owner } = await startTestHub(t);

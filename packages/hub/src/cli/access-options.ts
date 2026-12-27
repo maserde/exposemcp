@@ -1,7 +1,7 @@
-import type { AccessResponse, CliAccessInput } from '../modules/access-grants/access-grants-schemas.ts';
-import type { AccessGroupResponse } from '../modules/access-groups/access-group-schemas.ts';
-import { ACCESS_GROUPS_PATH } from '../modules/access-groups/access-groups-constants.ts';
-import { MCPS_PATH } from '../modules/mcps/mcps-constants.ts';
+import type { AccessResponse, CliAccessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
+import type { AccessGroupResponse } from '@exposemcp/hub/modules/access-groups/access-group-schemas.ts';
+import { ACCESS_GROUPS_PATH } from '@exposemcp/hub/modules/access-groups/access-groups-constants.ts';
+import { MCPS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { type ExposedMcp, startAccessHub, type TestResponse, toolNames } from '../../testing/start-access-hub.ts';
+import {
+  type ExposedMcp,
+  startAccessHub,
+  type TestResponse,
+  toolNames,
+} from '@exposemcp/hub/testing/start-access-hub.ts';
 
 test('an API key works only for its MCP, and only for its tools', async (t) => {
   const { files, db, createKey, toolId, mcp, readLogs } = await startAccessHub(t);

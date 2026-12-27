@@ -1,3 +1,4 @@
+import { errorStackFrames, mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import {
   authenticatedSchema,
   CallError,
@@ -28,7 +29,6 @@ import {
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { WebSocket } from 'ws';
-import { errorStackFrames, mcpErrorForLog } from '../mcp/mcp-error-diagnostics.ts';
 import { hubConnectionLimits, hubConnectionLogEvents } from './hub-connection-constants.ts';
 import { hubConnectionErrors } from './hub-connection-errors.ts';
 

@@ -1,4 +1,12 @@
 import { timingSafeEqual } from 'node:crypto';
+import type { ConsoleSession, SessionRole } from '@exposemcp/hub/http/console-session.ts';
+import { type WorkOsConnection, workOsUserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
+import { workosErrors } from '@exposemcp/hub/integrations/workos/workos-errors.ts';
+import type { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
+import type { HubSettings, HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
 import { SECOND_MS } from '@exposemcp/shared';
 import type {
   AuthenticateWithSessionCookieFailedResponse,
@@ -8,14 +16,6 @@ import type {
 import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { ConsoleSession, SessionRole } from '../../http/console-session.ts';
-import { type WorkOsConnection, workOsUserProfile } from '../../integrations/workos/workos-connection.ts';
-import { safeProviderError } from '../../integrations/workos/workos-error-details.ts';
-import { workosErrors } from '../../integrations/workos/workos-errors.ts';
-import type { Encryption } from '../../settings/encryption.ts';
-import type { HubSettings, HubSettingsStore } from '../../settings/hub-settings.ts';
-import { setupNeededErrors } from '../../settings/settings-errors.ts';
-import type { UserRepository } from '../users/user-repository.ts';
 import {
   CALLBACK_PATH,
   LOGIN_MAX_AGE_SECONDS,

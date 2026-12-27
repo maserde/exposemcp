@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import { DATA_DIR, hubPaths } from '@exposemcp/hub/paths.ts';
 import { fileSystemModes, findLogsByRequestId, type LogEntry } from '@exposemcp/shared';
-import { DATA_DIR, hubPaths } from '../paths.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
 import { activityCommands } from './activity-commands.ts';
 import { backupCommands } from './backup-commands.ts';

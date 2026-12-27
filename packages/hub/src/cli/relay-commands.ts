@@ -1,8 +1,8 @@
-import { HubIdentityStore } from '../identity/hub-identity-store.ts';
-import type { RelayResponse } from '../modules/relays/relay-schemas.ts';
-import type { RelayPairingToken } from '../modules/relays/relay-service.ts';
-import { recordOfflineChange } from '../setup/set-up-hub.ts';
-import { setupAuditEvents } from '../setup/setup-constants.ts';
+import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import type { RelayResponse } from '@exposemcp/hub/modules/relays/relay-schemas.ts';
+import type { RelayPairingToken } from '@exposemcp/hub/modules/relays/relay-service.ts';
+import { recordOfflineChange } from '@exposemcp/hub/setup/set-up-hub.ts';
+import { setupAuditEvents } from '@exposemcp/hub/setup/setup-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandStatus } from './command.ts';
 import { type Command, type CommandInput, type CommandResult, findOne, required, table } from './command.ts';

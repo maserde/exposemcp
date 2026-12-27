@@ -1,6 +1,6 @@
 import { request } from 'node:http';
-import { MAX_OWNER_API_PAGE_ROWS } from '../http/http-constants.ts';
-import type { Page } from '../http/schemas.ts';
+import { MAX_OWNER_API_PAGE_ROWS } from '@exposemcp/hub/http/http-constants.ts';
+import type { Page } from '@exposemcp/hub/http/schemas.ts';
 import { cliErrors } from './cli-errors.ts';
 
 interface OwnerApiResponse {

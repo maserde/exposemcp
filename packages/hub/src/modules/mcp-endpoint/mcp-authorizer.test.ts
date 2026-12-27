@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import Sqlite from 'better-sqlite3';
 import type { FastifyRequest } from 'fastify';
-import { online, startTestHub } from '../../testing/start-test-hub.ts';
 import { McpAuthorizer } from './mcp-authorizer.ts';
 import type { CallAccess } from './mcp-endpoint.ts';
 

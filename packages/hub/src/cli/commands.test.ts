@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { hubPaths } from '@exposemcp/hub/paths.ts';
+import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { appendLogLine } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
-import { openDatabase } from '../db/database.ts';
-import { hubPaths } from '../paths.ts';
-import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { accessGroupCommands } from './access-group-commands.ts';
 import { OwnerApi } from './owner-api.ts';
 

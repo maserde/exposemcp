@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import type { AccessGroupTable, Database } from '@exposemcp/hub/db/database.ts';
+import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
+import type { AccessInput } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely, Selectable } from 'kysely';
 import type { Logger } from 'pino';
-import type { AccessGroupTable, Database } from '../../db/database.ts';
-import { databaseErrorCodes } from '../../db/db-constants.ts';
-import type { McpAccess } from '../access-grants/access-grant-repository.ts';
-import type { AccessInput } from '../access-grants/access-grants.ts';
-import { accessGrantErrors } from '../access-grants/access-grants-errors.ts';
 import { type AccessGroup, AccessGroupRepository } from './access-group-repository.ts';
 import { accessGroupLogEvents } from './access-groups-constants.ts';
 import { accessGroupErrors } from './access-groups-errors.ts';

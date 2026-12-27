@@ -8,11 +8,11 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { inspect } from 'node:util';
+import { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
 import type { LogFollowerEntry } from '@exposemcp/shared';
 import { appendLogLine, LogFollower } from '@exposemcp/shared';
 import { CompactEncrypt, compactDecrypt } from 'jose';
 import pino from 'pino';
-import { AuditLog } from '../../audit/audit-log.ts';
 import type { LokiStream } from './loki-push.ts';
 import { createLokiSender, testLoki } from './loki-sender.ts';
 

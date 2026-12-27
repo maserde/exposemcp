@@ -3,16 +3,16 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { backUpDaily, migrateHubDatabase } from '@exposemcp/hub/db/backup-database.ts';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { createMigrator } from '@exposemcp/hub/db/migrate.ts';
+import { createHub } from '@exposemcp/hub/hub.ts';
+import { hubPaths } from '@exposemcp/hub/paths.ts';
+import { exportHub } from '@exposemcp/hub/setup/hub-backup.ts';
+import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { CallError, readBackup } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import pino from 'pino';
-import { backUpDaily, migrateHubDatabase } from '../../db/backup-database.ts';
-import { openDatabase } from '../../db/database.ts';
-import { createMigrator } from '../../db/migrate.ts';
-import { createHub } from '../../hub.ts';
-import { hubPaths } from '../../paths.ts';
-import { exportHub } from '../../setup/hub-backup.ts';
-import { online, startTestHub } from '../../testing/start-test-hub.ts';
 import type { ActivityItem } from './activity-schema.ts';
 import { ActivityStore, openActivity } from './activity-store.ts';
 

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { ExternalResourceType } from '@exposemcp/hub/db/database.ts';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { migrateToLatest } from '@exposemcp/hub/db/migrate.ts';
+import type { ExternalResources, FoundResource } from '@exposemcp/hub/integrations/external-resource.ts';
 import pino from 'pino';
-import type { ExternalResourceType } from '../../db/database.ts';
-import { openDatabase } from '../../db/database.ts';
-import { migrateToLatest } from '../../db/migrate.ts';
-import type { ExternalResources, FoundResource } from '../../integrations/external-resource.ts';
 import { ExternalResourceRepository } from './external-resource-repository.ts';
 import type { WantedResource } from './resource-keeper.ts';
 import { ResourceKeeper } from './resource-keeper.ts';

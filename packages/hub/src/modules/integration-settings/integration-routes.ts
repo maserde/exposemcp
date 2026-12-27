@@ -1,7 +1,7 @@
-import { requireFreshLogin } from '../../http/console-session.ts';
-import { markOwnerChangeSaved, type RestApp } from '../../http/rest-app.ts';
-import { listOf, noContent, pageQuery } from '../../http/schemas.ts';
-import { type IntegrationName, integrationNames, integrationSchemas } from '../../settings/integrations.ts';
+import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
+import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, noContent, pageQuery } from '@exposemcp/hub/http/schemas.ts';
+import { type IntegrationName, integrationNames, integrationSchemas } from '@exposemcp/hub/settings/integrations.ts';
 import { integrationSchema } from './integration-schemas.ts';
 import type { IntegrationService } from './integration-service.ts';
 

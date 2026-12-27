@@ -1,11 +1,11 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import type { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
 import type { relayPairingResponseSchema } from '@exposemcp/shared';
 import { HUB_IDENTITY, MINUTE_MS, type PublicKey, verifyProof } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
-import { databaseErrorCodes } from '../../db/db-constants.ts';
-import type { HubIdentityStore } from '../../identity/hub-identity-store.ts';
-import type { PublicAddresses } from '../external-resources/public-addresses.ts';
 import type { PairingTokenRepository } from './pairing-token-repository.ts';
 import type { RelayConnections } from './relay-connections.ts';
 import type { Relay, RelayRepository } from './relay-repository.ts';

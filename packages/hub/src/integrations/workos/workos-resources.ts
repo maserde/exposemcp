@@ -1,6 +1,6 @@
+import type { ExternalResources, FoundResource } from '@exposemcp/hub/integrations/external-resource.ts';
 import { NotFoundException, type WorkOS } from '@workos-inc/node';
 import { z } from 'zod';
-import type { ExternalResources, FoundResource } from '../external-resource.ts';
 
 type GetSdk = () => Promise<WorkOS>;
 

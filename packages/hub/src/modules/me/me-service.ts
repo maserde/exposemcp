@@ -1,19 +1,19 @@
-import type { Logger } from 'pino';
-import { auditActors, auditFileLogEvents } from '../../audit/audit-constants.ts';
-import type { AuditLog } from '../../audit/audit-log.ts';
-import { HttpProblem } from '../../http/problem.ts';
-import type { WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
-import { safeProviderError } from '../../integrations/workos/workos-error-details.ts';
-import { isClientDisconnected } from '../credentials/client-connection.ts';
+import { auditActors, auditFileLogEvents } from '@exposemcp/hub/audit/audit-constants.ts';
+import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
+import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
 import type {
   CredentialMetadata,
   CredentialRepository,
   OwnClient,
   SignedInUser,
-} from '../credentials/credential-repository.ts';
-import { loginErrors } from '../login/login-errors.ts';
-import type { McpService, OwnMcp } from '../mcps/mcp-service.ts';
-import type { User, UserRepository } from '../users/user-repository.ts';
+} from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import { loginErrors } from '@exposemcp/hub/modules/login/login-errors.ts';
+import type { McpService, OwnMcp } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
+import type { User, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import type { Logger } from 'pino';
 import { ownClientLogEvents } from './me-constants.ts';
 import { ownClientErrors } from './me-errors.ts';
 

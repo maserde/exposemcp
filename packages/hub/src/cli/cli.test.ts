@@ -7,7 +7,7 @@ import { type AddressInfo, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { readTestAudit } from '../testing/read-test-audit.ts';
+import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
 
 interface StartedHub {
   child: ChildProcessWithoutNullStreams;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { hubPaths } from '../paths.ts';
+import { hubPaths } from '@exposemcp/hub/paths.ts';
 import { OwnerApi } from './owner-api.ts';
 import { userCommands } from './user-commands.ts';
 

@@ -5,12 +5,12 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { createHub } from '@exposemcp/hub/hub.ts';
+import { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
+import { startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import Sqlite from 'better-sqlite3';
 import pino from 'pino';
-import { createHub } from '../hub.ts';
-import { WorkOsConnection } from '../integrations/workos/workos-connection.ts';
-import { readTestAudit } from '../testing/read-test-audit.ts';
-import { startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { replaceEncryptionKey, setUpHub } from './set-up-hub.ts';
 
 const logger = pino({ level: 'silent' });

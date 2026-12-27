@@ -1,8 +1,8 @@
+import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, noContent, pageQuery, problemSchema, toPage } from '@exposemcp/hub/http/schemas.ts';
+import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
-import { requireFreshLogin } from '../../http/console-session.ts';
-import type { RestApp } from '../../http/rest-app.ts';
-import { listOf, noContent, pageQuery, problemSchema, toPage } from '../../http/schemas.ts';
-import { accessGroupIds, accessInput } from '../access-grants/access-grants-schemas.ts';
 import { createdUserSchema, sentInvitationSchema, userSchema, userToolSchema } from './user-schemas.ts';
 import type { UserService } from './user-service.ts';
 import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from './users-constants.ts';

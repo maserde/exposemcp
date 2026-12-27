@@ -1,4 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { auditFileLogEvents } from '@exposemcp/hub/audit/audit-constants.ts';
+import type { AuditLog, AuditToolCall } from '@exposemcp/hub/audit/audit-log.ts';
+import type { ActivityStore } from '@exposemcp/hub/modules/activity/activity-store.ts';
+import { MCP_PATH } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
+import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
+import { relayErrors } from '@exposemcp/hub/modules/relays/relays-errors.ts';
 import {
   CallError,
   callErrorCodes,
@@ -13,12 +19,6 @@ import { createMcpHandler, isLegacyRequest, Server } from '@modelcontextprotocol
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { auditFileLogEvents } from '../../audit/audit-constants.ts';
-import type { AuditLog, AuditToolCall } from '../../audit/audit-log.ts';
-import type { ActivityStore } from '../activity/activity-store.ts';
-import { MCP_PATH } from '../external-resources/mcp-address.ts';
-import type { RelayConnections } from '../relays/relay-connections.ts';
-import { relayErrors } from '../relays/relays-errors.ts';
 import { mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
 import { mcpEndpointErrors } from './mcp-endpoint-errors.ts';
 import { OpenCalls } from './open-calls.ts';

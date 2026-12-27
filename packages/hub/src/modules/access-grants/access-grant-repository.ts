@@ -1,5 +1,5 @@
+import type { Database } from '@exposemcp/hub/db/database.ts';
 import { type Kysely, sql } from 'kysely';
-import type { Database } from '../../db/database.ts';
 import { TOOL_GRANT_INSERT_BATCH_ROWS } from './access-grants-constants.ts';
 
 export interface McpAccess {

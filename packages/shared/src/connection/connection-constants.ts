@@ -1,5 +1,5 @@
-import type { LogEvent } from '../logging/log-event.ts';
-import { MIB_BYTES } from '../size-constants.ts';
+import type { LogEvent } from '@exposemcp/shared/logging/log-event.ts';
+import { MIB_BYTES } from '@exposemcp/shared/size-constants.ts';
 
 /** Raise this when a change breaks an older Hub or Relay (INF-03). */
 export const RELAY_PROTOCOL_VERSION = 1;

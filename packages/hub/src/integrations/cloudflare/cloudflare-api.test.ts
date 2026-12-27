@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '@exposemcp/hub/testing/fake-cloudflare.ts';
 import { BadRequestError, InternalServerError, PermissionDeniedError } from 'cloudflare';
 import pino from 'pino';
-import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '../../testing/fake-cloudflare.ts';
 import { CloudflareApi } from './cloudflare-api.ts';
 
 const zone = { id: 'zone_1', name: 'example.com', accountId: 'account_1' };

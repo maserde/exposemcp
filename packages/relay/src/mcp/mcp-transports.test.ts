@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { CallError, createLogger } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import {
@@ -17,7 +18,6 @@ import {
   Server,
 } from '@modelcontextprotocol/server';
 import pino from 'pino';
-import { parseMcpConfig } from '../config/parse-mcp-config.ts';
 import { McpConnection } from './mcp-connection.ts';
 import { mcpErrorForLog } from './mcp-error-diagnostics.ts';
 

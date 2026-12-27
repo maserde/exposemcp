@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
-import { openDatabase } from '../../db/database.ts';
-import { startAccessHub } from '../../testing/start-access-hub.ts';
-import { waitFor } from '../../testing/start-test-hub.ts';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { startAccessHub } from '@exposemcp/hub/testing/start-access-hub.ts';
+import { waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 test('the key is stored only as a hash, and stops working when it is revoked, deleted or expired', async (t) => {
   const { files, createKey, mcp, owner, paths } = await startAccessHub(t);

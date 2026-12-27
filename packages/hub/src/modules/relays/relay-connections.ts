@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { HubIdentity } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import {
   authenticateSchema,
   type CallError,
@@ -24,7 +25,6 @@ import {
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
-import type { HubIdentity } from '../../identity/hub-identity-store.ts';
 import { relayCloseReasons, relaysLogEvents } from './relays-constants.ts';
 import { relayErrors } from './relays-errors.ts';
 

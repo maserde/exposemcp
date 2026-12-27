@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { FakeWorkOs } from '@exposemcp/hub/testing/fake-workos.ts';
+import { startFakeWorkOs } from '@exposemcp/hub/testing/fake-workos.ts';
 import { WorkOS } from '@workos-inc/node';
-import type { FakeWorkOs } from '../../testing/fake-workos.ts';
-import { startFakeWorkOs } from '../../testing/fake-workos.ts';
 import { oauthResources, redirectUris } from './workos-resources.ts';
 
 interface WorkOsFixture {

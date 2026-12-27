@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { Kysely } from 'kysely';
-import type { Database } from '../../db/database.ts';
 import {
   type McpAccess,
   readAccess,

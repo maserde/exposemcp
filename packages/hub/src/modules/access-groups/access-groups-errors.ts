@@ -1,5 +1,5 @@
-import { HttpProblem } from '../../http/problem.ts';
-import { accessErrorMessages } from '../access-grants/access-grants-errors.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import { accessErrorMessages } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
 
 export const accessGroupErrors = {
   /** An access group already uses this name. */

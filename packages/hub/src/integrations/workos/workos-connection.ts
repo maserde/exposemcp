@@ -1,12 +1,12 @@
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import type { IntegrationSettings, Integrations } from '@exposemcp/hub/settings/integrations.ts';
+import { settingsLogEvents } from '@exposemcp/hub/settings/settings-constants.ts';
+import { integrationErrors, setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
 import { type LogEvent, SECOND_MS } from '@exposemcp/shared';
 import { type User, WorkOS } from '@workos-inc/node';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { HttpProblem } from '../../http/problem.ts';
-import type { IntegrationSettings, Integrations } from '../../settings/integrations.ts';
-import { settingsLogEvents } from '../../settings/settings-constants.ts';
-import { integrationErrors, setupNeededErrors } from '../../settings/settings-errors.ts';
 import {
   MAX_CLIENT_PAGES,
   MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,

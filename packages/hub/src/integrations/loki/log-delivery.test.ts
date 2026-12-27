@@ -3,11 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
+import { type IntegrationSettings, Integrations } from '@exposemcp/hub/settings/integrations.ts';
+import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { LogFollower } from '@exposemcp/shared';
-import { openDatabase } from '../../db/database.ts';
-import { Encryption } from '../../settings/encryption.ts';
-import { type IntegrationSettings, Integrations } from '../../settings/integrations.ts';
-import { SettingsRepository } from '../../settings/settings-repository.ts';
 import { LogDelivery } from './log-delivery.ts';
 
 const OVERLAP_ROUNDS = 8;

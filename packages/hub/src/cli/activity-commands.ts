@@ -1,9 +1,13 @@
+import { MAX_OWNER_API_PAGE_ROWS } from '@exposemcp/hub/http/http-constants.ts';
+import { type ActivityItem, activityResult } from '@exposemcp/hub/modules/activity/activity-schema.ts';
+import {
+  API_KEYS_PATH,
+  CLIENTS_PATH,
+  CREDENTIAL_ID_PREFIX,
+} from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
+import { MCP_ID_PREFIX } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '@exposemcp/shared';
 import { z } from 'zod';
-import { MAX_OWNER_API_PAGE_ROWS } from '../http/http-constants.ts';
-import { type ActivityItem, activityResult } from '../modules/activity/activity-schema.ts';
-import { API_KEYS_PATH, CLIENTS_PATH, CREDENTIAL_ID_PREFIX } from '../modules/credentials/credentials-constants.ts';
-import { MCP_ID_PREFIX } from '../modules/mcps/mcps-constants.ts';
 import { DEFAULT_ACTIVITY_RESULT_ROWS, MAX_ACTIVITY_RESULT_ROWS, MAX_ACTIVITY_TIMESTAMP_MS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult } from './command.ts';

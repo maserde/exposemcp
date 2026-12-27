@@ -1,5 +1,5 @@
+import { integrationNames } from '@exposemcp/hub/settings/integrations.ts';
 import { z } from 'zod';
-import { integrationNames } from '../../settings/integrations.ts';
 
 export const integrationSchema = z.object({
   name: z.enum(integrationNames),

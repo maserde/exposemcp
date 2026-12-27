@@ -62,6 +62,17 @@ In `packages/hub/src/`, `main.ts` starts the program and `hub.ts` connects all p
 - `settings/`: Provides shared Hub settings.
 - `testing/`: Holds shared fixtures and test helpers.
 
+## Imports
+
+Import another folder with the name of the package, which stands for its `src` folder. Import a file in the same folder with `./`. Do not use `../`.
+
+```ts
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import { accessGroupErrors } from './access-groups-errors.ts';
+```
+
+The Hub and the Relay share code only through `@exposemcp/shared`. Tests may import both.
+
 ## Import directions
 
 | From | May import |
@@ -108,4 +119,5 @@ If you change database code, also run the suite with `TEST_POSTGRES_URL` set. Re
 
 - [Engineering standards](AGENTS.md)
 - [Project structure decision](docs/requirements/2026-12-27-0900-engineering-project-structure.md)
+- [Import alias decision](docs/requirements/2026-12-27-0943-engineering-import-alias.md)
 - [All decisions](docs/requirements/)

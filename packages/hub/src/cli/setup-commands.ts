@@ -1,11 +1,11 @@
+import { httpsUrl } from '@exposemcp/hub/http/schemas.ts';
+import { PUBLIC_ADDRESSES_PATH } from '@exposemcp/hub/modules/external-resources/external-resources-constants.ts';
+import type { PublicAddressResponse } from '@exposemcp/hub/modules/external-resources/public-address-schemas.ts';
+import type { IntegrationResponse } from '@exposemcp/hub/modules/integration-settings/integration-schemas.ts';
+import { integrationSchemas } from '@exposemcp/hub/settings/integrations.ts';
+import { replaceEncryptionKey, setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
 import { readSecret } from '@exposemcp/shared';
 import { z } from 'zod';
-import { httpsUrl } from '../http/schemas.ts';
-import { PUBLIC_ADDRESSES_PATH } from '../modules/external-resources/external-resources-constants.ts';
-import type { PublicAddressResponse } from '../modules/external-resources/public-address-schemas.ts';
-import type { IntegrationResponse } from '../modules/integration-settings/integration-schemas.ts';
-import { integrationSchemas } from '../settings/integrations.ts';
-import { replaceEncryptionKey, setUpHub } from '../setup/set-up-hub.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult, CommandStatus } from './command.ts';
 import { type Command, type CommandInput, required, table } from './command.ts';

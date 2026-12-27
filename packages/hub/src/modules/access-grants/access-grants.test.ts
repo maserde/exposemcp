@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { startAccessHub } from '../../testing/start-access-hub.ts';
-import { online } from '../../testing/start-test-hub.ts';
+import { startAccessHub } from '@exposemcp/hub/testing/start-access-hub.ts';
+import { online } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 test('access to an MCP without known tools is refused, except with future tools', async (t) => {
   const { connectRelay, createKey, expose } = await startAccessHub(t);

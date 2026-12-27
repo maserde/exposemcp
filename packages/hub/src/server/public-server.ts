@@ -1,23 +1,27 @@
 import type { IncomingMessage } from 'node:http';
 import type { Socket } from 'node:net';
+import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
+import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
+import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
+import {
+  consoleSessionHook,
+  registerLoginRoutes,
+  registerSessionRoutes,
+} from '@exposemcp/hub/modules/login/login-routes.ts';
+import type { McpAuthorizer } from '@exposemcp/hub/modules/mcp-endpoint/mcp-authorizer.ts';
+import type { CallAccess } from '@exposemcp/hub/modules/mcp-endpoint/mcp-endpoint.ts';
+import { registerMcpEndpoint } from '@exposemcp/hub/modules/mcp-endpoint/mcp-endpoint.ts';
+import { registerOAuthMetadataRoutes } from '@exposemcp/hub/modules/mcp-endpoint/oauth-metadata-routes.ts';
+import { registerMeRoutes } from '@exposemcp/hub/modules/me/me-routes.ts';
+import type { MeService } from '@exposemcp/hub/modules/me/me-service.ts';
+import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
+import { registerRelayPublicRoutes } from '@exposemcp/hub/modules/relays/relay-routes.ts';
+import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { MAX_MESSAGE_BYTES, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
 import type { FastifyInstance, FastifyRequest, onRouteHookHandler } from 'fastify';
 import type { Logger } from 'pino';
 import { WebSocketServer } from 'ws';
-import { httpErrors } from '../http/http-errors.ts';
-import { createRestApp } from '../http/rest-app.ts';
-import type { WorkOsConnection } from '../integrations/workos/workos-connection.ts';
-import type { ConsoleLogin } from '../modules/login/console-login.ts';
-import { consoleSessionHook, registerLoginRoutes, registerSessionRoutes } from '../modules/login/login-routes.ts';
-import type { McpAuthorizer } from '../modules/mcp-endpoint/mcp-authorizer.ts';
-import type { CallAccess } from '../modules/mcp-endpoint/mcp-endpoint.ts';
-import { registerMcpEndpoint } from '../modules/mcp-endpoint/mcp-endpoint.ts';
-import { registerOAuthMetadataRoutes } from '../modules/mcp-endpoint/oauth-metadata-routes.ts';
-import { registerMeRoutes } from '../modules/me/me-routes.ts';
-import type { MeService } from '../modules/me/me-service.ts';
-import type { RelayConnections } from '../modules/relays/relay-connections.ts';
-import { registerRelayPublicRoutes } from '../modules/relays/relay-routes.ts';
-import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
 import { serverLogEvents } from './server-constants.ts';
 

@@ -1,5 +1,5 @@
+import type { ExternalResources, FoundResource } from '@exposemcp/hub/integrations/external-resource.ts';
 import Cloudflare, { NotFoundError } from 'cloudflare';
-import type { ExternalResources, FoundResource } from '../external-resource.ts';
 import { CLOUDFLARE_MAX_RETRIES, CLOUDFLARE_TIMEOUT_MS, NO_RETRIES, TUNNEL_SERVICE } from './cloudflare-constants.ts';
 import { cloudflareErrors } from './cloudflare-errors.ts';
 

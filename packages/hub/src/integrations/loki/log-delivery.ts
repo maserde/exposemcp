@@ -1,6 +1,6 @@
+import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
+import type { IntegrationSettings, Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { LogFollower } from '@exposemcp/shared';
-import type { Encryption } from '../../settings/encryption.ts';
-import type { IntegrationSettings, Integrations } from '../../settings/integrations.ts';
 import type { LokiConfig } from './loki-push.ts';
 import { createLokiSender } from './loki-sender.ts';
 

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { closeSync, lstatSync, openSync, renameSync, rmSync } from 'node:fs';
 import { setImmediate } from 'node:timers/promises';
+import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
 import { DAY_MS, fileSystemErrorCodes, fileSystemModes } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import type { Logger } from 'pino';
-import { databaseErrorCodes } from '../../db/db-constants.ts';
 import {
   ACTIVITY_CLEANUP_BATCH_ROWS,
   ACTIVITY_CLEANUP_INTERVAL_MS,
@@ -31,7 +31,7 @@ const MIGRATIONS = [
   CREATE INDEX activity_result ON activity(result, time, id);`,
 ];
 
-import type { Page } from '../../http/schemas.ts';
+import type { Page } from '@exposemcp/hub/http/schemas.ts';
 
 export class ActivityStore {
   private readonly db: Sqlite.Database;

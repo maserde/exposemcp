@@ -1,6 +1,6 @@
+import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { auditActors } from '../audit/audit-constants.ts';
 import { FRESH_LOGIN_MS } from './http-constants.ts';
 import { httpErrors } from './http-errors.ts';
 

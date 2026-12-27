@@ -1,5 +1,5 @@
+import type { McpEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { SdkError, SdkErrorCode, SdkHttpError, SseError } from '@modelcontextprotocol/client';
-import type { McpEntry } from '../config/parse-mcp-config.ts';
 import { mcpDiagnosticMessages, mcpLimits, mcpNetworkErrorCodes } from './mcp-constants.ts';
 
 type McpLogFilter = (text: string) => string;

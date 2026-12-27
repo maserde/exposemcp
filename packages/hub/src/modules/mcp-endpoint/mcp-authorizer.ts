@@ -1,17 +1,20 @@
+import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
+import type { AuthKitMcpIdentity, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
+import { hashApiKey, isApiKey } from '@exposemcp/hub/modules/credentials/api-key.ts';
+import { isSameApp } from '@exposemcp/hub/modules/credentials/client-app.ts';
+import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
+import type {
+  CredentialMetadata,
+  CredentialRepository,
+} from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import { credentialErrors } from '@exposemcp/hub/modules/credentials/credentials-errors.ts';
+import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
+import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import type { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { httpErrors } from '../../http/http-errors.ts';
-import type { AuthKitMcpIdentity, WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
-import type { HubSettingsStore } from '../../settings/hub-settings.ts';
-import type { AutoApproval } from '../auto-approval/auto-approval.ts';
-import { hashApiKey, isApiKey } from '../credentials/api-key.ts';
-import { isSameApp } from '../credentials/client-app.ts';
-import { isClientDisconnected } from '../credentials/client-connection.ts';
-import type { CredentialMetadata, CredentialRepository } from '../credentials/credential-repository.ts';
-import { credentialErrors } from '../credentials/credentials-errors.ts';
-import { mcpResourceUrl } from '../external-resources/mcp-address.ts';
-import type { Mcp, McpRepository } from '../mcps/mcp-repository.ts';
-import type { UserRepository } from '../users/user-repository.ts';
 import type { CallAccess } from './mcp-endpoint.ts';
 import {
   CREDENTIAL_LAST_USED_INTERVAL_MS,

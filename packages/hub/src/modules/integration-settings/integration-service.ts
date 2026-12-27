@@ -1,18 +1,18 @@
-import type { Logger } from 'pino';
-import type { LogDelivery } from '../../integrations/loki/log-delivery.ts';
-import { toLokiConfig } from '../../integrations/loki/log-delivery.ts';
-import { testLoki } from '../../integrations/loki/loki-sender.ts';
-import type { WorkOsConnection } from '../../integrations/workos/workos-connection.ts';
-import type { IntegrationDescription } from '../../settings/integrations.ts';
+import type { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
+import { toLokiConfig } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
+import { testLoki } from '@exposemcp/hub/integrations/loki/loki-sender.ts';
+import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
+import type { IntegrationDescription } from '@exposemcp/hub/settings/integrations.ts';
 import {
   type IntegrationName,
   type IntegrationSettings,
   type Integrations,
   integrationNames,
-} from '../../settings/integrations.ts';
-import { settingsLogEvents } from '../../settings/settings-constants.ts';
-import { integrationErrors } from '../../settings/settings-errors.ts';
-import type { PublicAddresses } from '../external-resources/public-addresses.ts';
+} from '@exposemcp/hub/settings/integrations.ts';
+import { settingsLogEvents } from '@exposemcp/hub/settings/settings-constants.ts';
+import { integrationErrors } from '@exposemcp/hub/settings/settings-errors.ts';
+import type { Logger } from 'pino';
 
 export interface IntegrationServiceOptions {
   integrations: Integrations;

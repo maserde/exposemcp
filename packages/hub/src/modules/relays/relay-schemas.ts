@@ -1,5 +1,5 @@
+import { timestamp } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
-import { timestamp } from '../../http/schemas.ts';
 
 export const relaySchema = z.object({
   id: z.string(),

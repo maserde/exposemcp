@@ -1,7 +1,7 @@
+import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { noContent } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
-import { requireFreshLogin } from '../../http/console-session.ts';
-import type { RestApp } from '../../http/rest-app.ts';
-import { noContent } from '../../http/schemas.ts';
 import type { AutoApproval } from './auto-approval.ts';
 import { AUTO_APPROVAL_PATH, MAX_AUTO_APPROVAL_MCPS } from './auto-approval-constants.ts';
 import { autoApprovalSchema } from './auto-approval-schemas.ts';

@@ -1,3 +1,7 @@
+import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
+import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
+import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '@exposemcp/hub/http/schemas.ts';
 import {
   RELAY_PAIRING_PATH,
   relayKeyChangeRequestSchema,
@@ -6,10 +10,6 @@ import {
   relayPublicKeyPath,
 } from '@exposemcp/shared';
 import { z } from 'zod';
-import { auditActors } from '../../audit/audit-constants.ts';
-import type { AuditLog } from '../../audit/audit-log.ts';
-import { markOwnerChangeSaved, type RestApp } from '../../http/rest-app.ts';
-import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../../http/schemas.ts';
 import { relaySchema } from './relay-schemas.ts';
 import type { RelayService } from './relay-service.ts';
 import { relaysLogEvents } from './relays-constants.ts';

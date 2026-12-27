@@ -1,7 +1,7 @@
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, noContent, pageQuery, timestamp, toPage } from '@exposemcp/hub/http/schemas.ts';
+import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
-import type { RestApp } from '../../http/rest-app.ts';
-import { listOf, noContent, pageQuery, timestamp, toPage } from '../../http/schemas.ts';
-import { accessGroupIds, accessInput } from '../access-grants/access-grants-schemas.ts';
 import type { CredentialType } from './credential-repository.ts';
 import { apiKeySchema, clientSchema, credentialStatusSchema } from './credential-schemas.ts';
 import type { CredentialService } from './credential-service.ts';

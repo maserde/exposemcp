@@ -1,3 +1,4 @@
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import {
   CallError,
   type CallErrorCode,
@@ -5,7 +6,6 @@ import {
   MAX_OPEN_CALLS,
   RELAY_PROTOCOL_VERSION,
 } from '@exposemcp/shared';
-import { HttpProblem } from '../../http/problem.ts';
 
 export const relayErrors = {
   /** The Relay has the maximum open calls. */

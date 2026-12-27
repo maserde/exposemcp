@@ -1,6 +1,6 @@
+import { timestamp } from '@exposemcp/hub/http/schemas.ts';
+import { accessGroupIds, accessSchema } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
-import { timestamp } from '../../http/schemas.ts';
-import { accessGroupIds, accessSchema } from '../access-grants/access-grants-schemas.ts';
 import type { CreatedCredential } from './credential-service.ts';
 
 export const credentialStatusSchema = z.enum(['pending', 'active', 'revoked']);

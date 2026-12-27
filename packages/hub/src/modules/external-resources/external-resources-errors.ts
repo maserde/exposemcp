@@ -1,4 +1,4 @@
-import { HttpProblem } from '../../http/problem.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const externalResourceErrors = {
   /** The saved changes did not all reach the public addresses. */

@@ -1,5 +1,5 @@
+import type { Database, ExternalResourceType } from '@exposemcp/hub/db/database.ts';
 import type { Kysely } from 'kysely';
-import type { Database, ExternalResourceType } from '../../db/database.ts';
 
 export interface SavedResource {
   type: ExternalResourceType;

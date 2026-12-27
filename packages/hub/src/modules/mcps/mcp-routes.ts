@@ -1,6 +1,6 @@
+import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, noContent, pageQuery, toPage } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
-import { markOwnerChangeSaved, type RestApp } from '../../http/rest-app.ts';
-import { listOf, noContent, pageQuery, toPage } from '../../http/schemas.ts';
 import { mcpSchema, toolSchema } from './mcp-schemas.ts';
 import type { McpService } from './mcp-service.ts';
 import { MAX_MCP_HOSTNAME_CHARS, MCPS_PATH, TOOLS_PATH } from './mcps-constants.ts';

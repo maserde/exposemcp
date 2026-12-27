@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { openDatabase } from '../../db/database.ts';
-import { readTestAudit } from '../../testing/read-test-audit.ts';
-import { online, startTestHub, waitFor } from '../../testing/start-test-hub.ts';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
+import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 type Hub = Awaited<ReturnType<typeof startTestHub>>;
 type Response = Awaited<ReturnType<Hub['visitor']>>;

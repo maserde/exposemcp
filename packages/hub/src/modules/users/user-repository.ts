@@ -1,15 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
-import type { Database, UserTable } from '../../db/database.ts';
-import { databaseErrorCodes } from '../../db/db-constants.ts';
-import type { UserProfile } from '../../integrations/workos/workos-connection.ts';
-import { type McpAccess, readAccess, readGroups, replaceAccess } from '../access-grants/access-grant-repository.ts';
+import type { Database, UserTable } from '@exposemcp/hub/db/database.ts';
+import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import type { UserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import {
+  type McpAccess,
+  readAccess,
+  readGroups,
+  replaceAccess,
+} from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import {
   checkExpectedGroups,
   readEffectiveUserAccess,
   replaceGroups,
   unionAccess,
-} from '../access-grants/access-grants.ts';
+} from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
 
 type ListedUserIdentity = Pick<User, 'id' | 'email'>;
 

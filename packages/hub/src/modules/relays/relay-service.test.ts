@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { promisify } from 'node:util';
+import { createHub } from '@exposemcp/hub/hub.ts';
+import type { HubPaths } from '@exposemcp/hub/paths.ts';
+import { hubPaths } from '@exposemcp/hub/paths.ts';
+import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
+import { waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import pino from 'pino';
-import { createHub } from '../../hub.ts';
-import type { HubPaths } from '../../paths.ts';
-import { hubPaths } from '../../paths.ts';
-import { readTestAudit } from '../../testing/read-test-audit.ts';
-import { waitFor } from '../../testing/start-test-hub.ts';
 
 interface RelayApiResponse {
   status: number;

@@ -1,5 +1,5 @@
-import type { McpResponse, ToolResponse } from '../modules/mcps/mcp-schemas.ts';
-import { MCPS_PATH, TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
+import type { McpResponse, ToolResponse } from '@exposemcp/hub/modules/mcps/mcp-schemas.ts';
+import { MCPS_PATH, TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type Command, type CommandInput, type CommandResult, findOne, table } from './command.ts';
 

@@ -1,11 +1,11 @@
+import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
+import { type SessionRole, sessionRoleSchema } from '@exposemcp/hub/http/console-session.ts';
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { problemSchema, timestamp } from '@exposemcp/hub/http/schemas.ts';
+import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import type { CookieSerializeOptions } from '@fastify/cookie';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { auditActors } from '../../audit/audit-constants.ts';
-import { type SessionRole, sessionRoleSchema } from '../../http/console-session.ts';
-import type { RestApp } from '../../http/rest-app.ts';
-import { problemSchema, timestamp } from '../../http/schemas.ts';
-import type { HubSettingsStore } from '../../settings/hub-settings.ts';
 import type { ConsoleLogin } from './console-login.ts';
 import { ATTEMPT_COOKIE, CALLBACK_PATH, SESSION_COOKIE } from './login-constants.ts';
 import { loginErrors } from './login-errors.ts';

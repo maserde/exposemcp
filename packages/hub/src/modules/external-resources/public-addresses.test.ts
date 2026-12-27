@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
+import { CloudflareApi } from '@exposemcp/hub/integrations/cloudflare/cloudflare-api.ts';
+import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '@exposemcp/hub/testing/fake-cloudflare.ts';
+import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
+import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import type { LogEntry } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
-import { CloudflareApi } from '../../integrations/cloudflare/cloudflare-api.ts';
-import { HubSettingsStore } from '../../settings/hub-settings.ts';
-import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '../../testing/fake-cloudflare.ts';
-import { readTestAudit } from '../../testing/read-test-audit.ts';
-import { online, startTestHub, waitFor } from '../../testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;

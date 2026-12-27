@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { API_KEY } from '@exposemcp/hub/testing/fake-workos.ts';
+import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import type { HTTPMethods } from 'fastify';
-import { openDatabase } from '../../db/database.ts';
-import { API_KEY } from '../../testing/fake-workos.ts';
-import { online, startTestHub } from '../../testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;

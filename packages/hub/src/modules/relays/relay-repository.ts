@@ -1,6 +1,6 @@
+import type { Database, RelayTable } from '@exposemcp/hub/db/database.ts';
 import { type PublicKey, publicKeySchema } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
-import type { Database, RelayTable } from '../../db/database.ts';
 
 export interface Relay {
   id: string;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { startAccessHub, toolNames } from '../../testing/start-access-hub.ts';
-import { online, waitFor } from '../../testing/start-test-hub.ts';
+import { startAccessHub, toolNames } from '@exposemcp/hub/testing/start-access-hub.ts';
+import { online, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 test('new tools stay blocked by default, and a removed tool stays blocked with future tools', async (t) => {
   const { files, createKey, toolId, mcp, relay, owner } = await startAccessHub(t);

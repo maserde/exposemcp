@@ -1,5 +1,5 @@
-import { httpProblemCodes } from '../../http/http-constants.ts';
-import { HttpProblem } from '../../http/problem.ts';
+import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const loginErrors = {
   /** The login attempt is no longer valid. */

@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
+import { type McpConfig, parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
+import { validatePairingBackup } from '@exposemcp/relay/pairing/pairing.ts';
+import type { RelayPaths } from '@exposemcp/relay/paths.ts';
 import {
   backupTimestamp,
   checkRestoreTargets,
@@ -16,9 +19,6 @@ import {
   restoreFiles,
   writeBackup,
 } from '@exposemcp/shared';
-import { type McpConfig, parseMcpConfig } from '../config/parse-mcp-config.ts';
-import { validatePairingBackup } from '../pairing/pairing.ts';
-import type { RelayPaths } from '../paths.ts';
 import { cliErrors } from './cli-errors.ts';
 
 interface RelayBackupPaths {

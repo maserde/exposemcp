@@ -1,6 +1,6 @@
+import { resourceName, timestamp } from '@exposemcp/hub/http/schemas.ts';
+import { accessSchema } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
-import { resourceName, timestamp } from '../../http/schemas.ts';
-import { accessSchema } from '../access-grants/access-grants-schemas.ts';
 
 export const accessGroupSchema = z.object({
   id: z.string(),

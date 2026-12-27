@@ -1,10 +1,10 @@
+import type { Database } from '@exposemcp/hub/db/database.ts';
+import { type AccessInput, resolveAccess } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
+import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
-import type { Database } from '../../db/database.ts';
-import type { HubSettingsStore } from '../../settings/hub-settings.ts';
-import { type AccessInput, resolveAccess } from '../access-grants/access-grants.ts';
-import { accessGrantErrors } from '../access-grants/access-grants-errors.ts';
 import { createApiKey, hashApiKey } from './api-key.ts';
 import { canRemember } from './client-app.ts';
 import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';

@@ -1,4 +1,4 @@
-import { HttpProblem } from '../../http/problem.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const autoApprovalErrors = {
   /** The owner has not logged in yet. */

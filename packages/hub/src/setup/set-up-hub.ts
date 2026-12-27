@@ -1,18 +1,18 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
+import { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
+import { migrateHubDatabase } from '@exposemcp/hub/db/backup-database.ts';
+import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { HubPaths } from '@exposemcp/hub/paths.ts';
+import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
+import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import { type IntegrationSettings, Integrations } from '@exposemcp/hub/settings/integrations.ts';
+import { loadEncryption } from '@exposemcp/hub/settings/load-encryption.ts';
+import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { appendLogLine, createLogger, fileSystemModes } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import pino from 'pino';
-import { auditActors } from '../audit/audit-constants.ts';
-import { AuditLog } from '../audit/audit-log.ts';
-import { migrateHubDatabase } from '../db/backup-database.ts';
-import { type WorkOsApi, WorkOsConnection } from '../integrations/workos/workos-connection.ts';
-import type { HubPaths } from '../paths.ts';
-import { Encryption } from '../settings/encryption.ts';
-import { HubSettingsStore } from '../settings/hub-settings.ts';
-import { type IntegrationSettings, Integrations } from '../settings/integrations.ts';
-import { loadEncryption } from '../settings/load-encryption.ts';
-import { SettingsRepository } from '../settings/settings-repository.ts';
 import { setupAuditEvents, setupDiagnosticMessages } from './setup-constants.ts';
 import { setupErrors } from './setup-errors.ts';
 

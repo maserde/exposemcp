@@ -1,5 +1,5 @@
-import type { RestApp } from '../../http/rest-app.ts';
-import { listOf, problemSchema } from '../../http/schemas.ts';
+import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { listOf, problemSchema } from '@exposemcp/hub/http/schemas.ts';
 import { activityErrors } from './activity-errors.ts';
 import { activityItem, activityQuery } from './activity-schema.ts';
 import type { ActivityStore } from './activity-store.ts';

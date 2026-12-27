@@ -1,4 +1,4 @@
-import { MIB_BYTES } from '../size-constants.ts';
+import { MIB_BYTES } from '@exposemcp/shared/size-constants.ts';
 import type { LogEvent } from './log-event.ts';
 
 export const loggingLogEvents = {

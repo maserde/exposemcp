@@ -4,6 +4,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
   "dependencies": {
     "@fastify/cookie": "11.1.6",
     "@fastify/swagger": "9.10.0",

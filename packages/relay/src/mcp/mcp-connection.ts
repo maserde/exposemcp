@@ -1,8 +1,8 @@
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { McpEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import type { LogEvent, McpSummary, ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
-import type { McpEntry } from '../config/parse-mcp-config.ts';
 import { mcpLimits, mcpLogEvents } from './mcp-constants.ts';
 import { connectionErrorForLog, mcpLogFilter } from './mcp-error-diagnostics.ts';
 import { mcpErrors } from './mcp-errors.ts';

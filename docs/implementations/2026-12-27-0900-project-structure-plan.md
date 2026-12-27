@@ -108,11 +108,15 @@ For 4.6, try `noRestrictedImports` of Biome with one rule set for each folder. `
 
 ### S5: guide for contributors
 
+**Finished on 2026-12-27.** ClickUp Brain wrote the draft, and Claude checked it and tested its commands. Result: [2026-12-27-0945-project-structure-result.md](2026-12-27-0945-project-structure-result.md).
+
 - `CONTRIBUTING.md`: setup, commands, a map of the folders, the import directions, and the steps to add a feature, with `modules/access-groups/` as the example. It links to `AGENTS.md` for the standards and does not repeat them.
 - `README.md` links to it in "Development".
 - A result document in `docs/implementations/`, with the audit numbers from before and after.
 
 ### S6: path alias with `@`
+
+**Finished on 2026-12-27.** The owner chose the name of the package, such as `@exposemcp/hub/http/problem.ts`. The decision is ENG-19 in [2026-12-27-0943-engineering-import-alias.md](../requirements/2026-12-27-0943-engineering-import-alias.md).
 
 Requested by the owner on 2026-12-27, as the last step of this refactoring. An import can name a file from the `src` folder of its package with an alias that starts with `@`, instead of a long relative path such as `../../http/problem.ts`.
 

@@ -1,5 +1,5 @@
-import { httpErrors } from '../../http/http-errors.ts';
-import { HttpProblem } from '../../http/problem.ts';
+import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const accessErrorMessages = {
   /** Describes a missing MCP in a problem or a field error. */
