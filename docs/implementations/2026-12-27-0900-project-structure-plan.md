@@ -27,6 +27,10 @@ This plan says in which order we build. The decision says what we build. If they
 
 ### S1: `http/` imports no feature
 
+**Finished on 2026-12-27.** Claude did 1.3, and ClickUp Brain did 1.1 and 1.2. All tests pass on SQLite, and the database tests also on PostgreSQL. The OpenAPI document, the routes and all texts and numbers in the code are the same as before. The servers have no own errors, so there is no `server-errors.ts`.
+
+WebStorm inspection: two older findings stay. The `http://` address in `server/public-server.ts` is only used to read the hostname, and `reply.setCookie` in `login/login-routes.ts` needs no `await`.
+
 | # | Work | From | To |
 |---|---|---|---|
 | 1.1 | Public server, owner routes and local server | `http/public-server.ts`, `http/owner-routes.ts` | `server/` |
