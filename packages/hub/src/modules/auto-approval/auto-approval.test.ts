@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import pino from 'pino';
-import { createHub } from '../hub.ts';
-import { setUpHub } from '../setup/set-up-hub.ts';
-import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
+import { createHub } from '../../hub.ts';
+import { setUpHub } from '../../setup/set-up-hub.ts';
+import { online, startTestHub, waitFor } from '../../testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;

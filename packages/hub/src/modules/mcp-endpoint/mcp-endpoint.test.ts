@@ -11,11 +11,11 @@ import { StreamableHTTPClientTransport as OldTransport } from '@modelcontextprot
 import fastify from 'fastify';
 import pino from 'pino';
 import { WebSocketServer } from 'ws';
-import { HubConnection, type ToolCall } from '../../../relay/src/hub-connection/hub-connection.ts';
-import { McpRegistry } from '../../../relay/src/mcp-registry.ts';
-import type { AuditToolCall } from '../audit/audit-log.ts';
-import { HttpProblem, sendProblem } from '../http/problem.ts';
-import { RelayConnections } from '../relays/relay-connections.ts';
+import { HubConnection, type ToolCall } from '../../../../relay/src/hub-connection/hub-connection.ts';
+import { McpRegistry } from '../../../../relay/src/mcp-registry.ts';
+import type { AuditToolCall } from '../../audit/audit-log.ts';
+import { HttpProblem, sendProblem } from '../../http/problem.ts';
+import { RelayConnections } from '../../relays/relay-connections.ts';
 import { registerMcpEndpoint } from './mcp-endpoint.ts';
 
 interface FixtureTool {
@@ -355,7 +355,7 @@ test('the Relay sends the exact long name to a real stdio MCP without logging it
     {
       name: 'dummy',
       command: process.execPath,
-      args: [fileURLToPath(new URL('../../../relay/src/testing/stdio-mcp.ts', import.meta.url)), '--long-tool'],
+      args: [fileURLToPath(new URL('../../../../relay/src/testing/stdio-mcp.ts', import.meta.url)), '--long-tool'],
     },
   ]);
   const deadline = Date.now() + 5_000;

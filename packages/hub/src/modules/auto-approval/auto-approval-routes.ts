@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { requireFreshLogin } from '../http/console-session.ts';
-import type { RestApp } from '../http/rest-app.ts';
-import { noContent } from '../http/schemas.ts';
-import { AUTO_APPROVAL_PATH, MAX_AUTO_APPROVAL_MCPS } from '../modules/auto-approval/auto-approval-constants.ts';
+import { requireFreshLogin } from '../../http/console-session.ts';
+import type { RestApp } from '../../http/rest-app.ts';
+import { noContent } from '../../http/schemas.ts';
 import type { AutoApproval } from './auto-approval.ts';
+import { AUTO_APPROVAL_PATH, MAX_AUTO_APPROVAL_MCPS } from './auto-approval-constants.ts';
 
 const path = AUTO_APPROVAL_PATH;
 const tags = ['clients'];

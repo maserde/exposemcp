@@ -1,11 +1,11 @@
 import type { McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { PublicAddresses } from '../../external-resources/public-addresses.ts';
-import { mcpResourceUrl } from '../../mcp-endpoint/mcp-address.ts';
 import type { RelayConnections } from '../../relays/relay-connections.ts';
 import type { HubSettingsStore } from '../../settings/hub-settings.ts';
 import { setupErrors } from '../../setup/setup-errors.ts';
 import type { McpAccess } from '../access-grants/access-grant-repository.ts';
+import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 import { mcpLogEvents } from './mcps-constants.ts';
 import { mcpErrors } from './mcps-errors.ts';

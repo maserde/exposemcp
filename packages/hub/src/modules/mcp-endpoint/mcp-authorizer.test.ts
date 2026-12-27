@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import Sqlite from 'better-sqlite3';
 import type { FastifyRequest } from 'fastify';
-import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
-import { online, startTestHub } from '../testing/start-test-hub.ts';
+import { online, startTestHub } from '../../testing/start-test-hub.ts';
 import { McpAuthorizer } from './mcp-authorizer.ts';
+import type { CallAccess } from './mcp-endpoint.ts';
 
 test('authorization performs exactly three database reads for known API keys, with or without groups', async (t: TestContext): Promise<void> => {
   const { connectRelay, expose, owner, mcp } = await startTestHub(t);

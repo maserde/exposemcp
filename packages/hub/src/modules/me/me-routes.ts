@@ -1,12 +1,12 @@
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { RestApp } from '../http/rest-app.ts';
-import { listOf, noContent, pageQuery, problemSchema, toPage } from '../http/schemas.ts';
-import type { SignedInUser } from '../modules/credentials/credential-repository.ts';
-import { clientSchema } from '../modules/credentials/credential-schemas.ts';
-import { mcpSchema, toolSchema } from '../modules/mcps/mcp-schemas.ts';
-import { ME_PATH } from '../modules/me/me-constants.ts';
-import { userSchema } from '../modules/users/user-schemas.ts';
+import type { RestApp } from '../../http/rest-app.ts';
+import { listOf, noContent, pageQuery, problemSchema, toPage } from '../../http/schemas.ts';
+import type { SignedInUser } from '../credentials/credential-repository.ts';
+import { clientSchema } from '../credentials/credential-schemas.ts';
+import { mcpSchema, toolSchema } from '../mcps/mcp-schemas.ts';
+import { userSchema } from '../users/user-schemas.ts';
+import { ME_PATH } from './me-constants.ts';
 import type { MeService } from './me-service.ts';
 
 const tags = ['me'];

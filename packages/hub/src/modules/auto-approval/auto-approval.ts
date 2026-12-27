@@ -1,20 +1,16 @@
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { auditActors } from '../audit/audit-constants.ts';
-import type { AuditLog } from '../audit/audit-log.ts';
-import { accessGrantErrors } from '../modules/access-grants/access-grants-errors.ts';
-import {
-  AUTO_APPROVAL_SETTING,
-  autoApprovalAuditEvents,
-  autoApprovalLogEvents,
-} from '../modules/auto-approval/auto-approval-constants.ts';
-import { autoApprovalErrors } from '../modules/auto-approval/auto-approval-errors.ts';
-import { canRemember } from '../modules/credentials/client-app.ts';
-import type { CredentialMetadata, CredentialRepository } from '../modules/credentials/credential-repository.ts';
-import type { Mcp, McpRepository } from '../modules/mcps/mcp-repository.ts';
-import type { User } from '../modules/users/user-repository.ts';
-import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import type { SettingsRepository } from '../settings/settings-repository.ts';
+import { auditActors } from '../../audit/audit-constants.ts';
+import type { AuditLog } from '../../audit/audit-log.ts';
+import type { HubSettingsStore } from '../../settings/hub-settings.ts';
+import type { SettingsRepository } from '../../settings/settings-repository.ts';
+import { accessGrantErrors } from '../access-grants/access-grants-errors.ts';
+import { canRemember } from '../credentials/client-app.ts';
+import type { CredentialMetadata, CredentialRepository } from '../credentials/credential-repository.ts';
+import type { Mcp, McpRepository } from '../mcps/mcp-repository.ts';
+import type { User } from '../users/user-repository.ts';
+import { AUTO_APPROVAL_SETTING, autoApprovalAuditEvents, autoApprovalLogEvents } from './auto-approval-constants.ts';
+import { autoApprovalErrors } from './auto-approval-errors.ts';
 
 const savedSchema = z.object({
   /** After a setup with another owner, the choice of the old owner must not count. */

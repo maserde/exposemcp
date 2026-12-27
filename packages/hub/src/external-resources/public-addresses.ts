@@ -4,7 +4,7 @@ import type { WorkOS } from '@workos-inc/node';
 import type { Logger } from 'pino';
 import { CloudflareApi, type Zone } from '../cloudflare/cloudflare-api.ts';
 import { CALLBACK_PATH } from '../login/login-constants.ts';
-import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
+import { mcpResourceUrl } from '../modules/mcp-endpoint/mcp-address.ts';
 import type { McpRepository } from '../modules/mcps/mcp-repository.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { IntegrationSettings, Integrations } from '../settings/integrations.ts';

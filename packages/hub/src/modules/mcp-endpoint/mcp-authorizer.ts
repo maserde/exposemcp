@@ -1,24 +1,24 @@
 import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { httpErrors } from '../http/http-errors.ts';
-import { mcpResourceUrl } from '../mcp-endpoint/mcp-address.ts';
-import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
+import { httpErrors } from '../../http/http-errors.ts';
+import type { HubSettingsStore } from '../../settings/hub-settings.ts';
+import type { AuthKitMcpIdentity, WorkOsConnection } from '../../workos/workos-connection.ts';
+import type { AutoApproval } from '../auto-approval/auto-approval.ts';
+import { hashApiKey, isApiKey } from '../credentials/api-key.ts';
+import { isSameApp } from '../credentials/client-app.ts';
+import { isClientDisconnected } from '../credentials/client-connection.ts';
+import type { CredentialMetadata, CredentialRepository } from '../credentials/credential-repository.ts';
+import { credentialErrors } from '../credentials/credentials-errors.ts';
+import type { Mcp, McpRepository } from '../mcps/mcp-repository.ts';
+import type { UserRepository } from '../users/user-repository.ts';
+import { mcpResourceUrl } from './mcp-address.ts';
+import type { CallAccess } from './mcp-endpoint.ts';
 import {
   CREDENTIAL_LAST_USED_INTERVAL_MS,
   MAX_PENDING_CLIENTS,
   mcpAuthorizationLogEvents,
-} from '../mcp-endpoint/mcp-endpoint-constants.ts';
-import { mcpAuthorizationErrors } from '../mcp-endpoint/mcp-endpoint-errors.ts';
-import { hashApiKey, isApiKey } from '../modules/credentials/api-key.ts';
-import { isSameApp } from '../modules/credentials/client-app.ts';
-import { isClientDisconnected } from '../modules/credentials/client-connection.ts';
-import type { CredentialMetadata, CredentialRepository } from '../modules/credentials/credential-repository.ts';
-import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
-import type { Mcp, McpRepository } from '../modules/mcps/mcp-repository.ts';
-import type { UserRepository } from '../modules/users/user-repository.ts';
-import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import type { AuthKitMcpIdentity, WorkOsConnection } from '../workos/workos-connection.ts';
-import type { AutoApproval } from './auto-approval.ts';
+} from './mcp-endpoint-constants.ts';
+import { mcpAuthorizationErrors } from './mcp-endpoint-errors.ts';
 
 interface ResolvedMcpCredential {
   credential: CredentialMetadata;

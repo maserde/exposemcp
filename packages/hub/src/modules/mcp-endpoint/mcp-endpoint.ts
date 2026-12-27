@@ -13,11 +13,11 @@ import { createMcpHandler, isLegacyRequest, Server } from '@modelcontextprotocol
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { ActivityStore } from '../activity/activity-store.ts';
-import { auditFileLogEvents } from '../audit/audit-constants.ts';
-import type { AuditLog, AuditToolCall } from '../audit/audit-log.ts';
-import type { RelayConnections } from '../relays/relay-connections.ts';
-import { relayErrors } from '../relays/relays-errors.ts';
+import type { ActivityStore } from '../../activity/activity-store.ts';
+import { auditFileLogEvents } from '../../audit/audit-constants.ts';
+import type { AuditLog, AuditToolCall } from '../../audit/audit-log.ts';
+import type { RelayConnections } from '../../relays/relay-connections.ts';
+import { relayErrors } from '../../relays/relays-errors.ts';
 import { MCP_PATH } from './mcp-address.ts';
 import { mcpEndpointLogEvents, SESSION_HEADER } from './mcp-endpoint-constants.ts';
 import { mcpEndpointErrors } from './mcp-endpoint-errors.ts';
