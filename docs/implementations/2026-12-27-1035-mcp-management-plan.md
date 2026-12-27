@@ -20,6 +20,12 @@ This plan says in which order we build. The decision says what we build. If they
 
 ### M1: level and support
 
+**Finished on 2026-12-27.** ClickUp Brain wrote the code and tests. Claude checked the changes, and tested the part of the Hub also without the part of the Relay. All tests pass on SQLite. The PostgreSQL test was skipped, and M1 does not change the database.
+
+WebStorm inspection: only older findings in lines that did not change. The two missing `await` in `relay.ts` are correct, because `Promise.allSettled` waits for them.
+
+For M2: the Relay must read the level again from the pairing file directly before each change. The level in memory can be about two seconds old, so a change could otherwise still pass after the owner chose `off`.
+
 | # | Work | Package |
 |---|---|---|
 | 1.1 | The level in the pairing file, with `off` for existing files | `relay` |
