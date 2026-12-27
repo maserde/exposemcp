@@ -63,6 +63,22 @@ WebStorm inspection: only weak warnings and one style warning in the new code, w
 
 ### M3: encrypted secrets
 
+**Finished on 2026-12-27.** ClickUp Brain wrote the code and tests. Claude reviewed them, sent five corrections, and tested the part of the Relay also without the part of the Hub. All tests pass on SQLite and PostgreSQL.
+
+Details that the decision did not name:
+
+- **A crash during a change:** two files change, `hub-mcps.json` and `mcp.json`. For an edit, `hub-mcps.json` keeps the old and the new version until `mcp.json` is replaced. So the Relay always knows that an entry came from the Hub, and never gives it a value from `.env`. The next load finishes the cleanup.
+- **A damaged `hub-mcps.json`:** entries with references do not start, because nobody can know who wrote them. Entries without references start, and MCPs that already run are not stopped.
+- **A local edit of an entry from the Hub:** with the same address, it can use its secrets from the Hub and the values from `.env`. With another address, it can use only the values from `.env`.
+- **References** are allowed in headers, and in an address only after the host and port. The headers `Authorization`, `Proxy-Authorization`, `Cookie` and `X-API-Key` are refused without a reference. For other headers, the Relay cannot know if a plain value is a secret.
+- **The new address rule** is the same at `url` and `all`: with a new address, every secret must be entered again.
+- **A missing secret** is a `validation_failed` (422) that names the missing secrets.
+- **Logs:** the Relay does not log text from an MCP that uses secrets from the Hub, because the MCP could repeat a secret in another form.
+
+Not tested by hand: the hidden input of a secret in a real terminal. The automatic tests use a pipe. It is part of the real test in M5.
+
+WebStorm inspection: only weak warnings and two style warnings, without an effect on behavior.
+
 | # | Work | Package |
 |---|---|---|
 | 3.1 | Key pair of the Relay in memory, and its signed public key in the MCP list message | `relay`, `shared` |
