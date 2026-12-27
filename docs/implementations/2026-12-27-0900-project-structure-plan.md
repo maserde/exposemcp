@@ -43,6 +43,15 @@ WebStorm inspection: two older findings stay. The `http://` address in `server/p
 
 ### S2: split `access/`
 
+**Finished on 2026-12-27.** ClickUp Brain did 2.2, 2.3 and 2.5. Claude did the rest. `access/` does not exist any more, and only repositories contain queries. The checks have the same results as in S1.
+
+Two details are different from the text below:
+
+- The shared errors and constants were divided for all modules in one commit after 2.1, not in each step. So each later step was only a move.
+- `credentialAccessDenied` belongs to `credentials`, because its repository and `mcp-endpoint` both use it. The new test helper `testing/start-access-hub.ts` is the shared setup of the tests from `access.test.ts`.
+
+WebStorm inspection: only older findings in lines that did not change, such as the deprecated `Server` class of the MCP SDK in `mcp-endpoint.ts`.
+
 One commit or more for each step. The order follows the imports, so each new module uses only parts that already exist.
 
 | # | Module | Files from `access/` |
@@ -92,6 +101,12 @@ For 4.6, try `noRestrictedImports` of Biome with one rule set for each folder. `
 - `CONTRIBUTING.md`: setup, commands, a map of the folders, the import directions, and the steps to add a feature, with `modules/access-groups/` as the example. It links to `AGENTS.md` for the standards and does not repeat them.
 - `README.md` links to it in "Development".
 - A result document in `docs/implementations/`, with the audit numbers from before and after.
+
+### S6: path alias with `@`
+
+Requested by the owner on 2026-12-27, as the last step of this refactoring. An import can name a file from the `src` folder of its package with an alias that starts with `@`, instead of a long relative path such as `../../http/problem.ts`.
+
+It must work everywhere the code runs or is read: Node without a build step, the tests, TypeScript, Biome, WebStorm, the Docker image of the Hub and the built file of the Relay. The import directions of 4.6 must also be checked for imports with the alias. The way to do it is decided in this phase, and recorded as a decision.
 
 ## Not in this plan
 
