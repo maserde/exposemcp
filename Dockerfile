@@ -1,4 +1,6 @@
-FROM node:24.24.0-alpine AS build
+# This stage runs on the platform of the builder, also for an image for another platform. That is faster, and safe,
+# because the only library with native code (better-sqlite3) contains the files for all platforms.
+FROM --platform=$BUILDPLATFORM node:24.24.0-alpine AS build
 WORKDIR /app
 COPY . .
 
