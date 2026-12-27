@@ -8,6 +8,8 @@ import type { McpAuthorizer } from '../access/mcp-authorizer.ts';
 import { registerMeRoutes } from '../access/me-routes.ts';
 import type { MeService } from '../access/me-service.ts';
 import { registerOAuthMetadataRoutes } from '../access/oauth-metadata-routes.ts';
+import { httpErrors } from '../http/http-errors.ts';
+import { createRestApp } from '../http/rest-app.ts';
 import type { ConsoleLogin } from '../login/console-login.ts';
 import { consoleSessionHook, registerLoginRoutes, registerSessionRoutes } from '../login/login-routes.ts';
 import type { CallAccess } from '../mcp-endpoint/mcp-endpoint.ts';
@@ -16,11 +18,8 @@ import type { RelayConnections } from '../relays/relay-connections.ts';
 import { registerRelayPublicRoutes } from '../relays/relay-routes.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
-import { httpLogEvents } from './http-constants.ts';
-import { httpErrors } from './http-errors.ts';
 import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
-
-import { createRestApp } from './rest-app.ts';
+import { serverLogEvents } from './server-constants.ts';
 
 export interface PublicServerOptions extends OwnerServices {
   relays: RelayConnections;
@@ -91,8 +90,8 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   app.server.on('upgrade', (request, socket, head) => {
     connect(request, socket as Socket, head).catch((error: unknown) => {
       logger.warn(
-        { event: httpLogEvents.relayConnectionFailed.event, error },
-        httpLogEvents.relayConnectionFailed.message,
+        { event: serverLogEvents.relayConnectionFailed.event, error },
+        serverLogEvents.relayConnectionFailed.message,
       );
       socket.destroy();
     });

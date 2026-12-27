@@ -14,12 +14,12 @@ import { auditActors } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
 import { registerPublicAddressRoutes } from '../external-resources/public-address-routes.ts';
 import type { PublicAddresses } from '../external-resources/public-addresses.ts';
+import type { RestApp } from '../http/rest-app.ts';
 import { registerRelayOwnerRoutes } from '../relays/relay-routes.ts';
 import type { RelayService } from '../relays/relay-service.ts';
 import { registerIntegrationRoutes } from '../settings/integration-routes.ts';
 import type { IntegrationService } from '../settings/integration-service.ts';
-import { ownerAuditEvents } from './http-constants.ts';
-import type { RestApp } from './rest-app.ts';
+import { ownerAuditEvents } from './server-constants.ts';
 
 export interface OwnerServices {
   relayService: RelayService;

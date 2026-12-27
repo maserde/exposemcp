@@ -20,8 +20,6 @@ import { PairingTokenRepository } from './db/pairing-token-repository.ts';
 import { RelayRepository } from './db/relay-repository.ts';
 import { ExternalResourceRepository } from './external-resources/external-resource-repository.ts';
 import { PublicAddresses } from './external-resources/public-addresses.ts';
-import { registerLocalOwnerServer } from './http/owner-routes.ts';
-import { createPublicServer, type PublicServerOptions } from './http/public-server.ts';
 import { createRestApp } from './http/rest-app.ts';
 import {
   APP_LOG_DAYS,
@@ -39,6 +37,8 @@ import { LogDelivery } from './loki/log-delivery.ts';
 import type { HubPaths } from './paths.ts';
 import { RelayConnections } from './relays/relay-connections.ts';
 import { RelayService } from './relays/relay-service.ts';
+import { registerLocalOwnerServer } from './server/owner-routes.ts';
+import { createPublicServer, type PublicServerOptions } from './server/public-server.ts';
 import { HubSettingsStore } from './settings/hub-settings.ts';
 import { IntegrationService } from './settings/integration-service.ts';
 import { Integrations } from './settings/integrations.ts';
