@@ -140,7 +140,8 @@ export class McpService {
       if (current.revision !== expectedRevision) {
         throw mcpErrors.configurationChanged();
       }
-      if (mcp.exposed && (current.hidden || changesExposedTarget(current.entry, configuration))) {
+      const changesTarget = current.hidden || changesExposedTarget(current.entry, configuration);
+      if (mcp.exposed && changesTarget) {
         await this.hideForChange(mcp, context);
       }
       const replaced = await this.sendManagement(
@@ -436,5 +437,8 @@ function changesExposedTarget(previous: ManagedEntry, next: ManagedEntry): boole
       !isDeepStrictEqual(previous.env ?? {}, next.env ?? {})
     );
   }
-  return !('url' in previous && 'url' in next && previous.url === next.url && previous.type === next.type);
+  if ('url' in previous && 'url' in next) {
+    return previous.url !== next.url || previous.type !== next.type;
+  }
+  return true;
 }

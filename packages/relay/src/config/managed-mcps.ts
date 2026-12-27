@@ -125,14 +125,13 @@ export class ManagedMcps {
       logger.error({ event: event.event, error: mcpErrorForLog(error) }, event.message);
       return refused('not_allowed');
     }
-    if (
-      !current ||
-      current.managementLevel === 'off' ||
-      current.hubUrl !== pairing.hubUrl ||
-      current.relayId !== pairing.relayId ||
-      !isDeepStrictEqual(current.keyPair, pairing.keyPair) ||
-      !isDeepStrictEqual(current.hubPublicKey, hubPublicKey)
-    ) {
+    if (!current || current.managementLevel === 'off') {
+      return refused('not_allowed');
+    }
+    const isSameRelay = current.hubUrl === pairing.hubUrl && current.relayId === pairing.relayId;
+    const hasSameKeys =
+      isDeepStrictEqual(current.keyPair, pairing.keyPair) && isDeepStrictEqual(current.hubPublicKey, hubPublicKey);
+    if (!isSameRelay || !hasSameKeys) {
       return refused('not_allowed');
     }
     const restoreGeneration = await readOptional(paths.restoreFinished);
@@ -153,20 +152,19 @@ export class ManagedMcps {
     }
     const raw = config.mcpServers[name];
     const existing = mcpEntrySchema.safeParse(raw);
-    if (
-      current.managementLevel !== 'all' &&
-      ((action !== 'add' && !urlEntrySchema.safeParse(raw).success) ||
-        ((action === 'add' || action === 'replace') &&
-          isObject(operation.entry) &&
-          Object.hasOwn(operation.entry, 'command')))
-    ) {
+    const writesEntry = operation.action === 'add' || operation.action === 'replace';
+    const newEntry = writesEntry ? operation.entry : undefined;
+    const canManageCommands = current.managementLevel === 'all';
+    const isExistingEntryUrl = urlEntrySchema.safeParse(raw).success;
+    const touchesNonUrlEntry = action !== 'add' && !isExistingEntryUrl;
+    const writesCommand = isObject(newEntry) && Object.hasOwn(newEntry, 'command');
+    if (!canManageCommands && (touchesNonUrlEntry || writesCommand)) {
       return refused('not_allowed');
     }
     if ('expectedRevision' in operation && operation.expectedRevision !== this.revision(previous ?? '')) {
       return refused('changed');
     }
-    const checked =
-      action === 'add' || action === 'replace' ? managedEntrySchema.safeParse(operation.entry) : undefined;
+    const checked = writesEntry ? managedEntrySchema.safeParse(newEntry) : undefined;
     if (checked && !checked.success) {
       return refused('invalid');
     }
@@ -188,7 +186,7 @@ export class ManagedMcps {
     const provenance: Provenance = { mcps: { ...oldProvenance?.mcps } };
     let part: ManagedPart | undefined;
     if (entry) {
-      const encrypted = operation.action === 'add' || operation.action === 'replace' ? (operation.secrets ?? []) : [];
+      const encrypted = writesEntry ? (operation.secrets ?? []) : [];
       const retained =
         existing.success && mcpSecretAddress(existing.data) === mcpSecretAddress(entry) ? committedPart : undefined;
       const secrets = await this.prepareSecrets(current.relayId, name, entry, encrypted, retained, logger);

@@ -363,7 +363,8 @@ export class RelayConnections {
       }
       if (message.type === 'mcps') {
         const { mcps, managementLevel, encryptionKey } = message;
-        if (!pendingInventories && (!encryptionKey || isDeepStrictEqual(verified, encryptionKey))) {
+        const needsVerification = encryptionKey !== undefined && !isDeepStrictEqual(verified, encryptionKey);
+        if (!pendingInventories && !needsVerification) {
           this.updateMcps(relayId, relay, mcps, managementLevel ?? null, encryptionKey ? advertisedKey : null);
           return;
         }
@@ -470,7 +471,8 @@ export class RelayConnections {
 
   /** Rejects the connection's pending calls and clears the active Relay only if it still owns that entry. */
   private remove(relayId: string, relay: RelayConnection | undefined, socket?: WebSocket): void {
-    if (!relay || (socket && socket !== relay.socket)) {
+    const isOtherSocket = socket !== undefined && socket !== relay?.socket;
+    if (!relay || isOtherSocket) {
       return;
     }
     for (const operation of relay.pendingManagement.values()) {

@@ -42,12 +42,9 @@ function parseCommandArguments(): ReturnType<
   try {
     return parseArgs({ allowPositionals: true, options: OPTIONS, tokens: true });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      'code' in error &&
-      error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' &&
-      error.message.includes("'--arg'")
-    ) {
+    const isInvalidValue =
+      error instanceof Error && 'code' in error && error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE';
+    if (isInvalidValue && error.message.includes("'--arg'")) {
       throw cliErrors.ambiguousMcpArgument();
     }
     throw error;

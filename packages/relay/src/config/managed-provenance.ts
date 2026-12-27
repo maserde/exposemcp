@@ -67,6 +67,11 @@ export async function configFileIdentity(file: string): Promise<string | null> {
   }
 }
 
+/** Tells if the config file of the last change was not put in place yet. */
+function isCommitPending({ commitFile }: ProvenanceRecord, file: string | null): boolean {
+  return commitFile !== undefined && commitFile !== file;
+}
+
 /** Selects the managed values that belong to the current file and exact raw entry. */
 export function selectManagedPart(
   raw: unknown,
@@ -77,12 +82,10 @@ export function selectManagedPart(
     return undefined;
   }
   const newMatches = isDeepStrictEqual(raw, record.entry);
-  const previous = record.previous;
-  if (
-    previous &&
-    isDeepStrictEqual(raw, previous.entry) &&
-    (!newMatches || (record.commitFile && record.commitFile !== file))
-  ) {
+  const { previous } = record;
+  const previousMatches = previous !== undefined && isDeepStrictEqual(raw, previous.entry);
+  const newIsActive = newMatches && !isCommitPending(record, file);
+  if (previousMatches && !newIsActive) {
     return stablePart(previous);
   }
   return newMatches ? stablePart(record) : undefined;
@@ -96,7 +99,7 @@ export function committedManagedPart(
   if (!record) {
     return undefined;
   }
-  if (record.previous && record.commitFile && record.commitFile !== file) {
+  if (record.previous && isCommitPending(record, file)) {
     return stablePart(record.previous);
   }
   return stablePart(record);

@@ -51,16 +51,16 @@ const managedAddress = z
   .check((ctx) => {
     const { value } = ctx;
     const parts = /^(https?:\/\/[^/?#\\]+)([^#]*)(#.*)?$/i.exec(value);
-    const authority = parts?.[1];
+    const authority = parts?.[1] ?? '';
     const suffix = parts?.[2] ?? '';
     const fragment = parts?.[3] ?? '';
     const address = httpUrlSchema.safeParse(value.replace(VARIABLE_REFERENCE, 'reference'));
+    const hasReferenceOutsidePath = mcpReferenceNames(authority, fragment).length > 0;
+    const hasReferenceInPath = mcpReferenceNames(suffix).length > 0;
+    const startsAfterHost = /^[/?]/.test(suffix);
     if (!authority || !address.success) {
       ctx.issues.push({ code: 'custom', message: managedEntryMessages.addressProtocol, input: value });
-    } else if (
-      mcpReferenceNames(authority, fragment).length ||
-      (mcpReferenceNames(suffix).length && !/^[/?]/.test(suffix))
-    ) {
+    } else if (hasReferenceOutsidePath || (hasReferenceInPath && !startsAfterHost)) {
       ctx.issues.push({ code: 'custom', message: mcpSecretMessages.addressReference, input: value });
     } else {
       const { username, password } = new URL(address.data);
@@ -140,26 +140,23 @@ export const managedCommandEntrySchema = commandEntrySchema.extend({
 export const managedEntryShape = z.union([managedUrlEntrySchema, managedCommandEntrySchema]);
 
 /** Selects one schema for useful field errors while keeping both alternatives in OpenAPI. */
-export const managedEntrySchema = z.preprocess(
-  (value, ctx) => {
-    const object = typeof value === 'object' && value !== null && !Array.isArray(value);
-    const hasCommand = object && Object.hasOwn(value, 'command');
-    const hasUrl = object && Object.hasOwn(value, 'url');
-    if (hasCommand === hasUrl) {
-      ctx.issues.push({ code: 'custom', message: managedEntryMessages.entryKind, input: value });
-      return z.NEVER;
-    }
-    const checked = (hasCommand ? managedCommandEntrySchema : managedUrlEntrySchema).safeParse(value);
-    if (!checked.success) {
-      ctx.issues.push(
-        ...checked.error.issues.map(({ path, message }) => ({ code: 'custom' as const, path, message, input: value })),
-      );
-      return z.NEVER;
-    }
-    return checked.data;
-  },
-  z.union([managedUrlEntrySchema, managedCommandEntrySchema]),
-);
+export const managedEntrySchema = z.preprocess((value, ctx) => {
+  const object = typeof value === 'object' && value !== null && !Array.isArray(value);
+  const hasCommand = object && Object.hasOwn(value, 'command');
+  const hasUrl = object && Object.hasOwn(value, 'url');
+  if (hasCommand === hasUrl) {
+    ctx.issues.push({ code: 'custom', message: managedEntryMessages.entryKind, input: value });
+    return z.NEVER;
+  }
+  const checked = (hasCommand ? managedCommandEntrySchema : managedUrlEntrySchema).safeParse(value);
+  if (!checked.success) {
+    ctx.issues.push(
+      ...checked.error.issues.map(({ path, message }) => ({ code: 'custom' as const, path, message, input: value })),
+    );
+    return z.NEVER;
+  }
+  return checked.data;
+}, managedEntryShape);
 export const mcpEntrySchema = z.union([urlEntrySchema, commandEntrySchema]);
 export type ManagedEntry = z.output<typeof managedEntryShape>;
 export type RawMcpEntry = z.output<typeof mcpEntrySchema>;

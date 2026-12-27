@@ -66,19 +66,15 @@ export const manageOperationSchema = z.discriminatedUnion('action', [
 export type ManageOperation = z.infer<typeof manageOperationSchema>;
 
 const managedConfigFields = {
+  transport: mcpTransportSchema.nullable(),
   headerNames: z.array(z.string()),
+  envNames: z.array(z.string()).optional(),
   secretNames: z.array(secretNameSchema).optional(),
   revision: managedRevisionSchema,
 };
-const allConfigFields = {
-  ...managedConfigFields,
-  transport: mcpTransportSchema.nullable(),
-  envNames: z.array(z.string()).optional(),
-};
-/** Configuration understood by a Hub that manages both addresses and commands. */
 export const managedConfigurationSchema = z.discriminatedUnion('hidden', [
-  z.object({ ...allConfigFields, hidden: z.literal(true), entry: z.null() }),
-  z.object({ ...allConfigFields, hidden: z.literal(false), entry: managedEntryShape }),
+  z.object({ ...managedConfigFields, hidden: z.literal(true), entry: z.null() }),
+  z.object({ ...managedConfigFields, hidden: z.literal(false), entry: managedEntryShape }),
 ]);
 export type ManagedConfiguration = z.infer<typeof managedConfigurationSchema>;
 
@@ -119,7 +115,8 @@ export const hubMessageSchema = z.discriminatedUnion('type', [
 ]);
 export type HubMessage = z.infer<typeof hubMessageSchema>;
 
-const relayMessages = [
+/** Messages from a Relay to the Hub, after both sides proved their identity. */
+export const relayMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('mcps'),
     mcps: z.array(mcpSummarySchema),
@@ -128,6 +125,7 @@ const relayMessages = [
   }),
   z.object({ type: z.literal('progress'), id, progress: progressSchema }),
   z.object({ type: z.literal('result'), id, result: toolResultSchema }),
+  z.object({ type: z.literal('managed'), id, result: managedResultSchema }),
   z.object({
     type: z.literal('error'),
     id,
@@ -136,11 +134,5 @@ const relayMessages = [
       message: z.string().transform((text) => text.slice(0, MAX_ERROR_MESSAGE_CHARS)),
     }),
   }),
-] as const;
-
-/** Reads every Relay message including stdio configuration replies. */
-export const relayMessageSchema = z.discriminatedUnion('type', [
-  ...relayMessages,
-  z.object({ type: z.literal('managed'), id, result: managedResultSchema }),
 ]);
 export type RelayMessage = z.infer<typeof relayMessageSchema>;

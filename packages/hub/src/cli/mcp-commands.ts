@@ -127,7 +127,8 @@ function editEnvironment(
   options: CommandInput['options'],
   previous: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
-  if (!previous && !options.env?.length && !options['remove-env']?.length) {
+  const changesEnvironment = Boolean(options.env?.length || options['remove-env']?.length);
+  if (!previous && !changesEnvironment) {
     return undefined;
   }
   const result = new Map(Object.entries(previous ?? {}));
@@ -148,23 +149,30 @@ function editEnvironment(
   return Object.fromEntries(result);
 }
 
+/** Tells if an option is given that belongs only to an address. */
+function hasUrlOptions(options: CommandInput['options']): boolean {
+  const hasHeaderOptions = Boolean(options.header?.length || options['remove-header']?.length);
+  return options.url !== undefined || options.type !== undefined || hasHeaderOptions;
+}
+
+/** Tells if an option is given that belongs only to a command. */
+function hasCommandOptions(options: CommandInput['options']): boolean {
+  const hasEnvironmentOptions = Boolean(options.env?.length || options['remove-env']?.length);
+  return options.command !== undefined || Boolean(options.arg?.length) || hasEnvironmentOptions;
+}
+
 /** Builds one transport configuration and refuses options belonging to the other transport. */
 function configurationFromOptions(options: CommandInput['options'], previous?: McpConfigurationResponse): ManagedEntry {
   const old = previous?.configuration;
-  const httpOptions =
-    options.url !== undefined ||
-    options.type !== undefined ||
-    options.header?.length ||
-    options['remove-header']?.length;
-  const commandOptions =
-    options.command !== undefined || options.arg?.length || options.env?.length || options['remove-env']?.length;
-  const command =
-    options.command !== undefined ||
-    (options.url === undefined && (previous?.transport === 'stdio' || (!previous && commandOptions)));
-  if ((httpOptions && commandOptions) || (command && httpOptions) || (!command && commandOptions)) {
+  const isExistingCommand = previous?.transport === 'stdio';
+  const isNewCommand = !previous && hasCommandOptions(options);
+  const usesCommand =
+    options.command !== undefined || (options.url === undefined && (isExistingCommand || isNewCommand));
+  const hasOptionsOfOtherKind = usesCommand ? hasUrlOptions(options) : hasCommandOptions(options);
+  if (hasOptionsOfOtherKind) {
     throw cliErrors.mixedMcpTransports();
   }
-  if (command) {
+  if (usesCommand) {
     const current = old && 'command' in old ? old : undefined;
     const program = options.command ?? current?.command;
     if (program === undefined) {
@@ -256,17 +264,9 @@ export const mcpCommands: Record<string, Command> = {
     help: `On the Relay: Edit an MCP. --arg replaces all arguments. Use --arg=-y for values that start with a dash.${commandExamples}`,
     run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
       const { options, api } = input;
-      if (
-        options.url === undefined &&
-        options.type === undefined &&
-        !options.header?.length &&
-        !options['remove-header']?.length &&
-        options.command === undefined &&
-        !options.arg?.length &&
-        !options.env?.length &&
-        !options['remove-env']?.length &&
-        !options.secret?.length
-      ) {
+      const changesEntry = hasUrlOptions(options) || hasCommandOptions(options);
+      const changesSecret = Boolean(options.secret?.length);
+      if (!changesEntry && !changesSecret) {
         throw cliErrors.mcpEditRequired();
       }
       const { id, name, exposed, relayId } = await findMcp(input);
