@@ -229,6 +229,8 @@ npm run build -w @exposemcp/relay
 docker compose build
 ```
 
+`make` shows short commands for these steps and for a development Hub and Relay.
+
 [CONTRIBUTING.md](CONTRIBUTING.md) explains the folders and how to add a feature.
 
 [MIT license](LICENSE)
