@@ -1,5 +1,5 @@
-import type { ApiKeyResponse } from '../access/credential-routes.ts';
 import { ACCESS_GROUPS_PATH } from '../modules/access-groups/access-groups-constants.ts';
+import type { ApiKeyResponse } from '../modules/credentials/credential-schemas.ts';
 import { API_KEYS_PATH } from '../modules/credentials/credentials-constants.ts';
 import { TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
 import { USERS_PATH } from '../modules/users/users-constants.ts';

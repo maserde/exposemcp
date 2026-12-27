@@ -1,7 +1,5 @@
 import type { AutoApproval } from '../access/auto-approval.ts';
 import { registerAutoApprovalRoutes } from '../access/auto-approval-routes.ts';
-import { registerCredentialRoutes } from '../access/credential-routes.ts';
-import type { CredentialService } from '../access/credential-service.ts';
 import { registerActivityRoutes } from '../activity/activity-routes.ts';
 import type { ActivityStore } from '../activity/activity-store.ts';
 import { auditActors } from '../audit/audit-constants.ts';
@@ -11,6 +9,8 @@ import type { PublicAddresses } from '../external-resources/public-addresses.ts'
 import type { RestApp } from '../http/rest-app.ts';
 import { registerAccessGroupRoutes } from '../modules/access-groups/access-group-routes.ts';
 import type { AccessGroupService } from '../modules/access-groups/access-group-service.ts';
+import { registerCredentialRoutes } from '../modules/credentials/credential-routes.ts';
+import type { CredentialService } from '../modules/credentials/credential-service.ts';
 import { registerMcpRoutes } from '../modules/mcps/mcp-routes.ts';
 import type { McpService } from '../modules/mcps/mcp-service.ts';
 import { registerUserRoutes } from '../modules/users/user-routes.ts';

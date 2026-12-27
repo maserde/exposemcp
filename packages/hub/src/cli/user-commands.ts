@@ -1,4 +1,4 @@
-import type { ClientResponse } from '../access/credential-routes.ts';
+import type { ClientResponse } from '../modules/credentials/credential-schemas.ts';
 import { CLIENTS_PATH } from '../modules/credentials/credentials-constants.ts';
 import { TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
 import type {

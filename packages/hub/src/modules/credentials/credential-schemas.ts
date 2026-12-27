@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import { timestamp } from '../../http/schemas.ts';
+import { accessGroupIds, accessSchema } from '../access-grants/access-grants-schemas.ts';
+import type { CreatedCredential } from './credential-service.ts';
+
+export const credentialStatusSchema = z.enum(['pending', 'active', 'revoked']);
+
+const credentialSchema = z.object({
+  id: z.string(),
+  type: z.enum(['api_key', 'oauth_grant']),
+  name: z.string(),
+  status: credentialStatusSchema,
+  keyHint: z.string().nullable(),
+  expiresAt: timestamp.nullable(),
+  userId: z.string().nullable(),
+  userEmail: z.string().nullable(),
+  clientId: z.string().nullable(),
+  redirectUris: z.array(z.string()),
+  requestedMcpId: z.string().nullable(),
+  rememberApp: z.boolean(),
+  access: accessSchema,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  lastUsedAt: timestamp.nullable(),
+});
+
+export const apiKeySchema = credentialSchema.extend({ accessGroupIds });
+
+export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
+
+export type CreatedApiKeyResponse = ApiKeyResponse & Pick<CreatedCredential, 'key'>;
+
+export const clientSchema = credentialSchema.extend({
+  listedUserId: z.string().nullable(),
+  disconnectedAt: timestamp.nullable(),
+});
+
+export type ClientResponse = z.infer<typeof clientSchema>;

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { API_KEY_PREFIX, API_KEY_RANDOM_BYTES } from '../modules/credentials/credentials-constants.ts';
+import { API_KEY_PREFIX, API_KEY_RANDOM_BYTES } from './credentials-constants.ts';
 
 /** The prefix makes a leaked key easy to recognize, and tells it apart from an OAuth token. */
 export function createApiKey(): string {

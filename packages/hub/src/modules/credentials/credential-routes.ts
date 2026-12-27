@@ -1,49 +1,13 @@
 import { z } from 'zod';
-import type { RestApp } from '../http/rest-app.ts';
-import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
-import { accessGroupIds, accessInput, accessSchema } from '../modules/access-grants/access-grants-schemas.ts';
-import {
-  API_KEYS_PATH,
-  CLIENTS_PATH,
-  MAX_CREDENTIAL_NAME_CHARS,
-} from '../modules/credentials/credentials-constants.ts';
+import type { RestApp } from '../../http/rest-app.ts';
+import { listOf, noContent, pageQuery, timestamp, toPage } from '../../http/schemas.ts';
+import { accessGroupIds, accessInput } from '../access-grants/access-grants-schemas.ts';
 import type { CredentialType } from './credential-repository.ts';
-import type { CreatedCredential, CredentialService } from './credential-service.ts';
+import { apiKeySchema, clientSchema, credentialStatusSchema } from './credential-schemas.ts';
+import type { CredentialService } from './credential-service.ts';
+import { API_KEYS_PATH, CLIENTS_PATH, MAX_CREDENTIAL_NAME_CHARS } from './credentials-constants.ts';
 
-const status = z.enum(['pending', 'active', 'revoked']);
 const name = z.string().trim().min(1).max(MAX_CREDENTIAL_NAME_CHARS);
-
-const credentialSchema = z.object({
-  id: z.string(),
-  type: z.enum(['api_key', 'oauth_grant']),
-  name: z.string(),
-  status,
-  keyHint: z.string().nullable(),
-  expiresAt: timestamp.nullable(),
-  userId: z.string().nullable(),
-  userEmail: z.string().nullable(),
-  clientId: z.string().nullable(),
-  redirectUris: z.array(z.string()),
-  requestedMcpId: z.string().nullable(),
-  rememberApp: z.boolean(),
-  access: accessSchema,
-  createdAt: timestamp,
-  updatedAt: timestamp,
-  lastUsedAt: timestamp.nullable(),
-});
-
-const apiKeySchema = credentialSchema.extend({ accessGroupIds });
-
-export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
-
-export type CreatedApiKeyResponse = ApiKeyResponse & Pick<CreatedCredential, 'key'>;
-
-export const clientSchema = credentialSchema.extend({
-  listedUserId: z.string().nullable(),
-  disconnectedAt: timestamp.nullable(),
-});
-
-export type ClientResponse = z.infer<typeof clientSchema>;
 
 const patch = z.strictObject({
   name: name.optional(),
@@ -93,7 +57,7 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
     {
       schema: {
         tags,
-        querystring: pageQuery.extend({ status: status.optional() }),
+        querystring: pageQuery.extend({ status: credentialStatusSchema.optional() }),
         response: { 200: listOf(schema) },
       },
     },

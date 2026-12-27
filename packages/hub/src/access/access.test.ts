@@ -3,8 +3,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { openDatabase } from '../db/database.ts';
+import { canRemember } from '../modules/credentials/client-app.ts';
 import { online, startTestHub, waitFor } from '../testing/start-test-hub.ts';
-import { canRemember } from './client-app.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;

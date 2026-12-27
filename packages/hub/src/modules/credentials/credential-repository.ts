@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
-import type { CredentialTable, Database } from '../db/database.ts';
+import type { CredentialTable, Database } from '../../db/database.ts';
 import {
   addAccess,
   type McpAccess,
@@ -8,12 +8,12 @@ import {
   readGroups,
   replaceAccess,
   replaceGroups,
-} from '../modules/access-grants/access-grant-repository.ts';
-import { checkExpectedGroups, readEffectiveUserAccess } from '../modules/access-grants/access-grants.ts';
-import { CREDENTIAL_ID_PREFIX } from '../modules/credentials/credentials-constants.ts';
-import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
-import { clientsWithSavedEmail } from '../modules/users/user-repository.ts';
+} from '../access-grants/access-grant-repository.ts';
+import { checkExpectedGroups, readEffectiveUserAccess } from '../access-grants/access-grants.ts';
+import { clientsWithSavedEmail } from '../users/user-repository.ts';
 import { isClientDisconnected } from './client-connection.ts';
+import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
+import { credentialErrors } from './credentials-errors.ts';
 
 interface CredentialCallAccess {
   allowedToolNames: string[];
@@ -27,7 +27,7 @@ interface CredentialCallAccess {
   status: CredentialStatus;
 }
 
-export type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
+export type { McpAccess } from '../access-grants/access-grant-repository.ts';
 
 export type CredentialType = CredentialTable['type'];
 export type CredentialStatus = CredentialTable['status'];

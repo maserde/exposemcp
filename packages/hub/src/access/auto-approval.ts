@@ -9,12 +9,12 @@ import {
   autoApprovalLogEvents,
 } from '../modules/auto-approval/auto-approval-constants.ts';
 import { autoApprovalErrors } from '../modules/auto-approval/auto-approval-errors.ts';
+import { canRemember } from '../modules/credentials/client-app.ts';
+import type { CredentialMetadata, CredentialRepository } from '../modules/credentials/credential-repository.ts';
 import type { Mcp, McpRepository } from '../modules/mcps/mcp-repository.ts';
 import type { User } from '../modules/users/user-repository.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { SettingsRepository } from '../settings/settings-repository.ts';
-import { canRemember } from './client-app.ts';
-import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
 
 const savedSchema = z.object({
   /** After a setup with another owner, the choice of the old owner must not count. */
