@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { requireFreshLogin } from '../http/console-session.ts';
 import { markOwnerChangeSaved, type RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery } from '../http/schemas.ts';
-import { requireFreshLogin } from '../login/login-routes.ts';
 import type { IntegrationService } from './integration-service.ts';
 import { type IntegrationName, integrationNames, integrationSchemas } from './integrations.ts';
 

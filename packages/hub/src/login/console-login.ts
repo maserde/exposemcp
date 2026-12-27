@@ -9,6 +9,7 @@ import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { UserRepository } from '../access/user-repository.ts';
+import type { ConsoleSession, SessionRole } from '../http/console-session.ts';
 import type { Encryption } from '../settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '../settings/hub-settings.ts';
 import { setupErrors } from '../setup/setup-errors.ts';
@@ -39,20 +40,7 @@ interface LoginCallback {
 type WorkOsSessionResult = AuthenticateWithSessionCookieFailedResponse | AuthenticateWithSessionCookieSuccessResponse;
 
 const attemptSchema = z.object({ state: z.string(), codeVerifier: z.string(), startedAt: z.number() });
-export const sessionRoleSchema = z.enum(['owner', 'user']);
-export type SessionRole = z.infer<typeof sessionRoleSchema>;
 type LoginRefusalReason = (typeof loginRefusalReasons)[keyof typeof loginRefusalReasons];
-
-export interface ConsoleSession {
-  role: SessionRole;
-  listedUserId: string | null;
-  userId: string;
-  email: string;
-  /** When the person last authenticated, not when the session was renewed. */
-  authenticatedAt: string;
-  /** A new cookie value, when the session was renewed. */
-  renewedCookie: string | null;
-}
 
 export interface ConsoleLoginOptions {
   users: UserRepository;

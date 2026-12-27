@@ -2,11 +2,12 @@ import type { CookieSerializeOptions } from '@fastify/cookie';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { auditActors } from '../audit/audit-constants.ts';
+import { type SessionRole, sessionRoleSchema } from '../http/console-session.ts';
 import type { RestApp } from '../http/rest-app.ts';
 import { problemSchema, timestamp } from '../http/schemas.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import { type ConsoleLogin, type ConsoleSession, type SessionRole, sessionRoleSchema } from './console-login.ts';
-import { ATTEMPT_COOKIE, CALLBACK_PATH, FRESH_LOGIN_MS, SESSION_COOKIE } from './login-constants.ts';
+import type { ConsoleLogin } from './console-login.ts';
+import { ATTEMPT_COOKIE, CALLBACK_PATH, SESSION_COOKIE } from './login-constants.ts';
 import { loginErrors } from './login-errors.ts';
 
 /** Checks a console session before the route parses or validates the request. */
@@ -93,22 +94,4 @@ export function consoleSessionHook(
     request.consoleSession = session;
     request.actor = auditActors[session.role];
   };
-}
-
-/** Requires recent browser authentication for sensitive owner changes, except over the trusted local socket (BE-11, BE-43). */
-export async function requireFreshLogin({ actor, consoleSession }: FastifyRequest): Promise<void> {
-  if (actor === auditActors.localCli) {
-    return;
-  }
-  if (Date.now() - Date.parse(consoleSession!.authenticatedAt) > FRESH_LOGIN_MS) {
-    throw loginErrors.freshLoginRequired();
-  }
-}
-
-declare module 'fastify' {
-  interface FastifyRequest {
-    /** Who is making an authenticated console or local socket request. */
-    actor: (typeof auditActors)[SessionRole | 'localCli'] | null;
-    consoleSession: ConsoleSession | null;
-  }
 }

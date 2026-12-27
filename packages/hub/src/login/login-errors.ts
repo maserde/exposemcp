@@ -22,7 +22,4 @@ export const loginErrors = {
   /** The request did not originate at the Hub. */
   wrongOrigin: (): HttpProblem =>
     new HttpProblem(403, 'wrong_origin', 'This request did not come from the pages of the Hub.'),
-  /** A secret change needs a recent login. */
-  freshLoginRequired: (): HttpProblem =>
-    new HttpProblem(403, 'fresh_login_needed', 'Log in again before you change a secret.'),
 };

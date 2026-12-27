@@ -31,3 +31,4 @@ export const fallbackHttpProblems = {
 
 export const MAX_OWNER_API_PAGE_ROWS = 100;
 export const DEFAULT_OWNER_API_PAGE_ROWS = 50;
+export const FRESH_LOGIN_MS = 10 * 60_000;

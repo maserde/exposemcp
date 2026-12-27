@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import { requireFreshLogin } from '../http/console-session.ts';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../http/schemas.ts';
-import { requireFreshLogin } from '../login/login-routes.ts';
 import { ACCESS_GROUPS_PATH } from './access-constants.ts';
 import type { AccessGroupService } from './access-group-service.ts';
 import { accessInput, accessSchema } from './access-schemas.ts';

@@ -23,8 +23,6 @@ export const SESSION_COOKIE = '__Host-hub_session';
 
 export const ATTEMPT_COOKIE = '__Host-hub_login';
 
-export const FRESH_LOGIN_MS = 10 * 60_000;
-
 export const CALLBACK_PATH = '/auth/callback';
 
 export const LOGIN_TIME_LIMIT_MS = 10 * 60_000;
