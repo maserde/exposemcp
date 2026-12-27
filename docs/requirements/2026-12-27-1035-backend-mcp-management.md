@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-27 10:35 WIB
 - **Scope:** Adding, changing and removing MCPs of any Relay through the Hub API and the `hub` CLI
-- **Supersedes:** parts of R3, BE-02 and BE-03 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md), and part of BE-53 in [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md). Extends BE-11, BE-26, BE-30, BE-69, BE-70 and BE-71
+- **Supersedes:** parts of R3, BE-02 and BE-03 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md), and part of BE-53 in [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md). Extends BE-07, BE-11, BE-26, BE-30, BE-69, BE-70 and BE-71
 - **Superseded by:** none
 
 **Not built yet.** Until it is, MCPs are changed only in `mcp.json` on the machine of the Relay. The order of the work is in the [plan](../implementations/2026-12-27-1035-mcp-management-plan.md).
@@ -172,6 +172,26 @@ Because the entry in `mcp.json` stays a normal reference, a local change of the 
 - `uninstall` removes only the entry. It does not delete a program or package from the machine.
 
 **Audit:** each change is recorded with the Relay, the MCP and the kind of change, without the address, command, arguments or secret values. The Relay logs the same with the same `requestId`.
+
+### BE-85. The Hub manages every transport that the Relay supports
+
+**Status:** Accepted (2026-12-27)
+
+**Decision:** MCPs of all transports of BE-07 can be added, read, changed and removed from the Hub, through the API and the CLI.
+
+| Transport | Entry | Level needed | Secrets can be in |
+|---|---|---|---|
+| Streamable HTTP | `url`, with `type: "http"` (default) | `url` or `all` | `headers`, `url` |
+| HTTP+SSE (deprecated, for older MCPs) | `url`, with `type: "sse"` | `url` or `all` | `headers`, `url` |
+| stdio | `command`, `args`, `env` | `all` | `env`, `args` |
+
+- The API uses the same fields as `mcp.json`, so there is no second format.
+- One set of rules for entries is in `packages/shared`. The Hub uses it for early, clear errors, and the Relay checks every entry again.
+- An entry can change to another transport. An exposed MCP is then hidden first, as for a new address (BE-84). A change to or from stdio needs the level `all`.
+- Clients always reach the MCP through Streamable HTTP, for every transport.
+- WebSocket and Unix sockets stay unsupported, because they are not part of the MCP standard (BE-07). Such an entry is refused with a clear error. A new standard transport is first added to the Relay, and then also here.
+
+**Why:** the owner wants to manage all MCPs in one place. A transport that works only in `mcp.json` would break that.
 
 ## Open items
 

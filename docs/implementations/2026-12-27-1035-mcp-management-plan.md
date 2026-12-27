@@ -3,7 +3,7 @@
 - **Date:** 2026-12-27 10:35 WIB
 - **Status:** Accepted (2026-12-27)
 - **Scope:** Relay, Hub API and `hub` CLI. The pages of the console are not included
-- **Based on:** BE-79 to BE-84 in [2026-12-27-1035-backend-mcp-management.md](../requirements/2026-12-27-1035-backend-mcp-management.md)
+- **Based on:** BE-79 to BE-85 in [2026-12-27-1035-backend-mcp-management.md](../requirements/2026-12-27-1035-backend-mcp-management.md)
 
 This plan says in which order we build. The decision says what we build. If they differ, the decision is right.
 
@@ -37,10 +37,11 @@ This plan says in which order we build. The decision says what we build. If they
 | 2.2 | Signature of a change, with the existing proof functions | `shared` |
 | 2.3 | Check and write `mcp.json` in the load queue, with `revision` | `relay` |
 | 2.4 | Open requests on the connection: time limit, lost connection, disconnect | `hub`, `modules/relays` |
-| 2.5 | The routes of BE-84, their errors and the audit entries | `hub`, `modules/mcps` |
-| 2.6 | The commands `add`, `edit`, `config` and `uninstall`, and the clearer messages of `remove` | `hub`, `cli` |
+| 2.5 | The rules for an entry move from the Relay to `shared`, for both packages (BE-85) | `shared`, `relay` |
+| 2.6 | The routes of BE-84, their errors and the audit entries | `hub`, `modules/mcps` |
+| 2.7 | The commands `add`, `edit`, `config` and `uninstall`, and the clearer messages of `remove` | `hub`, `cli` |
 
-**Done when:** a URL MCP can be added, used, changed and removed without access to the machine. A changed or repeated message is refused. A local edit at the same moment is never lost without an error.
+**Done when:** an MCP with Streamable HTTP and one with SSE can be added, used, changed and removed without access to the machine, and an entry can change between both. A changed or repeated message is refused. A local edit at the same moment is never lost without an error.
 
 ### M3: encrypted secrets
 
@@ -52,7 +53,7 @@ This plan says in which order we build. The decision says what we build. If they
 | 3.4 | Hide secret values when an entry is read, and in the logs of the Relay | `relay` |
 | 3.5 | The new file in the backup and restore of the Relay | `relay`, `shared` |
 
-**Done when:** a URL MCP with a token works. The tests show that the token cannot be used for another MCP or address, and that the Hub cannot use a value from `.env`. One test encrypts only with Web Crypto functions, as a browser would.
+**Done when:** an MCP with a token works, with Streamable HTTP and with SSE. The tests show that the token cannot be used for another MCP or address, and that the Hub cannot use a value from `.env`. One test encrypts only with Web Crypto functions, as a browser would.
 
 ### M4: command MCPs
 
@@ -61,14 +62,14 @@ This plan says in which order we build. The decision says what we build. If they
 | 4.1 | Allow `command` entries at the level `all` | `relay`, `hub` |
 | 4.2 | Hide an exposed MCP before its command changes, as for an address in M2 | `hub` |
 
-**Done when:** the level `url` refuses every change that concerns a command, also when the Hub sends it without its own checks.
+**Done when:** a stdio MCP with arguments and a secret in `env` can be added, used, changed and removed. An entry can change between stdio and an address. The level `url` refuses every change that concerns a command, also when the Hub sends it without its own checks.
 
 ### M5: security review and documentation
 
 | # | Work |
 |---|---|
 | 5.1 | A security review of all phases, by someone who did not write the code. Its main question: what can a compromised Hub do at each level? |
-| 5.2 | A test with a real Hub, Cloudflare Tunnel and Relay, with an old and a new version on each side |
+| 5.2 | A test of Streamable HTTP, SSE and stdio with a real Hub, Cloudflare Tunnel and Relay, with an old and a new version on each side |
 | 5.3 | README, Relay README and the [credentials document](../concepts/2026-12-26-2114-credentials-and-usages.md) |
 | 5.4 | A result document |
 
