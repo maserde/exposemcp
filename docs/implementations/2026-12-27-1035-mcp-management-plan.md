@@ -37,6 +37,18 @@ For M2: the Relay must read the level again from the pairing file directly befor
 
 ### M2: URL MCPs without secrets
 
+**Finished on 2026-12-27.** ClickUp Brain wrote the code and tests. Claude reviewed them, sent five corrections, and tested the part of the Relay also without the part of the Hub. All tests pass on SQLite and PostgreSQL.
+
+Details that the decision did not name:
+
+- The Relay refuses a reference such as `${NAME}` in an entry from the Hub. Otherwise a compromised Hub could send a value from `.env` to its own address. M3 allows references, but only to secrets of the same MCP.
+- `revision` is made with a random key that is new at each start of the Relay. A plain hash would let the Hub guess short secrets in `mcp.json`. After a restart of the Relay, the entry must be read again.
+- `hub-mcps.json` exists since M2, without secrets. It shows which entries came from the Hub.
+- The new error `relay_change_failed` (502) means that the Relay refused or could not write the change, and nothing was changed.
+- In `mcp.json`, names that are whole numbers, such as `9`, can move to another position. All other names keep their order.
+
+WebStorm inspection: only weak warnings and one style warning in the new code, without an effect on behavior.
+
 | # | Work | Package |
 |---|---|---|
 | 2.1 | Messages for reading, adding, changing and removing an entry, with their results | `shared` |
