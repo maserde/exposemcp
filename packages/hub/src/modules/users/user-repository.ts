@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
 import type { Database, UserTable } from '../../db/database.ts';
 import { databaseErrorCodes } from '../../db/db-constants.ts';
+import { type McpAccess, readAccess, readGroups, replaceAccess } from '../access-grants/access-grant-repository.ts';
 import {
-  type McpAccess,
-  readAccess,
-  readGroups,
-  replaceAccess,
+  checkExpectedGroups,
+  readEffectiveUserAccess,
   replaceGroups,
-} from '../access-grants/access-grant-repository.ts';
-import { checkExpectedGroups, readEffectiveUserAccess, unionAccess } from '../access-grants/access-grants.ts';
+  unionAccess,
+} from '../access-grants/access-grants.ts';
 
 type ListedUserIdentity = Pick<User, 'id' | 'email'>;
 

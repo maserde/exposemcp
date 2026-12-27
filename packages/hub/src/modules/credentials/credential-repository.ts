@@ -7,9 +7,8 @@ import {
   readAccess,
   readGroups,
   replaceAccess,
-  replaceGroups,
 } from '../access-grants/access-grant-repository.ts';
-import { checkExpectedGroups, readEffectiveUserAccess } from '../access-grants/access-grants.ts';
+import { checkExpectedGroups, readEffectiveUserAccess, replaceGroups } from '../access-grants/access-grants.ts';
 import { clientsWithSavedEmail } from '../users/user-repository.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';

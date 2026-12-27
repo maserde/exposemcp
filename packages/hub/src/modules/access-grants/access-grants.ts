@@ -1,7 +1,14 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { Kysely } from 'kysely';
 import type { Database } from '../../db/database.ts';
-import { type McpAccess, readAccess, readGroups, readKnownMcps } from './access-grant-repository.ts';
+import {
+  type McpAccess,
+  readAccess,
+  readGroups,
+  readKnownGroupIds,
+  readKnownMcps,
+  saveGroups,
+} from './access-grant-repository.ts';
 import { accessGrantErrors } from './access-grants-errors.ts';
 
 export interface AccessInput {
@@ -54,6 +61,24 @@ export async function resolveAccess(
     }
     return { mcpId, includeFutureTools, toolIds: [...new Set(toolIds ?? mcp.tools)] };
   });
+}
+
+/** Validates and replaces group assignments atomically with the parent's changes. */
+export async function replaceGroups(
+  db: Kysely<Database>,
+  owner: 'user' | 'credential',
+  id: string,
+  groups: string[],
+): Promise<void> {
+  const ids = [...new Set(groups)];
+  if (ids.length) {
+    const known = await readKnownGroupIds(db, ids);
+    const missing = ids.find((group) => !known.has(group));
+    if (missing !== undefined) {
+      throw accessGrantErrors.unknownAccessGroup(missing);
+    }
+  }
+  await saveGroups(db, owner, id, ids);
 }
 
 /** Refuses a stale membership edit after the caller has locked the parent row. */

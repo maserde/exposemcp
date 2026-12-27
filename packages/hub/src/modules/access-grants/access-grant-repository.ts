@@ -1,7 +1,6 @@
 import { type Kysely, sql } from 'kysely';
 import type { Database } from '../../db/database.ts';
 import { TOOL_GRANT_INSERT_BATCH_ROWS } from './access-grants-constants.ts';
-import { accessGrantErrors } from './access-grants-errors.ts';
 
 export interface McpAccess {
   mcpId: string;
@@ -137,23 +136,19 @@ export async function grantFutureTool(db: Kysely<Database>, mcpId: string, toolI
   }
 }
 
-/** Validates and replaces group assignments atomically with the parent's changes. */
-export async function replaceGroups(
+/** Reads which of these access groups exist. */
+export async function readKnownGroupIds(db: Kysely<Database>, ids: string[]): Promise<Set<string>> {
+  const rows = await db.selectFrom('access_groups').select('id').where('id', 'in', ids).execute();
+  return new Set(rows.map(({ id }) => id));
+}
+
+/** Replaces the group assignments of a user or credential. The IDs must be unique and known. */
+export async function saveGroups(
   db: Kysely<Database>,
   owner: 'user' | 'credential',
   id: string,
-  groups: string[],
+  ids: string[],
 ): Promise<void> {
-  const ids = [...new Set(groups)];
-  if (ids.length) {
-    const found = new Set(
-      (await db.selectFrom('access_groups').select('id').where('id', 'in', ids).execute()).map(({ id }) => id),
-    );
-    const missing = ids.find((group) => !found.has(group));
-    if (missing !== undefined) {
-      throw accessGrantErrors.unknownAccessGroup(missing);
-    }
-  }
   const table = owner === 'user' ? 'user_access_groups' : 'credential_access_groups';
   const key = owner === 'user' ? 'user_id' : 'credential_id';
   await db.deleteFrom(table).where(sql.ref<string>(key), '=', id).execute();
