@@ -26,7 +26,7 @@ import {
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ManagedMcps } from './managed-mcps.ts';
-import { configFileIdentity, readProvenance, writeProvenance } from './managed-provenance.ts';
+import { readProvenance, writeProvenance } from './managed-provenance.ts';
 import { parseMcpConfig } from './parse-mcp-config.ts';
 
 const reference = '$' + '{EXAMPLE}';
@@ -123,6 +123,12 @@ async function connect(t: TestContext, level: 'off' | 'url' | 'all') {
     });
   };
   return { ...fixture, socket, run, frame, encryptionKey, relayId };
+}
+
+/** Identifies one written version of a file. An inode number alone is not enough, because Linux can use it again. */
+async function fileVersion(file: string): Promise<string> {
+  const { ino, mtimeNs, ctimeNs } = await stat(file, { bigint: true });
+  return [ino, mtimeNs, ctimeNs].join(':');
 }
 
 /** Asserts success and returns a non-null configuration for the next operation. */
@@ -450,7 +456,7 @@ test('direct management cannot read local values, reuse another MCP secret, or d
   });
 });
 
-test('a running Relay keeps provenance inodes stable after load, add, edit, and crash cleanup', {
+test('a running Relay keeps the ownership file stable after load, add, edit, and crash cleanup', {
   timeout: 10000,
 }, async (t) => {
   const { paths, run, encryptionKey, relayId } = await connect(t, 'url');
@@ -467,29 +473,25 @@ test('a running Relay keeps provenance inodes stable after load, add, edit, and 
   const provenance = { mcps: { plain: { entry: initial }, interrupted: { entry: initial, previous: old } } };
   await writeFile(paths.config, JSON.stringify({ mcpServers: { plain: initial, interrupted: initial } }));
   await writeProvenance(paths.hubMcps, provenance);
-  const beforeCleanup = await configFileIdentity(paths.hubMcps);
+  const beforeCleanup = await fileVersion(paths.hubMcps);
   await delay(350);
   const clean = JSON.parse(await readFile(paths.hubMcps, 'utf8'));
   assert.deepEqual(clean, { mcps: { plain: { entry: initial }, interrupted: { entry: initial } } });
-  const cleanInode = await configFileIdentity(paths.hubMcps);
-  assert.ok(cleanInode);
-  assert.notEqual(cleanInode, beforeCleanup);
+  const cleanVersion = await fileVersion(paths.hubMcps);
+  assert.ok(cleanVersion);
+  assert.notEqual(cleanVersion, beforeCleanup);
   await delay(350);
-  assert.equal(
-    await configFileIdentity(paths.hubMcps),
-    cleanInode,
-    'plain and cleaned records must not trigger rewrites',
-  );
+  assert.equal(await fileVersion(paths.hubMcps), cleanVersion, 'plain and cleaned records must not trigger rewrites');
   const added = configured(await run({ action: 'add', name: 'secured', entry: withSecret, secrets: [secret] }));
-  const addedInode = await configFileIdentity(paths.hubMcps);
-  assert.notEqual(addedInode, cleanInode);
+  const addedVersion = await fileVersion(paths.hubMcps);
+  assert.notEqual(addedVersion, cleanVersion);
   await delay(350);
-  assert.equal(await configFileIdentity(paths.hubMcps), addedInode, 'adding secrets commits once');
+  assert.equal(await fileVersion(paths.hubMcps), addedVersion, 'adding secrets commits once');
   configured(await run({ action: 'replace', name: 'secured', expectedRevision: added.revision, entry: initial }));
-  const editedInode = await configFileIdentity(paths.hubMcps);
-  assert.notEqual(editedInode, addedInode);
+  const editedVersion = await fileVersion(paths.hubMcps);
+  assert.notEqual(editedVersion, addedVersion);
   await delay(350);
-  assert.equal(await configFileIdentity(paths.hubMcps), editedInode, 'removing secrets commits once');
+  assert.equal(await fileVersion(paths.hubMcps), editedVersion, 'removing secrets commits once');
   const edited = JSON.parse(await readFile(paths.hubMcps, 'utf8'));
   assert.deepEqual(edited.mcps.secured, { entry: initial });
 });
