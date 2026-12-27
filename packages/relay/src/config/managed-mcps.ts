@@ -3,7 +3,7 @@ import { chmod, lstat, readFile, readlink, realpath, rename, rm, stat, writeFile
 import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
 import { mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
-import { type Pairing, readPairing } from '@exposemcp/relay/pairing/pairing.ts';
+import { type Pairing, readPairing, saveHubMcpsMark } from '@exposemcp/relay/pairing/pairing.ts';
 import type { RelayPaths } from '@exposemcp/relay/paths.ts';
 import {
   decryptMcpSecret,
@@ -69,6 +69,7 @@ interface ConfigWrite {
   oldProvenance: Provenance | null;
   provenance: Provenance;
   changedName: string | undefined;
+  hubMcpsSaved: boolean;
 }
 
 /** Reads and changes URL MCPs after the connection has authenticated the operation. */
@@ -169,7 +170,7 @@ export class ManagedMcps {
       return refused('invalid');
     }
     const configFile = await configFileIdentity(paths.config);
-    const oldProvenance = await readProvenance(paths.hubMcps);
+    const oldProvenance = await readProvenance(paths);
     const currentRecord = managedRecord(oldProvenance, name);
     const currentPart = selectManagedPart(raw, currentRecord, configFile);
     const committedPart = currentPart ?? committedManagedPart(currentRecord, configFile);
@@ -195,7 +196,7 @@ export class ManagedMcps {
       }
       part = { entry, ...(Object.keys(secrets.values).length ? { secrets: secrets.values } : {}) };
       config.mcpServers[name] = entry;
-      provenance.mcps[name] = { ...part, ...(committedPart && { previous: committedPart }) };
+      provenance.mcps[name] = { ...part, ...(exists && committedPart && { previous: committedPart }) };
     } else {
       delete config.mcpServers[name];
     }
@@ -206,7 +207,15 @@ export class ManagedMcps {
       return refused('invalid');
     }
     const result = await this.commit(
-      { text, previous, restoreGeneration, oldProvenance, provenance, changedName: entry ? name : undefined },
+      {
+        text,
+        previous,
+        restoreGeneration,
+        oldProvenance,
+        provenance,
+        changedName: entry ? name : undefined,
+        hubMcpsSaved: current.hubMcpsSaved ?? false,
+      },
       logger,
     );
     if (result) {
@@ -214,7 +223,13 @@ export class ManagedMcps {
     }
     try {
       const committedFile = await configFileIdentity(paths.config);
-      const clean = await this.cleanup(provenance, config.mcpServers, committedFile, logger);
+      const clean = await this.cleanup(
+        provenance,
+        config.mcpServers,
+        committedFile,
+        logger,
+        action === 'remove' ? name : undefined,
+      );
       apply({ text, envText, ownership: { provenance: clean, configFile: committedFile } });
     } catch (error) {
       const event = managedConfigLogEvents.applyFailed;
@@ -235,12 +250,21 @@ export class ManagedMcps {
         input.previous === null
           ? fileSystemModes.ownerOnlyFileMode
           : (await stat(target)).mode & fileSystemModes.permissionBitsMask;
-      await writeFile(temporary, input.text, { flag: 'wx', mode: fileSystemModes.ownerOnlyFileMode });
+      await writeFile(temporary, input.text, {
+        flag: 'wx',
+        mode: fileSystemModes.ownerOnlyFileMode,
+        flush: true,
+      });
       await chmod(temporary, mode);
       const record = input.changedName ? input.provenance.mcps[input.changedName] : undefined;
       if (record) {
         if (record.previous) {
           record.commitFile = (await configFileIdentity(temporary)) ?? undefined;
+        }
+        if (!input.hubMcpsSaved) {
+          // The file comes first. A mark without a file would stop all MCPs with references after a crash.
+          await writeProvenance(paths.hubMcps, input.oldProvenance ?? { mcps: {} });
+          await saveHubMcpsMark(paths.pairing);
         }
         await writeProvenance(paths.hubMcps, input.provenance);
         provenanceChanged = true;
@@ -256,7 +280,7 @@ export class ManagedMcps {
     } finally {
       if (provenanceChanged && !committed) {
         try {
-          await writeProvenance(paths.hubMcps, input.oldProvenance);
+          await writeProvenance(paths.hubMcps, input.oldProvenance ?? { mcps: {} });
         } catch (error) {
           const event = managedConfigLogEvents.rollbackFailed;
           logger.error({ event: event.event, error: mcpErrorForLog(error) }, event.message);
@@ -317,14 +341,18 @@ export class ManagedMcps {
     return { values: Object.fromEntries(values) };
   }
 
-  /** Retries removal of inactive provenance without changing a committed result. */
+  /** Retries removal of inactive provenance without changing a committed result. An uninstalled MCP loses its record. */
   async cleanup(
     provenance: Provenance,
     servers: Record<string, unknown>,
     file: string | null,
     logger: Logger,
+    uninstalled?: string,
   ): Promise<Provenance> {
     const clean = cleanProvenance(provenance, servers, file);
+    if (uninstalled !== undefined) {
+      delete clean.mcps[uninstalled];
+    }
     if (!isDeepStrictEqual(clean, provenance)) {
       try {
         await writeProvenance(this.options.paths.hubMcps, clean);

@@ -139,12 +139,17 @@ async function run(): Promise<void> {
     );
   }
   if (command === 'backup' && argument === 'restore' && file && extra.length === 0) {
-    const { saved, warnings } = await restoreRelay(paths, file, values.replace ?? false);
+    const { saved, warnings, skippedManagementLevel } = await restoreRelay(paths, file, values.replace ?? false);
     return show(
-      { status: 'restored', saved, warning: BACKUP_IDENTITY_WARNING, warnings },
+      { status: 'restored', saved, warning: BACKUP_IDENTITY_WARNING, warnings, skippedManagementLevel },
       [
         `Restored the Relay.${saved ? ` Old files: ${saved}` : ''}`,
         BACKUP_IDENTITY_WARNING,
+        ...(skippedManagementLevel
+          ? [
+              `The management level "${skippedManagementLevel}" was not restored. To allow it: npx @exposemcp/relay management ${skippedManagementLevel}`,
+            ]
+          : []),
         ...warnings.map(({ name, message }) => `Warning: MCP ${JSON.stringify(name)}: ${message}`),
       ].join('\n'),
     );

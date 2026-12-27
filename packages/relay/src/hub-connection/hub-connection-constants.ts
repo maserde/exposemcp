@@ -9,6 +9,10 @@ export const hubConnectionLogEvents = {
   invalidManagementChange: { event: 'hub_management_change_invalid', message: 'The Hub sent an invalid MCP operation' },
   managementFailed: { event: 'hub_management_failed', message: 'The MCP operation failed unexpectedly' },
   managementProofRejected: { event: 'hub_management_proof_rejected', message: 'Rejected an MCP management proof' },
+  tooManyManagementChanges: {
+    event: 'hub_management_too_many',
+    message: 'Refused an MCP operation, because too many are waiting',
+  },
   invalidMessage: { event: 'hub_message_invalid', message: 'The Hub sent a message that is not valid' },
 } as const satisfies Record<string, LogEvent>;
 

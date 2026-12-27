@@ -26,7 +26,8 @@ import {
 import pino from 'pino';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { ManagedMcps } from './managed-mcps.ts';
-import { configFileIdentity, writeProvenance } from './managed-provenance.ts';
+import { configFileIdentity, readProvenance, writeProvenance } from './managed-provenance.ts';
+import { parseMcpConfig } from './parse-mcp-config.ts';
 
 const reference = '$' + '{EXAMPLE}';
 const entry = {
@@ -300,7 +301,7 @@ test('does not overwrite an intervening edit or commit while restore is active',
   checks = 0;
   assert.deepEqual(await manager.run(pairing, request, false), { status: 'refused', code: 'changed' });
   assert.equal(await readFile(paths.config, 'utf8'), text);
-  await assert.rejects(stat(paths.hubMcps), { code: 'ENOENT' });
+  assert.equal(await readFile(paths.hubMcps, 'utf8'), '{"mcps":{}}');
 });
 
 test('serializes simultaneous changes and refuses a replace without an entry', { timeout: 8000 }, async (t) => {
@@ -393,7 +394,7 @@ test('rolls back provenance on rename failure and keeps a committed change if ap
   };
   assert.deepEqual(await manager.run(pairing, request, false), { status: 'refused', code: 'failed' });
   assert.equal(await readFile(paths.config, 'utf8'), previous);
-  await assert.rejects(stat(paths.hubMcps), { code: 'ENOENT' });
+  assert.equal(await readFile(paths.hubMcps, 'utf8'), '{"mcps":{}}');
   breakRename = false;
   assert.deepEqual(configured(await manager.run(pairing, request, false)).entry, entry);
   assert.match(log.join(''), /mcp_management_apply_failed/);
@@ -491,6 +492,68 @@ test('a running Relay keeps provenance inodes stable after load, add, edit, and 
   assert.equal(await configFileIdentity(paths.hubMcps), editedInode, 'removing secrets commits once');
   const edited = JSON.parse(await readFile(paths.hubMcps, 'utf8'));
   assert.deepEqual(edited.mcps.secured, { entry: initial });
+});
+
+test('an MCP from the Hub never gets local values when hub-mcps.json is missing or its entry was away', {
+  timeout: 10000,
+}, async (t) => {
+  const { paths, run, encryptionKey, relayId, log } = await connect(t, 'url');
+  const url = 'http://127.0.0.1:1/owned';
+  const templated = { url, type: 'http' as const, headers: { Authorization: reference } };
+  const secret = await encryptMcpSecret(encryptionKey, {
+    relayId,
+    mcp: 'owned',
+    address: url,
+    name: 'EXAMPLE',
+    value: 'hub-value',
+  });
+  await writeFile(paths.env, 'EXAMPLE=local-marker\n');
+  configured(await run({ action: 'add', name: 'owned', entry: templated, secrets: [secret] }));
+  /** Returns what the Relay would use now, as after a restart. */
+  const load = async () => {
+    const provenance = await readProvenance(paths);
+    const text = await readFile(paths.config, 'utf8');
+    return parseMcpConfig(text, { EXAMPLE: 'local-marker' }, { provenance, configFile: null });
+  };
+  const withEntry = await readFile(paths.config, 'utf8');
+  await writeFile(paths.config, '{"mcpServers":{}}');
+  await delay(350);
+  assert.deepEqual(JSON.parse(await readFile(paths.hubMcps, 'utf8')), { mcps: { owned: { entry: templated } } });
+  await writeFile(paths.config, withEntry);
+  const returned = await load();
+  assert.deepEqual(returned.entries, []);
+  assert.match(returned.errors[0]?.message ?? '', /Missing environment variable EXAMPLE/);
+
+  await rm(paths.hubMcps);
+  await assert.rejects(load(), /hub-mcps\.json is missing/);
+  await delay(350);
+  assert.match(log.join(''), /hub-mcps\.json is missing\. Restore it from a backup/);
+  assert.deepEqual(await run({ action: 'add', name: 'other', entry }), { status: 'refused', code: 'failed' });
+  await assert.rejects(stat(paths.hubMcps), { code: 'ENOENT' }, 'a new change must not hide the missing file');
+  assert.doesNotMatch(log.join(''), /local-marker|hub-value/);
+});
+
+test('uninstalling an MCP deletes its record and secrets', { timeout: 8000 }, async (t) => {
+  const { paths, run } = await connect(t, 'url');
+  const { revision } = configured(await run({ action: 'add', name: 'gone', entry }));
+  assert.equal((await run({ action: 'remove', name: 'gone', expectedRevision: revision })).status, 'done');
+  assert.deepEqual(JSON.parse(await readFile(paths.hubMcps, 'utf8')), { mcps: {} });
+});
+
+test('a change that still waits when its connection ends is not made', { timeout: 8000 }, async (t) => {
+  const { paths, frame, socket, log } = await connect(t, 'url');
+  await mkdir(paths.backups);
+  await writeFile(paths.restoreInProgress, 'fixture');
+  await writeFile(paths.config, '{"mcpServers":{}}');
+  // The load of mcp.json now waits for the restore, and the change waits for the load.
+  await delay(250);
+  sendMessage(socket, await frame({ action: 'add', name: 'late', entry }));
+  await delay(100);
+  socket.terminate();
+  await rm(paths.restoreInProgress);
+  await delay(600);
+  assert.equal(await readFile(paths.config, 'utf8'), '{"mcpServers":{}}');
+  assert.match(log.join(''), /hub_management_failed/);
 });
 
 test('logs one safe event with the secret name when the private key is unavailable', async (t) => {

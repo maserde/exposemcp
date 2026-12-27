@@ -1,14 +1,15 @@
-import { randomUUID } from 'node:crypto';
-import { rename, rm, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
+import { readPairing } from '@exposemcp/relay/pairing/pairing.ts';
+import type { RelayPaths } from '@exposemcp/relay/paths.ts';
 import {
-  createPrivateFile,
   fileSystemErrorCodes,
   managedEntrySchema,
   mcpEntrySchema,
   mcpReferenceNames,
   mcpSecretAddress,
   readPrivateFile,
+  replacePrivateFile,
   secretNameSchema,
   secretValueSchema,
 } from '@exposemcp/shared';
@@ -31,9 +32,16 @@ export interface ProvenanceSnapshot {
   unavailable?: boolean;
 }
 
-/** Reads the ownership file or returns null when it has not been created. */
-export function readProvenance(file: string): Promise<Provenance | null> {
-  return readPrivateFile(file, provenanceSchema);
+/** Reads the ownership file, or returns null before the first MCP from the Hub. Afterwards, a missing file is an error. */
+export async function readProvenance({
+  hubMcps,
+  pairing,
+}: Pick<RelayPaths, 'hubMcps' | 'pairing'>): Promise<Provenance | null> {
+  const provenance = await readPrivateFile(hubMcps, provenanceSchema);
+  if (!provenance && (await readPairing(pairing))?.hubMcpsSaved) {
+    throw configErrors.missingManagedProvenance();
+  }
+  return provenance;
 }
 
 /** Parses ownership bytes without including supplied content in errors. */
@@ -134,7 +142,10 @@ export function entryEnvironment(
   return sameAddress ? { ...locals, ...sameAddress.secrets } : locals;
 }
 
-/** Removes absent and inactive records after the configuration commit. */
+/**
+ * Removes inactive records after the configuration commit. An MCP that is absent from mcp.json loses its secrets, but
+ * its record stays: if the entry comes back, it still must not use local values.
+ */
 export function cleanProvenance(
   provenance: Provenance,
   servers: Record<string, unknown>,
@@ -142,28 +153,18 @@ export function cleanProvenance(
 ): Provenance {
   return {
     mcps: Object.fromEntries(
-      Object.entries(provenance.mcps).flatMap(([name, record]) => {
+      Object.entries(provenance.mcps).map(([name, record]) => {
         if (!Object.hasOwn(servers, name)) {
-          return [];
+          return [name, { entry: (committedManagedPart(record, file) ?? record).entry }];
         }
         const part = selectManagedPart(servers[name], record, file);
-        return [[name, part ?? committedManagedPart(record, file) ?? record]];
+        return [name, part ?? committedManagedPart(record, file) ?? record];
       }),
     ),
   };
 }
 
-/** Writes ownership privately and atomically without leaving a staging file behind. */
-export async function writeProvenance(file: string, data: Provenance | null): Promise<void> {
-  if (!data) {
-    await rm(file, { force: true });
-    return;
-  }
-  const temporary = [file, randomUUID(), 'next'].join('.');
-  try {
-    await createPrivateFile(temporary, data);
-    await rename(temporary, file);
-  } finally {
-    await rm(temporary, { force: true });
-  }
+/** Writes ownership privately and in one step. */
+export function writeProvenance(file: string, data: Provenance): Promise<void> {
+  return replacePrivateFile(file, data);
 }

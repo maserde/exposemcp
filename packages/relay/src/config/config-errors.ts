@@ -3,6 +3,11 @@ export const configErrors = {
   managedEncryptionKeyUnavailable: (): Error => new Error('The Relay encryption key is not available.'),
   /** Ownership must be readable before references can be expanded. */
   invalidManagedProvenance: (): Error => new Error('hub-mcps.json cannot be read. MCPs with references cannot start.'),
+  /** The ownership file existed before, so without it an MCP from the Hub would look like a local one. */
+  missingManagedProvenance: (): Error =>
+    new Error(
+      'hub-mcps.json is missing. Restore it from a backup. Or check the address of each MCP in mcp.json, and then create hub-mcps.json with {"mcps":{}}.',
+    ),
   /** A referenced environment variable is not set. */
   missingEnvironmentVariable: (variable: string, name: string): Error =>
     new Error(`Missing environment variable ${variable} for MCP ${name}.`),

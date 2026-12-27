@@ -20,6 +20,7 @@ import {
   type ManagedResult,
   type ManagementLevel,
   type McpSummary,
+  managementLimits,
   manageOperationSchema,
   type Progress,
   type PublicKey,
@@ -66,8 +67,8 @@ export interface HubConnectionOptions {
   encryptionPublicKey?: EncryptionPublicKey | undefined;
   /** Runs a tool call against the named MCP and returns its result. */
   callTool: (call: ToolCall) => Promise<ToolResult>;
-  /** Runs one verified configuration operation. */
-  manage: (request: ManagedRequest) => Promise<ManagedResult>;
+  /** Runs one verified configuration operation, unless its connection has ended before its turn. */
+  manage: (request: ManagedRequest, isConnected: () => boolean) => Promise<ManagedResult>;
   logger: Logger;
   heartbeatIntervalMs?: number;
 }
@@ -87,6 +88,8 @@ export class HubConnection {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private socket: WebSocket | undefined;
   private ready = false;
+  /** Waiting operations of all connections, because operations of an ended one can still wait. */
+  private pendingManagement = 0;
   private encryptionAdvertisement: EncryptionAdvertisement | undefined;
   private hubPublicKey: PublicKey;
   private retryMs: number = hubConnectionLimits.firstRetryMs;
@@ -253,11 +256,25 @@ export class HubConnection {
         return socket.terminate();
       }
       if (message.type === 'manage') {
-        this.runManagement(socket, message, nonces, usedManagementIds).catch((error: unknown) => {
-          // Without an answer, the result is unknown to the Hub. A closed connection tells it so (BE-82).
-          this.logManagementFailure(message.requestId, error);
-          socket.terminate();
-        });
+        if (this.pendingManagement >= managementLimits.pendingPerRelay) {
+          const event = hubConnectionLogEvents.tooManyManagementChanges;
+          this.logger.warn({ event: event.event, requestId: message.requestId }, event.message);
+          return this.send(socket, {
+            type: 'managed',
+            id: message.id,
+            result: { status: 'refused', code: 'failed' },
+          });
+        }
+        this.pendingManagement++;
+        this.runManagement(socket, message, nonces, usedManagementIds)
+          .catch((error: unknown) => {
+            // Without an answer, the result is unknown to the Hub. A closed connection tells it so (BE-82).
+            this.logManagementFailure(message.requestId, error);
+            socket.terminate();
+          })
+          .finally(() => {
+            this.pendingManagement--;
+          });
         return;
       }
       if (message.type === 'cancel') {
@@ -306,7 +323,10 @@ export class HubConnection {
       result = { status: 'refused', code: 'invalid' };
     } else {
       try {
-        result = await this.options.manage({ requestId, operation: operation.data, hubPublicKey });
+        result = await this.options.manage(
+          { requestId, operation: operation.data, hubPublicKey },
+          () => socket.readyState === socket.OPEN,
+        );
       } catch (error) {
         this.logManagementFailure(requestId, error);
         result = { status: 'refused', code: 'failed' };

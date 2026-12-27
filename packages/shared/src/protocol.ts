@@ -2,6 +2,7 @@ import {
   callErrorCodes,
   MAX_ERROR_MESSAGE_CHARS,
   MAX_MESSAGE_ID_CHARS,
+  managementLimits,
 } from '@exposemcp/shared/connection/connection-constants.ts';
 import { z } from 'zod';
 import { managedEntryShape, mcpNameSchema, mcpTransportSchema } from './mcp-entry.ts';
@@ -111,7 +112,13 @@ export const hubMessageSchema = z.discriminatedUnion('type', [
     arguments: z.record(z.string(), z.unknown()),
   }),
   z.object({ type: z.literal('cancel'), id }),
-  z.object({ type: z.literal('manage'), id, requestId: id, change: z.string(), proof: z.string().min(1) }),
+  z.object({
+    type: z.literal('manage'),
+    id,
+    requestId: id,
+    change: z.string().max(managementLimits.changeChars),
+    proof: z.string().min(1),
+  }),
 ]);
 export type HubMessage = z.infer<typeof hubMessageSchema>;
 

@@ -10,3 +10,5 @@ export const fileSystemModes = {
   ownerOnlyUmask: 0o077,
   permissionBitsMask: 0o777,
 } as const;
+
+export const fileLockLimits = { waitMs: 5000, retryMs: 20 } as const;

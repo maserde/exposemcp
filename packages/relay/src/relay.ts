@@ -12,6 +12,7 @@ import {
 } from '@exposemcp/relay/config/managed-provenance.ts';
 import { type McpEntry, parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { HubConnection, type ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
+import { hubConnectionErrors } from '@exposemcp/relay/hub-connection/hub-connection-errors.ts';
 import { mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
 import { type Pairing, readPairing, saveHubKey } from '@exposemcp/relay/pairing/pairing.ts';
 import { pairingLogEvents } from '@exposemcp/relay/pairing/pairing-constants.ts';
@@ -134,9 +135,16 @@ export class Relay {
   }
 
   /** Places an authenticated management operation on the same queue as file loads. */
-  private manage(pairing: Pairing, request: ManagedRequest): Promise<ManagedResult> {
+  private manage(pairing: Pairing, request: ManagedRequest, isConnected: () => boolean): Promise<ManagedResult> {
     const restore = this.restoreIsActive().catch(() => true);
-    const result = this.loads.then(async () => this.managedMcps.run(pairing, request, await restore));
+    const result = this.loads.then(async () => {
+      const restoreWasActive = await restore;
+      if (!isConnected()) {
+        // The Hub no longer waits for this change, so the owner may already have exposed the MCP again.
+        throw hubConnectionErrors.managementConnectionLost();
+      }
+      return this.managedMcps.run(pairing, request, restoreWasActive);
+    });
     this.loads = result.then(
       () => undefined,
       () => undefined,
@@ -227,15 +235,17 @@ export class Relay {
 
   /** Reads config and substitutions without changing the registry. */
   private async readConfig(): Promise<ConfigFiles> {
-    const { config, env, hubMcps } = this.options.paths;
+    const { paths } = this.options;
+    const { config, env } = paths;
     const text = await readOptional(config);
     const configFile = await configFileIdentity(config);
     let ownership: ProvenanceSnapshot;
     try {
-      ownership = { provenance: await readProvenance(hubMcps), configFile };
+      ownership = { provenance: await readProvenance(paths), configFile };
     } catch (error) {
       const event = managedConfigLogEvents.provenanceUnreadable;
-      this.logger.error({ event: event.event, error: mcpErrorForLog(error) }, event.message);
+      const reason = error instanceof Error ? error.message : undefined;
+      this.logger.error({ event: event.event, reason, error: mcpErrorForLog(error) }, event.message);
       ownership = { provenance: null, configFile, unavailable: true };
     }
     return { text, envText: text === null ? null : await readOptional(env), ownership };
@@ -355,7 +365,7 @@ export class Relay {
         managementLevel: (): ManagementLevel => this.pairing?.managementLevel ?? 'off',
         callTool: (call: ToolCall): Promise<ToolResult> => this.registry.callTool(call),
         encryptionPublicKey: this.encryptionKey?.publicKey,
-        manage: (request): Promise<ManagedResult> => this.manage(pairing, request),
+        manage: (request, isConnected): Promise<ManagedResult> => this.manage(pairing, request, isConnected),
         onHubKeyChange: (publicKey: PublicKey): Promise<void> => saveHubKey(paths.pairing, publicKey),
         logger,
       });

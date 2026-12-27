@@ -74,13 +74,32 @@ test('round-trips Relay config, secrets and pairing and never overwrites an expo
   assert.ok(!ciphertext.includes(Buffer.from(pairing.keyPair.privateKey.d)));
   await assert.rejects(exportRelay(paths, file, password), /export file already exists/);
   assert.deepEqual(await readFile(file), ciphertext);
-  assert.deepEqual(await restoreRelay(restored, file, false, password), { saved: null, warnings: [] });
+  assert.deepEqual(await restoreRelay(restored, file, false, password), {
+    saved: null,
+    warnings: [],
+    skippedManagementLevel: null,
+  });
   assert.equal(await readFile(restored.config, 'utf8'), config);
   assert.deepEqual(await readPairing(restored.pairing), pairing);
   const restoredFile = await exportRelay(restored, join(dir, 'restored.age'), password);
   const recovered = await readBackup(restoredFile, 'relay', PASSWORD);
   assert.equal(Buffer.from(recovered['.env']!, 'base64').toString(), `FIXTURE_SECRET=${SECRET}\n`);
   assert.equal((await stat(restored.pairing)).mode & 0o777, 0o600);
+});
+
+test('a restore never raises the management level, and says which level it skipped', async (t) => {
+  const { dir, paths, restored } = await setup(t);
+  const pairing = await fixtures(paths);
+  await writeFile(paths.pairing, JSON.stringify({ ...pairing, managementLevel: 'all' }));
+  const file = await exportRelay(paths, join(dir, 'relay.age'), password);
+  assert.equal((await restoreRelay(restored, file, false, password)).skippedManagementLevel, 'all');
+  assert.deepEqual(await readPairing(restored.pairing), pairing);
+  await writeFile(paths.pairing, JSON.stringify({ ...pairing, managementLevel: 'url' }));
+  assert.equal((await restoreRelay(paths, file, true, password)).skippedManagementLevel, 'all');
+  assert.equal((await readPairing(paths.pairing))?.managementLevel, 'url');
+  await writeFile(paths.pairing, JSON.stringify({ ...pairing, managementLevel: 'all' }));
+  assert.equal((await restoreRelay(paths, file, true, password)).skippedManagementLevel, null);
+  assert.equal((await readPairing(paths.pairing))?.managementLevel, 'all');
 });
 
 test('rejects wrong passwords, damaged files, invalid content and Hub exports without changing Relay data', async (t) => {

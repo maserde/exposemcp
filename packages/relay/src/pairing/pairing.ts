@@ -14,6 +14,7 @@ import {
   relayPublicKeyPath,
   replacePrivateFile,
   signProof,
+  withFileLock,
 } from '@exposemcp/shared';
 import { z } from 'zod';
 import { PAIRING_HTTP_TIMEOUT_MS } from './pairing-constants.ts';
@@ -25,6 +26,8 @@ const pairingSchema = z.object({
   hubPublicKey: publicKeySchema,
   keyPair: keyPairSchema,
   managementLevel: managementLevelSchema.default('off'),
+  /** True after the first MCP from the Hub was saved. From then on, a missing hub-mcps.json is an error (BE-79). */
+  hubMcpsSaved: z.literal(true).optional(),
   /** A key that the Hub may already know. It is kept until the change is complete, so an interrupted change can be repeated. */
   nextKeyPair: keyPairSchema.optional(),
 });
@@ -36,12 +39,13 @@ export function readPairing(file: string): Promise<Pairing | null> {
 }
 
 /** Checks a backed-up pairing using the runtime schema without leaking its content. */
-export function validatePairingBackup(text: string): void {
+export function validatePairingBackup(text: string): Pairing {
   const parsed = pairingSchema.safeParse(parseJson(text));
   if (!parsed.success) {
     throw pairingErrors.invalidExportPairing();
   }
   parseHubUrl(parsed.data.hubUrl);
+  return parsed.data;
 }
 
 /** Creates a new key pair and gives the public key to the Hub. The private key never leaves this machine (BE-26). */
@@ -51,20 +55,28 @@ export async function pairWithHub(file: string, hubUrl: string, token: string): 
   const paired = relayPairingResponseSchema.parse(
     await send(url, 'POST', RELAY_PAIRING_PATH, { token, publicKey: keyPair.publicKey }),
   );
-  const pairing: Pairing = { ...paired, hubUrl: url.origin, keyPair, managementLevel: 'off' };
-  await replacePrivateFile(file, pairing);
-  return pairing;
+  return withFileLock(file, async () => {
+    // Pairing again also repairs a damaged file, so an unreadable old pairing does not stop it.
+    const old = await readPairing(file).catch(() => null);
+    const pairing: Pairing = {
+      ...paired,
+      hubUrl: url.origin,
+      keyPair,
+      managementLevel: 'off',
+      ...(old?.hubMcpsSaved && { hubMcpsSaved: true }),
+    };
+    await replacePrivateFile(file, pairing);
+    return pairing;
+  });
 }
 
 /** Changes the key of this Relay without pairing again. The current key signs the new one (BE-27). */
 export async function rotateRelayKey(file: string): Promise<void> {
-  const pairing = await readPairing(file);
-  if (!pairing) {
-    throw pairingErrors.relayNotPaired();
-  }
-  const { relayId, hubUrl, keyPair } = pairing;
-  const nextKeyPair = pairing.nextKeyPair ?? (await createKeyPair());
-  await replacePrivateFile(file, { ...pairing, nextKeyPair });
+  const newKeyPair = await createKeyPair();
+  const { relayId, hubUrl, keyPair, nextKeyPair } = await changePairing(file, (pairing) => ({
+    ...pairing,
+    nextKeyPair: pairing.nextKeyPair ?? newKeyPair,
+  }));
   const { publicKey } = nextKeyPair;
   const proof = await signProof(keyPair, {
     issuer: relayId,
@@ -73,26 +85,45 @@ export async function rotateRelayKey(file: string): Promise<void> {
     newKey: publicKey.x,
   });
   await send(new URL(hubUrl), 'PUT', relayPublicKeyPath(relayId), { publicKey, proof });
-  const { nextKeyPair: _done, ...current } = pairing;
-  const managementLevel = (await readPairing(file))?.managementLevel ?? 'off';
-  await replacePrivateFile(file, { ...current, keyPair: nextKeyPair, managementLevel });
+  await changePairing(file, ({ nextKeyPair: _done, ...current }) => {
+    if (current.relayId !== relayId || current.hubUrl !== hubUrl) {
+      throw pairingErrors.pairingChanged();
+    }
+    return { ...current, keyPair: nextKeyPair };
+  });
+}
+
+/** Changes the saved pairing without losing a change that another process makes at the same time. */
+function changePairing<T extends Pairing>(file: string, change: (pairing: Pairing) => T): Promise<T> {
+  return withFileLock(file, async () => {
+    const pairing = await readPairing(file);
+    if (!pairing) {
+      throw pairingErrors.relayNotPaired();
+    }
+    const changed = change(pairing);
+    await replacePrivateFile(file, changed);
+    return changed;
+  });
 }
 
 /** Saves the local management level of a paired Relay. */
 export async function saveManagementLevel(file: string, level: ManagementLevel): Promise<void> {
-  const pairing = await readPairing(file);
-  if (!pairing) {
-    throw pairingErrors.relayNotPaired();
-  }
-  await replacePrivateFile(file, { ...pairing, managementLevel: level });
+  await changePairing(file, (pairing) => ({ ...pairing, managementLevel: level }));
+}
+
+/** Remembers that hub-mcps.json must exist from now on. */
+export async function saveHubMcpsMark(file: string): Promise<void> {
+  await changePairing(file, (pairing) => ({ ...pairing, hubMcpsSaved: true }));
 }
 
 /** Saves the new trusted Hub key without recreating a missing pairing file. */
 export async function saveHubKey(file: string, hubPublicKey: PublicKey): Promise<void> {
-  const pairing = await readPairing(file);
-  if (pairing) {
-    await replacePrivateFile(file, { ...pairing, hubPublicKey });
-  }
+  await withFileLock(file, async () => {
+    const pairing = await readPairing(file);
+    if (pairing) {
+      await replacePrivateFile(file, { ...pairing, hubPublicKey });
+    }
+  });
 }
 
 /** The pairing token and the key of the Hub must not travel over an open connection. */

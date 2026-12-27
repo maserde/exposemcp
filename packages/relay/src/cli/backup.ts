@@ -10,14 +10,16 @@ import {
   parseProvenance,
 } from '@exposemcp/relay/config/managed-provenance.ts';
 import { type McpConfig, parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
-import { validatePairingBackup } from '@exposemcp/relay/pairing/pairing.ts';
+import { readPairing, validatePairingBackup } from '@exposemcp/relay/pairing/pairing.ts';
 import type { RelayPaths } from '@exposemcp/relay/paths.ts';
 import {
   backupTimestamp,
   checkRestoreTargets,
   fileSystemErrorCodes,
   fileSystemModes,
+  type ManagementLevel,
   makeBackupDirectory,
+  managementLevelSchema,
   RELAY_ENV_FILENAME,
   RELAY_HUB_MCPS_FILENAME,
   RELAY_MCP_CONFIG_FILENAME,
@@ -39,6 +41,8 @@ interface RelayBackupPaths {
 export interface RelayRestoreResult {
   saved: string | null;
   warnings: McpConfig['errors'];
+  /** The level in the export, if it was higher than the level of this Relay and therefore not restored (BE-79). */
+  skippedManagementLevel: ManagementLevel | null;
 }
 
 /** Maps the backed-up files, in installation order. */
@@ -142,6 +146,27 @@ function configWarnings(
   ).errors;
 }
 
+/** Checks the pairing of an export. A restore never gives the Hub more rights than it has now (BE-79). */
+async function keepManagementLevel(
+  file: string,
+  bytes: Buffer | undefined,
+): Promise<{ pairing: Buffer | undefined; skippedManagementLevel: ManagementLevel | null }> {
+  if (!bytes) {
+    return { pairing: undefined, skippedManagementLevel: null };
+  }
+  const exported = validatePairingBackup(decodeText(bytes, RELAY_PAIRING_FILENAME));
+  // A restore also repairs a damaged pairing, so an unreadable one only counts as "off".
+  const managementLevel = (await readPairing(file).catch(() => null))?.managementLevel ?? 'off';
+  const { options } = managementLevelSchema;
+  if (options.indexOf(exported.managementLevel) <= options.indexOf(managementLevel)) {
+    return { pairing: bytes, skippedManagementLevel: null };
+  }
+  return {
+    pairing: Buffer.from(JSON.stringify({ ...exported, managementLevel })),
+    skippedManagementLevel: exported.managementLevel,
+  };
+}
+
 /** Authenticates and validates a Relay export before replacing any active files. */
 export async function restoreRelay(
   paths: RelayPaths,
@@ -167,9 +192,7 @@ export async function restoreRelay(
   // Validate pairing in memory with its existing schema before creating a staging folder.
   const pairing =
     archive[RELAY_PAIRING_FILENAME] === undefined ? undefined : Buffer.from(archive[RELAY_PAIRING_FILENAME], 'base64');
-  if (pairing) {
-    validatePairingBackup(decodeText(pairing, RELAY_PAIRING_FILENAME));
-  }
+  const { pairing: restoredPairing, skippedManagementLevel } = await keepManagementLevel(paths.pairing, pairing);
   const destinations = Object.values(filesByName);
   await checkRestoreTargets(destinations, replace);
   await makeBackupDirectory(paths.backups);
@@ -179,7 +202,7 @@ export async function restoreRelay(
       [RELAY_HUB_MCPS_FILENAME]: managed === undefined ? undefined : Buffer.from(managed, 'base64'),
       [RELAY_ENV_FILENAME]: env,
       [RELAY_MCP_CONFIG_FILENAME]: config,
-      [RELAY_PAIRING_FILENAME]: pairing,
+      [RELAY_PAIRING_FILENAME]: restoredPairing,
     };
     const staged = new Map<string, string>();
     for (const name of Object.keys(filesByName) as (keyof typeof filesByName)[]) {
@@ -206,7 +229,7 @@ export async function restoreRelay(
       const saved = await restoreFiles(paths.backups, destinations, staged, replace, () =>
         rename(marker, paths.restoreMarker),
       );
-      return { saved, warnings };
+      return { saved, warnings, skippedManagementLevel };
     } finally {
       // Atomically end the attempt and leave its generation for readers that overlapped a rollback.
       await rename(paths.restoreInProgress, paths.restoreFinished);

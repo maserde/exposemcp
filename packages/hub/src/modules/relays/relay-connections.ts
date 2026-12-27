@@ -17,6 +17,7 @@ import {
   type ManagementLevel,
   type ManageOperation,
   type McpSummary,
+  managementLimits,
   type Progress,
   type PublicKey,
   parseMessage,
@@ -35,7 +36,7 @@ import {
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { WebSocket } from 'ws';
-import { relayCloseReasons, relayManagementLimits, relaysLogEvents } from './relays-constants.ts';
+import { MANAGEMENT_RESPONSE_TIMEOUT_MS, relayCloseReasons, relaysLogEvents } from './relays-constants.ts';
 import { relayErrors } from './relays-errors.ts';
 
 export interface RelayCall {
@@ -179,7 +180,7 @@ export class RelayConnections {
     if (
       !relay ||
       relay.socket.readyState !== relay.socket.OPEN ||
-      relay.pendingManagement.size >= relayManagementLimits.pendingPerRelay
+      relay.pendingManagement.size >= managementLimits.pendingPerRelay
     ) {
       logger.info({ event: event.event, ...log, result: 'unavailable' }, event.message);
       throw relayErrors.managementUnavailable();
@@ -218,7 +219,14 @@ export class RelayConnections {
         finish(
           sent && operation.action !== 'read' ? relayErrors.managementUnknown() : relayErrors.managementUnavailable(),
         );
-      const timer = setTimeout(lost, this.options.managementTimeoutMs ?? relayManagementLimits.responseTimeoutMs);
+      /** Ends the connection after an unanswered write, so the Relay cannot start it after the owner exposes the MCP. */
+      const timedOut = (): void => {
+        lost();
+        if (sent && operation.action !== 'read') {
+          relay.socket.terminate();
+        }
+      };
+      const timer = setTimeout(timedOut, this.options.managementTimeoutMs ?? MANAGEMENT_RESPONSE_TIMEOUT_MS);
       relay.pendingManagement.set(id, { finish, lost });
       Promise.resolve()
         .then(() =>

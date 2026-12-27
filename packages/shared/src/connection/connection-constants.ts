@@ -8,6 +8,8 @@ export const RELAY_PROTOCOL_VERSION = 1;
 export const HEARTBEAT_INTERVAL_MS = 25_000;
 export const MAX_MESSAGE_BYTES = 16 * MIB_BYTES;
 export const MAX_OPEN_CALLS = 100;
+/** The size is above the largest request that the Hub accepts. */
+export const managementLimits = { pendingPerRelay: 20, changeChars: 5 * MIB_BYTES } as const;
 /** The Hub writes this text to its own log, so a Relay must not decide how long it is (BE-45). */
 export const MAX_ERROR_MESSAGE_CHARS = 500;
 

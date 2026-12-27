@@ -97,24 +97,30 @@ test('does not send management messages to old Relays', async (t) => {
   assert.deepEqual(messages, []);
 });
 
-test('times out changes and reads, ignores late answers, and signs for the active socket', async (t) => {
+test('ignores a late answer to a read, and signs for the active socket', async (t) => {
   const { connections, socket, messages, relayId, hubNonce, relayNonce, keyPair } = await connect(t, {
     timeoutMs: 100,
   });
-  const pending = connections.manage(relayId, 'change-1', add);
-  await assert.rejects(pending, { status: 502, code: 'relay_change_unknown' });
-  assert.equal(messages.length, 1);
+  await assert.rejects(connections.manage(relayId, 'read-1', read), { status: 503, code: 'relay_offline' });
   const first = messages[0];
   assert.equal(first?.type, 'manage');
   await verifyManageProof(first.proof, keyPair.publicKey, { ...first, relayId, hubNonce, relayNonce });
-  assert.deepEqual(JSON.parse(first.change), add);
+  assert.deepEqual(JSON.parse(first.change), read);
   sendMessage(socket, { type: 'managed', id: first.id, result: { status: 'done', configuration: null } });
-  await assert.rejects(connections.manage(relayId, 'read-1', read), { status: 503, code: 'relay_offline' });
-  const again = connections.manage(relayId, 'change-2', add);
-  await waitFor(() => messages.length === 3);
-  assert.equal(messages[2]?.type, 'manage');
-  sendMessage(socket, { type: 'managed', id: messages[2].id, result: { status: 'refused', code: 'newer_code' } });
+  const again = connections.manage(relayId, 'change-1', add);
+  await waitFor(() => messages.length === 2);
+  assert.equal(messages[1]?.type, 'manage');
+  sendMessage(socket, { type: 'managed', id: messages[1].id, result: { status: 'refused', code: 'newer_code' } });
   assert.deepEqual(await again, { status: 'refused', code: 'failed' });
+  assert.ok(connections.isOnline(relayId));
+});
+
+test('ends the connection after an unanswered change, so the Relay cannot start it later', async (t) => {
+  const { connections, socket, relayId } = await connect(t, { timeoutMs: 100 });
+  const closed = once(socket, 'close');
+  await assert.rejects(connections.manage(relayId, 'change-1', add), { status: 502, code: 'relay_change_unknown' });
+  await closed;
+  await waitFor(() => !connections.isOnline(relayId));
 });
 
 for (const close of ['socket', 'disconnect'] as const) {

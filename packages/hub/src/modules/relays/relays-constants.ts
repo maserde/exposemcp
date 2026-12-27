@@ -41,4 +41,4 @@ export const relayNameConflict = {
 
 export const PAIRING_TOKEN_RANDOM_BYTES = 32;
 
-export const relayManagementLimits = { responseTimeoutMs: 15_000, pendingPerRelay: 20 } as const;
+export const MANAGEMENT_RESPONSE_TIMEOUT_MS = 15_000;

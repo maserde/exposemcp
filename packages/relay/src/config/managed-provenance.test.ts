@@ -108,7 +108,7 @@ for (const state of [
     }
     const saved = JSON.parse(await readFile(paths.hubMcps, 'utf8'));
     assert.equal(saved.mcps.secured?.previous, undefined);
-    assert.equal(saved.mcps.secured?.secrets.TOKEN, active?.secrets?.TOKEN);
+    assert.equal(saved.mcps.secured?.secrets?.TOKEN, active?.secrets?.TOKEN);
     assert.doesNotMatch(log.join(''), /must-not-send-env|old-managed|new-managed/);
   });
 }

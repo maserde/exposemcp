@@ -309,6 +309,31 @@ test('a management answer that is too large closes the connection and does not s
   await waitFor(() => relays.isOnline('rly_1'));
 });
 
+test('refuses more waiting management operations than the limit, and accepts them again afterwards', async (t) => {
+  let release = (): void => {};
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let started = 0;
+  const { relays, sockets, has } = await setup(t, {
+    manage: async () => {
+      started++;
+      await released;
+      return { status: 'done', configuration: null };
+    },
+  });
+  await waitFor(() => relays.isOnline('rly_1'));
+  const operation = { action: 'read', name: 'dummy' } as const;
+  const waiting = Array.from({ length: 20 }, (_, index) => relays.manage('rly_1', `req-${index}`, operation));
+  await waitFor(() => started === 20);
+  // The Hub has the same limit, so this message goes directly to the Relay, as from a compromised Hub.
+  sockets[0]?.send(JSON.stringify({ type: 'manage', id: 'extra', requestId: 'extra', change: '{}', proof: 'x' }));
+  await waitFor(() => has('hub_management_too_many'));
+  release();
+  assert.equal((await Promise.all(waiting)).length, 20);
+  assert.deepEqual(await relays.manage('rly_1', 'req-after', operation), { status: 'done', configuration: null });
+});
+
 test('reports HTTP status and network failure without logging the HTTP body or stdio cause text', async (t: TestContext): Promise<void> => {
   const connectionRefusedCode = 'ECONNREFUSED';
   const httpBody = 'fixture private response body';

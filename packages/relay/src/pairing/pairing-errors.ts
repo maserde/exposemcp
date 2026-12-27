@@ -3,6 +3,8 @@ export const pairingErrors = {
   invalidExportPairing: (): Error => new Error('The export has an invalid relay.json file.'),
   /** The Relay has no saved pairing. */
   relayNotPaired: (): Error => new Error('This Relay is not paired.'),
+  /** Someone paired the Relay again while its key was changing. */
+  pairingChanged: (): Error => new Error('The pairing changed at the same time. The new pairing was kept.'),
   /** The Hub URL does not use an allowed protocol. */
   invalidHubUrl: (): Error => new Error('The address of the Hub must start with https://'),
   /** The request could not reach the Hub. */

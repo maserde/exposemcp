@@ -410,14 +410,15 @@ async function restoreFixture(dataDir: string, url: string, pairing?: string): P
 test('a live restore applies a different management level without reconnecting', async (t) => {
   const { relay, pair, owner, id, dataDir, events } = await setup(t);
   const pairing = await pair();
+  await saveManagementLevel(relayPaths(dataDir).pairing, 'all');
   await relay.start();
   const url = `/api/v1/relays/${id}`;
-  await waitFor(async () => (await owner('GET', url)).managementLevel === 'off');
+  await waitFor(async () => (await owner('GET', url)).managementLevel === 'all');
   const archive = join(dataDir, 'management-restore.age');
-  const restored = Buffer.from(JSON.stringify({ ...pairing, managementLevel: 'all' })).toString('base64');
+  const restored = Buffer.from(JSON.stringify({ ...pairing, managementLevel: 'url' })).toString('base64');
   await writeBackup(archive, 'relay', { 'relay.json': restored }, restorePassword);
   await restoreRelay(relayPaths(dataDir), archive, true, async () => restorePassword);
-  await waitFor(async () => (await owner('GET', url)).managementLevel === 'all');
+  await waitFor(async () => (await owner('GET', url)).managementLevel === 'url');
   assert.equal(events.filter(({ event }) => event === 'relay_connected').length, 1);
 });
 
@@ -456,11 +457,15 @@ test('a live Relay waits for the restore, then applies the new config once', { t
     }
     return result;
   });
+  // The restore itself reads the pairing once, before it starts to move files.
+  let restoreHasRead = false;
   const read = t.mock.method(
     fs,
     'readFile',
     (...args: Parameters<typeof originalRead>): ReturnType<typeof originalRead> => {
-      if (args[0] === paths.config || args[0] === paths.pairing) {
+      if (args[0] === paths.pairing && !restoreHasRead) {
+        restoreHasRead = true;
+      } else if (args[0] === paths.config || args[0] === paths.pairing) {
         firstProbe.resolve('data');
       }
       return originalRead(...args);
