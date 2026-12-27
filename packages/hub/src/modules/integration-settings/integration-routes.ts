@@ -1,17 +1,9 @@
-import { z } from 'zod';
 import { requireFreshLogin } from '../../http/console-session.ts';
 import { markOwnerChangeSaved, type RestApp } from '../../http/rest-app.ts';
 import { listOf, noContent, pageQuery } from '../../http/schemas.ts';
 import { type IntegrationName, integrationNames, integrationSchemas } from '../../settings/integrations.ts';
+import { integrationSchema } from './integration-schemas.ts';
 import type { IntegrationService } from './integration-service.ts';
-
-const integrationSchema = z.object({
-  name: z.enum(integrationNames),
-  configured: z.boolean(),
-  settings: z.record(z.string(), z.string().nullable()).nullable(),
-});
-
-export type IntegrationResponse = z.infer<typeof integrationSchema>;
 
 /** Registers the owner integration list and routes for each supported integration. */
 export function registerIntegrationRoutes(app: RestApp, service: IntegrationService): void {

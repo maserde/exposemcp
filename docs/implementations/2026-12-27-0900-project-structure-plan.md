@@ -74,6 +74,10 @@ One commit or more for each step. The order follows the imports, so each new mod
 
 ### S3: move the other features
 
+**Finished on 2026-12-27.** Claude did the moves, because all of them change the same imports. At the same time, ClickUp Brain reviewed S2 and wrote the draft of the guide for S5. The checks have the same results as in S1, and WebStorm shows only older findings.
+
+The response shapes of `relays`, `external-resources` and `integration-settings` are now in `*-schemas.ts` too (detail 4 of ENG-18). The errors and log events for a failed integration test stay in `settings/`, because `integrations/` and two modules use them.
+
 | # | Work |
 |---|---|
 | 3.1 | `external-resources/`, `relays/`, `login/` and `activity/` move to `modules/` |

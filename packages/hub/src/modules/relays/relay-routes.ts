@@ -10,19 +10,10 @@ import { auditActors } from '../../audit/audit-constants.ts';
 import type { AuditLog } from '../../audit/audit-log.ts';
 import { markOwnerChangeSaved, type RestApp } from '../../http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../../http/schemas.ts';
+import { relaySchema } from './relay-schemas.ts';
 import type { RelayService } from './relay-service.ts';
 import { relaysLogEvents } from './relays-constants.ts';
 
-const relaySchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  status: z.enum(['online', 'offline']),
-  pairedAt: timestamp.nullable(),
-  createdAt: timestamp,
-  updatedAt: timestamp,
-});
-
-export type RelayResponse = z.infer<typeof relaySchema>;
 const relayParams = z.object({ relayId: z.string() });
 
 /** The routes that a Relay itself uses. They are reachable from the internet. */

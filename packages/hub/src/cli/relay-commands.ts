@@ -1,5 +1,5 @@
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
-import type { RelayResponse } from '../modules/relays/relay-routes.ts';
+import type { RelayResponse } from '../modules/relays/relay-schemas.ts';
 import type { RelayPairingToken } from '../modules/relays/relay-service.ts';
 import { recordOfflineChange } from '../setup/set-up-hub.ts';
 import { setupAuditEvents } from '../setup/setup-constants.ts';
