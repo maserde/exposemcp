@@ -1,0 +1,44 @@
+import { z } from 'zod';
+import { timestamp } from '../../http/schemas.ts';
+import { accessGroupIds, accessSchema } from '../access-grants/access-grants-schemas.ts';
+
+export const userSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  mcpIds: z.array(z.string()),
+  name: z.string().nullable(),
+  pictureUrl: z.string().nullable(),
+  accessGroupIds,
+  access: accessSchema,
+  createdAt: timestamp,
+  updatedAt: timestamp,
+});
+
+export type UserResponse = z.infer<typeof userSchema>;
+
+const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(), toolIds: z.array(z.string()) }));
+
+export type ReplacedAccessResponse = z.infer<typeof replacedAccess>;
+
+export const sentInvitationSchema = z.object({ status: z.literal('sent'), reason: z.null() });
+const invitation = z.discriminatedUnion('status', [
+  sentInvitationSchema,
+  z.object({ status: z.literal('failed'), reason: z.string() }),
+]);
+export const createdUserSchema = userSchema.extend({ replacedAccess, invitation });
+
+export type CreateUserResponse = z.infer<typeof createdUserSchema>;
+
+export const userToolSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  mcpId: z.string(),
+  sources: z.array(
+    z.discriminatedUnion('type', [
+      z.object({ type: z.literal('direct') }),
+      z.object({ type: z.literal('access_group'), accessGroupId: z.string() }),
+    ]),
+  ),
+});
+
+export type UserToolResponse = z.infer<typeof userToolSchema>;

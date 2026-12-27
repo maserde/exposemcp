@@ -1,35 +1,10 @@
 import { z } from 'zod';
-import { markOwnerChangeSaved, type RestApp } from '../http/rest-app.ts';
-import { listOf, noContent, pageQuery, timestamp, toPage } from '../http/schemas.ts';
-import { MAX_MCP_HOSTNAME_CHARS, MCPS_PATH, TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
+import { markOwnerChangeSaved, type RestApp } from '../../http/rest-app.ts';
+import { listOf, noContent, pageQuery, toPage } from '../../http/schemas.ts';
+import { mcpSchema, toolSchema } from './mcp-schemas.ts';
 import type { McpService } from './mcp-service.ts';
+import { MAX_MCP_HOSTNAME_CHARS, MCPS_PATH, TOOLS_PATH } from './mcps-constants.ts';
 
-export const mcpSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  relayId: z.string(),
-  exposed: z.boolean(),
-  hostname: z.string().nullable(),
-  url: z.string().nullable(),
-  logInputs: z.boolean(),
-  status: z.enum(['online', 'offline']),
-  protocolVersion: z.string().nullable(),
-  createdAt: timestamp,
-  updatedAt: timestamp,
-});
-
-export type McpResponse = z.infer<typeof mcpSchema>;
-export const toolSchema = z.object({
-  id: z.string(),
-  mcpId: z.string(),
-  name: z.string(),
-  description: z.string().nullable(),
-  review: z.enum(['new', 'changed', 'reviewed']),
-  createdAt: timestamp,
-  updatedAt: timestamp,
-});
-
-export type ToolResponse = z.infer<typeof toolSchema>;
 const mcpParams = z.object({ mcpId: z.string() });
 const hostname = z
   .string()

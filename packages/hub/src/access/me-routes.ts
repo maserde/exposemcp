@@ -2,12 +2,12 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, problemSchema, toPage } from '../http/schemas.ts';
+import { mcpSchema, toolSchema } from '../modules/mcps/mcp-schemas.ts';
 import { ME_PATH } from '../modules/me/me-constants.ts';
+import { userSchema } from '../modules/users/user-schemas.ts';
 import type { SignedInUser } from './credential-repository.ts';
 import { clientSchema } from './credential-routes.ts';
-import { mcpSchema, toolSchema } from './mcp-routes.ts';
 import type { MeService } from './me-service.ts';
-import { userSchema } from './user-routes.ts';
 
 const tags = ['me'];
 const profile = userSchema.pick({ id: true, email: true, name: true, pictureUrl: true, createdAt: true });

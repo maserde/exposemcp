@@ -8,8 +8,8 @@ import type {
 import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import type { UserRepository } from '../access/user-repository.ts';
 import type { ConsoleSession, SessionRole } from '../http/console-session.ts';
+import type { UserRepository } from '../modules/users/user-repository.ts';
 import type { Encryption } from '../settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '../settings/hub-settings.ts';
 import { setupErrors } from '../setup/setup-errors.ts';

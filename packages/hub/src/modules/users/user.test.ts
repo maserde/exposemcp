@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { online, startTestHub } from '../testing/start-test-hub.ts';
+import { online, startTestHub } from '../../testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;

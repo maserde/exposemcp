@@ -3,14 +3,14 @@ import { auditActors, auditFileLogEvents } from '../audit/audit-constants.ts';
 import type { AuditLog } from '../audit/audit-log.ts';
 import { HttpProblem } from '../http/problem.ts';
 import { loginErrors } from '../login/login-errors.ts';
+import type { McpService, OwnMcp } from '../modules/mcps/mcp-service.ts';
 import { ownClientLogEvents } from '../modules/me/me-constants.ts';
 import { ownClientErrors } from '../modules/me/me-errors.ts';
+import type { User, UserRepository } from '../modules/users/user-repository.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { safeProviderError } from '../workos/workos-error-details.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import type { CredentialMetadata, CredentialRepository, OwnClient, SignedInUser } from './credential-repository.ts';
-import type { McpService, OwnMcp } from './mcp-service.ts';
-import type { User, UserRepository } from './user-repository.ts';
 
 type OwnProfile = Pick<User, 'id' | 'email' | 'name' | 'pictureUrl' | 'createdAt'>;
 

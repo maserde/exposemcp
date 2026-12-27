@@ -1,5 +1,5 @@
-import type { AccessGroupResponse } from '../access/access-group-routes.ts';
 import type { AccessResponse, CliAccessInput } from '../modules/access-grants/access-grants-schemas.ts';
+import type { AccessGroupResponse } from '../modules/access-groups/access-group-schemas.ts';
 import { ACCESS_GROUPS_PATH } from '../modules/access-groups/access-groups-constants.ts';
 import { MCPS_PATH } from '../modules/mcps/mcps-constants.ts';
 import { cliErrors } from './cli-errors.ts';

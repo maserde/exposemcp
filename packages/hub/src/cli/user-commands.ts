@@ -1,13 +1,13 @@
 import type { ClientResponse } from '../access/credential-routes.ts';
+import { CLIENTS_PATH } from '../modules/credentials/credentials-constants.ts';
+import { TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
 import type {
   CreateUserResponse,
   ReplacedAccessResponse,
   UserResponse,
   UserToolResponse,
-} from '../access/user-routes.ts';
-import type { SentInvitation } from '../access/user-service.ts';
-import { CLIENTS_PATH } from '../modules/credentials/credentials-constants.ts';
-import { TOOLS_PATH } from '../modules/mcps/mcps-constants.ts';
+} from '../modules/users/user-schemas.ts';
+import type { SentInvitation } from '../modules/users/user-service.ts';
 import { USER_INVITATIONS_SEGMENT, USERS_PATH } from '../modules/users/users-constants.ts';
 import type { AccessGroup } from './access-options.ts';
 import {

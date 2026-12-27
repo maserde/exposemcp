@@ -12,9 +12,8 @@ import {
 import { checkExpectedGroups, readEffectiveUserAccess } from '../modules/access-grants/access-grants.ts';
 import { CREDENTIAL_ID_PREFIX } from '../modules/credentials/credentials-constants.ts';
 import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
+import { clientsWithSavedEmail } from '../modules/users/user-repository.ts';
 import { isClientDisconnected } from './client-connection.ts';
-
-import { clientsWithSavedEmail } from './user-repository.ts';
 
 interface CredentialCallAccess {
   allowedToolNames: string[];

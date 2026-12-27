@@ -16,14 +16,14 @@ import type {
 import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import pino from 'pino';
-import { AccessGroupService } from '../access/access-group-service.ts';
 import type { Credential, CredentialMetadata } from '../access/credential-repository.ts';
 import { CredentialRepository } from '../access/credential-repository.ts';
 import { CredentialService, type CredentialServiceOptions } from '../access/credential-service.ts';
-import { McpRepository } from '../access/mcp-repository.ts';
-import { UserRepository } from '../access/user-repository.ts';
 import { ExternalResourceRepository } from '../external-resources/external-resource-repository.ts';
 import { HubIdentityStore } from '../identity/hub-identity-store.ts';
+import { AccessGroupService } from '../modules/access-groups/access-group-service.ts';
+import { McpRepository } from '../modules/mcps/mcp-repository.ts';
+import { UserRepository } from '../modules/users/user-repository.ts';
 import { RelayConnections } from '../relays/relay-connections.ts';
 import { RelayService, type RelayServiceOptions } from '../relays/relay-service.ts';
 import { SettingsRepository } from '../settings/settings-repository.ts';

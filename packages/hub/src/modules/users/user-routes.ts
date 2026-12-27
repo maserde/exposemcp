@@ -1,10 +1,11 @@
 import { z } from 'zod';
-import { requireFreshLogin } from '../http/console-session.ts';
-import type { RestApp } from '../http/rest-app.ts';
-import { listOf, noContent, pageQuery, problemSchema, timestamp, toPage } from '../http/schemas.ts';
-import { accessGroupIds, accessInput, accessSchema } from '../modules/access-grants/access-grants-schemas.ts';
-import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from '../modules/users/users-constants.ts';
+import { requireFreshLogin } from '../../http/console-session.ts';
+import type { RestApp } from '../../http/rest-app.ts';
+import { listOf, noContent, pageQuery, problemSchema, toPage } from '../../http/schemas.ts';
+import { accessGroupIds, accessInput } from '../access-grants/access-grants-schemas.ts';
+import { createdUserSchema, sentInvitationSchema, userSchema, userToolSchema } from './user-schemas.ts';
 import type { UserService } from './user-service.ts';
+import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from './users-constants.ts';
 
 const path = USERS_PATH;
 const tags = ['users'];
@@ -14,46 +15,6 @@ const change = {
   access: accessInput.optional(),
   accessGroupIds: accessGroupIds.optional(),
 };
-export const userSchema = z.object({
-  id: z.string(),
-  email: z.string(),
-  mcpIds: z.array(z.string()),
-  name: z.string().nullable(),
-  pictureUrl: z.string().nullable(),
-  accessGroupIds,
-  access: accessSchema,
-  createdAt: timestamp,
-  updatedAt: timestamp,
-});
-
-export type UserResponse = z.infer<typeof userSchema>;
-
-const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(), toolIds: z.array(z.string()) }));
-
-export type ReplacedAccessResponse = z.infer<typeof replacedAccess>;
-
-const sentInvitation = z.object({ status: z.literal('sent'), reason: z.null() });
-const invitation = z.discriminatedUnion('status', [
-  sentInvitation,
-  z.object({ status: z.literal('failed'), reason: z.string() }),
-]);
-const createdUser = userSchema.extend({ replacedAccess, invitation });
-
-export type CreateUserResponse = z.infer<typeof createdUser>;
-
-const tool = z.object({
-  id: z.string(),
-  name: z.string(),
-  mcpId: z.string(),
-  sources: z.array(
-    z.discriminatedUnion('type', [
-      z.object({ type: z.literal('direct') }),
-      z.object({ type: z.literal('access_group'), accessGroupId: z.string() }),
-    ]),
-  ),
-});
-
-export type UserToolResponse = z.infer<typeof tool>;
 
 /** Registers listed-user routes, including tool access and fresh-login checks for creation and updates. */
 export function registerUserRoutes(app: RestApp, service: UserService): void {
@@ -67,7 +28,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
   );
   app.get(
     `${path}/:userId/tools`,
-    { schema: { tags, params, querystring: pageQuery, response: { 200: listOf(tool) } } },
+    { schema: { tags, params, querystring: pageQuery, response: { 200: listOf(userToolSchema) } } },
     async ({ params, query }) => toPage(await service.tools(params.userId), query),
   );
   app.post(
@@ -77,7 +38,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
       schema: {
         tags,
         body: z.strictObject({ email: z.email().toLowerCase(), ...change }),
-        response: { 201: createdUser },
+        response: { 201: createdUserSchema },
       },
     },
     async ({ body, id }, reply) => {
@@ -92,7 +53,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
         tags,
         params,
         response: {
-          200: sentInvitation,
+          200: sentInvitationSchema,
           404: problemSchema,
           409: problemSchema,
           422: problemSchema,

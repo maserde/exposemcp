@@ -1,16 +1,16 @@
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
-import type { Database } from '../db/database.ts';
-import { HttpProblem } from '../http/problem.ts';
-import type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
-import { type AccessInput, resolveAccess } from '../modules/access-grants/access-grants.ts';
-import { accessGrantErrors } from '../modules/access-grants/access-grants-errors.ts';
-import { userLogEvents } from '../modules/users/users-constants.ts';
-import { userErrors } from '../modules/users/users-errors.ts';
-import type { HubSettingsStore } from '../settings/hub-settings.ts';
-import type { WorkOsConnection } from '../workos/workos-connection.ts';
+import type { Database } from '../../db/database.ts';
+import { HttpProblem } from '../../http/problem.ts';
+import type { HubSettingsStore } from '../../settings/hub-settings.ts';
+import type { WorkOsConnection } from '../../workos/workos-connection.ts';
+import type { McpAccess } from '../access-grants/access-grant-repository.ts';
+import { type AccessInput, resolveAccess } from '../access-grants/access-grants.ts';
+import { accessGrantErrors } from '../access-grants/access-grants-errors.ts';
 import type { CreatedUser, EffectiveUserTool, User, UserRepository } from './user-repository.ts';
+import { userLogEvents } from './users-constants.ts';
+import { userErrors } from './users-errors.ts';
 
 interface ResolvedUserAccess {
   accessGroupIds: string[] | undefined;

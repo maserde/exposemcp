@@ -10,6 +10,8 @@ import {
 } from '../mcp-endpoint/mcp-endpoint-constants.ts';
 import { mcpAuthorizationErrors } from '../mcp-endpoint/mcp-endpoint-errors.ts';
 import { credentialErrors } from '../modules/credentials/credentials-errors.ts';
+import type { Mcp, McpRepository } from '../modules/mcps/mcp-repository.ts';
+import type { UserRepository } from '../modules/users/user-repository.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { AuthKitMcpIdentity, WorkOsConnection } from '../workos/workos-connection.ts';
 import { hashApiKey, isApiKey } from './api-key.ts';
@@ -17,8 +19,6 @@ import type { AutoApproval } from './auto-approval.ts';
 import { isSameApp } from './client-app.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import type { CredentialMetadata, CredentialRepository } from './credential-repository.ts';
-import type { Mcp, McpRepository } from './mcp-repository.ts';
-import type { UserRepository } from './user-repository.ts';
 
 interface ResolvedMcpCredential {
   credential: CredentialMetadata;
