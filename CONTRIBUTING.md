@@ -64,7 +64,7 @@ In `packages/hub/src/`, `main.ts` starts the program and `hub.ts` connects all p
 
 ## Imports
 
-Import another folder with the name of the package, which stands for its `src` folder. Import a file in the same folder with `./`. Do not use `../`.
+Import another folder with the name of the package, which stands for its `src` folder. Use `./` only for a file in the same folder. Do not write `../http/problem.ts` or `./http/problem.ts`.
 
 ```ts
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
