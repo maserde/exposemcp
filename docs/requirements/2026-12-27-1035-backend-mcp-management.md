@@ -5,7 +5,7 @@
 - **Supersedes:** parts of R3, BE-02 and BE-03 in [2026-12-25-1804-backend.md](2026-12-25-1804-backend.md), and part of BE-53 in [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md). Extends BE-07, BE-11, BE-26, BE-30, BE-69, BE-70 and BE-71
 - **Superseded by:** none
 
-**Not built yet.** Until it is, MCPs are changed only in `mcp.json` on the machine of the Relay. The order of the work is in the [plan](../implementations/2026-12-27-1035-mcp-management-plan.md).
+**Built on 2026-12-27, not released yet.** See the [result](../implementations/2026-12-27-1320-mcp-management-result.md).
 
 ## Context
 

@@ -113,6 +113,8 @@ WebStorm inspection: only weak warnings and three style warnings, without an eff
 
 ### M5: security review and documentation
 
+**Finished on 2026-12-27.** The review, the tests and what is open are in the [result](2026-12-27-1320-mcp-management-result.md).
+
 | # | Work |
 |---|---|
 | 5.1 | A security review of all phases, by someone who did not write the code. Its main question: what can a compromised Hub do at each level? |

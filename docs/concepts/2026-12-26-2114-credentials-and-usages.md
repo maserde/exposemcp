@@ -49,7 +49,8 @@ In this document, `hub …` means `docker compose exec hub hub …`, and `relay 
 | Cloudflare API token | Lets the Hub manage its tunnel and DNS records | Hub database, encrypted | Set by Cloudflare |
 | Tunnel token | Lets `cloudflared` open the tunnel | File in the `tunnel` volume | Until it is changed in Cloudflare |
 | Loki password (optional) | Lets the Hub send logs | Hub database, encrypted | Set by Loki |
-| MCP secrets | Let a Relay or MCP use services such as Grafana | Relay: `.env`, `mcp.json` or its environment | Set by the service |
+| MCP secrets | Let a Relay or MCP use services such as Grafana | Relay: `.env`, `mcp.json` or its environment. Secrets that were entered on the Hub: `hub-mcps.json` | Set by the service |
+| Encryption key pair of a Relay | Lets only this Relay read an MCP secret that is entered on the Hub | Relay: only in memory. The Hub has only the public key while the Relay is connected | Until the Relay restarts |
 | Backup password | Protects an export file | Only with you | As long as the export exists |
 
 The Hub and the Relay create their key files so that only their own user can read them. You create `.env` and `mcp.json` yourself, so run `chmod 600` on both.
@@ -131,7 +132,7 @@ A Relay that was offline can follow several changes at once. A Relay that alread
 
 | Stolen key | What the thief can do | What they still need |
 |---|---|---|
-| Hub key | Act as your Hub and call the tools of your Relays | Control of the address of your Hub, because a Relay connects only there |
+| Hub key | Act as your Hub, call the tools of your Relays, and change their MCPs as far as their management level allows | Control of the address of your Hub, because a Relay connects only there |
 | Relay key | Act as this Relay: receive its tool calls and send false results | Nothing else |
 
 **Steps for a stolen Relay key:**
@@ -195,7 +196,7 @@ A script cannot log in with a browser, so it gets its own key.
 1. The Hub sends the browser to the login page of WorkOS AuthKit, and asks for a new sign-in every time. A short-lived **login cookie** makes sure that the answer belongs to this browser.
 2. The first login connects the account with the verified owner email. After that, only this account ID is accepted.
 3. The browser gets the **session cookie**. It is encrypted with the session password, and it is sent only to the Hub, never to the address of an MCP.
-4. Important changes need a login from the last 10 minutes: integration secrets, users, access groups and auto-approval.
+4. Important changes need a login from the last 10 minutes: integration secrets, users, access groups, auto-approval, and the configuration of MCPs on a Relay.
 
 **If the session cookie leaks:** run `hub setup` again with the same values. It creates a new session password, so every old cookie stops working. Then log in again, because the setup also forgets which account is the owner.
 
@@ -249,7 +250,9 @@ Then log in as the owner, and set up Loki again if you use it. Relays, users, cl
 
 ## MCP secrets on the Relay
 
-An MCP often needs its own secret, for example a Grafana token. It stays on the Relay (BE-02), so the Hub never knows it.
+An MCP often needs its own secret, for example a Grafana token. It is stored only on the Relay (BE-02). There are two ways to set it.
+
+### Scenario: a secret is set on the machine of the Relay
 
 1. Write `GRAFANA_TOKEN=…` in `~/.exposemcp/.env`.
 2. Use `${GRAFANA_TOKEN}` in `mcp.json`, in `env` or `args` of a command, or in `url` or `headers` of an address.
@@ -257,7 +260,42 @@ An MCP often needs its own secret, for example a Grafana token. It stays on the 
 
 An MCP that runs as a command gets only the values written in its own entry. **This is not isolation:** it runs as your user, so it can still read the `.env` file. Run only MCPs that you trust.
 
-**If it leaks:** replace it at its service, and then in `.env`. The Relay reads the change by itself.
+### Scenario: a secret is entered on the Hub
+
+This works only if the owner allowed it on the machine of the Relay with `relay management url` or `relay management all` (BE-79).
+
+```mermaid
+sequenceDiagram
+    participant C as hub command
+    participant H as Hub
+    participant R as Relay
+    R->>H: Public encryption key, signed with the Relay key
+    Note over H: Checks the signature with the saved public key of the Relay
+    C->>H: Asks for the public key
+    Note over C: Encrypts the secret for this Relay, MCP, address and name
+    C->>H: Encrypted secret
+    H->>R: The change with the encrypted secret, signed with the Hub key
+    Note over R: Checks the level, signature and entry, then decrypts and saves it
+```
+
+1. `hub mcps add grafana … --header 'Authorization: Bearer ${GRAFANA_TOKEN}'` asks for `GRAFANA_TOKEN` and does not show it.
+2. The command encrypts it. The Hub only passes it on, and never saves or logs it.
+3. The Relay saves it in `hub-mcps.json`, which only its own user can read. `mcp.json` contains only the name.
+
+**The two ways do not mix:** an MCP from the Hub cannot use a value from `.env`, and its secret works only for this MCP and address. With a new address, the secret must be entered again.
+
+The Relay knows from `hub-mcps.json` which MCPs came from the Hub. If this file is missing or damaged, MCPs with a name such as `${TOKEN}` do not start. If you delete an MCP from the Hub in `mcp.json`, its secrets are deleted, but the Relay still remembers where it came from.
+
+These actions on the machine remove this protection, so check the address of the MCP first:
+- copying an MCP from the Hub to a new name, or `mcp.json` alone to another machine
+- changing an MCP from the Hub by hand
+- going back to a Relay version that does not know `hub-mcps.json`
+
+**What the encryption does not prevent:** a compromised Hub can give the command a false key and read secrets that are entered after that. At the level `all`, it can also run a program that reads all secrets of the user.
+
+### If an MCP secret leaks
+
+Replace it at its service first. Then change it where it was set: in `.env`, or with `hub mcps edit <mcp> --secret <NAME>`. The Relay uses the new value by itself.
 
 ## Backups
 
@@ -265,7 +303,7 @@ An MCP that runs as a command gets only the values written in its own entry. **T
 |---|---|---|
 | Daily database copy of the Hub | Database with hashes and encrypted secrets, but no key files | File rights |
 | `hub backup export` | Database, encryption key and Hub key | Backup password |
-| `relay backup export` | `mcp.json`, `.env` and `relay.json` | Backup password |
+| `relay backup export` | `mcp.json`, `.env`, `hub-mcps.json` and `relay.json` | Backup password |
 
 The backup password has at least 12 characters and is not saved anywhere. Without it, an export cannot be opened. **With an export and its password, somebody has everything**, so keep them in different places.
 
@@ -287,7 +325,7 @@ A restore also brings old access back. A key that you revoked after the backup i
 | Session cookie of a user | End the session in the WorkOS dashboard |
 | Unused pairing token | Wait until its 15 minutes are over, then pair the Relay with a new token. This also removes a key that a thief may have added |
 | Relay key | `hub relays pair <name>`, then pair again |
-| Hub key | New Hub key, then pair every Relay again |
+| Hub key | New Hub key, then pair every Relay again. If a Relay had the level `all`, treat every secret of its user as leaked |
 | Encryption key | Replace all integration secrets, then create a new key |
 | WorkOS, Cloudflare, Loki or MCP secret | Replace it at its service, then in the Hub or Relay |
 | Export and its password | Treat every credential inside as leaked |
@@ -298,4 +336,5 @@ A restore also brings old access back. A key that you revoked after the backup i
 - [Identity with key pairs](../requirements/2026-12-25-1828-backend-relay-identity.md) (BE-26), [new key pairs](../requirements/2026-12-25-1828-backend-key-regeneration.md) (BE-27) and [the limit for key changes](../requirements/2026-12-26-2115-backend-hub-key-changes.md) (BE-73)
 - [Login of users](../requirements/2026-12-26-1202-backend-user-login.md) (BE-65) and [its details](../requirements/2026-12-27-0005-backend-user-login-details.md) (BE-74 to BE-78)
 - [CLI over a local socket](../requirements/2026-12-25-1947-backend-log-delivery-and-cli.md) (BE-43)
+- [Manage the MCPs of a Relay from the Hub](../requirements/2026-12-27-1035-backend-mcp-management.md) (BE-79 to BE-85)
 - [Details of backups](../requirements/2026-12-26-0500-infrastructure-backup-details.md)

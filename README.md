@@ -94,6 +94,39 @@ alias hub='docker compose -f /path/to/compose.yml exec hub hub'
 
 Now `hub clients list` works from every folder. The alias needs a running Hub, so use the full `docker compose run` commands to restore a backup.
 
+## Manage MCPs from the Hub
+
+By default, only `mcp.json` on the Relay host defines the MCPs. A Relay can also let the Hub add, change and uninstall them. You choose this for each Relay, and only on the Relay host:
+
+```sh
+npx @exposemcp/relay management url
+```
+
+| Level | The Hub can manage | If somebody controls your Hub |
+| --- | --- | --- |
+| `off` (default) | Nothing | They can call the exposed MCPs, as before |
+| `url` | MCPs with an address (Streamable HTTP or SSE) | They can also make the Relay connect to addresses in its network |
+| `all` | Also MCPs that are started as a program | **They can run programs as your user, and read all your files and secrets on the Relay host** |
+
+Choose `url` if you do not need to add programs from the Hub. The Hub can never change the level. Pairing again sets it to `off`.
+
+Then use these commands on the Hub host. The help of each command says if it changes the Relay or the Hub.
+
+```sh
+docker compose exec hub hub mcps add grafana --relay home \
+  --url http://127.0.0.1:3000/mcp --header 'Authorization: Bearer ${GRAFANA_TOKEN}'
+docker compose exec hub hub mcps add time --relay home --command uvx --arg mcp-server-time==2025.8.4
+docker compose exec hub hub mcps config grafana
+docker compose exec hub hub mcps edit grafana --secret GRAFANA_TOKEN
+docker compose exec hub hub mcps uninstall grafana
+```
+
+- **Never write a secret into the command.** Use a name such as `${GRAFANA_TOKEN}` in single quotes. The command asks for the value and does not show it. It is encrypted for this Relay, so the Hub never saves or logs it. Other values, such as a plain `--env "LEVEL=debug"`, are visible to the Hub.
+- **A new MCP is private** until you expose it. If you change its address or program, the Hub hides it until you expose it again.
+- **`uninstall` and `remove` are different.** `uninstall` takes the MCP out of `mcp.json` on the Relay. Its record in the Hub stays. `remove` then makes the Hub forget the MCP and all access to it.
+- Values that start with a dash need `=`, for example `--arg=-y`.
+- A change writes `mcp.json` again as normal JSON, so your own formatting is lost.
+
 ## Share MCPs with other people
 
 Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
@@ -177,6 +210,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 ## Security
 
 - **No isolation.** The Relay starts command MCPs with your user rights. They can read or change anything you can, including files, keys, and other MCP secrets. Run only code you trust and pin package versions.
+- **Management level `all` gives your Hub full control of the Relay host as your user.** Encrypted secrets do not prevent this. Use `off` or `url` if you can. See [Manage MCPs from the Hub](#manage-mcps-from-the-hub).
 - **Terminal MCPs give anyone with access full control of your computer as your user.** Keep them hidden. If that user can manage Docker on the Hub host, a terminal MCP can also change the Hub.
 - **Keep auto-approval off.** While it is on, a new app you sign in to as the owner can get access without review. If you need it, limit it to one MCP and turn it off immediately after connecting.
 - **Allow only people you trust.** Apps of an allowed user get access without review. Never allow a terminal MCP for another person. Also turn off sign-up in WorkOS. The Hub sends the invitations.

@@ -36,12 +36,23 @@ Run these after `npx @exposemcp/relay`:
 | --------------------------------------------- | ----------------------------------------------------------------- |
 | `--help`                                      | Show all commands and file locations.                             |
 | `status`                                      | Show the service state and paired Hub.                            |
+| `management [off\|url\|all]`                  | Show or change what the Hub may change in your MCPs.              |
 | `run`                                         | Run in the current terminal instead of as a service.              |
 | `stop`                                        | Stop the service and disable automatic start.                     |
 | `logs --request REQUEST_ID`                   | Show log lines for one request.                                   |
 | `backup export relay-backup.age`              | Export encrypted settings and keys.                               |
 | `backup restore relay-backup.age [--replace]` | Restore an export. Use `--replace` only to replace existing data. |
 | `identity rotate`                             | Change the Relay key without pairing again.                       |
+
+## Let the Hub manage your MCPs
+
+By default, the Hub cannot change `mcp.json`. `management url` lets the Hub manage MCPs with an address. `management all` also lets it start programs: **whoever controls the Hub can then run programs as your user and read all your files and secrets.** The Hub can never change this level itself. See [Manage MCPs from the Hub](https://github.com/maserde/exposemcp#manage-mcps-from-the-hub).
+
+Secrets from the Hub are in `~/.exposemcp/hub-mcps.json`. **Do not delete this file while `mcp.json` still has MCPs from the Hub.** It shows the Relay which MCPs came from the Hub. If it is missing, MCPs that use a name such as `${TOKEN}` do not start, and the log says how to repair it.
+
+`backup restore` never raises the management level. If the backup had a higher level, the command tells you how to set it again.
+
+## Update
 
 To update, run `npx @exposemcp/relay@latest start`. Run `start` again if you replace the Node.js installation the service uses.
 
