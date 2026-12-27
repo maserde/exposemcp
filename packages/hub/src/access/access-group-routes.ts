@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { requireFreshLogin } from '../http/console-session.ts';
 import type { RestApp } from '../http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, timestamp, toPage } from '../http/schemas.ts';
+import { accessInput, accessSchema } from '../modules/access-grants/access-grants-schemas.ts';
 import { ACCESS_GROUPS_PATH } from './access-constants.ts';
 import type { AccessGroupService } from './access-group-service.ts';
-import { accessInput, accessSchema } from './access-schemas.ts';
 
 const path = ACCESS_GROUPS_PATH;
 const tags = ['access-groups'];

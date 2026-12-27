@@ -1,6 +1,7 @@
 import type { Kysely, Selectable } from 'kysely';
 import type { AccessGroupTable, Database } from '../db/database.ts';
-import { type AccessInput, type McpAccess, readAccess, replaceAccess, resolveAccess } from './mcp-access.ts';
+import { type McpAccess, readAccess, replaceAccess } from '../modules/access-grants/access-grant-repository.ts';
+import { type AccessInput, resolveAccess } from '../modules/access-grants/access-grants.ts';
 
 export interface AccessGroup {
   id: string;

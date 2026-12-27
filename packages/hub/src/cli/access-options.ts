@@ -1,6 +1,6 @@
 import { ACCESS_GROUPS_PATH, MCPS_PATH } from '../access/access-constants.ts';
 import type { AccessGroupResponse } from '../access/access-group-routes.ts';
-import type { AccessResponse, CliAccessInput } from '../access/access-schemas.ts';
+import type { AccessResponse, CliAccessInput } from '../modules/access-grants/access-grants-schemas.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';

@@ -2,13 +2,13 @@ import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.ts';
+import { type AccessInput, resolveAccess } from '../modules/access-grants/access-grants.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
 import { createApiKey, hashApiKey } from './api-key.ts';
 import { canRemember } from './client-app.ts';
 import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';
-import { type AccessInput, resolveAccess } from './mcp-access.ts';
 
 interface CreateApiKeyInput {
   name: string;

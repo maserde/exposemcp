@@ -3,7 +3,7 @@ import {
   MAX_GRANTED_TOOLS_PER_MCP,
   MAX_GROUPS_PER_ACCESS_CHANGE,
   MAX_MCPS_PER_ACCESS_CHANGE,
-} from './access-constants.ts';
+} from '../../access/access-constants.ts';
 
 export const accessSchema = z.array(
   z.object({ mcpId: z.string(), includeFutureTools: z.boolean(), toolIds: z.array(z.string()) }),

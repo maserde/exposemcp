@@ -3,11 +3,12 @@ import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { Database } from '../db/database.ts';
 import { HttpProblem } from '../http/problem.ts';
+import type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
+import { type AccessInput, resolveAccess } from '../modules/access-grants/access-grants.ts';
 import type { HubSettingsStore } from '../settings/hub-settings.ts';
 import type { WorkOsConnection } from '../workos/workos-connection.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { mcpAccessErrors, userErrors } from './access-errors.ts';
-import { type AccessInput, type McpAccess, resolveAccess } from './mcp-access.ts';
 import type { CreatedUser, EffectiveUserTool, User, UserRepository } from './user-repository.ts';
 
 interface ResolvedUserAccess {

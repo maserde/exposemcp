@@ -1,8 +1,7 @@
-import { isDeepStrictEqual } from 'node:util';
 import { type Kysely, sql } from 'kysely';
-import type { Database } from '../db/database.ts';
-import { TOOL_GRANT_INSERT_BATCH_ROWS } from './access-constants.ts';
-import { mcpAccessErrors } from './access-errors.ts';
+import { TOOL_GRANT_INSERT_BATCH_ROWS } from '../../access/access-constants.ts';
+import { mcpAccessErrors } from '../../access/access-errors.ts';
+import type { Database } from '../../db/database.ts';
 
 export interface McpAccess {
   mcpId: string;
@@ -10,10 +9,9 @@ export interface McpAccess {
   toolIds: string[];
 }
 
-export interface AccessInput {
-  mcpId: string;
-  includeFutureTools: boolean;
-  toolIds?: string[] | undefined;
+export interface KnownMcp {
+  name: string;
+  tools: Set<string>;
 }
 
 const owners = {
@@ -24,35 +22,8 @@ const owners = {
 
 type AccessOwner = keyof typeof owners;
 
-/** Reads effective user grants in batches, uniting direct and group access. */
-export async function readEffectiveUserAccess(db: Kysely<Database>, ids: string[]): Promise<Map<string, McpAccess[]>> {
-  const direct = await readAccess(db, 'user', ids);
-  const memberships = await readGroups(db, 'user', ids);
-  const groups = await readAccess(db, 'group', [...new Set([...memberships.values()].flat())]);
-  return new Map(
-    ids.map((id) => [
-      id,
-      unionAccess([
-        ...(direct.get(id) ?? []),
-        ...(memberships.get(id) ?? []).flatMap((group) => groups.get(group) ?? []),
-      ]),
-    ]),
-  );
-}
-
-/** Takes a snapshot of current tools when toolIds is omitted (BE-21, BE-59). */
-export async function resolveAccess(
-  db: Kysely<Database>,
-  access: AccessInput[],
-  field: string = 'access',
-): Promise<McpAccess[]> {
-  if (access.length === 0) {
-    return [];
-  }
-  const ids = [...new Set(access.map(({ mcpId }) => mcpId))];
-  if (ids.length !== access.length) {
-    throw mcpAccessErrors.duplicateMcp(field);
-  }
+/** Reads the names of MCPs and the tools that are known at this moment. */
+export async function readKnownMcps(db: Kysely<Database>, ids: string[]): Promise<Map<string, KnownMcp>> {
   const rows = await db
     .selectFrom('mcps')
     .leftJoin('tools', 'tools.mcp_id', 'mcps.id')
@@ -60,7 +31,7 @@ export async function resolveAccess(
     .where('mcps.id', 'in', ids)
     .orderBy('tools.name')
     .execute();
-  const known = new Map<string, { name: string; tools: Set<string> }>();
+  const known = new Map<string, KnownMcp>();
   for (const { id, name, toolId } of rows) {
     const mcp = known.get(id) ?? { name, tools: new Set<string>() };
     if (toolId) {
@@ -68,20 +39,7 @@ export async function resolveAccess(
     }
     known.set(id, mcp);
   }
-  return access.map(({ mcpId, includeFutureTools, toolIds }) => {
-    const mcp = known.get(mcpId);
-    if (!mcp) {
-      throw mcpAccessErrors.unknownMcp(field, mcpId);
-    }
-    const unknown = toolIds?.find((id) => !mcp.tools.has(id));
-    if (unknown !== undefined) {
-      throw mcpAccessErrors.unknownTool(field, unknown);
-    }
-    if (!toolIds && mcp.tools.size === 0 && !includeFutureTools) {
-      throw mcpAccessErrors.noKnownTools(field, mcp.name);
-    }
-    return { mcpId, includeFutureTools, toolIds: [...new Set(toolIds ?? mcp.tools)] };
-  });
+  return known;
 }
 
 /** Reads MCP settings, including those with an explicitly empty tool list. */
@@ -231,31 +189,4 @@ export async function readGroups(
     groups.set(ownerId, list);
   }
   return groups;
-}
-
-/** Refuses a stale membership edit after the caller has locked the parent row. */
-export async function checkExpectedGroups(
-  db: Kysely<Database>,
-  owner: 'user' | 'credential',
-  id: string,
-  expected: string[],
-): Promise<void> {
-  const saved = (await readGroups(db, owner, [id])).get(id) ?? [];
-  if (!isDeepStrictEqual(saved.toSorted(), expected.toSorted())) {
-    throw mcpAccessErrors.resourceChanged();
-  }
-}
-
-/** Merges direct and group access without a deny rule (BE-62). */
-export function unionAccess(access: McpAccess[]): McpAccess[] {
-  const mcps = new Map<string, { future: boolean; tools: Set<string> }>();
-  for (const { mcpId, includeFutureTools, toolIds } of access) {
-    const current = mcps.get(mcpId) ?? { future: false, tools: new Set<string>() };
-    current.future ||= includeFutureTools;
-    for (const id of toolIds) {
-      current.tools.add(id);
-    }
-    mcps.set(mcpId, current);
-  }
-  return [...mcps].map(([mcpId, { future, tools }]) => ({ mcpId, includeFutureTools: future, toolIds: [...tools] }));
 }

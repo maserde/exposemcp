@@ -5,10 +5,11 @@ import type { Kysely, Selectable } from 'kysely';
 import type { Logger } from 'pino';
 import type { AccessGroupTable, Database } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
+import type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
+import type { AccessInput } from '../modules/access-grants/access-grants.ts';
 import { accessLogEvents } from './access-constants.ts';
 import { accessGroupErrors, mcpAccessErrors } from './access-errors.ts';
 import { type AccessGroup, AccessGroupRepository } from './access-group-repository.ts';
-import type { AccessInput, McpAccess } from './mcp-access.ts';
 
 interface CreateAccessGroupInput extends GroupInput {
   name: string;

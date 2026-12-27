@@ -1,20 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
 import type { CredentialTable, Database } from '../db/database.ts';
-import { CREDENTIAL_ID_PREFIX } from './access-constants.ts';
-import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
-import { isClientDisconnected } from './client-connection.ts';
-
 import {
   addAccess,
-  checkExpectedGroups,
   type McpAccess,
   readAccess,
-  readEffectiveUserAccess,
   readGroups,
   replaceAccess,
   replaceGroups,
-} from './mcp-access.ts';
+} from '../modules/access-grants/access-grant-repository.ts';
+import { checkExpectedGroups, readEffectiveUserAccess } from '../modules/access-grants/access-grants.ts';
+import { CREDENTIAL_ID_PREFIX } from './access-constants.ts';
+import { credentialErrors, mcpAccessErrors } from './access-errors.ts';
+import { isClientDisconnected } from './client-connection.ts';
 
 import { clientsWithSavedEmail } from './user-repository.ts';
 
@@ -30,7 +28,7 @@ interface CredentialCallAccess {
   status: CredentialStatus;
 }
 
-export type { McpAccess } from './mcp-access.ts';
+export type { McpAccess } from '../modules/access-grants/access-grant-repository.ts';
 
 export type CredentialType = CredentialTable['type'];
 export type CredentialStatus = CredentialTable['status'];

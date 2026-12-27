@@ -3,15 +3,13 @@ import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder,
 import type { Database, UserTable } from '../db/database.ts';
 import { databaseErrorCodes } from '../db/db-constants.ts';
 import {
-  checkExpectedGroups,
   type McpAccess,
   readAccess,
-  readEffectiveUserAccess,
   readGroups,
   replaceAccess,
   replaceGroups,
-  unionAccess,
-} from './mcp-access.ts';
+} from '../modules/access-grants/access-grant-repository.ts';
+import { checkExpectedGroups, readEffectiveUserAccess, unionAccess } from '../modules/access-grants/access-grants.ts';
 
 type ListedUserIdentity = Pick<User, 'id' | 'email'>;
 
