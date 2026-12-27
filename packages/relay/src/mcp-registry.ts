@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { McpEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
+import type { ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
+import { McpConnection } from '@exposemcp/relay/mcp/mcp-connection.ts';
+import { mcpLogEvents } from '@exposemcp/relay/mcp/mcp-constants.ts';
+import { errorStackFrames, mcpErrorForLog } from '@exposemcp/relay/mcp/mcp-error-diagnostics.ts';
+import { mcpErrors } from '@exposemcp/relay/mcp/mcp-errors.ts';
 import type { McpSummary, ToolResult } from '@exposemcp/shared';
 import type { Logger } from 'pino';
-import type { McpEntry } from './config/parse-mcp-config.ts';
-import type { ToolCall } from './hub-connection/hub-connection.ts';
-import { McpConnection } from './mcp/mcp-connection.ts';
-import { mcpLogEvents } from './mcp/mcp-constants.ts';
-import { errorStackFrames, mcpErrorForLog } from './mcp/mcp-error-diagnostics.ts';
-import { mcpErrors } from './mcp/mcp-errors.ts';
 
 interface RegisteredMcp {
   entry: McpEntry;

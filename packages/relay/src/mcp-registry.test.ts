@@ -3,13 +3,13 @@ import { homedir } from 'node:os';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
+import { McpConnection } from '@exposemcp/relay/mcp/mcp-connection.ts';
+import { McpSession } from '@exposemcp/relay/mcp/mcp-session.ts';
 import type { ToolResult } from '@exposemcp/shared';
 import { CallError } from '@exposemcp/shared';
 import { Client } from '@modelcontextprotocol/client';
 import pino from 'pino';
-import { parseMcpConfig } from './config/parse-mcp-config.ts';
-import { McpConnection } from './mcp/mcp-connection.ts';
-import { McpSession } from './mcp/mcp-session.ts';
 import { McpRegistry } from './mcp-registry.ts';
 
 interface RegistryEvent {

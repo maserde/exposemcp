@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createKeyPair, keyPairSchema } from './identity/key-pair.ts';
+import { createKeyPair, keyPairSchema } from '@exposemcp/shared/identity/key-pair.ts';
 import { createPrivateFile, readPrivateFile, replacePrivateFile } from './private-file.ts';
 
 test('keeps private data for the owner only, and never replaces it by accident', async (t) => {

@@ -11,7 +11,7 @@
 
 **Status:** Accepted
 
-**Decision:** A file imports another folder with the name of its package, which stands for the `src` folder. A file in the same folder is imported with `./`. Imports with `../` are not used.
+**Decision:** A file imports another folder with the name of its package, which stands for the `src` folder. A file in the same folder is imported with `./`. Relative imports of other folders, such as `../http/problem.ts` or `./http/problem.ts`, are not used.
 
 ```ts
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
@@ -21,7 +21,7 @@ import { mcpErrors } from './mcps-errors.ts';
 **Rules:**
 - Each `package.json` has the line `"./*": "./src/*"` in `exports`. There is no other configuration and no own code.
 - Between packages, code imports only the main file of `@exposemcp/shared`. The Hub never imports the Relay, and the Relay never imports the Hub. Tests may do it.
-- `npm run check` refuses `../` and wrong packages. The import directions of ENG-18 are checked for the alias too. All rules are in `biome-import-rules.json`.
+- `npm run check` refuses relative imports of other folders, and wrong packages. The import directions of ENG-18 are checked for the alias too. All rules are in `biome-import-rules.json`.
 - Paths of files that are not imports, such as `new URL('../main.ts', import.meta.url)`, stay relative.
 
 **Why:** The owner wants an alias with `@` for the `src` folder of each project. Node runs the TypeScript directly, so Node itself must understand the alias. It understands the own name of a package without extra code. The import also shows which project a file belongs to.

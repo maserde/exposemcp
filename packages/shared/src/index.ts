@@ -1,15 +1,4 @@
-export {
-  HUB_DATABASE_FILENAME,
-  HUB_ENCRYPTION_KEY_FILENAME,
-  HUB_IDENTITY_FILENAME,
-  RELAY_ENV_FILENAME,
-  RELAY_MCP_CONFIG_FILENAME,
-  RELAY_PAIRING_FILENAME,
-} from './backup-constants.ts';
-export * from './backup-format.ts';
-export * from './call-error.ts';
-export * from './cli/read-secret.ts';
-export * from './close-on-stop.ts';
+export * from '@exposemcp/shared/cli/read-secret.ts';
 export {
   CLOSE_CODES,
   callErrorCodes,
@@ -22,22 +11,33 @@ export {
   RELAY_PAIRING_PATH,
   RELAY_PROTOCOL_VERSION,
   toolCallLogEvents,
-} from './connection/connection-constants.ts';
-export * from './connection/handshake.ts';
-export * from './connection/relay-http.ts';
-export * from './connection/socket.ts';
+} from '@exposemcp/shared/connection/connection-constants.ts';
+export * from '@exposemcp/shared/connection/handshake.ts';
+export * from '@exposemcp/shared/connection/relay-http.ts';
+export * from '@exposemcp/shared/connection/socket.ts';
+export * from '@exposemcp/shared/identity/hub-key-change.ts';
+export { HUB_IDENTITY, MAX_HUB_KEY_CHANGES } from '@exposemcp/shared/identity/identity-constants.ts';
+export * from '@exposemcp/shared/identity/key-pair.ts';
+export * from '@exposemcp/shared/identity/proof.ts';
+export { appendLogLine, type LogType } from '@exposemcp/shared/logging/daily-file.ts';
+export { LogFollower, type LogFollowerEntry } from '@exposemcp/shared/logging/follower.ts';
+export type { LogEvent, LogEventName } from '@exposemcp/shared/logging/log-event.ts';
+export { createLogger } from '@exposemcp/shared/logging/logger.ts';
+export { findLogsByRequestId, type LogEntry } from '@exposemcp/shared/logging/reader.ts';
+export { startLogCleanup } from '@exposemcp/shared/logging/scheduled-cleanup.ts';
+export {
+  HUB_DATABASE_FILENAME,
+  HUB_ENCRYPTION_KEY_FILENAME,
+  HUB_IDENTITY_FILENAME,
+  RELAY_ENV_FILENAME,
+  RELAY_MCP_CONFIG_FILENAME,
+  RELAY_PAIRING_FILENAME,
+} from './backup-constants.ts';
+export * from './backup-format.ts';
+export * from './call-error.ts';
+export * from './close-on-stop.ts';
 export { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 export { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
-export * from './identity/hub-key-change.ts';
-export { HUB_IDENTITY, MAX_HUB_KEY_CHANGES } from './identity/identity-constants.ts';
-export * from './identity/key-pair.ts';
-export * from './identity/proof.ts';
-export { appendLogLine, type LogType } from './logging/daily-file.ts';
-export { LogFollower, type LogFollowerEntry } from './logging/follower.ts';
-export type { LogEvent, LogEventName } from './logging/log-event.ts';
-export { createLogger } from './logging/logger.ts';
-export { findLogsByRequestId, type LogEntry } from './logging/reader.ts';
-export { startLogCleanup } from './logging/scheduled-cleanup.ts';
 export * from './private-file.ts';
 export * from './protocol.ts';
 export * from './restore-files.ts';

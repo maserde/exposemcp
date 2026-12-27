@@ -11,8 +11,8 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   }
                 ]
               }
@@ -31,11 +31,11 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{hub,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": ["@exposemcp/{hub,dummy-mcp}", "@exposemcp/{hub,dummy-mcp}/**", "@exposemcp/shared/**"],
                     "message": "The Relay imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   }
                 ]
@@ -55,12 +55,36 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{hub,relay,dummy-mcp}/**"],
+                    "group": ["@exposemcp/{hub,relay,dummy-mcp}", "@exposemcp/{hub,relay,dummy-mcp}/**"],
                     "message": "@exposemcp/shared imports no other package of this project (ENG-19)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/dummy-mcp/src/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                  },
+                  {
+                    "group": ["@exposemcp/{hub,relay,shared}", "@exposemcp/{hub,relay,shared}/**"],
+                    "message": "@exposemcp/dummy-mcp imports no other package of this project (ENG-19)."
                   }
                 ]
               }
@@ -79,12 +103,48 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/paths.ts", "packages/hub/src/hub-constants.ts", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
+                    "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
+                  },
+                  {
+                    "group": ["@exposemcp/hub/**", "./**"],
+                    "message": "Every folder may use this file, so it imports no other file of the Hub (ENG-18)."
                   }
                 ]
               }
@@ -103,15 +163,19 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": ["@exposemcp/hub/{cli,setup,testing}/**", "@exposemcp/hub/{hub,main,hub-errors}.ts"],
                     "message": "server/ imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -131,15 +195,19 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": ["@exposemcp/hub/{server,testing}/**", "@exposemcp/hub/{hub,main,hub-errors}.ts"],
                     "message": "cli/ imports only setup, modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -159,15 +227,19 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": ["@exposemcp/hub/{server,cli,testing}/**", "@exposemcp/hub/{hub,main,hub-errors}.ts"],
                     "message": "setup/ imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -187,15 +259,22 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing,modules}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing,modules}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "integrations/ imports only base parts, and never a module (ENG-18)."
                   }
                 ]
@@ -215,17 +294,21 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
                     "group": [
                       "@exposemcp/hub/{server,cli,setup,testing,modules,integrations,db,identity,settings}/**",
-                      "@exposemcp/hub/{hub,main}.ts"
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
                     ],
                     "message": "http/ is a base part. It may import only audit/ (ENG-18)."
                   }
@@ -246,17 +329,21 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
                     "group": [
                       "@exposemcp/hub/{server,cli,setup,testing,modules,integrations,audit,identity}/**",
-                      "@exposemcp/hub/{hub,main}.ts"
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
                     ],
                     "message": "settings/ is a base part. It may import only db/ and http/ (ENG-18)."
                   }
@@ -277,17 +364,21 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
                     "group": [
                       "@exposemcp/hub/{server,cli,setup,testing,modules,integrations,http,audit,identity,settings}/**",
-                      "@exposemcp/hub/{hub,main}.ts"
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
                     ],
                     "message": "db/ is a base part. It may import no other folder (ENG-18)."
                   }
@@ -308,17 +399,21 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
                     "group": [
                       "@exposemcp/hub/{server,cli,setup,testing,modules,integrations,http,db,identity,settings}/**",
-                      "@exposemcp/hub/{hub,main}.ts"
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
                     ],
                     "message": "audit/ is a base part. It may import no other folder (ENG-18)."
                   }
@@ -339,17 +434,21 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
                     "group": [
                       "@exposemcp/hub/{server,cli,setup,testing,modules,integrations,http,db,audit,settings}/**",
-                      "@exposemcp/hub/{hub,main}.ts"
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
                     ],
                     "message": "identity/ is a base part. It may import no other folder (ENG-18)."
                   }
@@ -370,11 +469,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -382,7 +485,10 @@
                     "message": "A module imports no other module, until biome-import-rules.json allows it without a cycle (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -402,11 +508,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -418,7 +528,10 @@
                     "message": "The module users may import only these modules: access-grants (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -438,11 +551,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -454,7 +571,10 @@
                     "message": "The module access-groups may import only these modules: access-grants (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -474,11 +594,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -491,7 +615,10 @@
                     "message": "The module credentials may import only these modules: access-grants and users (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -511,11 +638,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -527,7 +658,10 @@
                     "message": "The module login may import only these modules: users (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -547,11 +681,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -563,7 +701,10 @@
                     "message": "The module external-resources may import only these modules: login (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -583,11 +724,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -599,7 +744,10 @@
                     "message": "The module relays may import only these modules: external-resources (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -619,11 +767,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -637,7 +789,10 @@
                     "message": "The module mcps may import only these modules: access-grants, external-resources and relays (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -657,11 +812,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -676,7 +835,10 @@
                     "message": "The module auto-approval may import only these modules: access-grants, credentials, mcps and users (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -696,11 +858,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -715,7 +881,10 @@
                     "message": "The module me may import only these modules: credentials, login, mcps and users (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -735,11 +904,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -751,7 +924,10 @@
                     "message": "The module integration-settings may import only these modules: external-resources (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]
@@ -771,11 +947,15 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**"],
-                    "message": "Use the name of the package instead of ../, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
                   },
                   {
-                    "group": ["@exposemcp/{relay,dummy-mcp}/**", "@exposemcp/shared/**"],
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
                     "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
                   },
                   {
@@ -794,7 +974,10 @@
                     "message": "The module mcp-endpoint may import only these modules: access-grants, activity, auto-approval, credentials, external-resources, mcps, relays and users (ENG-18)."
                   },
                   {
-                    "group": ["@exposemcp/hub/{server,cli,setup,testing}/**", "@exposemcp/hub/{hub,main}.ts"],
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
                   }
                 ]

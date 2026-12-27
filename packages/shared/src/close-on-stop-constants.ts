@@ -1,4 +1,4 @@
-import type { LogEvent } from './logging/log-event.ts';
+import type { LogEvent } from '@exposemcp/shared/logging/log-event.ts';
 
 export const closeOnStopLogEvents = {
   stopping: { event: 'stopping', message: 'Stopping' },

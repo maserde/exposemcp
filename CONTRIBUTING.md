@@ -1,6 +1,6 @@
 # Contributing to ExposeMCP
 
-ExposeMCP has two services. The Hub manages access and serves the console, the web interface. The Relay connects the Hub to private MCP servers.
+ExposeMCP has two services. The Hub manages access. It also has the login and the API for the console, the web interface, which is not in this repository yet. The Relay connects the Hub to private MCP servers.
 
 ## Set up and test
 
@@ -104,7 +104,7 @@ Create one folder under `packages/hub/src/modules/`. Use `modules/access-groups/
 2. Put the feature rules in the service and the database queries in the repository. Keep related writes in the same transaction, as the access group repository does.
 3. Add HTTP routes when needed. Have them call the service. Keep feature errors and constants in the feature folder.
 4. Connect the feature in [`hub.ts`](packages/hub/src/hub.ts). It creates `AccessGroupService` with the database and logger. For owner routes, register the feature in [`server/owner-routes.ts`](packages/hub/src/server/owner-routes.ts). It calls `registerAccessGroupRoutes` with that service.
-5. A new module may import base folders and integrations, but no other module. If it needs one, add its rule to [`biome-import-rules.json`](biome-import-rules.json), and check that the other module does not import yours.
+5. A new module may import base folders and integrations, but no other module. If it needs one, add its rule to [`biome-import-rules.json`](biome-import-rules.json), and check that it makes no cycle, also not through a third module. For example, `relays` uses `external-resources`, which uses `login`, so `login` may not use `relays`.
 6. Add tests next to the code. Cover success and failure.
 
 ## Before you commit

@@ -1,5 +1,6 @@
 import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { readSecret } from '@exposemcp/shared/cli/read-secret.ts';
 import { Decrypter, Encrypter } from 'age-encryption';
 import { z } from 'zod';
 import {
@@ -12,7 +13,6 @@ import {
   RELAY_PAIRING_FILENAME,
 } from './backup-constants.ts';
 import { backupErrors } from './backup-errors.ts';
-import { readSecret } from './cli/read-secret.ts';
 import { fileSystemErrorCodes, fileSystemModes } from './file-system-constants.ts';
 
 const file = z.base64();
