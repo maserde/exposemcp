@@ -1,6 +1,6 @@
 import { DAY_MS } from '@exposemcp/shared';
 import { AUTO_APPROVAL_PATH } from '../modules/auto-approval/auto-approval-constants.ts';
-import type { AutoApprovalResponse } from '../modules/auto-approval/auto-approval-routes.ts';
+import type { AutoApprovalResponse } from '../modules/auto-approval/auto-approval-schemas.ts';
 import { isClientDisconnected } from '../modules/credentials/client-connection.ts';
 import type {
   ApiKeyResponse,
