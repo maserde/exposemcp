@@ -9,6 +9,7 @@ import {
   HUB_IDENTITY,
   MAX_HUB_KEY_CHANGES,
   MAX_OPEN_CALLS,
+  type ManagementLevel,
   type McpSummary,
   type Progress,
   type PublicKey,
@@ -47,6 +48,7 @@ interface OpenCall {
 interface RelayConnection {
   socket: WebSocket;
   mcps: McpSummary[];
+  managementLevel: ManagementLevel | null;
   openCalls: Map<string, OpenCall>;
 }
 
@@ -107,6 +109,11 @@ export class RelayConnections {
   /** Returns the Relay's latest MCP inventory, or an empty list when it is not online. */
   mcps(relayId: string): McpSummary[] {
     return this.relays.get(relayId)?.mcps ?? [];
+  }
+
+  /** Returns the latest reported management level, or null if unknown or offline. */
+  managementLevel(relayId: string): ManagementLevel | null {
+    return this.relays.get(relayId)?.managementLevel ?? null;
   }
 
   /** Closes the connections of a Relay at once, for example after unpairing or a key change. */
@@ -207,7 +214,7 @@ export class RelayConnections {
 
   /** Accepts inventory updates and routes tool messages to pending calls, closing the socket on protocol errors. */
   private listen(socket: WebSocket, relayId: string): void {
-    const relay: RelayConnection = { socket, mcps: [], openCalls: new Map() };
+    const relay: RelayConnection = { socket, mcps: [], managementLevel: null, openCalls: new Map() };
     socket.on('message', (data) => {
       let message: RelayMessage;
       try {
@@ -220,7 +227,7 @@ export class RelayConnections {
         return this.end(socket, relayId, CLOSE_CODES.protocolError, relayCloseReasons.invalidMessage);
       }
       if (message.type === 'mcps') {
-        return this.updateMcps(relayId, relay, message.mcps);
+        return this.updateMcps(relayId, relay, message.mcps, message.managementLevel ?? null);
       }
       // A late message of a call that was already cancelled has no open call. This is normal.
       const call = relay.openCalls.get(message.id);
@@ -241,15 +248,28 @@ export class RelayConnections {
     });
   }
 
-  /** The first list also makes the Relay available for calls. */
-  private updateMcps(relayId: string, relay: RelayConnection, mcps: McpSummary[]): void {
+  /** Replaces the inventory and reported level, making the Relay available when its first list arrives. */
+  private updateMcps(
+    relayId: string,
+    relay: RelayConnection,
+    mcps: McpSummary[],
+    managementLevel: ManagementLevel | null,
+  ): void {
     if (relay.socket.readyState !== relay.socket.OPEN) {
       return;
     }
+    const previousLevel = relay.managementLevel;
     relay.mcps = mcps;
+    relay.managementLevel = managementLevel;
     this.options.onMcps?.(relayId, mcps);
     const current = this.relays.get(relayId);
     if (current === relay) {
+      if (previousLevel !== managementLevel) {
+        this.logger.info(
+          { event: relaysLogEvents.relayManagementLevelChanged.event, relayId, managementLevel },
+          relaysLogEvents.relayManagementLevelChanged.message,
+        );
+      }
       return;
     }
     this.relays.set(relayId, relay);
@@ -257,7 +277,7 @@ export class RelayConnections {
       this.end(current.socket, relayId, CLOSE_CODES.replaced, relayCloseReasons.replaced, current);
     }
     this.logger.info(
-      { event: relaysLogEvents.relayConnected.event, relayId, mcps: mcps.map(({ name }) => name) },
+      { event: relaysLogEvents.relayConnected.event, relayId, managementLevel, mcps: mcps.map(({ name }) => name) },
       relaysLogEvents.relayConnected.message,
     );
   }

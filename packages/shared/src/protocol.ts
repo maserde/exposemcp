@@ -39,6 +39,10 @@ export const mcpSummarySchema = z.object({
 });
 export type McpSummary = z.infer<typeof mcpSummarySchema>;
 
+/** Relay management levels in order from least to most rights; the order matters when checking for a raise. */
+export const managementLevelSchema = z.enum(['off', 'url', 'all']);
+export type ManagementLevel = z.infer<typeof managementLevelSchema>;
+
 /** Messages from the Hub to a Relay, after both sides proved their identity. */
 export const hubMessageSchema = z.discriminatedUnion('type', [
   z.object({
@@ -55,7 +59,11 @@ export type HubMessage = z.infer<typeof hubMessageSchema>;
 
 /** Messages from a Relay to the Hub, after both sides proved their identity. */
 export const relayMessageSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('mcps'), mcps: z.array(mcpSummarySchema) }),
+  z.object({
+    type: z.literal('mcps'),
+    mcps: z.array(mcpSummarySchema),
+    managementLevel: managementLevelSchema.optional().catch(undefined),
+  }),
   z.object({ type: z.literal('progress'), id, progress: progressSchema }),
   z.object({ type: z.literal('result'), id, result: toolResultSchema }),
   z.object({

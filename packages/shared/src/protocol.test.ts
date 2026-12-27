@@ -35,3 +35,16 @@ test('a Relay cannot send log lines, and its error text is cut', () => {
   const message = relayMessageSchema.parse({ type: 'error', id: '1', error });
   assert.equal(message.type === 'error' && message.error.message.length, 500);
 });
+
+test('accepts known, missing and future Relay management levels', () => {
+  const message = { type: 'mcps', mcps: [] };
+  assert.deepEqual(relayMessageSchema.parse({ ...message, managementLevel: 'url' }), {
+    ...message,
+    managementLevel: 'url',
+  });
+  assert.deepEqual(relayMessageSchema.parse(message), message);
+  assert.deepEqual(relayMessageSchema.parse({ ...message, managementLevel: 'everything' }), {
+    ...message,
+    managementLevel: undefined,
+  });
+});

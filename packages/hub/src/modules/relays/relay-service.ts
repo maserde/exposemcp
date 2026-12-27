@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
 import type { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
-import type { relayPairingResponseSchema } from '@exposemcp/shared';
+import type { ManagementLevel, relayPairingResponseSchema } from '@exposemcp/shared';
 import { HUB_IDENTITY, MINUTE_MS, type PublicKey, verifyProof } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { z } from 'zod';
@@ -21,6 +21,7 @@ type PairedRelay = z.infer<typeof relayPairingResponseSchema>;
 
 export interface RelayState extends Omit<Relay, 'publicKey'> {
   status: 'online' | 'offline';
+  managementLevel: ManagementLevel | null;
 }
 
 export interface RelayPairingToken {
@@ -180,12 +181,13 @@ export class RelayService {
     return relay;
   }
 
-  /** Adds live connection status without including the Relay's public key in the owner response. */
+  /** Adds live connection status and management level without including the Relay's public key in the owner response. */
   private toResponse({ id, name, pairedAt, createdAt, updatedAt }: Relay): RelayState {
     return {
       id,
       name,
       status: this.options.connections.isOnline(id) ? ('online' as const) : ('offline' as const),
+      managementLevel: this.options.connections.managementLevel(id),
       pairedAt,
       createdAt,
       updatedAt,

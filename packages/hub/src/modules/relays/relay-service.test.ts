@@ -13,8 +13,19 @@ import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { hubPaths } from '@exposemcp/hub/paths.ts';
 import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
 import { waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
-import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
+import {
+  authenticatedSchema,
+  challengeSchema,
+  createKeyPair,
+  createNonce,
+  HUB_IDENTITY,
+  type KeyPair,
+  type PublicKey,
+  receiveMessage,
+  signProof,
+} from '@exposemcp/shared';
 import pino from 'pino';
+import { WebSocket } from 'ws';
 
 interface RelayApiResponse {
   status: number;
@@ -30,6 +41,7 @@ interface PairingTokenFixture {
   token: string;
 }
 interface RelayServiceFixture {
+  startServers: () => Promise<string>;
   owner: RelayRequest;
   relay: RelayRequest;
   paths: HubPaths;
@@ -40,11 +52,11 @@ interface RelayServiceFixture {
 
 const logger = pino({ level: 'silent' });
 
-async function setup(t: TestContext): Promise<RelayServiceFixture> {
+async function setup(t: TestContext, testLogger: typeof logger = logger): Promise<RelayServiceFixture> {
   const dir = await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = hubPaths(dir);
   await mkdir(paths.logs);
-  let hub = await createHub({ paths, logger });
+  let hub = await createHub({ paths, logger: testLogger });
   t.after(async () => {
     await hub.close();
     await rm(dir, { recursive: true });
@@ -61,12 +73,17 @@ async function setup(t: TestContext): Promise<RelayServiceFixture> {
   const owner = send.bind(null, 'ownerServer');
   const relay = send.bind(null, 'publicServer');
   return {
+    startServers: async (): Promise<string> => {
+      await hub.ownerServer.listen({ path: paths.ownerSocket });
+      await hub.publicServer.listen({ host: '127.0.0.1', port: 0 });
+      return `ws://127.0.0.1:${(hub.publicServer.server.address() as AddressInfo).port}/api/v1/relay-connection`;
+    },
     owner,
     relay,
     paths,
     restart: async () => {
       await hub.close();
-      hub = await createHub({ paths, logger });
+      hub = await createHub({ paths, logger: testLogger });
     },
     createToken: async (name = 'home') => {
       const {
@@ -101,8 +118,88 @@ test('pairs a Relay once with a one-time token', async (t) => {
   const again = await relay('POST', '/api/v1/pairings', { token, publicKey });
   assert.deepEqual([again.status, again.body.code], [401, 'pairing_token_invalid']);
   const { items } = (await owner('GET', '/api/v1/relays')).body;
-  assert.deepEqual(Object.keys(items[0]), ['id', 'name', 'status', 'pairedAt', 'createdAt', 'updatedAt']);
+  assert.deepEqual(Object.keys(items[0]), [
+    'id',
+    'name',
+    'status',
+    'managementLevel',
+    'pairedAt',
+    'createdAt',
+    'updatedAt',
+  ]);
   assert.deepEqual([items[0].name, items[0].status, typeof items[0].pairedAt], ['home', 'offline', 'string']);
+});
+
+test('reports live management levels in both Relay APIs and the CLI', async (t) => {
+  const events: Record<string, unknown>[] = [];
+  const { startServers, owner, relay, paths, createToken } = await setup(
+    t,
+    pino({}, { write: (line: string) => void events.push(JSON.parse(line)) }),
+  );
+  const { id, token } = await createToken();
+  const keyPair = await createKeyPair();
+  assert.equal((await relay('POST', '/api/v1/pairings', { token, publicKey: keyPair.publicKey })).status, 201);
+  const url = `/api/v1/relays/${id}`;
+  const cli = new URL('../../cli/main.ts', import.meta.url).pathname;
+  const check = async (status: string, level: string | null): Promise<void> => {
+    const detail = await owner('GET', url);
+    const list = await owner('GET', '/api/v1/relays');
+    assert.equal(detail.status, 200);
+    assert.equal(list.status, 200);
+    assert.deepEqual([detail.body.status, detail.body.managementLevel], [status, level]);
+    assert.deepEqual(list.body.items, [detail.body]);
+    const { stdout } = await promisify(execFile)(process.execPath, [cli, 'relays', 'list'], {
+      env: { ...process.env, DATA_DIR: dirname(paths.database) },
+    });
+    assert.deepEqual(stdout.trim().split('\t'), ['home', status, 'paired', `management: ${level ?? 'unknown'}`, id]);
+  };
+  const socket = new WebSocket(await startServers());
+  t.after(() => socket.terminate());
+  const { nonce: hubNonce, protocolVersion } = await receiveMessage(socket, challengeSchema, 5_000);
+  assert.equal(protocolVersion, 1);
+  const relayNonce = createNonce();
+  const proof = await signProof(keyPair, {
+    issuer: id,
+    audience: HUB_IDENTITY,
+    purpose: 'relay_connect',
+    hubNonce,
+    relayNonce,
+  });
+  const authenticated = receiveMessage(socket, authenticatedSchema, 5_000);
+  socket.send(JSON.stringify({ type: 'authenticate', protocolVersion, relayId: id, nonce: relayNonce, proof }));
+  await authenticated;
+
+  socket.send(JSON.stringify({ type: 'mcps', mcps: [] }));
+  await waitFor(async () => (await owner('GET', url)).body.status === 'online');
+  await check('online', null);
+  assert.deepEqual(
+    events.filter(({ event }) => event === 'relay_connected').map(({ managementLevel }) => managementLevel),
+    [null],
+  );
+  const changed = (): object[] =>
+    events
+      .filter(({ event }) => event === 'relay_management_level_changed')
+      .map(({ relayId, managementLevel }) => ({ relayId, managementLevel }));
+  for (const managementLevel of ['off', 'url', 'all']) {
+    const message = JSON.stringify({ type: 'mcps', mcps: [], managementLevel });
+    socket.send(message);
+    socket.send(message);
+    await waitFor(async () => (await owner('GET', url)).body.managementLevel === managementLevel);
+    await check('online', managementLevel);
+  }
+  socket.send(JSON.stringify({ type: 'mcps', mcps: [] }));
+  await waitFor(async () => (await owner('GET', url)).body.managementLevel === null);
+  assert.deepEqual(
+    changed(),
+    ['off', 'url', 'all', null].map((managementLevel) => ({ relayId: id, managementLevel })),
+  );
+  socket.send(JSON.stringify({ type: 'mcps', mcps: [], managementLevel: 'url' }));
+  await waitFor(async () => (await owner('GET', url)).body.managementLevel === 'url');
+  const closed = once(socket, 'close');
+  socket.close();
+  await closed;
+  await waitFor(async () => (await owner('GET', url)).body.status === 'offline');
+  await check('offline', null);
 });
 
 test('changes the key of a Relay only when the current key signs it', async (t) => {

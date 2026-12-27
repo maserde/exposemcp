@@ -13,6 +13,10 @@ export const relaysLogEvents = {
   relayMessageInvalid: { event: 'relay_message_invalid', message: 'The Relay sent a message that is not valid' },
   relayDisconnected: { event: 'relay_disconnected', message: 'The Relay disconnected' },
   relayConnected: { event: 'relay_connected', message: 'The Relay connected' },
+  relayManagementLevelChanged: {
+    event: 'relay_management_level_changed',
+    message: 'The Relay reported a different management level',
+  },
 } as const satisfies Record<string, LogEvent>;
 
 export const PAIRING_TOKEN_MINUTES = 15;

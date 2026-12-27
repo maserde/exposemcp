@@ -28,7 +28,13 @@ export const relayCommands: Record<string, Command> = {
     help: 'Show all Relays',
     run: async (input: CommandInput): Promise<CommandResult<Relay[]>> => {
       const data = await listRelays(input);
-      const rows = data.map(({ id, name, status, pairedAt }) => [name, status, pairedAt ? 'paired' : 'not paired', id]);
+      const rows = data.map(({ id, name, status, managementLevel, pairedAt }) => [
+        name,
+        status,
+        pairedAt ? 'paired' : 'not paired',
+        `management: ${managementLevel ?? 'unknown'}`,
+        id,
+      ]);
       return { data, text: table(rows, 'There are no Relays yet.') };
     },
   },
