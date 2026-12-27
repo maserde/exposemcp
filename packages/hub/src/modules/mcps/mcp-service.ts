@@ -92,7 +92,7 @@ export class McpService {
 
   /** Adds a URL MCP on a Relay and makes sure the Hub has its private catalog record. */
   async add(input: CreateMcpInput, context: ManagementContext): Promise<ReportedMcp> {
-    const { relayId, name, configuration } = input;
+    const { relayId, name, configuration, secrets } = input;
     const { mcps, relays } = this.options;
     if (!(await relays.findById(relayId))) {
       throw relayErrors.relayNotFound(relayId);
@@ -101,7 +101,7 @@ export class McpService {
     if (await mcps.findByRelayAndName(relayId, name)) {
       throw mcpErrors.mcpNameTaken();
     }
-    await this.sendManagement(relayId, { action: 'add', name, entry: configuration }, context);
+    await this.sendManagement(relayId, { action: 'add', name, entry: configuration, secrets }, context);
     const save = this.saving.then(async () => {
       await mcps.saveReported(relayId, name, []);
       return await mcps.findByRelayAndName(relayId, name);
@@ -133,7 +133,7 @@ export class McpService {
     try {
       const mcp = await this.find(id);
       const current = await this.currentConfiguration(mcp, context.requestId);
-      const { configuration, expectedRevision } = input;
+      const { configuration, expectedRevision, secrets } = input;
       if (current.revision !== expectedRevision) {
         throw mcpErrors.configurationChanged();
       }
@@ -145,7 +145,7 @@ export class McpService {
       }
       const replaced = await this.sendManagement(
         mcp.relayId,
-        { action: 'replace', name: mcp.name, entry: configuration, expectedRevision },
+        { action: 'replace', name: mcp.name, entry: configuration, expectedRevision, secrets },
         context,
       );
       if (!replaced) {
@@ -323,8 +323,8 @@ export class McpService {
         changed: mcpErrors.configurationChanged,
         invalid: mcpErrors.invalidConfiguration,
         failed: mcpErrors.relayChangeFailed,
-        secret_missing: mcpErrors.invalidConfiguration,
-        secret_not_readable: mcpErrors.invalidConfiguration,
+        secret_missing: (): HttpProblem => mcpErrors.secretsMissing(result.secretNames ?? []),
+        secret_not_readable: mcpErrors.secretNotReadable,
       };
       throw errors[result.code]();
     } catch (error) {
@@ -413,8 +413,8 @@ function toToolResponse({ definition, ...tool }: Tool): CatalogTool {
 
 /** Maps the protocol entry to the configuration property of the owner API. */
 function toConfigurationResponse(state: ManagedConfiguration): McpConfigurationResponse {
-  const { transport, headerNames, revision } = state;
-  const fields = { transport, headerNames, revision };
+  const { transport, headerNames, revision, secretNames = [] } = state;
+  const fields = { transport, headerNames, revision, secretNames };
   return state.hidden
     ? { ...fields, hidden: true, configuration: null }
     : { ...fields, hidden: false, configuration: state.entry };

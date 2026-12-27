@@ -101,7 +101,7 @@ const configurationErrors = {
   409: problemSchema.describe(
     'relay_management_not_allowed, relay_management_not_supported, mcp_name_taken or resource_changed',
   ),
-  422: problemSchema.describe('validation_failed'),
+  422: problemSchema.describe('validation_failed or secret_not_readable'),
   502: problemSchema.describe('relay_change_failed or relay_change_unknown'),
   503: problemSchema.describe('relay_offline'),
 };

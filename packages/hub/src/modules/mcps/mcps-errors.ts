@@ -33,6 +33,14 @@ export const mcpErrors = {
       'One or more configuration fields are not valid.',
       errors ? { errors } : {},
     ),
+  /** A supplied envelope cannot be opened for this Relay and MCP. */
+  secretNotReadable: (): HttpProblem =>
+    new HttpProblem(422, 'secret_not_readable', 'Read the Relay key again and repeat.'),
+  /** Required secrets were not provided. */
+  secretsMissing: (names: string[]): HttpProblem =>
+    new HttpProblem(422, 'validation_failed', 'Provide the missing secrets.', {
+      errors: [{ field: 'secrets', message: `Missing secrets: ${names.join(', ')}.` }],
+    }),
   /** The Relay did not commit the operation. */
   relayChangeFailed: (): HttpProblem =>
     new HttpProblem(

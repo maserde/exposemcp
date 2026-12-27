@@ -1,7 +1,13 @@
 import type { McpConfigurationResponse, McpResponse, ToolResponse } from '@exposemcp/hub/modules/mcps/mcp-schemas.ts';
 import { MCP_CONFIGURATION_SEGMENT, MCPS_PATH, TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import type { RelayResponse } from '@exposemcp/hub/modules/relays/relay-schemas.ts';
-import type { ManagedUrlEntry } from '@exposemcp/shared';
+import {
+  type EncryptedSecret,
+  encryptMcpSecret,
+  type ManagedUrlEntry,
+  mcpReferenceNames,
+  readSecrets,
+} from '@exposemcp/shared';
 import { cliErrors } from './cli-errors.ts';
 import {
   type Command,
@@ -84,28 +90,60 @@ function describeConfiguration(data: McpConfigurationResponse): string {
   return [
     `Transport: ${terminalText(transport)}`,
     `Address: ${terminalText(configuration.url)}`,
+    ...(data.secretNames?.length ? [`Secrets: ${data.secretNames.map(terminalText).join(', ')}`] : []),
     ...Object.entries(configuration.headers ?? {}).map(
       ([name, value]) => `${terminalText(name)}: ${terminalText(value)}`,
     ),
   ].join('\n');
 }
 
+/** Prompts for missing or rotated names and encrypts before making a mutation request. */
+async function encryptEntrySecrets(
+  api: CommandInput['api'],
+  relayId: string,
+  mcp: string,
+  entry: ManagedUrlEntry,
+  saved: string[],
+  rotate: string[],
+): Promise<EncryptedSecret[] | undefined> {
+  const names = mcpReferenceNames(entry.url, ...Object.values(entry.headers ?? {}));
+  if (rotate.some((name) => !names.includes(name))) {
+    throw cliErrors.unknownMcpSecret();
+  }
+  const needed = names.filter((name) => !saved.includes(name) || rotate.includes(name));
+  if (!needed.length) {
+    return undefined;
+  }
+  const { encryptionKey } = await api.call<RelayResponse>('GET', `/api/v1/relays/${relayId}`);
+  if (!encryptionKey) {
+    throw cliErrors.relayEncryptionKeyRequired();
+  }
+  const values = await readSecrets(needed.map((name) => `Secret ${name}: `));
+  return Promise.all(
+    needed.map((name, index) => {
+      const value = values[index];
+      if (!value) {
+        throw cliErrors.mcpSecretRequired();
+      }
+      return encryptMcpSecret(encryptionKey, { relayId, mcp, address: entry.url, name, value });
+    }),
+  );
+}
+
 export const mcpCommands: Record<string, Command> = {
   'mcps add': {
     input: { maxArgs: 1, options: ['relay', 'url', 'type', 'header'] },
     usage: '<name> --relay <relay> --url <address> [--type http|sse] [--header "Name: value"]...',
-    help: 'On the Relay: Add a private URL MCP',
+    help: "On the Relay: Add a private URL MCP. Example: --header 'Authorization: Bearer " + '$' + "{API_TOKEN}'",
     run: async ({ api, args, options }): Promise<CommandResult<Mcp>> => {
       const name = required(args[0], 'the name of the MCP');
       const relay = required(options.relay, '--relay');
       const url = required(options.url, '--url');
       const { id: relayId } = findOne(await api.list<RelayResponse>('/api/v1/relays'), 'Relay', relay);
       const headers = editHeaders(options);
-      const data = await api.call<Mcp>('POST', MCPS_PATH, {
-        relayId,
-        name,
-        configuration: { url, type: transport(options.type, 'http'), ...(headers && { headers }) },
-      });
+      const configuration = { url, type: transport(options.type, 'http'), ...(headers && { headers }) };
+      const secrets = await encryptEntrySecrets(api, relayId, name, configuration, [], []);
+      const data = await api.call<Mcp>('POST', MCPS_PATH, { relayId, name, configuration, secrets });
       return { data, text: `Added "${data.name}". It is private. To expose it, run hub mcps expose ${data.id}.` };
     },
   },
@@ -120,8 +158,9 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps edit': {
-    input: { maxArgs: 1, options: ['url', 'type', 'header', 'remove-header'] },
-    usage: '<mcp> [--url <address>] [--type http|sse] [--header "Name: value"]... [--remove-header <name>]...',
+    input: { maxArgs: 1, options: ['url', 'type', 'header', 'remove-header', 'secret'] },
+    usage:
+      '<mcp> [--url <address>] [--type http|sse] [--header "Name: value"]... [--remove-header <name>]... [--secret <NAME>]...',
     help: 'On the Relay: Edit a URL MCP',
     run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
       const { options, api } = input;
@@ -129,11 +168,12 @@ export const mcpCommands: Record<string, Command> = {
         options.url === undefined &&
         options.type === undefined &&
         !options.header?.length &&
-        !options['remove-header']?.length
+        !options['remove-header']?.length &&
+        !options.secret?.length
       ) {
         throw cliErrors.mcpEditRequired();
       }
-      const { id, name, exposed } = await findMcp(input);
+      const { id, name, exposed, relayId } = await findMcp(input);
       const path = configurationPath(id);
       const current = await api.call<McpConfigurationResponse>('GET', path);
       const url = options.url ?? current.configuration?.url;
@@ -142,9 +182,13 @@ export const mcpCommands: Record<string, Command> = {
       }
       const type = transport(options.type, current.transport);
       const headers = editHeaders(options, current.configuration?.headers);
+      const configuration = { url, type, ...(headers && { headers }) };
+      const saved = current.configuration?.url === url ? (current.secretNames ?? []) : [];
+      const secrets = await encryptEntrySecrets(api, relayId, name, configuration, saved, options.secret ?? []);
       const data = await api.call<McpConfigurationResponse>('PUT', path, {
         expectedRevision: current.revision,
-        configuration: { url, type, ...(headers && { headers }) },
+        configuration,
+        secrets,
       });
       const updated = exposed ? await api.call<Mcp>('GET', `${MCPS_PATH}/${id}`) : undefined;
       const oldHeaders = current.hidden ? ' The old headers were replaced.' : '';

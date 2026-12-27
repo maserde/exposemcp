@@ -123,10 +123,12 @@ test('pairs a Relay once with a one-time token', async (t) => {
     'name',
     'status',
     'managementLevel',
+    'encryptionKey',
     'pairedAt',
     'createdAt',
     'updatedAt',
   ]);
+  assert.equal(items[0].encryptionKey, null);
   assert.deepEqual([items[0].name, items[0].status, typeof items[0].pairedAt], ['home', 'offline', 'string']);
 });
 

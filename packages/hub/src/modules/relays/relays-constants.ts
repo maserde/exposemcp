@@ -19,6 +19,7 @@ export const relaysLogEvents = {
     event: 'relay_management_send_failed',
     message: 'Could not sign or send the MCP management operation',
   },
+  encryptionKeyInvalid: { event: 'relay_encryption_key_invalid', message: 'The Relay encryption key proof failed' },
   relayManagementLevelChanged: {
     event: 'relay_management_level_changed',
     message: 'The Relay reported a different management level',

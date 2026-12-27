@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { HubIdentity } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import {
@@ -6,6 +7,8 @@ import {
   type CallError,
   CLOSE_CODES,
   createNonce,
+  type EncryptionAdvertisement,
+  type EncryptionPublicKey,
   HANDSHAKE_TIMEOUT_MS,
   HUB_IDENTITY,
   MAX_HUB_KEY_CHANGES,
@@ -21,11 +24,13 @@ import {
   type RelayMessage,
   receiveMessage,
   relayMessageSchema,
+  safeMessageIssues,
   sendMessage,
   signManageProof,
   signProof,
   startHeartbeat,
   type ToolResult,
+  verifyEncryptionKey,
   verifyProof,
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
@@ -65,6 +70,8 @@ interface RelayConnection {
   socket: WebSocket;
   mcps: McpSummary[];
   managementLevel: ManagementLevel | null;
+  encryptionKey: EncryptionPublicKey | null;
+  sequence: number;
   openCalls: Map<string, OpenCall>;
 }
 
@@ -87,6 +94,7 @@ export class RelayConnections {
   /** Every socket with a claimed Relay ID, also before it is trusted, so `disconnect` can close all of them. */
   private readonly sockets = new Map<WebSocket, string>();
   /** Only Relays that proved their identity and sent their MCP list. */
+  private connectionSequence = 0;
   private readonly relays = new Map<string, RelayConnection>();
 
   constructor(options: RelayConnectionsOptions) {
@@ -131,6 +139,11 @@ export class RelayConnections {
   /** Returns the latest reported management level, or null if unknown or offline. */
   managementLevel(relayId: string): ManagementLevel | null {
     return this.relays.get(relayId)?.managementLevel ?? null;
+  }
+
+  /** Returns the current verified key and never uses a key from an offline Relay. */
+  encryptionKey(relayId: string): EncryptionPublicKey | null {
+    return this.relays.get(relayId)?.encryptionKey ?? null;
   }
 
   /** Closes the connections of a Relay at once, for example after unpairing or a key change. */
@@ -307,7 +320,7 @@ export class RelayConnections {
     if (socket.readyState !== socket.OPEN) {
       throw relayErrors.closedDuringIdentityCheck();
     }
-    this.listen(socket, relayId, { hubNonce, relayNonce });
+    this.listen(socket, relayId, { hubNonce, relayNonce }, publicKey);
     sendMessage(socket, {
       type: 'authenticated',
       proof: hubProof,
@@ -317,15 +330,21 @@ export class RelayConnections {
   }
 
   /** Accepts inventory updates and routes tool messages to pending calls, closing the socket on protocol errors. */
-  private listen(socket: WebSocket, relayId: string, nonces: ConnectionNonces): void {
+  private listen(socket: WebSocket, relayId: string, nonces: ConnectionNonces, identity: PublicKey): void {
     const relay: RelayConnection = {
       socket,
       nonces,
       mcps: [],
       managementLevel: null,
+      encryptionKey: null,
+      sequence: ++this.connectionSequence,
       openCalls: new Map(),
       pendingManagement: new Map(),
     };
+    let inventory = Promise.resolve();
+    let pendingInventories = 0;
+    let verified: EncryptionAdvertisement | undefined;
+    let advertisedKey: EncryptionPublicKey | null = null;
     socket.on('message', (data) => {
       let message: RelayMessage;
       try {
@@ -336,13 +355,41 @@ export class RelayConnections {
             event: relaysLogEvents.relayMessageInvalid.event,
             relayId,
             errorType: error instanceof Error ? error.name : undefined,
+            issues: safeMessageIssues(error),
           },
           relaysLogEvents.relayMessageInvalid.message,
         );
         return this.end(socket, relayId, CLOSE_CODES.protocolError, relayCloseReasons.invalidMessage);
       }
       if (message.type === 'mcps') {
-        return this.updateMcps(relayId, relay, message.mcps, message.managementLevel ?? null);
+        const { mcps, managementLevel, encryptionKey } = message;
+        if (!pendingInventories && (!encryptionKey || isDeepStrictEqual(verified, encryptionKey))) {
+          this.updateMcps(relayId, relay, mcps, managementLevel ?? null, encryptionKey ? advertisedKey : null);
+          return;
+        }
+        pendingInventories++;
+        inventory = inventory
+          .then(async (): Promise<void> => {
+            if (socket.readyState !== socket.OPEN) {
+              return;
+            }
+            if (encryptionKey && !isDeepStrictEqual(verified, encryptionKey)) {
+              verified = encryptionKey;
+              try {
+                advertisedKey = await verifyEncryptionKey(identity, { ...nonces, relayId }, encryptionKey);
+              } catch (error) {
+                advertisedKey = null;
+                const event = relaysLogEvents.encryptionKeyInvalid;
+                this.logger.error(
+                  { event: event.event, relayId, errorType: error instanceof Error ? error.name : undefined },
+                  event.message,
+                );
+              }
+            }
+            this.updateMcps(relayId, relay, mcps, managementLevel ?? null, encryptionKey ? advertisedKey : null);
+          })
+          .finally(() => pendingInventories--);
+        return;
       }
       if (message.type === 'managed') {
         relay.pendingManagement.get(message.id)?.finish(message.result);
@@ -373,15 +420,21 @@ export class RelayConnections {
     relay: RelayConnection,
     mcps: McpSummary[],
     managementLevel: ManagementLevel | null,
+    encryptionKey: EncryptionPublicKey | null,
   ): void {
     if (relay.socket.readyState !== relay.socket.OPEN) {
+      return;
+    }
+    const current = this.relays.get(relayId);
+    if (current && current.sequence > relay.sequence) {
+      this.end(relay.socket, relayId, CLOSE_CODES.replaced, relayCloseReasons.replaced, relay);
       return;
     }
     const previousLevel = relay.managementLevel;
     relay.mcps = mcps;
     relay.managementLevel = managementLevel;
+    relay.encryptionKey = encryptionKey;
     this.options.onMcps?.(relayId, mcps);
-    const current = this.relays.get(relayId);
     if (current === relay) {
       if (previousLevel !== managementLevel) {
         this.logger.info(

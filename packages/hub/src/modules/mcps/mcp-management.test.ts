@@ -14,7 +14,7 @@ import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test
 import { pairWithHub, saveManagementLevel } from '@exposemcp/relay/pairing/pairing.ts';
 import { relayPaths } from '@exposemcp/relay/paths.ts';
 import { Relay } from '@exposemcp/relay/relay.ts';
-import type { ManagedRefusalCode, ManagedResult } from '@exposemcp/shared';
+import { encryptMcpSecret, type ManagedRefusalCode, type ManagedResult } from '@exposemcp/shared';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, isJSONRPCRequest, Server } from '@modelcontextprotocol/server';
 import pino from 'pino';
@@ -25,7 +25,7 @@ const headerMarker = 'managed-header-marker-199';
 const invalidMarker = 'invalid-managed-marker-244';
 
 /** Serves both MCP URL transports with recognizable responses on an ephemeral loopback port. */
-async function startTargets(t: TestContext) {
+async function startTargets(t: TestContext, observe?: (request: import('node:http').IncomingMessage) => void) {
   const tools = [{ name: 'echo', inputSchema: { type: 'object' as const } }];
   const http = createMcpHandler(() => {
     const mcp = new Server({ name: 'managed-http', version: '1' }, { capabilities: { tools: {} } });
@@ -36,6 +36,7 @@ async function startTargets(t: TestContext) {
   const handleHttp = toNodeHandler(http);
   let stream: import('node:http').ServerResponse | undefined;
   const server = createServer(async (request, response) => {
+    observe?.(request);
     if (request.url?.startsWith('/http-marker')) {
       await handleHttp(request, response);
       return;
@@ -423,4 +424,150 @@ test('mcps config sanitizes visible and hidden Relay text in the terminal', asyn
     (await cmd.run(input)).text,
     'Transport: sse\nAddress and header values are hidden because the entry was written on the Relay.\nHeaders: a, b',
   );
+});
+
+for (const type of ['http', 'sse'] as const) {
+  test(`keeps encrypted ${type} secrets scoped and rotates an exposed MCP without hiding it`, {
+    timeout: 15000,
+  }, async (t) => {
+    const marker = 'managed-plain-marker-318';
+    const second = 'managed-rotated-marker-661';
+    const observed: string[] = [];
+    const targets = await startTargets(t, (request) => {
+      const header = request.headers.authorization;
+      const query = new URL(request.url ?? '/', 'http://localhost').searchParams.get('token');
+      if (header || query) {
+        observed.push(header ?? query ?? '');
+      }
+    });
+    const hub = await setup(t);
+    const { owner, relayId } = hub;
+    const relay = await owner('GET', `/api/v1/relays/${relayId}`);
+    assert.equal(relay.body.encryptionKey.crv, 'P-256');
+    const ref = '$' + '{TOKEN}';
+    const url = `${targets[type]}?token=${ref}`;
+    const configuration = { url, type, headers: { Authorization: `Bearer ${ref}` } };
+    const name = 'secured';
+    const encrypt = (value: string, address: string = url) =>
+      encryptMcpSecret(relay.body.encryptionKey, { relayId, mcp: name, address, name: 'TOKEN', value });
+    const first = await encrypt(marker);
+    const rejected = await owner('POST', collection, { body: { name, relayId, configuration } });
+    assert.equal(rejected.body.code, 'validation_failed');
+    assert.deepEqual(rejected.body.errors, [{ field: 'secrets', message: 'Missing secrets: TOKEN.' }]);
+    const ownerLogin = await hub.logIn();
+    const headers = { cookie: cookieFrom(ownerLogin.cookies), origin: hub.url };
+    const added = await hub.visitor('POST', collection, {
+      headers,
+      body: { relayId, name, configuration, secrets: [first] },
+    });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    const record = `${collection}/${added.body.id}`;
+    const endpoint = `${record}/configuration`;
+    await waitFor(async () => observed.includes(`Bearer ${marker}`));
+    await waitFor(async () => (await owner('GET', record)).body.status === 'online');
+    const hostname = 'mcp-secured.example.com';
+    await hub.expose(name, hostname);
+    const { body: key } = await owner('POST', '/api/v1/api-keys', {
+      body: {
+        name: 'managed-secret-test',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        access: [{ mcpId: added.body.id }],
+      },
+    });
+    const called = await hub.mcp(hostname, key.key, 'tools/call', { name: 'echo', arguments: {} });
+    assert.equal(called.body.result?.content?.[0]?.text, `${type}-target`, JSON.stringify(called.body));
+    const read = await owner('GET', endpoint);
+    assert.deepEqual(read.body.secretNames, ['TOKEN']);
+    assert.deepEqual(read.body.configuration, configuration);
+    const rotated = await encrypt(second);
+    const rotate = await owner('PUT', endpoint, {
+      body: { configuration, expectedRevision: read.body.revision, secrets: [rotated] },
+    });
+    assert.equal(rotate.status, 200, JSON.stringify(rotate.body));
+    await waitFor(async () => observed.includes(`Bearer ${second}`));
+    assert.equal((await owner('GET', record)).body.exposed, true);
+    const headersOnly = { ...configuration, headers: { Authorization: `Token ${ref}` } };
+    const updated = await owner('PUT', endpoint, {
+      body: { configuration: headersOnly, expectedRevision: rotate.body.revision },
+    });
+    assert.equal(updated.status, 200);
+    await waitFor(async () => observed.includes(`Token ${second}`));
+    assert.equal((await owner('GET', record)).body.exposed, true);
+    const newAddress = `${url}&target=next`;
+    const moved = { ...configuration, url: newAddress };
+    const revision = updated.body.revision;
+    const missing = await owner('PUT', endpoint, { body: { configuration: moved, expectedRevision: revision } });
+    assert.equal(missing.body.code, 'validation_failed');
+    const wrongAddress = await owner('PUT', endpoint, {
+      body: { configuration: moved, expectedRevision: revision, secrets: [rotated] },
+    });
+    assert.equal(wrongAddress.body.code, 'secret_not_readable');
+    const movedResult = await owner('PUT', endpoint, {
+      body: { configuration: moved, expectedRevision: revision, secrets: [await encrypt(second, newAddress)] },
+    });
+    assert.equal(movedResult.status, 200, JSON.stringify(movedResult.body));
+    assert.equal((await owner('GET', record)).body.exposed, false);
+    const mode = (await import('node:fs/promises')).stat;
+    assert.equal((await mode(hub.relayPaths.hubMcps)).mode & 0o777, 0o600);
+    assert.equal((await owner('DELETE', `${endpoint}?expectedRevision=${movedResult.body.revision}`)).status, 204);
+    assert.deepEqual(JSON.parse(await readFile(hub.relayPaths.hubMcps, 'utf8')), { mcps: {} });
+    const responseText = JSON.stringify([
+      added.body,
+      read.body,
+      rotate.body,
+      updated.body,
+      missing.body,
+      wrongAddress.body,
+      movedResult.body,
+    ]);
+    const logFiles = await readdir(hub.paths.logs);
+    const audit = (await Promise.all(logFiles.map((file) => readFile(join(hub.paths.logs, file), 'utf8')))).join('');
+    const database = (await readFile(hub.paths.database)).toString();
+    const data = [responseText, audit, database, JSON.stringify(hub.events), ...hub.relayLogs].join('');
+    for (const secret of [marker, second, first.encryptedValue, rotated.encryptedValue]) {
+      assert.equal(data.includes(secret), false);
+    }
+  });
+}
+
+test('CLI encrypts every secret from a pipe in first-reference order', { timeout: 10000 }, async (t) => {
+  const { hub, paths, relayPaths: data } = await setup(t);
+  await hub.ownerServer.listen({ path: paths.ownerSocket });
+  const { spawn } = await import('node:child_process');
+  const bin = new URL(import.meta.resolve('@exposemcp/hub/cli/main.ts')).pathname;
+  const child = spawn(
+    process.execPath,
+    [
+      bin,
+      'mcps',
+      'add',
+      'pipe',
+      '--relay',
+      'managed',
+      '--url',
+      'http://127.0.0.1:1/?first=' + '$' + '{FIRST}',
+      '--header',
+      'Authorization: Bearer ' + '$' + '{SECOND}',
+      '--json',
+    ],
+    {
+      env: { ...process.env, DATA_DIR: dirname(paths.database) },
+    },
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString();
+  });
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  child.stdin.end('pipe-first-marker\npipe-second-marker\n');
+  const [code] = await once(child, 'close');
+  assert.equal(code, 0, stderr);
+  assert.doesNotMatch(stdout + stderr, /pipe-first-marker|pipe-second-marker/);
+  assert.deepEqual(JSON.parse(await readFile(data.hubMcps, 'utf8')).mcps.pipe.secrets, {
+    FIRST: 'pipe-first-marker',
+    SECOND: 'pipe-second-marker',
+  });
 });

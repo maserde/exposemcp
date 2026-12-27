@@ -37,6 +37,7 @@ export const OPTIONS = {
   relay: { type: 'string' },
   type: { type: 'string' },
   header: { type: 'string', multiple: true },
+  secret: { type: 'string', multiple: true },
   'remove-header': { type: 'string', multiple: true },
   'client-id': { type: 'string' },
   'authkit-url': { type: 'string' },

@@ -5,6 +5,14 @@ interface NamedMatch {
 }
 
 export const cliErrors = {
+  /** Requires a verified public key before any secret is requested. */
+  relayEncryptionKeyRequired: (): Error =>
+    new Error('This Relay has no verified encryption key. Connect it and try again.'),
+  /** Refuses a missing value without printing what was entered. */
+  mcpSecretRequired: (): Error => new Error('Give a non-empty value for each secret.'),
+  /** Refuses rotating a name not used by the proposed configuration. */
+  unknownMcpSecret: (): Error => new Error('Use --secret only for a referenced secret in this MCP.'),
+
   /** Requires a supported URL MCP transport. */
   invalidMcpTransport: (): Error => new Error('Use http or sse for --type.'),
   /** Requires the separator that identifies a header name and value. */
@@ -13,7 +21,8 @@ export const cliErrors = {
   hiddenMcpAddressRequired: (): Error =>
     new Error('This entry was written on the Relay. Give --url. The old headers will be replaced.'),
   /** Requires an explicit change option for an edit. */
-  mcpEditRequired: (): Error => new Error('Give --url, --type, --header, or --remove-header to edit the MCP.'),
+  mcpEditRequired: (): Error =>
+    new Error('Give --url, --type, --header, --remove-header, or --secret to edit the MCP.'),
 
   /** The setup input failed schema validation. */
   invalidSetupInput: (details: string): Error => new Error(details),

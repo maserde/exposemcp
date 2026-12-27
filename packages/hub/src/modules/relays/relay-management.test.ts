@@ -3,8 +3,10 @@ import { once } from 'node:events';
 import { type TestContext, test } from 'node:test';
 import { waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import {
+  advertiseEncryptionKey,
   authenticatedSchema,
   challengeSchema,
+  createEncryptionKey,
   createKeyPair,
   createNonce,
   type HubMessage,
@@ -26,6 +28,7 @@ async function connect(t: TestContext, options: { old?: boolean; timeoutMs?: num
   const keyPair = await createKeyPair();
   const relayKey = await createKeyPair();
   const relayId = 'rly_test';
+  const reports: string[] = [];
   const logs: Record<string, unknown>[] = [];
   let failure: Error | undefined;
   const connections = new RelayConnections({
@@ -38,6 +41,7 @@ async function connect(t: TestContext, options: { old?: boolean; timeoutMs?: num
     findPublicKey: async () => relayKey.publicKey,
     logger: pino({}, { write: (line: string) => logs.push(JSON.parse(line)) }),
     managementTimeoutMs: options.timeoutMs ?? 1000,
+    onMcps: (_id, mcps) => reports.push(...mcps.map(({ name }) => name)),
   });
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
   t.after(() => {
@@ -74,6 +78,8 @@ async function connect(t: TestContext, options: { old?: boolean; timeoutMs?: num
     hubNonce,
     relayNonce,
     keyPair,
+    relayKey,
+    reports,
     logs,
     failSigning: (error: Error): void => {
       failure = error;
@@ -163,4 +169,44 @@ test('logs sent, result, and signing failures without logging the operation text
   assert.deepEqual(flow[2]?.error, { type: 'TypeError', code: 'ERR_TEST_SIGNING' });
   assert.ok(flow.every((line) => line.relayId === relayId && line.mcp === 'example' && line.action === 'add'));
   assert.doesNotMatch(JSON.stringify(flow), /example\.invalid|never-log-this-value/);
+});
+
+test('verifies key reports without reordering fast inventories or stopping a legacy Relay', async (t) => {
+  const { relayKey, relayId, hubNonce, relayNonce, socket, connections, reports, logs } = await connect(t, {
+    old: true,
+  });
+  assert.equal(connections.encryptionKey(relayId), null);
+  const key = await createEncryptionKey();
+  const other = await createEncryptionKey();
+  const advertisement = await advertiseEncryptionKey(relayKey, { relayId, hubNonce, relayNonce }, key.publicKey);
+  const wrong = await advertiseEncryptionKey(
+    relayKey,
+    { relayId, hubNonce: 'other-connection', relayNonce },
+    key.publicKey,
+  );
+  const inventory = (name: string) => [{ name, status: 'online', protocolVersion: null, tools: [] }];
+  sendMessage(socket, { type: 'mcps', mcps: inventory('first'), encryptionKey: advertisement, managementLevel: 'url' });
+  sendMessage(socket, {
+    type: 'mcps',
+    mcps: inventory('second'),
+    encryptionKey: { ...advertisement, publicKey: other.publicKey },
+    managementLevel: 'url',
+  });
+  sendMessage(socket, { type: 'mcps', mcps: inventory('third'), encryptionKey: wrong, managementLevel: 'url' });
+  await waitFor(() => reports.length === 3);
+  assert.deepEqual(reports, ['first', 'second', 'third']);
+  assert.deepEqual(
+    connections.mcps(relayId).map(({ name }) => name),
+    ['third'],
+  );
+  assert.equal(connections.encryptionKey(relayId), null);
+  assert.equal(logs.filter(({ event }) => event === 'relay_encryption_key_invalid').length, 2);
+  sendMessage(socket, {
+    type: 'mcps',
+    mcps: inventory('fourth'),
+    encryptionKey: advertisement,
+    managementLevel: 'url',
+  });
+  await waitFor(() => reports.length === 4);
+  assert.deepEqual(connections.encryptionKey(relayId), key.publicKey);
 });
