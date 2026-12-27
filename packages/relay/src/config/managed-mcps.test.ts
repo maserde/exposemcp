@@ -180,15 +180,24 @@ for (const level of ['off', 'url', 'all'] as const) {
     assert.equal(hidden.entry, null);
     assert.deepEqual(hidden.headerNames, ['Example']);
     for (const blocked of ['command', 'damaged']) {
-      assert.deepEqual(await run({ action: 'read', name: blocked }), { status: 'refused', code: 'not_allowed' });
-      assert.deepEqual(await run({ action: 'replace', name: blocked, entry, expectedRevision: hidden.revision }), {
-        status: 'refused',
-        code: 'not_allowed',
-      });
-      assert.deepEqual(await run({ action: 'remove', name: blocked, expectedRevision: hidden.revision }), {
-        status: 'refused',
-        code: 'not_allowed',
-      });
+      const result = await run({ action: 'read', name: blocked });
+      if (level === 'url') {
+        assert.deepEqual(result, { status: 'refused', code: 'not_allowed' });
+        assert.deepEqual(await run({ action: 'replace', name: blocked, entry, expectedRevision: hidden.revision }), {
+          status: 'refused',
+          code: 'not_allowed',
+        });
+        assert.deepEqual(await run({ action: 'remove', name: blocked, expectedRevision: hidden.revision }), {
+          status: 'refused',
+          code: 'not_allowed',
+        });
+      } else {
+        const current = configured(result);
+        assert.equal(current.hidden, true);
+        assert.equal(current.entry, null);
+        assert.equal(current.transport, blocked === 'command' ? 'stdio' : null);
+        assert.deepEqual(current.envNames, []);
+      }
       assert.deepEqual(await run({ action: 'add', name: blocked, entry }), { status: 'refused', code: 'name_taken' });
     }
     assert.deepEqual(await run({ action: 'replace', name, entry, expectedRevision: added.revision }), {
@@ -536,3 +545,77 @@ test('logs one safe event with the secret name when the private key is unavailab
   assert.ok(!log.join('').includes(secret.encryptedValue));
   assert.doesNotMatch(log.join(''), /must-not-log-this-secret|The Relay encryption key is not available/);
 });
+
+for (const level of ['off', 'url', 'all'] as const) {
+  test(`enforces ${level} for command operations without trusting the Hub`, { timeout: 8000 }, async (t) => {
+    const { dir, paths, run } = await connect(t, level);
+    const marker = join(dir, 'started-marker');
+    const command = {
+      command: process.execPath,
+      args: ['-e', 'require("node:fs").writeFileSync(process.argv[1], "started");', marker],
+      env: { SAMPLE: 'fixture' },
+    };
+    const actionAdd = await run({ action: 'add', name: 'cmd', entry: command });
+    if (level !== 'all') {
+      assert.deepEqual(actionAdd, { status: 'refused', code: 'not_allowed' });
+      if (level === 'url') {
+        const http = configured(await run({ action: 'add', name: 'url', entry }));
+        assert.deepEqual(
+          await run({ action: 'replace', name: 'url', expectedRevision: http.revision, entry: command }),
+          { status: 'refused', code: 'not_allowed' },
+        );
+      }
+      await assert.rejects(stat(marker), { code: 'ENOENT' });
+      await writeFile(
+        paths.config,
+        JSON.stringify({ mcpServers: { cmd: { command: '/path/that/does-not-exist' }, damaged: { command: true } } }),
+      );
+      for (const name of ['cmd', 'damaged']) {
+        assert.deepEqual(await run({ action: 'read', name }), { status: 'refused', code: 'not_allowed' });
+        assert.deepEqual(await run({ action: 'replace', name, entry, expectedRevision: '0'.repeat(64) }), {
+          status: 'refused',
+          code: 'not_allowed',
+        });
+        assert.deepEqual(await run({ action: 'remove', name, expectedRevision: '0'.repeat(64) }), {
+          status: 'refused',
+          code: 'not_allowed',
+        });
+      }
+      assert.deepEqual(await run({ action: 'add', name: 'cmd', entry: command }), {
+        status: 'refused',
+        code: level === 'off' ? 'not_allowed' : 'name_taken',
+      });
+      return;
+    }
+    const added = configured(actionAdd);
+    assert.equal(added.transport, 'stdio');
+    assert.deepEqual(added.entry, command);
+    assert.deepEqual(added.envNames, ['SAMPLE']);
+    assert.deepEqual(configured(await run({ action: 'read', name: 'cmd' })), added);
+    const changed = configured(await run({ action: 'replace', name: 'cmd', expectedRevision: added.revision, entry }));
+    assert.equal(changed.transport, 'http');
+    const back = configured(
+      await run({ action: 'replace', name: 'cmd', expectedRevision: changed.revision, entry: command }),
+    );
+    await saveManagementLevel(paths.pairing, 'url');
+    assert.deepEqual(await run({ action: 'read', name: 'cmd' }), { status: 'refused', code: 'not_allowed' });
+    assert.deepEqual(await run({ action: 'remove', name: 'cmd', expectedRevision: back.revision }), {
+      status: 'refused',
+      code: 'not_allowed',
+    });
+    await saveManagementLevel(paths.pairing, 'all');
+    assert.deepEqual(await run({ action: 'remove', name: 'cmd', expectedRevision: back.revision }), {
+      status: 'done',
+      configuration: null,
+    });
+    await writeFile(paths.config, JSON.stringify({ mcpServers: { damaged: { url: entry.url, command: 'bad' } } }));
+    const damaged = configured(await run({ action: 'read', name: 'damaged' }));
+    assert.equal(damaged.transport, null);
+    assert.deepEqual(damaged.envNames, []);
+    assert.deepEqual(damaged.headerNames, []);
+    assert.deepEqual(await run({ action: 'remove', name: 'damaged', expectedRevision: damaged.revision }), {
+      status: 'done',
+      configuration: null,
+    });
+  });
+}

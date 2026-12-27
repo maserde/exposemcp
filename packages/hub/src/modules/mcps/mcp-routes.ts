@@ -182,7 +182,7 @@ function safeConfigurationError(error: FastifyError, request: FastifyRequest, re
   }
   if (error.validation) {
     const errors = error.validation.map(({ instancePath, keyword, message }) => ({
-      field: instancePath.split('/').filter(Boolean).slice(0, 2).join('.'),
+      field: instancePath.split('/').filter(Boolean).slice(0, 3).join('.'),
       message: keyword === 'unrecognized_keys' || !message ? configurationValidationMessage : message,
     }));
     return sendProblem(mcpErrors.invalidConfiguration(errors), request, reply);

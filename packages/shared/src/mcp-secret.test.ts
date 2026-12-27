@@ -105,3 +105,10 @@ test('binds an advertised key to its identity and nonces', async () => {
     verifyEncryptionKey(identity.publicKey, { ...connection, hubNonce: 'different' }, advertisement),
   );
 });
+
+test('rejects a NUL in a secret without returning its value', async () => {
+  const key = await createEncryptionKey();
+  await assert.rejects(encryptMcpSecret(key.publicKey, { ...payload, value: 'invisible-value\0bad' }), {
+    message: 'The secret could not be read. Read the Relay key again and repeat.',
+  });
+});

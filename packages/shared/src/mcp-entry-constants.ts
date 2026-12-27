@@ -1,6 +1,8 @@
 export const managedEntryLimits = { addressChars: 2048, headerValueChars: 4096, headers: 50 } as const;
 
 export const managedEntryMessages = {
+  entryKind: 'Use exactly one of url or command.',
+  transport: 'Use http or sse for the type.',
   addressLength: 'Use an address with at most 2048 characters.',
   addressProtocol: 'Use an HTTP or HTTPS address.',
   addressCredentials: 'The address must not include a username or password.',
@@ -16,3 +18,19 @@ export const managedSecretHeaders: ReadonlySet<string> = new Set([
   'cookie',
   'x-api-key',
 ]);
+
+export const managedCommandLimits = {
+  commandChars: 1024,
+  arguments: 100,
+  argumentChars: 4096,
+  variables: 100,
+  variableValueChars: 4096,
+} as const;
+export const managedCommandMessages = {
+  command: 'Use a program without NUL characters or secret references.',
+  argumentList: 'Use a list of arguments.',
+  argument: 'Arguments must not contain NUL characters.',
+  environment: 'Environment values must not contain NUL characters.',
+  name: 'Use a valid environment variable name.',
+  variableCount: 'Use at most 100 environment variables.',
+} as const;

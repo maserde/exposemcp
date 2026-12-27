@@ -115,7 +115,7 @@ export function parseMcpConfig(text: string, env: Environment, snapshot?: Proven
     try {
       const parsed = parseEntry(name, entry, snapshot ? entryEnvironment(entry, env, name, snapshot) : env);
       const record = snapshot && managedRecord(snapshot.provenance, name);
-      if (record && parsed.variableValues?.length && 'url' in parsed) {
+      if (record && parsed.variableValues?.length) {
         parsed.hasManagedSecrets = true;
       }
       result.entries.push(parsed);

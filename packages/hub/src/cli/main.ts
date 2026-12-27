@@ -35,9 +35,28 @@ const commands: Record<string, Command> = {
   },
 };
 
+/** Parses command options and explains the unambiguous syntax for dash-prefixed arguments. */
+function parseCommandArguments(): ReturnType<
+  typeof parseArgs<{ allowPositionals: true; options: typeof OPTIONS; tokens: true }>
+> {
+  try {
+    return parseArgs({ allowPositionals: true, options: OPTIONS, tokens: true });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' &&
+      error.message.includes("'--arg'")
+    ) {
+      throw cliErrors.ambiguousMcpArgument();
+    }
+    throw error;
+  }
+}
+
 /** Dispatches a validated CLI command and prints its text or JSON output. */
 async function run(): Promise<void> {
-  const { positionals, values, tokens } = parseArgs({ allowPositionals: true, options: OPTIONS, tokens: true });
+  const { positionals, values, tokens } = parseCommandArguments();
   const words = commands[positionals[0] ?? ''] ? 1 : 2;
   const action = positionals.slice(0, words).join(' ');
   const command = commands[action];

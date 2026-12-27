@@ -1,7 +1,13 @@
 import { validateHeaderName, validateHeaderValue } from 'node:http';
 import { z } from 'zod';
 import { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
-import { managedEntryLimits, managedEntryMessages, managedSecretHeaders } from './mcp-entry-constants.ts';
+import {
+  managedCommandLimits,
+  managedCommandMessages,
+  managedEntryLimits,
+  managedEntryMessages,
+  managedSecretHeaders,
+} from './mcp-entry-constants.ts';
 import { mcpSecretMessages } from './mcp-secret-constants.ts';
 
 /** Matches references wherever the Relay can expand them. */
@@ -81,10 +87,98 @@ const managedHeaders = z
             ? managedEntryMessages.invalidHeader
             : undefined;
       if (message) {
-        ctx.issues.push({ code: 'custom', message, input: ctx.value });
+        ctx.issues.push({ code: 'custom', path: [name], message, input: value });
       }
     }
   });
 
-export const managedUrlEntrySchema = urlEntrySchema.extend({ url: managedAddress, headers: managedHeaders.optional() });
+export const managedUrlEntrySchema = urlEntrySchema.extend({
+  url: managedAddress,
+  type: z.enum(['http', 'sse'], { error: managedEntryMessages.transport }).default('http'),
+  headers: managedHeaders.optional(),
+});
 export type ManagedUrlEntry = z.output<typeof managedUrlEntrySchema>;
+
+export const environmentNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, managedCommandMessages.name);
+const argument = z
+  .string()
+  .max(managedCommandLimits.argumentChars)
+  .refine((value) => !value.includes('\0'), managedCommandMessages.argument);
+const environmentValue = z
+  .string()
+  .max(managedCommandLimits.variableValueChars)
+  .refine((value) => !value.includes('\0'), managedCommandMessages.environment);
+
+export const managedCommandEntrySchema = commandEntrySchema.extend({
+  command: z
+    .string()
+    .min(1)
+    .max(managedCommandLimits.commandChars)
+    .refine((value) => !value.includes('\0'), managedCommandMessages.command)
+    .refine((value) => !mcpReferenceNames(value).length, managedCommandMessages.command),
+  args: z
+    .array(argument, { error: managedCommandMessages.argumentList })
+    .max(managedCommandLimits.arguments)
+    .optional(),
+  env: z
+    .record(z.string(), environmentValue)
+    .check((ctx) => {
+      const names = Object.keys(ctx.value);
+      if (names.length > managedCommandLimits.variables) {
+        ctx.issues.push({ code: 'custom', message: managedCommandMessages.variableCount, input: ctx.value });
+      }
+      for (const name of names) {
+        if (!environmentNameSchema.safeParse(name).success) {
+          ctx.issues.push({ code: 'custom', path: [name], message: managedCommandMessages.name, input: name });
+        }
+      }
+    })
+    .optional(),
+});
+
+/** The two entry shapes accepted on the wire. */
+export const managedEntryShape = z.union([managedUrlEntrySchema, managedCommandEntrySchema]);
+
+/** Selects one schema for useful field errors while keeping both alternatives in OpenAPI. */
+export const managedEntrySchema = z.preprocess(
+  (value, ctx) => {
+    const object = typeof value === 'object' && value !== null && !Array.isArray(value);
+    const hasCommand = object && Object.hasOwn(value, 'command');
+    const hasUrl = object && Object.hasOwn(value, 'url');
+    if (hasCommand === hasUrl) {
+      ctx.issues.push({ code: 'custom', message: managedEntryMessages.entryKind, input: value });
+      return z.NEVER;
+    }
+    const checked = (hasCommand ? managedCommandEntrySchema : managedUrlEntrySchema).safeParse(value);
+    if (!checked.success) {
+      ctx.issues.push(
+        ...checked.error.issues.map(({ path, message }) => ({ code: 'custom' as const, path, message, input: value })),
+      );
+      return z.NEVER;
+    }
+    return checked.data;
+  },
+  z.union([managedUrlEntrySchema, managedCommandEntrySchema]),
+);
+export const mcpEntrySchema = z.union([urlEntrySchema, commandEntrySchema]);
+export type ManagedEntry = z.output<typeof managedEntryShape>;
+export type RawMcpEntry = z.output<typeof mcpEntrySchema>;
+export const mcpTransportSchema = z.enum(['http', 'sse', 'stdio']);
+export type McpTransport = z.output<typeof mcpTransportSchema>;
+
+/** Returns the exact address to which a secret is bound, or null for stdio. */
+export function mcpSecretAddress(entry: RawMcpEntry): string | null {
+  return 'url' in entry ? entry.url : null;
+}
+
+/** Finds distinct secret names in address/header or argument/environment order. */
+export function mcpEntrySecretNames(entry: RawMcpEntry): string[] {
+  return 'url' in entry
+    ? mcpReferenceNames(entry.url, ...Object.values(entry.headers ?? {}))
+    : mcpReferenceNames(...(entry.args ?? []), ...Object.values(entry.env ?? {}));
+}
+
+/** Identifies the transport without looking at resolved settings. */
+export function mcpTransport(entry: RawMcpEntry): McpTransport {
+  return 'url' in entry ? entry.type : 'stdio';
+}

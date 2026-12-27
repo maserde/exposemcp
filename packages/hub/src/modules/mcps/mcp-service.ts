@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { OwnerChangeDetails } from '@exposemcp/hub/http/rest-app.ts';
 import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
@@ -8,7 +9,7 @@ import type { RelayRepository } from '@exposemcp/hub/modules/relays/relay-reposi
 import { relayErrors } from '@exposemcp/hub/modules/relays/relays-errors.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
-import type { ManagedConfiguration, ManageOperation, McpSummary } from '@exposemcp/shared';
+import type { ManagedConfiguration, ManagedEntry, ManageOperation, McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
 import type { CreateMcpInput, McpConfigurationResponse, ReplaceMcpConfigurationInput } from './mcp-schemas.ts';
@@ -101,6 +102,7 @@ export class McpService {
     if (await mcps.findByRelayAndName(relayId, name)) {
       throw mcpErrors.mcpNameTaken();
     }
+    this.requireCommandManagement(relayId, configuration);
     await this.sendManagement(relayId, { action: 'add', name, entry: configuration, secrets }, context);
     const save = this.saving.then(async () => {
       await mcps.saveReported(relayId, name, []);
@@ -132,15 +134,13 @@ export class McpService {
     this.beginConfigurationChange(id);
     try {
       const mcp = await this.find(id);
-      const current = await this.currentConfiguration(mcp, context.requestId);
       const { configuration, expectedRevision, secrets } = input;
+      this.requireCommandManagement(mcp.relayId, configuration);
+      const current = await this.currentConfiguration(mcp, context.requestId);
       if (current.revision !== expectedRevision) {
         throw mcpErrors.configurationChanged();
       }
-      if (
-        mcp.exposed &&
-        (current.hidden || current.entry.url !== configuration.url || current.transport !== configuration.type)
-      ) {
+      if (mcp.exposed && (current.hidden || changesExposedTarget(current.entry, configuration))) {
         await this.hideForChange(mcp, context);
       }
       const replaced = await this.sendManagement(
@@ -271,6 +271,13 @@ export class McpService {
   /** Waits for outstanding Relay report writes to settle, with write failures logged separately. */
   async close(): Promise<void> {
     await this.saving;
+  }
+
+  /** Refuses a known URL-only connection before sending command settings. */
+  private requireCommandManagement(relayId: string, entry: ManagedEntry): void {
+    if ('command' in entry && this.options.connections.managementLevel(relayId) === 'url') {
+      throw mcpErrors.managementNotAllowed();
+    }
   }
 
   /** Reserves an MCP before any asynchronous exposure or configuration work. */
@@ -414,8 +421,20 @@ function toToolResponse({ definition, ...tool }: Tool): CatalogTool {
 /** Maps the protocol entry to the configuration property of the owner API. */
 function toConfigurationResponse(state: ManagedConfiguration): McpConfigurationResponse {
   const { transport, headerNames, revision, secretNames = [] } = state;
-  const fields = { transport, headerNames, revision, secretNames };
+  const fields = { transport, headerNames, revision, secretNames, envNames: state.envNames ?? [] };
   return state.hidden
     ? { ...fields, hidden: true, configuration: null }
     : { ...fields, hidden: false, configuration: state.entry };
+}
+
+/** Detects target changes while ignoring header and encrypted secret changes. */
+function changesExposedTarget(previous: ManagedEntry, next: ManagedEntry): boolean {
+  if ('command' in previous && 'command' in next) {
+    return (
+      previous.command !== next.command ||
+      !isDeepStrictEqual(previous.args ?? [], next.args ?? []) ||
+      !isDeepStrictEqual(previous.env ?? {}, next.env ?? {})
+    );
+  }
+  return !('url' in previous && 'url' in next && previous.url === next.url && previous.type === next.type);
 }

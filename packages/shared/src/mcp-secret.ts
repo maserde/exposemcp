@@ -6,7 +6,11 @@ import { z } from 'zod';
 import { mcpSecretAlgorithms, mcpSecretLimits, mcpSecretMessages } from './mcp-secret-constants.ts';
 
 export const secretNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
-export const secretValueSchema = z.string().min(1).max(mcpSecretLimits.valueChars);
+export const secretValueSchema = z
+  .string()
+  .min(1)
+  .max(mcpSecretLimits.valueChars)
+  .refine((value) => !value.includes('\0'), mcpSecretMessages.nul);
 const coord = z.base64url().length(43);
 export const encryptionPublicKeySchema = z.strictObject({
   kty: z.literal('EC'),
@@ -32,7 +36,7 @@ export interface EncryptionConnection {
 const scopeSchema = z.strictObject({
   relayId: z.string(),
   mcp: z.string(),
-  address: z.string(),
+  address: z.string().nullable(),
   name: secretNameSchema,
 });
 const payloadSchema = scopeSchema.extend({ value: secretValueSchema });

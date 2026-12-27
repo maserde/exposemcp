@@ -4,7 +4,7 @@ import {
   MAX_MESSAGE_ID_CHARS,
 } from '@exposemcp/shared/connection/connection-constants.ts';
 import { z } from 'zod';
-import { managedUrlEntrySchema, mcpNameSchema } from './mcp-entry.ts';
+import { managedEntryShape, mcpNameSchema, mcpTransportSchema } from './mcp-entry.ts';
 import { encryptedSecretsSchema, encryptionAdvertisementSchema, secretNameSchema } from './mcp-secret.ts';
 
 const id = z.string().min(1).max(MAX_MESSAGE_ID_CHARS);
@@ -66,14 +66,19 @@ export const manageOperationSchema = z.discriminatedUnion('action', [
 export type ManageOperation = z.infer<typeof manageOperationSchema>;
 
 const managedConfigFields = {
-  transport: z.enum(['http', 'sse']),
   headerNames: z.array(z.string()),
   secretNames: z.array(secretNameSchema).optional(),
   revision: managedRevisionSchema,
 };
+const allConfigFields = {
+  ...managedConfigFields,
+  transport: mcpTransportSchema.nullable(),
+  envNames: z.array(z.string()).optional(),
+};
+/** Configuration understood by a Hub that manages both addresses and commands. */
 export const managedConfigurationSchema = z.discriminatedUnion('hidden', [
-  z.object({ ...managedConfigFields, hidden: z.literal(true), entry: z.null() }),
-  z.object({ ...managedConfigFields, hidden: z.literal(false), entry: managedUrlEntrySchema }),
+  z.object({ ...allConfigFields, hidden: z.literal(true), entry: z.null() }),
+  z.object({ ...allConfigFields, hidden: z.literal(false), entry: managedEntryShape }),
 ]);
 export type ManagedConfiguration = z.infer<typeof managedConfigurationSchema>;
 
@@ -88,13 +93,14 @@ export const managedRefusalCodeSchema = z.enum([
   'secret_not_readable',
 ]);
 export type ManagedRefusalCode = z.infer<typeof managedRefusalCodeSchema>;
+const refusedResult = z.object({
+  status: z.literal('refused'),
+  code: managedRefusalCodeSchema.catch('failed'),
+  secretNames: z.array(secretNameSchema).optional(),
+});
 export const managedResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('done'), configuration: managedConfigurationSchema.nullable() }),
-  z.object({
-    status: z.literal('refused'),
-    code: managedRefusalCodeSchema.catch('failed'),
-    secretNames: z.array(secretNameSchema).optional(),
-  }),
+  refusedResult,
 ]);
 export type ManagedResult = z.infer<typeof managedResultSchema>;
 
@@ -113,8 +119,7 @@ export const hubMessageSchema = z.discriminatedUnion('type', [
 ]);
 export type HubMessage = z.infer<typeof hubMessageSchema>;
 
-/** Messages from a Relay to the Hub, after both sides proved their identity. */
-export const relayMessageSchema = z.discriminatedUnion('type', [
+const relayMessages = [
   z.object({
     type: z.literal('mcps'),
     mcps: z.array(mcpSummarySchema),
@@ -123,7 +128,6 @@ export const relayMessageSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('progress'), id, progress: progressSchema }),
   z.object({ type: z.literal('result'), id, result: toolResultSchema }),
-  z.object({ type: z.literal('managed'), id, result: managedResultSchema }),
   z.object({
     type: z.literal('error'),
     id,
@@ -132,5 +136,11 @@ export const relayMessageSchema = z.discriminatedUnion('type', [
       message: z.string().transform((text) => text.slice(0, MAX_ERROR_MESSAGE_CHARS)),
     }),
   }),
+] as const;
+
+/** Reads every Relay message including stdio configuration replies. */
+export const relayMessageSchema = z.discriminatedUnion('type', [
+  ...relayMessages,
+  z.object({ type: z.literal('managed'), id, result: managedResultSchema }),
 ]);
 export type RelayMessage = z.infer<typeof relayMessageSchema>;

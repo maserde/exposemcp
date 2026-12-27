@@ -4,8 +4,10 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   createPrivateFile,
   fileSystemErrorCodes,
-  managedUrlEntrySchema,
+  managedEntrySchema,
+  mcpEntrySchema,
   mcpReferenceNames,
+  mcpSecretAddress,
   readPrivateFile,
   secretNameSchema,
   secretValueSchema,
@@ -14,7 +16,7 @@ import { z } from 'zod';
 import { configErrors } from './config-errors.ts';
 
 const partSchema = z.object({
-  entry: managedUrlEntrySchema,
+  entry: managedEntrySchema,
   secrets: z.record(secretNameSchema, secretValueSchema).optional(),
 });
 const recordSchema = partSchema.extend({ previous: partSchema.optional(), commitFile: z.string().optional() });
@@ -120,9 +122,12 @@ export function entryEnvironment(
   if (managed) {
     return managed.secrets ?? {};
   }
-  const address = typeof raw === 'object' && raw !== null && 'url' in raw && !('command' in raw) ? raw.url : undefined;
+  const parsed = mcpEntrySchema.safeParse(raw);
   const committed = committedManagedPart(record, snapshot.configFile);
-  const sameAddress = committed?.entry.url === address ? committed : undefined;
+  const sameAddress =
+    parsed.success && committed && mcpSecretAddress(parsed.data) === mcpSecretAddress(committed.entry)
+      ? committed
+      : undefined;
   return sameAddress ? { ...locals, ...sameAddress.secrets } : locals;
 }
 

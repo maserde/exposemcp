@@ -11,13 +11,17 @@ import {
   fileSystemErrorCodes,
   fileSystemModes,
   type ManagedConfiguration,
+  type ManagedEntry,
   type ManagedRefusalCode,
   type ManagedResult,
-  type ManagedUrlEntry,
   type ManageOperation,
-  managedUrlEntrySchema,
-  mcpReferenceNames,
+  managedEntrySchema,
+  mcpEntrySchema,
+  mcpEntrySecretNames,
+  mcpSecretAddress,
+  mcpTransport,
   type PublicKey,
+  type RawMcpEntry,
   urlEntrySchema,
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
@@ -148,10 +152,13 @@ export class ManagedMcps {
       return refused('not_found');
     }
     const raw = config.mcpServers[name];
-    const existing = urlEntrySchema.safeParse(raw);
+    const existing = mcpEntrySchema.safeParse(raw);
     if (
-      action !== 'add' &&
-      (!isObject(raw) || !Object.hasOwn(raw, 'url') || Object.hasOwn(raw, 'command') || !existing.success)
+      current.managementLevel !== 'all' &&
+      ((action !== 'add' && !urlEntrySchema.safeParse(raw).success) ||
+        ((action === 'add' || action === 'replace') &&
+          isObject(operation.entry) &&
+          Object.hasOwn(operation.entry, 'command')))
     ) {
       return refused('not_allowed');
     }
@@ -159,7 +166,7 @@ export class ManagedMcps {
       return refused('changed');
     }
     const checked =
-      action === 'add' || action === 'replace' ? managedUrlEntrySchema.safeParse(operation.entry) : undefined;
+      action === 'add' || action === 'replace' ? managedEntrySchema.safeParse(operation.entry) : undefined;
     if (checked && !checked.success) {
       return refused('invalid');
     }
@@ -168,7 +175,7 @@ export class ManagedMcps {
     const currentRecord = managedRecord(oldProvenance, name);
     const currentPart = selectManagedPart(raw, currentRecord, configFile);
     const committedPart = currentPart ?? committedManagedPart(currentRecord, configFile);
-    if (action === 'read' && existing.success) {
+    if (action === 'read') {
       if ((await restoreIsActive()) || restoreGeneration !== (await readOptional(paths.restoreFinished))) {
         return refused('failed');
       }
@@ -182,7 +189,8 @@ export class ManagedMcps {
     let part: ManagedPart | undefined;
     if (entry) {
       const encrypted = operation.action === 'add' || operation.action === 'replace' ? (operation.secrets ?? []) : [];
-      const retained = existing.success && existing.data.url === entry.url ? committedPart : undefined;
+      const retained =
+        existing.success && mcpSecretAddress(existing.data) === mcpSecretAddress(entry) ? committedPart : undefined;
       const secrets = await this.prepareSecrets(current.relayId, name, entry, encrypted, retained, logger);
       if ('status' in secrets) {
         return secrets;
@@ -267,18 +275,18 @@ export class ManagedMcps {
   private async prepareSecrets(
     relayId: string,
     mcp: string,
-    entry: ManagedUrlEntry,
+    entry: ManagedEntry,
     encrypted: EncryptedSecret[],
     previous: ManagedPart | undefined,
     logger: Logger,
   ): Promise<{ values: Record<string, string> } | ManagedResult> {
-    const address = entry.url;
-    const names = mcpReferenceNames(address, ...Object.values(entry.headers ?? {}));
+    const address = mcpSecretAddress(entry);
+    const names = mcpEntrySecretNames(entry);
     const supplied = new Map(encrypted.map((item) => [item.name, item.encryptedValue]));
     if (encrypted.some(({ name }) => !names.includes(name))) {
       return refused('invalid');
     }
-    const saved = previous?.entry.url === address ? (previous.secrets ?? {}) : {};
+    const saved = previous && mcpSecretAddress(previous.entry) === address ? (previous.secrets ?? {}) : {};
     const missing = names.filter((name) => !supplied.has(name) && !Object.hasOwn(saved, name));
     if (missing.length) {
       return { status: 'refused', code: 'secret_missing', secretNames: missing };
@@ -337,10 +345,15 @@ export class ManagedMcps {
   }
 
   /** Returns only header names for a locally written entry. */
-  private configuration(existing: ManagedUrlEntry, part: ManagedPart | undefined, text: string): ManagedConfiguration {
+  private configuration(
+    existing: RawMcpEntry | undefined,
+    part: ManagedPart | undefined,
+    text: string,
+  ): ManagedConfiguration {
     const fields = {
-      transport: existing.type,
-      headerNames: Object.keys(existing.headers ?? {}),
+      transport: existing ? mcpTransport(existing) : null,
+      headerNames: existing && 'url' in existing ? Object.keys(existing.headers ?? {}) : [],
+      envNames: existing && 'command' in existing ? Object.keys(existing.env ?? {}) : [],
       revision: this.revision(text),
     };
     return part

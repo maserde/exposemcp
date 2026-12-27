@@ -30,6 +30,7 @@ export const mcpLimits = {
   toolTimeoutMs: 2 * 60 * 60 * 1_000,
   /** Shorter values are settings such as "true" or "1". Masking them would make the log unreadable. */
   minLiteralSecretChars: 8,
+  minManagedSecretChars: 1,
   minVariableSecretChars: 4,
   maxMcpMessageChars: 2_000,
   maxErrorCodeChars: 64,

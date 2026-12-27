@@ -88,13 +88,14 @@ export class McpConnection {
   private async runSession(earlierFailures: number): Promise<boolean> {
     const { logger, healthCheckIntervalMs, healthCheckTimeoutMs } = this.options;
     const isStdio = 'command' in this.entry;
+    const hideOutput = !isStdio && this.entry.hasManagedSecrets;
     const filter = mcpLogFilter(this.entry);
     const lastOutput: string[] = [];
     const session = new McpSession(this.entry, {
       healthCheckIntervalMs,
       healthCheckTimeoutMs,
       onLog: (text: string): void => {
-        if (this.entry.hasManagedSecrets) {
+        if (hideOutput) {
           return;
         }
         const line = filter(text).slice(0, mcpLimits.maxOutputLineChars);
@@ -116,7 +117,7 @@ export class McpConnection {
           {
             event,
             mcp: this.name,
-            error: this.entry.hasManagedSecrets ? mcpErrorForLog(error) : connectionErrorForLog(error, filter),
+            error: hideOutput ? mcpErrorForLog(error) : connectionErrorForLog(error, filter),
             ...(isStdio && { lastOutput }),
           },
           message,

@@ -4,8 +4,11 @@ import type { RelayResponse } from '@exposemcp/hub/modules/relays/relay-schemas.
 import {
   type EncryptedSecret,
   encryptMcpSecret,
+  environmentNameSchema,
+  type ManagedEntry,
   type ManagedUrlEntry,
-  mcpReferenceNames,
+  mcpEntrySecretNames,
+  mcpSecretAddress,
   readSecrets,
 } from '@exposemcp/shared';
 import { cliErrors } from './cli-errors.ts';
@@ -77,24 +80,111 @@ function editHeaders(
   return Object.fromEntries([...headers.values()].map(({ name, value }) => [name, value]));
 }
 
-/** Displays a URL configuration, identifying locally written values that are hidden. */
+/** Displays available configuration values or only the names in a local entry. */
 function describeConfiguration(data: McpConfigurationResponse): string {
-  const { transport, hidden, configuration, headerNames } = data;
+  const { transport, hidden, configuration, headerNames, envNames } = data;
+  const heading = `Transport: ${terminalText(transport ?? 'unknown')}`;
   if (hidden) {
     return [
-      `Transport: ${terminalText(transport)}`,
-      'Address and header values are hidden because the entry was written on the Relay.',
-      `Headers: ${headerNames.map(terminalText).join(', ')}`,
+      heading,
+      transport === 'stdio' || transport === null
+        ? 'Command, arguments and variable values are hidden because the entry was written on the Relay.'
+        : 'Address and header values are hidden because the entry was written on the Relay.',
+      ...(transport === 'stdio'
+        ? [`Environment: ${(envNames ?? []).map(terminalText).join(', ')}`]
+        : [`Headers: ${headerNames.map(terminalText).join(', ')}`]),
+    ].join('\n');
+  }
+  const names = data.secretNames?.length ? [`Secrets: ${data.secretNames.map(terminalText).join(', ')}`] : [];
+  if ('command' in configuration) {
+    return [
+      heading,
+      `Command: ${terminalText(configuration.command)}`,
+      ...(configuration.args ?? []).map((value, index) => `Argument ${index + 1}: ${terminalText(value)}`),
+      ...Object.entries(configuration.env ?? {}).map(([name, value]) => `${terminalText(name)}=${terminalText(value)}`),
+      ...names,
     ].join('\n');
   }
   return [
-    `Transport: ${terminalText(transport)}`,
+    heading,
     `Address: ${terminalText(configuration.url)}`,
-    ...(data.secretNames?.length ? [`Secrets: ${data.secretNames.map(terminalText).join(', ')}`] : []),
+    ...names,
     ...Object.entries(configuration.headers ?? {}).map(
       ([name, value]) => `${terminalText(name)}: ${terminalText(value)}`,
     ),
   ].join('\n');
+}
+
+const commandWarning = 'This program runs as the user of the Relay on its machine.';
+const managedOptions = ['url', 'type', 'header', 'command', 'arg', 'env'] as const;
+const commandExamples =
+  " Examples: --command npx --arg=-y; --command uvx; --command docker --arg run. Use a reference for secrets, e.g. --env 'TOKEN=" +
+  '$' +
+  "{API_TOKEN}'.";
+
+/** Applies variable edits without carrying settings across transport changes. */
+function editEnvironment(
+  options: CommandInput['options'],
+  previous: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!previous && !options.env?.length && !options['remove-env']?.length) {
+    return undefined;
+  }
+  const result = new Map(Object.entries(previous ?? {}));
+  for (const name of options['remove-env'] ?? []) {
+    if (!environmentNameSchema.safeParse(name).success) {
+      throw cliErrors.invalidMcpEnvironment();
+    }
+    result.delete(name);
+  }
+  for (const assignment of options.env ?? []) {
+    const split = assignment.indexOf('=');
+    const name = assignment.slice(0, split);
+    if (split <= 0 || !environmentNameSchema.safeParse(name).success) {
+      throw cliErrors.invalidMcpEnvironment();
+    }
+    result.set(name, assignment.slice(split + 1));
+  }
+  return Object.fromEntries(result);
+}
+
+/** Builds one transport configuration and refuses options belonging to the other transport. */
+function configurationFromOptions(options: CommandInput['options'], previous?: McpConfigurationResponse): ManagedEntry {
+  const old = previous?.configuration;
+  const httpOptions =
+    options.url !== undefined ||
+    options.type !== undefined ||
+    options.header?.length ||
+    options['remove-header']?.length;
+  const commandOptions =
+    options.command !== undefined || options.arg?.length || options.env?.length || options['remove-env']?.length;
+  const command =
+    options.command !== undefined ||
+    (options.url === undefined && (previous?.transport === 'stdio' || (!previous && commandOptions)));
+  if ((httpOptions && commandOptions) || (command && httpOptions) || (!command && commandOptions)) {
+    throw cliErrors.mixedMcpTransports();
+  }
+  if (command) {
+    const current = old && 'command' in old ? old : undefined;
+    const program = options.command ?? current?.command;
+    if (program === undefined) {
+      throw cliErrors.hiddenMcpCommandRequired();
+    }
+    const args = options.arg ?? current?.args;
+    const env = editEnvironment(options, current?.env);
+    return { command: program, ...(args && { args }), ...(env && { env }) };
+  }
+  const current = old && 'url' in old ? old : undefined;
+  const url = options.url ?? current?.url;
+  if (url === undefined) {
+    if (previous) {
+      throw cliErrors.hiddenMcpAddressRequired();
+    }
+    return { url: required(url, '--url or --command'), type: 'http' };
+  }
+  const fallback = previous?.transport === 'sse' ? 'sse' : 'http';
+  const headers = editHeaders(options, current?.headers);
+  return { url, type: transport(options.type, fallback), ...(headers && { headers }) };
 }
 
 /** Prompts for missing or rotated names and encrypts before making a mutation request. */
@@ -102,11 +192,11 @@ async function encryptEntrySecrets(
   api: CommandInput['api'],
   relayId: string,
   mcp: string,
-  entry: ManagedUrlEntry,
+  entry: ManagedEntry,
   saved: string[],
   rotate: string[],
 ): Promise<EncryptedSecret[] | undefined> {
-  const names = mcpReferenceNames(entry.url, ...Object.values(entry.headers ?? {}));
+  const names = mcpEntrySecretNames(entry);
   if (rotate.some((name) => !names.includes(name))) {
     throw cliErrors.unknownMcpSecret();
   }
@@ -125,23 +215,25 @@ async function encryptEntrySecrets(
       if (!value) {
         throw cliErrors.mcpSecretRequired();
       }
-      return encryptMcpSecret(encryptionKey, { relayId, mcp, address: entry.url, name, value });
+      return encryptMcpSecret(encryptionKey, { relayId, mcp, address: mcpSecretAddress(entry), name, value });
     }),
   );
 }
 
 export const mcpCommands: Record<string, Command> = {
   'mcps add': {
-    input: { maxArgs: 1, options: ['relay', 'url', 'type', 'header'] },
-    usage: '<name> --relay <relay> --url <address> [--type http|sse] [--header "Name: value"]...',
-    help: "On the Relay: Add a private URL MCP. Example: --header 'Authorization: Bearer " + '$' + "{API_TOKEN}'",
+    input: { maxArgs: 1, options: ['relay', ...managedOptions] },
+    usage:
+      '<name> --relay <relay> (--url <address> [--type http|sse] [--header "Name: value"]... | --command <program> [--arg=<value>]... [--env "NAME=value"]...)',
+    help: `On the Relay: Add a private MCP. Use --arg=-y for values that start with a dash.${commandExamples}`,
     run: async ({ api, args, options }): Promise<CommandResult<Mcp>> => {
       const name = required(args[0], 'the name of the MCP');
       const relay = required(options.relay, '--relay');
-      const url = required(options.url, '--url');
+      const configuration = configurationFromOptions(options);
+      if ('command' in configuration) {
+        process.stderr.write(`${commandWarning}\n`);
+      }
       const { id: relayId } = findOne(await api.list<RelayResponse>('/api/v1/relays'), 'Relay', relay);
-      const headers = editHeaders(options);
-      const configuration = { url, type: transport(options.type, 'http'), ...(headers && { headers }) };
       const secrets = await encryptEntrySecrets(api, relayId, name, configuration, [], []);
       const data = await api.call<Mcp>('POST', MCPS_PATH, { relayId, name, configuration, secrets });
       return { data, text: `Added "${data.name}". It is private. To expose it, run hub mcps expose ${data.id}.` };
@@ -158,10 +250,10 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps edit': {
-    input: { maxArgs: 1, options: ['url', 'type', 'header', 'remove-header', 'secret'] },
+    input: { maxArgs: 1, options: [...managedOptions, 'remove-header', 'remove-env', 'secret'] },
     usage:
-      '<mcp> [--url <address>] [--type http|sse] [--header "Name: value"]... [--remove-header <name>]... [--secret <NAME>]...',
-    help: 'On the Relay: Edit a URL MCP',
+      '<mcp> [--url <address> | --command <program>] [--type http|sse] [--header "Name: value"]... [--remove-header <name>]... [--arg=<value>]... [--env "NAME=value"]... [--remove-env <NAME>]... [--secret <NAME>]...',
+    help: `On the Relay: Edit an MCP. --arg replaces all arguments. Use --arg=-y for values that start with a dash.${commandExamples}`,
     run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
       const { options, api } = input;
       if (
@@ -169,6 +261,10 @@ export const mcpCommands: Record<string, Command> = {
         options.type === undefined &&
         !options.header?.length &&
         !options['remove-header']?.length &&
+        options.command === undefined &&
+        !options.arg?.length &&
+        !options.env?.length &&
+        !options['remove-env']?.length &&
         !options.secret?.length
       ) {
         throw cliErrors.mcpEditRequired();
@@ -176,14 +272,14 @@ export const mcpCommands: Record<string, Command> = {
       const { id, name, exposed, relayId } = await findMcp(input);
       const path = configurationPath(id);
       const current = await api.call<McpConfigurationResponse>('GET', path);
-      const url = options.url ?? current.configuration?.url;
-      if (url === undefined) {
-        throw cliErrors.hiddenMcpAddressRequired();
+      const configuration = configurationFromOptions(options, current);
+      if ('command' in configuration) {
+        process.stderr.write(`${commandWarning}\n`);
       }
-      const type = transport(options.type, current.transport);
-      const headers = editHeaders(options, current.configuration?.headers);
-      const configuration = { url, type, ...(headers && { headers }) };
-      const saved = current.configuration?.url === url ? (current.secretNames ?? []) : [];
+      const saved =
+        current.configuration && mcpSecretAddress(current.configuration) === mcpSecretAddress(configuration)
+          ? (current.secretNames ?? [])
+          : [];
       const secrets = await encryptEntrySecrets(api, relayId, name, configuration, saved, options.secret ?? []);
       const data = await api.call<McpConfigurationResponse>('PUT', path, {
         expectedRevision: current.revision,
@@ -191,7 +287,11 @@ export const mcpCommands: Record<string, Command> = {
         secrets,
       });
       const updated = exposed ? await api.call<Mcp>('GET', `${MCPS_PATH}/${id}`) : undefined;
-      const oldHeaders = current.hidden ? ' The old headers were replaced.' : '';
+      const oldHeaders = current.hidden
+        ? 'url' in configuration
+          ? ' The old headers were replaced.'
+          : ' The old arguments and environment were replaced.'
+        : '';
       const hidden =
         updated && !updated.exposed ? ` It is now private. To expose it again, run hub mcps expose ${id}.` : '';
       return { data, text: `Edited "${name}".${oldHeaders}${hidden}` };

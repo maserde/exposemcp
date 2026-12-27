@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -91,7 +92,7 @@ async function startTargets(t: TestContext, observe?: (request: import('node:htt
 }
 
 /** Starts a real isolated Relay paired to a real test Hub. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext, level: 'url' | 'all' = 'url') {
   const hub = await startTestHub(t);
   const dir = await mkdtemp(join(tmpdir(), 'hub-managed-relay-'));
   const paths = relayPaths(dir);
@@ -102,7 +103,7 @@ async function setup(t: TestContext) {
     body: { token },
   } = await hub.owner('POST', `/api/v1/relays/${id}/pairing-tokens`);
   await pairWithHub(paths.pairing, hub.url, token);
-  await saveManagementLevel(paths.pairing, 'url');
+  await saveManagementLevel(paths.pairing, level);
   const relayLogs: string[] = [];
   const relay = new Relay({
     paths,
@@ -115,7 +116,7 @@ async function setup(t: TestContext) {
     await rm(dir, { recursive: true, force: true });
   });
   await relay.start();
-  await waitFor(async () => (await hub.owner('GET', `/api/v1/relays/${id}`)).body.managementLevel === 'url');
+  await waitFor(async () => (await hub.owner('GET', `/api/v1/relays/${id}`)).body.managementLevel === level);
   return { ...hub, relayId: id as string, relayPaths: paths, relayLogs };
 }
 
@@ -570,4 +571,242 @@ test('CLI encrypts every secret from a pipe in first-reference order', { timeout
     FIRST: 'pipe-first-marker',
     SECOND: 'pipe-second-marker',
   });
+});
+
+test('manages real stdio MCPs, protects exposure and rotates transport-bound secrets', {
+  timeout: 20000,
+}, async (t) => {
+  const target = await startTargets(t);
+  const hub = await setup(t, 'all');
+  const { owner, relayId } = hub;
+  const folder = dirname(hub.relayPaths.config);
+  const command = join(folder, 'm4-command-marker');
+  const shellMarker = join(folder, 'm4-shell-must-not-run');
+  await symlink(process.execPath, command);
+  const fixture = new URL(import.meta.resolve('@exposemcp/relay/testing/stdio-mcp.ts')).pathname;
+  const ref = '$' + '{MCP_TEST_TOKEN}';
+  const plain = 'm4-initial-secret-marker';
+  const rotated = 'm4-rotated-secret-marker';
+  const extraArgs = ['m4-argument-marker with spaces', `; touch ${shellMarker}`];
+  const configuration = {
+    command,
+    args: [fixture, '--verify', ...extraArgs],
+    env: { TOKEN: ref, SAMPLE: 'm4-env-marker', OTHER: 'ordinary' },
+  };
+  const peer = await owner('GET', `/api/v1/relays/${relayId}`);
+  const forAddress = (address: string | null, value: string) =>
+    encryptMcpSecret(peer.body.encryptionKey, {
+      relayId,
+      mcp: 'stdio-fixture',
+      address,
+      name: 'MCP_TEST_TOKEN',
+      value,
+    });
+  const first = await forAddress(null, plain);
+  const login = await hub.logIn();
+  const headers = { cookie: cookieFrom(login.cookies), origin: hub.url };
+  const added = await hub.visitor('POST', collection, {
+    headers,
+    body: { relayId, name: 'stdio-fixture', configuration, secrets: [first] },
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  const record = `${collection}/${added.body.id}`;
+  const endpoint = `${record}/configuration`;
+  const get = async () => (await owner('GET', endpoint)).body;
+  await waitFor(async () => (await owner('GET', record)).body.status === 'online');
+  const hostname = 'mcp-stdio-fixture.example.com';
+  await hub.expose('stdio-fixture', hostname);
+  const { body: apiKey } = await owner('POST', '/api/v1/api-keys', {
+    body: {
+      name: 'stdio-fixture-key',
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      access: [{ mcpId: added.body.id }],
+    },
+  });
+  const verify = async (value: string, argv: string[]): Promise<number> => {
+    await waitFor(async () => (await owner('GET', record)).body.status === 'online');
+    const digest = createHash('sha256').update(value).digest('hex');
+    const reply = await hub.mcp(hostname, apiKey.key, 'tools/call', { name: 'verify', arguments: { digest, argv } });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    const decoded = JSON.parse(reply.body.result.content[0].text);
+    assert.equal(decoded.valid, true);
+    return decoded.pid;
+  };
+  const before = await get();
+  assert.equal(before.transport, 'stdio');
+  assert.deepEqual(before.envNames, ['TOKEN', 'SAMPLE', 'OTHER']);
+  assert.deepEqual(before.secretNames, ['MCP_TEST_TOKEN']);
+  assert.deepEqual(before.configuration, configuration);
+  const initialPid = await verify(plain, extraArgs);
+  await assert.rejects(stat(shellMarker), { code: 'ENOENT' });
+  const update = async (newConfiguration: object, secrets?: object[]) =>
+    owner('PUT', endpoint, {
+      body: { configuration: newConfiguration, expectedRevision: (await get()).revision, secrets },
+    });
+  const refresh = await forAddress(null, rotated);
+  assert.equal((await update(configuration, [refresh])).status, 200);
+  assert.equal((await owner('GET', record)).body.exposed, true);
+  const rotatedPid = await verify(rotated, extraArgs);
+  assert.notEqual(rotatedPid, initialPid);
+  assert.throws(() => process.kill(initialPid, 0), { code: 'ESRCH' });
+  const reorderedEnv = { ...configuration, env: { OTHER: 'ordinary', SAMPLE: 'm4-env-marker', TOKEN: ref } };
+  assert.equal((await update(reorderedEnv)).status, 200);
+  assert.equal((await owner('GET', record)).body.exposed, true);
+  const changedArgs = { ...configuration, args: [fixture, '--verify', ...extraArgs.toReversed()] };
+  assert.equal((await update(changedArgs)).status, 200);
+  assert.equal((await owner('GET', record)).body.exposed, false);
+  await hub.expose('stdio-fixture', hostname);
+  await verify(rotated, extraArgs.toReversed());
+  const badEnv = { ...changedArgs, env: { ...configuration.env, REQUIRED: '$' + '{NEW_TOKEN}' } };
+  const failed = await update(badEnv);
+  assert.equal(failed.body.code, 'validation_failed');
+  assert.equal((await owner('GET', record)).body.exposed, false);
+  for (const type of ['http', 'sse'] as const) {
+    const url = target[type];
+    const addressSettings = { url, type, headers: { Authorization: ref } };
+    assert.equal((await update(addressSettings, [refresh])).body.code, 'secret_not_readable');
+    assert.equal((await update(addressSettings, [await forAddress(url, rotated)])).status, 200);
+    assert.equal((await get()).transport, type);
+  }
+  assert.equal((await update(configuration)).body.code, 'validation_failed');
+  assert.equal((await update(configuration, [refresh])).status, 200);
+  await hub.expose('stdio-fixture', hostname);
+  const lastPid = await verify(rotated, extraArgs);
+  const spec = (await owner('GET', '/api/v1/openapi.json')).body;
+  assert.match(JSON.stringify(spec.paths[collection].post.requestBody), /command/);
+  assert.match(JSON.stringify(spec.paths[collection].post.requestBody), /url/);
+  await hub.mcp(hostname, apiKey.key, 'tools/call', { name: 'exit', arguments: {} });
+  await waitFor(() => hub.relayLogs.some((line) => line.includes('Stopping with [redacted]')));
+  assert.match(hub.relayLogs.join(''), /Starting with \[redacted\]/);
+  const removed = await owner('DELETE', `${endpoint}?expectedRevision=${(await get()).revision}`);
+  assert.equal(removed.status, 204, JSON.stringify(removed.body));
+  assert.throws(() => process.kill(lastPid, 0), { code: 'ESRCH' });
+  assert.equal((await owner('GET', record)).body.exposed, false);
+  const logFiles = await readdir(hub.paths.logs);
+  const audit = (await Promise.all(logFiles.map((file) => readFile(join(hub.paths.logs, file), 'utf8')))).join('');
+  const combined = [
+    audit,
+    JSON.stringify(hub.events),
+    ...hub.relayLogs,
+    (await readFile(hub.paths.database)).toString(),
+  ].join('');
+  assert.doesNotMatch(combined, /m4-argument-marker|m4-env-marker|m4-initial-secret-marker|m4-rotated-secret-marker/);
+  assert.doesNotMatch(
+    [audit, JSON.stringify(hub.events), (await readFile(hub.paths.database)).toString()].join(''),
+    /m4-command-marker/,
+  );
+  assert.ok(!combined.includes(first.encryptedValue));
+  assert.ok(!combined.includes(refresh.encryptedValue));
+});
+
+test('rejects a new command at the Hub for a URL-level Relay', async (t) => {
+  const { owner, relayId, events } = await setup(t);
+  const result = await owner('POST', collection, {
+    body: { relayId, name: 'blocked', configuration: { command: 'no-such-program' } },
+  });
+  assert.equal(result.status, 409);
+  assert.equal(result.body.code, 'relay_management_not_allowed');
+  assert.ok(!events.some(({ event, mcp }) => event === 'relay_management_sent' && mcp === 'blocked'));
+});
+
+test('command CLI handles --arg=-y, environment edits, and switching between entry kinds', {
+  timeout: 15000,
+}, async (t) => {
+  const { hub, paths, relayPaths: relayFiles } = await setup(t, 'all');
+  await hub.ownerServer.listen({ path: paths.ownerSocket });
+  const { spawn } = await import('node:child_process');
+  const bin = new URL(import.meta.resolve('@exposemcp/hub/cli/main.ts')).pathname;
+  const env = { ...process.env, DATA_DIR: dirname(paths.database) };
+  const run = (...args: string[]) => runFile(process.execPath, [bin, 'mcps', ...args], { env });
+  const a = '$' + '{ARG_TOKEN}';
+  const b = '$' + '{ENV_TOKEN}';
+  const child = spawn(
+    process.execPath,
+    [
+      bin,
+      'mcps',
+      'add',
+      'command-cli',
+      '--relay',
+      'managed',
+      '--command',
+      '/does-not-exist/m4-cli',
+      '--arg=-y',
+      `--arg=${a}`,
+      '--env',
+      `TOKEN=${b}`,
+      '--env',
+      'OLD=one',
+      '--json',
+    ],
+    { env },
+  );
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk: Buffer) => {
+    stdout += chunk.toString();
+  });
+  child.stderr.on('data', (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  child.stdin.end('m4-arg-secret\nm4-env-secret\n');
+  const [code] = await once(child, 'close');
+  assert.equal(code, 0, stderr);
+  assert.match(stderr, /runs as the user of the Relay/);
+  assert.doesNotMatch(stdout + stderr, /m4-arg-secret|m4-env-secret/);
+  assert.deepEqual(JSON.parse(await readFile(relayFiles.hubMcps, 'utf8')).mcps['command-cli'].secrets, {
+    ARG_TOKEN: 'm4-arg-secret',
+    ENV_TOKEN: 'm4-env-secret',
+  });
+  const config = JSON.parse((await run('config', 'command-cli', '--json')).stdout);
+  assert.deepEqual(config.configuration.args, ['-y', a]);
+  assert.deepEqual(config.secretNames, ['ARG_TOKEN', 'ENV_TOKEN']);
+  const edited = await run(
+    'edit',
+    'command-cli',
+    '--arg=two words',
+    '--remove-env',
+    'OLD',
+    '--env',
+    'NEW=value',
+    '--json',
+  );
+  assert.match(edited.stderr, /runs as the user of the Relay/);
+  assert.deepEqual(JSON.parse(edited.stdout).configuration, {
+    command: '/does-not-exist/m4-cli',
+    args: ['two words'],
+    env: { TOKEN: b, NEW: 'value' },
+  });
+  await assert.rejects(run('edit', 'command-cli', '--arg', '-y'), /--arg=-y/);
+  await assert.rejects(run('edit', 'command-cli', '--url', 'http://127.0.0.1:1/', '--env', 'A=B'), /not both/);
+  const url = JSON.parse((await run('edit', 'command-cli', '--url', 'http://127.0.0.1:1/', '--json')).stdout);
+  assert.deepEqual(url.configuration, { url: 'http://127.0.0.1:1/', type: 'http' });
+  const command = JSON.parse(
+    (await run('edit', 'command-cli', '--command', '/does-not-exist/m4-other', '--json')).stdout,
+  );
+  assert.deepEqual(command.configuration, { command: '/does-not-exist/m4-other' });
+  const help = (await run('add', '--help')).stdout;
+  for (const example of ['--command npx', '--command uvx', '--command docker --arg run', '--arg=-y']) {
+    assert.ok(help.includes(example));
+  }
+  assert.match((await run('uninstall', 'command-cli')).stdout, /Uninstalled/);
+});
+
+test('returns the selected entry field and actionable validation message from the Hub API', async (t) => {
+  const { owner, relayId } = await setup(t, 'all');
+  const result = await owner('POST', collection, {
+    body: {
+      name: 'entry-errors',
+      relayId,
+      configuration: {
+        url: 'https://example.invalid/mcp',
+        headers: { Authorization: 'private-marker-authorization' },
+      },
+    },
+  });
+  assert.equal(result.status, 422);
+  assert.deepEqual(result.body.errors, [
+    { field: 'configuration.headers.Authorization', message: 'Use a secret reference in this header.' },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result.body), /private-marker-authorization/);
 });

@@ -252,3 +252,18 @@ for (const damaged of ['mcp.json', 'hub-mcps.json'] as const) {
     assert.deepEqual(await readFile(paths.config), config);
   });
 }
+
+test('exports and restores a command entry with a bound secret', { timeout: 20_000 }, async (t) => {
+  const { paths, dir } = await fixture(t);
+  const entry = { command: '/does-not-exist/m4-archive', args: ['one arg'], env: { TOKEN: ref } };
+  const provenance = { mcps: { command: { entry, secrets: { TOKEN: 'stdio-archive-secret' } } } };
+  await writeFile(paths.config, JSON.stringify({ mcpServers: { command: entry } }));
+  await writeProvenance(paths.hubMcps, provenance);
+  const saved = await exportRelay(paths, join(dir, 'stdio.age'), password);
+  await rm(paths.config);
+  await rm(paths.hubMcps);
+  const restored = await restoreRelay(paths, saved, true, password);
+  assert.deepEqual(restored.warnings, []);
+  assert.deepEqual(JSON.parse(await readFile(paths.config, 'utf8')), { mcpServers: { command: entry } });
+  assert.deepEqual(JSON.parse(await readFile(paths.hubMcps, 'utf8')), provenance);
+});
