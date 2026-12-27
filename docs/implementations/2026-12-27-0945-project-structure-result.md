@@ -1,7 +1,7 @@
 # Result: project structure (phases S1 to S6)
 
 - **Date:** 2026-12-27 09:45 WIB
-- **Status:** Finished, not merged and not released yet
+- **Status:** Finished, not released yet
 - **Based on:** [2026-12-27-0900-project-structure-plan.md](2026-12-27-0900-project-structure-plan.md), ENG-18 and ENG-19
 
 ## Result
@@ -35,5 +35,5 @@ ClickUp Brain moved the servers in S1, and `users`, `access-groups` and `mcps` i
 
 ## Open
 
-- The branches of the phases build on each other and are not merged. Other open branches with changes in the Hub will get conflicts.
+- Other open branches with changes in the Hub will get conflicts.
 - `credential-repository.ts` is still large. It is not part of this plan.
