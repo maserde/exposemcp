@@ -2,6 +2,8 @@ import {
   createKeyPair,
   HUB_IDENTITY,
   keyPairSchema,
+  type ManagementLevel,
+  managementLevelSchema,
   type PublicKey,
   publicKeySchema,
   RELAY_PAIRING_PATH,
@@ -22,6 +24,7 @@ const pairingSchema = z.object({
   relayId: z.string(),
   hubPublicKey: publicKeySchema,
   keyPair: keyPairSchema,
+  managementLevel: managementLevelSchema.default('off'),
   /** A key that the Hub may already know. It is kept until the change is complete, so an interrupted change can be repeated. */
   nextKeyPair: keyPairSchema.optional(),
 });
@@ -48,7 +51,7 @@ export async function pairWithHub(file: string, hubUrl: string, token: string): 
   const paired = relayPairingResponseSchema.parse(
     await send(url, 'POST', RELAY_PAIRING_PATH, { token, publicKey: keyPair.publicKey }),
   );
-  const pairing: Pairing = { ...paired, hubUrl: url.origin, keyPair };
+  const pairing: Pairing = { ...paired, hubUrl: url.origin, keyPair, managementLevel: 'off' };
   await replacePrivateFile(file, pairing);
   return pairing;
 }
@@ -71,7 +74,17 @@ export async function rotateRelayKey(file: string): Promise<void> {
   });
   await send(new URL(hubUrl), 'PUT', relayPublicKeyPath(relayId), { publicKey, proof });
   const { nextKeyPair: _done, ...current } = pairing;
-  await replacePrivateFile(file, { ...current, keyPair: nextKeyPair });
+  const managementLevel = (await readPairing(file))?.managementLevel ?? 'off';
+  await replacePrivateFile(file, { ...current, keyPair: nextKeyPair, managementLevel });
+}
+
+/** Saves the local management level of a paired Relay. */
+export async function saveManagementLevel(file: string, level: ManagementLevel): Promise<void> {
+  const pairing = await readPairing(file);
+  if (!pairing) {
+    throw pairingErrors.relayNotPaired();
+  }
+  await replacePrivateFile(file, { ...pairing, managementLevel: level });
 }
 
 /** Saves the new trusted Hub key without recreating a missing pairing file. */

@@ -36,9 +36,10 @@ async function setup(t: TestContext): Promise<RelayBackupFixture> {
 async function fixtures(paths: RelayPaths): Promise<Pairing> {
   await writeFile(paths.config, config);
   await writeFile(paths.env, `FIXTURE_SECRET=${SECRET}\n`);
-  const pairing = {
+  const pairing: Pairing = {
     hubUrl: 'https://hub.example.com',
     relayId: 'relay-fixture',
+    managementLevel: 'off',
     keyPair: await createKeyPair(),
     hubPublicKey: (await createKeyPair()).publicKey,
   };

@@ -10,10 +10,12 @@ export const cliErrors = {
   invalidExportFile: (name: string): Error => new Error(`The export has an invalid ${name} file.`),
   /** The export contains an invalid environment file. */
   invalidExportEnv: (): Error => new Error('The export contains an invalid .env file.'),
-  /** A noninteractive pairing requires explicit acceptance of the risks. */
+  /** A noninteractive pairing or management level raise requires explicit acceptance of the risks. */
   riskFlagRequired: (): Error => new Error('Nothing was changed. Add --accept-risks if you accept this.'),
-  /** The owner did not accept the pairing risks. */
+  /** The owner did not accept the risks. */
   risksNotAccepted: (): Error => new Error('Nothing was changed.'),
+  /** Management accepts at most one valid level. */
+  invalidManagementLevel: (): Error => new Error('Use no argument or one management level: off, url or all.'),
   /** The command does not accept the replace option. */
   unexpectedReplaceOption: (): Error => new Error("Unknown option '--replace'"),
 };

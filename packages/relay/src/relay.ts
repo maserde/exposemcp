@@ -9,6 +9,7 @@ import { type Pairing, readPairing, saveHubKey } from '@exposemcp/relay/pairing/
 import { pairingLogEvents } from '@exposemcp/relay/pairing/pairing-constants.ts';
 import {
   fileSystemErrorCodes,
+  type ManagementLevel,
   type McpSummary,
   type PublicKey,
   RELAY_CONNECTION_PATH,
@@ -251,6 +252,15 @@ export class Relay {
         sameConnection(this.pairing, pairing) &&
         (!restored || isDeepStrictEqual(this.pairing.hubPublicKey, pairing.hubPublicKey))
       ) {
+        const { managementLevel } = pairing;
+        if (this.pairing.managementLevel !== managementLevel) {
+          this.pairing.managementLevel = managementLevel;
+          this.hub?.sendMcps();
+          logger.info(
+            { event: pairingLogEvents.managementLevelChanged.event, managementLevel },
+            pairingLogEvents.managementLevelChanged.message,
+          );
+        }
         return;
       }
       this.pairing = pairing;
@@ -261,6 +271,7 @@ export class Relay {
         ...pairing,
         url: url.href,
         mcps: (): McpSummary[] => this.registry.mcps(),
+        managementLevel: (): ManagementLevel => this.pairing?.managementLevel ?? 'off',
         callTool: (call: ToolCall): Promise<ToolResult> => this.registry.callTool(call),
         onHubKeyChange: (publicKey: PublicKey): Promise<void> => saveHubKey(paths.pairing, publicKey),
         logger,

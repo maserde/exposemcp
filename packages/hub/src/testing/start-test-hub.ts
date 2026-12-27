@@ -182,6 +182,7 @@ export async function startTestHub(
         hubPublicKey: paired.body.hubPublicKey,
         onHubKeyChange: async (): Promise<void> => {},
         mcps: (): McpSummary[] => current.mcps,
+        managementLevel: () => 'off',
         callTool: callTool ?? (async ({ tool }) => ({ content: [{ type: 'text', text: `ran ${tool}` }] })),
         logger: pino({ level: 'silent' }),
       });

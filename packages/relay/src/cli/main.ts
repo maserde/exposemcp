@@ -4,7 +4,8 @@ import { delimiter } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { pairWithHub, readPairing, rotateRelayKey } from '@exposemcp/relay/pairing/pairing.ts';
+import { pairWithHub, readPairing, rotateRelayKey, saveManagementLevel } from '@exposemcp/relay/pairing/pairing.ts';
+import { pairingErrors } from '@exposemcp/relay/pairing/pairing-errors.ts';
 import { DATA_DIR, relayPaths } from '@exposemcp/relay/paths.ts';
 import { runRelay } from '@exposemcp/relay/run-relay.ts';
 import {
@@ -19,6 +20,7 @@ import {
   BACKUP_SECRET_WARNING,
   fileSystemModes,
   findLogsByRequestId,
+  managementLevelSchema,
   readSecret,
 } from '@exposemcp/shared';
 import { exportRelay, restoreRelay } from './backup.ts';
@@ -29,12 +31,13 @@ const paths = relayPaths(DATA_DIR);
 const HELP = `Usage: npx @exposemcp/relay <command>
 
   pair <hub address>   Pair with a Hub, or replace a lost key. It asks for the token from "hub relays create" or "hub relays pair".
-                       Add --accept-risks to skip the question about the risks
+                       Add --accept-risks to skip the question about the risks. Pairing again sets management to off.
+  management [off|url|all] Show or change the management level. Add --accept-risks to skip the question when raising it.
   start                Start the Relay now, and at every login (macOS) or boot (Linux). Run it again after an update of Node.js.
                        To update the Relay: npx @exposemcp/relay@latest start
   stop                 Stop the Relay, and do not start it again by itself
   run                  Run the Relay in this terminal
-  status               Show if the Relay runs, and its Hub
+  status               Show if the Relay runs, its Hub and its management level
   identity rotate      Change the key pair of this Relay. No new pairing is needed
   logs --request <id>  Show all log lines of one request
   backup export [file] Export Relay settings and keys to an encrypted file
@@ -51,15 +54,25 @@ const RISKS = `Read this before you connect this machine to a Hub:
 - If the Hub exposes a terminal MCP, everyone with access to it controls your user account. Only the Hub protects this access.
 - If the Hub runs on this machine too, a terminal MCP can also change the Hub.
 
-The Hub can never add an MCP or change a command. Only someone on this machine can do that.
+The Hub cannot add or change an MCP unless someone on this machine allows it with npx @exposemcp/relay management.
 `;
 
-/** The owner of the machine takes the risk, so they must see it once (BE-53). */
-async function acceptRisks(accepted: boolean): Promise<void> {
+const MANAGEMENT_RISKS = {
+  url: `The Hub can add, change and remove MCPs with an address.
+A compromised Hub can make this Relay connect to addresses in its network.
+It cannot run programs through this level.`,
+  all: `The Hub can add, change and remove all MCPs, including those that run a command.
+Whoever controls the Hub or the owner's login can run programs as your user, read all files and secrets of that user,
+and reach addresses in the Relay's network.
+Encryption of secrets does not prevent this. Use url if you do not need command MCPs.`,
+};
+
+/** Asks the owner to accept the risks before pairing or raising the management level. */
+async function acceptRisks(accepted: boolean, risks: string): Promise<void> {
   if (accepted) {
     return;
   }
-  console.error(RISKS);
+  console.error(risks);
   if (!process.stdin.isTTY) {
     throw cliErrors.riskFlagRequired();
   }
@@ -151,13 +164,36 @@ async function run(): Promise<void> {
     return show({ service: 'stopped' }, 'The Relay stopped, and does not start again by itself.');
   }
   if (command === 'pair' && argument) {
-    await acceptRisks(values['accept-risks']);
+    await acceptRisks(values['accept-risks'], RISKS);
     await mkdir(DATA_DIR, { recursive: true, mode: fileSystemModes.ownerOnlyDirectoryMode });
     const token = await readSecret('Pairing token (hidden): ');
     const { relayId, hubUrl } = await pairWithHub(paths.pairing, argument, token);
     return show(
       { relayId, hubUrl },
       `Paired with ${hubUrl} as ${relayId}. A running Relay connects in a few seconds. To start it: npx @exposemcp/relay start`,
+    );
+  }
+  if (command === 'management') {
+    const level = managementLevelSchema.optional().safeParse(argument);
+    if (!level.success || file !== undefined) {
+      throw cliErrors.invalidManagementLevel();
+    }
+    const pairing = await readPairing(paths.pairing);
+    if (!pairing) {
+      throw pairingErrors.relayNotPaired();
+    }
+    const managementLevel = level.data ?? pairing.managementLevel;
+    if (level.data === undefined) {
+      return show({ managementLevel }, `Management level: ${managementLevel}.`);
+    }
+    const { options } = managementLevelSchema;
+    if (managementLevel !== 'off' && options.indexOf(managementLevel) > options.indexOf(pairing.managementLevel)) {
+      await acceptRisks(values['accept-risks'], MANAGEMENT_RISKS[managementLevel]);
+    }
+    await saveManagementLevel(paths.pairing, managementLevel);
+    return show(
+      { managementLevel },
+      `Management level: ${managementLevel}. A running Relay applies it in a few seconds.`,
     );
   }
   if (command === 'status') {
@@ -167,8 +203,11 @@ async function run(): Promise<void> {
     if (!pairing) {
       return show({ service, status: 'not_paired' }, `${text}\nThis Relay is not paired.`);
     }
-    const { relayId, hubUrl } = pairing;
-    return show({ service, status: 'paired', relayId, hubUrl }, `${text}\nPaired with ${hubUrl} as ${relayId}.`);
+    const { relayId, hubUrl, managementLevel } = pairing;
+    return show(
+      { service, status: 'paired', relayId, hubUrl, managementLevel },
+      `${text}\nPaired with ${hubUrl} as ${relayId}.\nManagement level: ${managementLevel}.`,
+    );
   }
   if (command === 'identity' && argument === 'rotate') {
     await rotateRelayKey(paths.pairing);

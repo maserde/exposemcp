@@ -94,6 +94,7 @@ async function setup(
     hubPublicKey: trustedHubKey ?? hubKeys.publicKey,
     onHubKeyChange: async (key: PublicKey) => void savedHubKeys.push(key),
     mcps: () => mcps,
+    managementLevel: (): 'off' => 'off',
     logger,
     heartbeatIntervalMs,
     callTool: callTool ?? (async ({ arguments: args }: ToolCall) => text(String(args.text))),
@@ -183,6 +184,7 @@ test('an address that cannot be reached is not logged as a failed login', async 
     hubPublicKey: keyPair.publicKey,
     onHubKeyChange: async () => {},
     mcps: () => mcps,
+    managementLevel: (): 'off' => 'off',
     callTool: async () => text(''),
     logger: pino(
       { serializers: { error: pino.stdSerializers.err } },

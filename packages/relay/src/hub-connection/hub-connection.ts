@@ -13,6 +13,7 @@ import {
   type KeyPair,
   MAX_LOG_TOOL_NAME_CHARS,
   MAX_MESSAGE_BYTES,
+  type ManagementLevel,
   type McpSummary,
   type Progress,
   type PublicKey,
@@ -52,6 +53,8 @@ export interface HubConnectionOptions {
   onHubKeyChange: (publicKey: PublicKey) => Promise<void>;
   /** Returns the current MCP inventory for reporting to the Hub. */
   mcps: () => McpSummary[];
+  /** Returns the locally configured management level for reporting to the Hub. */
+  managementLevel: () => ManagementLevel;
   /** Runs a tool call against the named MCP and returns its result. */
   callTool: (call: ToolCall) => Promise<ToolResult>;
   logger: Logger;
@@ -128,10 +131,14 @@ export class HubConnection {
     });
   }
 
-  /** Sends the current MCP list. Call this when an MCP or its tools changed. */
+  /** Sends the current MCP inventory and management level to the Hub. */
   sendMcps(): void {
     if (this.ready && this.socket) {
-      this.send(this.socket, { type: 'mcps', mcps: this.options.mcps() });
+      this.send(this.socket, {
+        type: 'mcps',
+        mcps: this.options.mcps(),
+        managementLevel: this.options.managementLevel(),
+      });
     }
   }
 

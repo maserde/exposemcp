@@ -17,12 +17,13 @@ import { hubPaths } from '@exposemcp/hub/paths.ts';
 import { restoreRelay } from '@exposemcp/relay/cli/backup.ts';
 import { HubConnection } from '@exposemcp/relay/hub-connection/hub-connection.ts';
 import type { Pairing } from '@exposemcp/relay/pairing/pairing.ts';
-import { pairWithHub, readPairing, rotateRelayKey } from '@exposemcp/relay/pairing/pairing.ts';
-import { writeBackup } from '@exposemcp/shared';
+import { pairWithHub, readPairing, rotateRelayKey, saveManagementLevel } from '@exposemcp/relay/pairing/pairing.ts';
+import { mcpSummarySchema, relayMessageSchema, writeBackup } from '@exposemcp/shared';
 import type { CallToolResult } from '@modelcontextprotocol/client';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import pino from 'pino';
 import { Agent, fetch as undiciFetch } from 'undici';
+import { z } from 'zod';
 import { McpRegistry } from './mcp-registry.ts';
 import { relayPaths } from './paths.ts';
 import { Relay } from './relay.ts';
@@ -191,10 +192,96 @@ test('follows changes of mcp.json, and a broken file changes nothing', async (t)
   assert.equal(connections(), 1, 'an MCP that did not change keeps its connection');
 });
 
+test('applies a changed management level on the same connection', async (t) => {
+  const { relay, pair, pairingFile, owner, id, events } = await setup(t);
+  await pair();
+  await relay.start();
+  const url = `/api/v1/relays/${id}`;
+  await waitFor(async () => (await owner('GET', url)).managementLevel === 'off');
+  await saveManagementLevel(pairingFile, 'url');
+  await waitFor(async () => (await owner('GET', url)).managementLevel === 'url');
+  assert.deepEqual(
+    events.filter(({ event }) => event === 'relay_connected').map(({ managementLevel }) => managementLevel),
+    ['off'],
+  );
+  assert.deepEqual(
+    events.filter(({ event }) => event === 'management_level_changed').map(({ managementLevel }) => managementLevel),
+    ['url'],
+  );
+});
+
+test('a new Relay works with a Hub that ignores the management level', async (t) => {
+  const { relay, pair, pairingFile, online, owner, id, events, tools, echo, writeConfig } = await setup(t);
+  const mcp = await startDummyMcp({ port: 0 });
+  t.after(() => mcp.close());
+  const legacyMcps = z.object({ type: z.literal('mcps'), mcps: z.array(mcpSummarySchema) });
+  const parse = relayMessageSchema.parse.bind(relayMessageSchema);
+  const reported: unknown[] = [];
+  t.mock.method(relayMessageSchema, 'parse', (message: unknown) => {
+    if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'mcps') {
+      if ('managementLevel' in message) {
+        reported.push(message.managementLevel);
+      }
+      return legacyMcps.parse(message);
+    }
+    return parse(message);
+  });
+  await writeConfig({ dummy: { url: mcp.url } });
+  await pair();
+  await relay.start();
+  await waitFor(online);
+  await saveManagementLevel(pairingFile, 'all');
+  await waitFor(() => reported.includes('all'));
+  await waitFor(async () => (await tools())[0]?.status === 'online');
+  assert.equal((await owner('GET', `/api/v1/relays/${id}`)).managementLevel, null);
+  assert.deepEqual(await echo(), [{ type: 'text', text: 'hé' }]);
+  assert.equal(events.filter(({ event }) => event === 'relay_connected').length, 1);
+});
+
+test('a legacy pairing defaults to off and pairing again resets the level', async (t) => {
+  const { pair, pairingFile } = await setup(t);
+  const { managementLevel, ...legacy } = await pair();
+  assert.equal(managementLevel, 'off');
+  await writeFile(pairingFile, JSON.stringify(legacy));
+  assert.equal((await readPairing(pairingFile))?.managementLevel, 'off');
+  await saveManagementLevel(pairingFile, 'all');
+  assert.equal((await readPairing(pairingFile))?.managementLevel, 'all');
+  assert.equal((await pair()).managementLevel, 'off');
+  assert.equal(JSON.parse(await fs.readFile(pairingFile, 'utf8')).managementLevel, 'off');
+});
+
+test('keeps the management level changed while a Relay key change is in flight', async (t) => {
+  const { pair, pairingFile } = await setup(t);
+  const before = await pair();
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const fetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    if (init?.method === 'PUT') {
+      entered.resolve();
+      await release.promise;
+    }
+    return fetch(input, init);
+  });
+  const rotation = rotateRelayKey(pairingFile);
+  try {
+    await Promise.race([entered.promise, rotation]);
+    await saveManagementLevel(pairingFile, 'all');
+  } finally {
+    release.resolve();
+    await rotation;
+  }
+  const saved = await readPairing(pairingFile);
+  assert.equal(saved?.managementLevel, 'all');
+  assert.notEqual(saved?.keyPair.publicKey.x, before.keyPair.publicKey.x);
+  assert.equal(saved?.nextKeyPair, undefined);
+});
+
 test('changes the Relay key and the Hub key without pairing again', async (t) => {
   const { hub, relay, owner, writeConfig, pair, online, pairingFile, events } = await setup(t);
   await writeConfig({});
   const before = await pair();
+  await saveManagementLevel(pairingFile, 'url');
   await relay.start();
   await waitFor(online);
   const connected = (): number => events.filter(({ event }) => event === 'relay_connected').length;
@@ -203,9 +290,12 @@ test('changes the Relay key and the Hub key without pairing again', async (t) =>
   const rotated = await readPairing(pairingFile);
   assert.notEqual(rotated?.keyPair.publicKey.x, before.keyPair.publicKey.x);
   assert.equal(rotated?.nextKeyPair, undefined);
+  assert.equal(rotated?.managementLevel, 'url');
   await owner('POST', '/api/v1/hub-key-changes');
   await waitFor(async () => connected() === 3 && (await online()));
-  assert.notEqual((await readPairing(pairingFile))?.hubPublicKey.x, before.hubPublicKey.x);
+  const afterHubRotation = await readPairing(pairingFile);
+  assert.notEqual(afterHubRotation?.hubPublicKey.x, before.hubPublicKey.x);
+  assert.equal(afterHubRotation?.managementLevel, 'url');
   assert.ok(hub);
 });
 
@@ -316,6 +406,20 @@ async function restoreFixture(dataDir: string, url: string, pairing?: string): P
   );
   return file;
 }
+
+test('a live restore applies a different management level without reconnecting', async (t) => {
+  const { relay, pair, owner, id, dataDir, events } = await setup(t);
+  const pairing = await pair();
+  await relay.start();
+  const url = `/api/v1/relays/${id}`;
+  await waitFor(async () => (await owner('GET', url)).managementLevel === 'off');
+  const archive = join(dataDir, 'management-restore.age');
+  const restored = Buffer.from(JSON.stringify({ ...pairing, managementLevel: 'all' })).toString('base64');
+  await writeBackup(archive, 'relay', { 'relay.json': restored }, restorePassword);
+  await restoreRelay(relayPaths(dataDir), archive, true, async () => restorePassword);
+  await waitFor(async () => (await owner('GET', url)).managementLevel === 'all');
+  assert.equal(events.filter(({ event }) => event === 'relay_connected').length, 1);
+});
 
 test('a live Relay waits for the restore, then applies the new config once', { timeout: 12_000 }, async (t) => {
   const mcp = await startDummyMcp({ port: 0 });
