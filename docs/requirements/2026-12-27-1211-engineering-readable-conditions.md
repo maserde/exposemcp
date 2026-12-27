@@ -4,6 +4,7 @@
 - **Scope:** Conditions in all code of this project, such as `if`, `? :` and `return`
 - **Supersedes:** none. Extends ENG-01 in [2026-12-25-1837-engineering-principles.md](2026-12-25-1837-engineering-principles.md) and ENG-12 in [2026-12-26-1909-engineering-code-quality.md](2026-12-26-1909-engineering-code-quality.md)
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decision
 

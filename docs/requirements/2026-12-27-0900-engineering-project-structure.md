@@ -4,6 +4,7 @@
 - **Scope:** Folders in all packages, mainly in the Hub, and which folder may import which
 - **Supersedes:** part of ENG-14 in [2026-12-26-1929-engineering-errors-and-messages.md](2026-12-26-1929-engineering-errors-and-messages.md), and two statements about folders in the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md). Extends ENG-06 in [2026-12-25-1917-engineering-repository.md](2026-12-25-1917-engineering-repository.md) and BE-29 in [2026-12-25-1837-backend-web-framework.md](2026-12-25-1837-backend-web-framework.md)
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Context
 

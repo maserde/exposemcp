@@ -4,6 +4,7 @@
 - **Scope:** Name of the project in texts, code, packages and paths
 - **Supersedes:** part of BE-54 in [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md)
 - **Superseded by:** [2026-12-26-0400-backend-relay-npx.md](2026-12-26-0400-backend-relay-npx.md) (part of ENG-11), [2026-12-26-0600-infrastructure-release.md](2026-12-26-0600-infrastructure-release.md) (image name in ENG-11)
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decision
 

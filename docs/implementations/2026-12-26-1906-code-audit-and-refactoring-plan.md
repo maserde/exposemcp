@@ -107,6 +107,8 @@ First measurement: 36 of the 38 classes with private members use `#name` for pri
 - Limits, times, sizes and file rights that have no name yet get one with their unit, in the constants file of their domain (ENG-14).
 - The rules of ENG-12 are in `AGENTS.md` since 2026-12-26. If Biome can check a rule, it is turned on.
 
+  > **Superseded by ENG-21 (2026-12-27):** All engineering standards are in [ENGINEERING.md](../../ENGINEERING.md).
+
 ### R6: final check
 
 **Finished on 2026-12-26.** The result is in [2026-12-26-2300-code-audit-result.md](2026-12-26-2300-code-audit-result.md).

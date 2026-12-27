@@ -4,6 +4,7 @@
 - **Scope:** Names in all code and docs, and request and response shapes of the Hub API
 - **Supersedes:** none. Extends ENG-01 in [2026-12-25-1837-engineering-principles.md](2026-12-25-1837-engineering-principles.md) and BE-30 in [2026-12-25-1838-backend-rest-api.md](2026-12-25-1838-backend-rest-api.md)
 - **Superseded by:** [2026-12-26-0106-backend-relay-on-host.md](2026-12-26-0106-backend-relay-on-host.md) (three terms of the glossary), [2026-12-26-2330-engineering-console-name.md](2026-12-26-2330-engineering-console-name.md) (the word "dashboard")
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 ## Decisions
 
@@ -32,6 +33,8 @@
 ## Glossary
 
 Use these terms. Add a term here when a new concept appears.
+
+> **Superseded by ENG-21 (2026-12-27):** The current glossary is in [ENGINEERING.md](../../ENGINEERING.md#glossary). New terms are added there.
 
 | Term | Meaning | Do not use |
 |---|---|---|

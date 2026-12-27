@@ -4,6 +4,7 @@
 - **Scope:** How the code uses TypeScript, starting with class members
 - **Supersedes:** none
 - **Superseded by:** none
+- **Current rules:** [ENGINEERING.md](../../ENGINEERING.md) (ENG-21). This document keeps the original decision and its reasons, and is not changed anymore
 
 The audit in phase R3b of the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md) can add more conventions.
 

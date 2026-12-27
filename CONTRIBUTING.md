@@ -62,29 +62,9 @@ In `packages/hub/src/`, `main.ts` starts the program and `hub.ts` connects all p
 - `settings/`: Provides shared Hub settings.
 - `testing/`: Holds shared fixtures and test helpers.
 
-## Imports
+## Standards
 
-Import another folder with the name of the package, which stands for its `src` folder. Use `./` only for a file in the same folder. Do not write `../http/problem.ts` or `./http/problem.ts`.
-
-```ts
-import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
-import { accessGroupErrors } from './access-groups-errors.ts';
-```
-
-The Hub and the Relay share code only through `@exposemcp/shared`. Tests may import both.
-
-## Import directions
-
-| From | May import |
-| --- | --- |
-| `hub.ts`, `main.ts` | Everything. |
-| `server/` | Modules, integrations, and base folders. |
-| `cli/`, `setup/` | Modules, integrations, and base folders. The CLI may also import setup. |
-| `modules/` | Other modules without a cycle, integrations, and base folders. |
-| `integrations/` | Base folders only. No modules. |
-| Base folders: `http/`, `db/`, `audit/`, `identity/`, `settings/` | Other base folders without a cycle. |
-
-Type imports count. Any folder may use `paths.ts` and `hub-constants.ts`. The rules do not apply to tests. `npm run check` refuses an import in a wrong direction. The rules are in [`biome-import-rules.json`](biome-import-rules.json).
+[ENGINEERING.md](ENGINEERING.md) has all engineering standards. Read it before you write code. For a first change, [Structure and imports](ENGINEERING.md#structure-and-imports) is the most important part: it shows how to write an import, and which folder may import which. `npm run check` refuses a wrong import.
 
 ## Add a Hub feature
 
@@ -117,7 +97,5 @@ npm test
 
 If you change database code, also run the suite with `TEST_POSTGRES_URL` set. Review the engineering standards and the relevant decisions before you commit.
 
-- [Engineering standards](AGENTS.md)
-- [Project structure decision](docs/requirements/2026-12-27-0900-engineering-project-structure.md)
-- [Import alias decision](docs/requirements/2026-12-27-0943-engineering-import-alias.md)
+- [Engineering standards](ENGINEERING.md)
 - [All decisions](docs/requirements/)
