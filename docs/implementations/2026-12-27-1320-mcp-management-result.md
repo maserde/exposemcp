@@ -1,7 +1,7 @@
 # Result: manage the MCPs of a Relay from the Hub (phases M1 to M5)
 
 - **Date:** 2026-12-27 13:20 WIB
-- **Status:** Finished. Not released yet
+- **Status:** Finished. Released with version 0.5.0
 - **Based on:** [2026-12-27-1035-mcp-management-plan.md](2026-12-27-1035-mcp-management-plan.md) and BE-79 to BE-85
 
 ## Result
