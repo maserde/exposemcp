@@ -1,6 +1,6 @@
 {
   "name": "@exposemcp/hub",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,7 @@
     "@fastify/cookie": "11.1.6",
     "@fastify/swagger": "9.10.0",
     "@fastify/type-provider-zod": "1.0.4",
-    "@exposemcp/shared": "0.4.0",
+    "@exposemcp/shared": "0.4.1",
     "@modelcontextprotocol/node": "2.1.3",
     "@modelcontextprotocol/server": "2.6.0",
     "@workos-inc/node": "12.6.0",

@@ -1,7 +1,7 @@
 # Result: project structure (phases S1 to S6)
 
 - **Date:** 2026-12-27 09:45 WIB
-- **Status:** Finished, not released yet
+- **Status:** Finished. Released with version 0.4.1
 - **Based on:** [2026-12-27-0900-project-structure-plan.md](2026-12-27-0900-project-structure-plan.md), ENG-18 and ENG-19
 
 ## Result
