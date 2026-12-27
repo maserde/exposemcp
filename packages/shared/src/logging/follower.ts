@@ -1,9 +1,9 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { readPrivateFile, replacePrivateFile } from '@exposemcp/shared/private-file.ts';
 import pino from 'pino';
 import { z } from 'zod';
-import { readPrivateFile, replacePrivateFile } from '../private-file.ts';
 import { type DailyLogName, type LogType, logTypeSchema, parseDailyLogName } from './daily-file.ts';
 import { type LogBatch, type LogBatchLimits, type LogFollowerEntry, readLogBatch } from './follower-batch.ts';
 import { LOG_FOLLOWER_ABORT_ERROR_NAME, loggingLimits, loggingLogEvents } from './logging-constants.ts';

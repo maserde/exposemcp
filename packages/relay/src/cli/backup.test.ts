@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import type { Pairing } from '@exposemcp/relay/pairing/pairing.ts';
+import { readPairing } from '@exposemcp/relay/pairing/pairing.ts';
+import { type RelayPaths, relayPaths } from '@exposemcp/relay/paths.ts';
 import { createKeyPair, createPrivateFile, readBackup, writeBackup } from '@exposemcp/shared';
-import type { Pairing } from '../pairing/pairing.ts';
-import { readPairing } from '../pairing/pairing.ts';
-import { type RelayPaths, relayPaths } from '../paths.ts';
 import { exportRelay, restoreRelay } from './backup.ts';
 
 interface RelayBackupFixture {

@@ -3,15 +3,17 @@
 - **Date:** 2026-12-26 19:29 WIB
 - **Scope:** Error codes, error messages, log events and other named values in all packages
 - **Supersedes:** parts of ENG-12 in [2026-12-26-1909-engineering-code-quality.md](2026-12-26-1909-engineering-code-quality.md)
-- **Superseded by:** none
+- **Superseded by:** [2026-12-27-0900-engineering-project-structure.md](2026-12-27-0900-engineering-project-structure.md) (part of ENG-14)
 
 ## Decisions
 
 ### ENG-14. Error codes, messages and log events are in one place per domain
 
-**Status:** Accepted
+**Status:** Accepted, partly superseded by ENG-18
 
 **Decision:** Error codes, error messages, log events and named values are not written inside the logic. Each domain has its own files for them. A domain is a folder in `src/`, such as `access` or `relays`.
+
+> **Superseded by ENG-18 (2026-12-27):** In the Hub, a domain is a module in `src/modules/`, a client in `src/integrations/`, or another folder directly in `src/`.
 
 | File in the domain folder | Contains |
 |---|---|

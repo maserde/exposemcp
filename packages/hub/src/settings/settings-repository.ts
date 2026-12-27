@@ -1,5 +1,5 @@
+import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { Kysely } from 'kysely';
-import type { Database } from '../db/database.ts';
 
 /** Settings of the Hub, one JSON value for each name. Secrets inside are already encrypted. */
 export class SettingsRepository {

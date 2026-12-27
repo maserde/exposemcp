@@ -1,28 +1,41 @@
 import { rm } from 'node:fs/promises';
+import { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
+import { backUpDaily, migrateHubDatabase, scheduleDailyBackups } from '@exposemcp/hub/db/backup-database.ts';
+import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
+import type { HubIdentity } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import { identityErrors } from '@exposemcp/hub/identity/identity-errors.ts';
+import { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
+import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import { AccessGroupService } from '@exposemcp/hub/modules/access-groups/access-group-service.ts';
+import { openActivity } from '@exposemcp/hub/modules/activity/activity-store.ts';
+import { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
+import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import { CredentialService } from '@exposemcp/hub/modules/credentials/credential-service.ts';
+import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-resources/external-resource-repository.ts';
+import { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
+import { IntegrationService } from '@exposemcp/hub/modules/integration-settings/integration-service.ts';
+import { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
+import { McpAuthorizer } from '@exposemcp/hub/modules/mcp-endpoint/mcp-authorizer.ts';
+import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
+import { MeService } from '@exposemcp/hub/modules/me/me-service.ts';
+import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-token-repository.ts';
+import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
+import { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
+import { RelayService } from '@exposemcp/hub/modules/relays/relay-service.ts';
+import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import { UserService } from '@exposemcp/hub/modules/users/user-service.ts';
+import { registerLocalOwnerServer } from '@exposemcp/hub/server/owner-routes.ts';
+import { createPublicServer, type PublicServerOptions } from '@exposemcp/hub/server/public-server.ts';
+import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import { Integrations } from '@exposemcp/hub/settings/integrations.ts';
+import { loadEncryption } from '@exposemcp/hub/settings/load-encryption.ts';
+import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import type { LogType, McpSummary, PublicKey } from '@exposemcp/shared';
 import { appendLogLine, startLogCleanup } from '@exposemcp/shared';
 import type { FastifyInstance } from 'fastify';
 import type { Logger } from 'pino';
-import { AccessGroupService } from './access/access-group-service.ts';
-import { AutoApproval } from './access/auto-approval.ts';
-import { CredentialRepository } from './access/credential-repository.ts';
-import { CredentialService } from './access/credential-service.ts';
-import { McpAuthorizer } from './access/mcp-authorizer.ts';
-import { McpRepository } from './access/mcp-repository.ts';
-import { McpService } from './access/mcp-service.ts';
-import { MeService } from './access/me-service.ts';
-import { UserRepository } from './access/user-repository.ts';
-import { UserService } from './access/user-service.ts';
-import { openActivity } from './activity/activity-store.ts';
-import { AuditLog } from './audit/audit-log.ts';
-import { backUpDaily, migrateHubDatabase, scheduleDailyBackups } from './db/backup-database.ts';
-import { PairingTokenRepository } from './db/pairing-token-repository.ts';
-import { RelayRepository } from './db/relay-repository.ts';
-import { ExternalResourceRepository } from './external-resources/external-resource-repository.ts';
-import { PublicAddresses } from './external-resources/public-addresses.ts';
-import { registerLocalOwnerServer } from './http/owner-routes.ts';
-import { createPublicServer, type PublicServerOptions } from './http/public-server.ts';
-import { createRestApp } from './http/rest-app.ts';
 import {
   APP_LOG_DAYS,
   type AuditRetention,
@@ -31,20 +44,7 @@ import {
   LOG_RETENTION_WITH_LOKI_DAYS,
 } from './hub-constants.ts';
 import { hubErrors } from './hub-errors.ts';
-import type { HubIdentity } from './identity/hub-identity-store.ts';
-import { HubIdentityStore } from './identity/hub-identity-store.ts';
-import { identityErrors } from './identity/identity-errors.ts';
-import { ConsoleLogin } from './login/console-login.ts';
-import { LogDelivery } from './loki/log-delivery.ts';
 import type { HubPaths } from './paths.ts';
-import { RelayConnections } from './relays/relay-connections.ts';
-import { RelayService } from './relays/relay-service.ts';
-import { HubSettingsStore } from './settings/hub-settings.ts';
-import { IntegrationService } from './settings/integration-service.ts';
-import { Integrations } from './settings/integrations.ts';
-import { loadEncryption } from './settings/load-encryption.ts';
-import { SettingsRepository } from './settings/settings-repository.ts';
-import { type WorkOsApi, WorkOsConnection } from './workos/workos-connection.ts';
 
 export interface HubOptions {
   paths: HubPaths;

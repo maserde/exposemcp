@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
-import type { HubPaths } from '../paths.ts';
+import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { OwnerApi } from './owner-api.ts';
 

@@ -2,6 +2,11 @@ import { unwatchFile, watchFile } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual, parseEnv } from 'node:util';
+import { configLogEvents } from '@exposemcp/relay/config/config-constants.ts';
+import { parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
+import { HubConnection, type ToolCall } from '@exposemcp/relay/hub-connection/hub-connection.ts';
+import { type Pairing, readPairing, saveHubKey } from '@exposemcp/relay/pairing/pairing.ts';
+import { pairingLogEvents } from '@exposemcp/relay/pairing/pairing-constants.ts';
 import {
   fileSystemErrorCodes,
   type McpSummary,
@@ -10,12 +15,7 @@ import {
   type ToolResult,
 } from '@exposemcp/shared';
 import type { Logger } from 'pino';
-import { configLogEvents } from './config/config-constants.ts';
-import { parseMcpConfig } from './config/parse-mcp-config.ts';
-import { HubConnection, type ToolCall } from './hub-connection/hub-connection.ts';
 import { McpRegistry } from './mcp-registry.ts';
-import { type Pairing, readPairing, saveHubKey } from './pairing/pairing.ts';
-import { pairingLogEvents } from './pairing/pairing-constants.ts';
 import type { RelayPaths } from './paths.ts';
 import { relayConstants, relayLogEvents } from './relay-constants.ts';
 

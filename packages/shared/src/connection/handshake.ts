@@ -1,6 +1,6 @@
+import { hubKeyChangeSchema } from '@exposemcp/shared/identity/hub-key-change.ts';
+import { MAX_HUB_KEY_CHANGES, MAX_IDENTITY_PROOF_CHARS } from '@exposemcp/shared/identity/identity-constants.ts';
 import { z } from 'zod';
-import { hubKeyChangeSchema } from '../identity/hub-key-change.ts';
-import { MAX_HUB_KEY_CHANGES, MAX_IDENTITY_PROOF_CHARS } from '../identity/identity-constants.ts';
 import { HANDSHAKE_NONCE_CHARS, MAX_HANDSHAKE_RELAY_ID_CHARS } from './connection-constants.ts';
 
 const nonce = z.string().length(HANDSHAKE_NONCE_CHARS);

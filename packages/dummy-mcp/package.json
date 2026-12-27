@@ -5,7 +5,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/start-dummy-mcp.ts"
+    ".": "./src/start-dummy-mcp.ts",
+    "./*": "./src/*"
   },
   "dependencies": {
     "@modelcontextprotocol/node": "2.1.3",

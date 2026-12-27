@@ -1,7 +1,7 @@
 import { closeSync, constants, fchmodSync, fstatSync, openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileSystemErrorCodes, fileSystemModes } from '@exposemcp/shared/file-system-constants.ts';
 import { z } from 'zod';
-import { fileSystemErrorCodes, fileSystemModes } from '../file-system-constants.ts';
 import { DAILY_LOG_FILENAME_PATTERN } from './logging-constants.ts';
 import { loggingErrors } from './logging-errors.ts';
 

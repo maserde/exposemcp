@@ -1,0 +1,679 @@
+import { randomUUID } from 'node:crypto';
+import type { CredentialTable, Database } from '@exposemcp/hub/db/database.ts';
+import {
+  addAccess,
+  type McpAccess,
+  readAccess,
+  readGroups,
+  replaceAccess,
+} from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
+import {
+  checkExpectedGroups,
+  readEffectiveUserAccess,
+  replaceGroups,
+} from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import { clientsWithSavedEmail } from '@exposemcp/hub/modules/users/user-repository.ts';
+import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
+import { isClientDisconnected } from './client-connection.ts';
+import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
+import { credentialErrors } from './credentials-errors.ts';
+
+interface CredentialCallAccess {
+  allowedToolNames: string[];
+  disconnectedAt: string | null;
+  lastUsedAt: string | null;
+  hasCredentialMcpGrant: SqlBool;
+  listedEmail: string | null;
+  listedId: string | null;
+  name: string | null;
+  requiresLink: SqlBool;
+  status: CredentialStatus;
+}
+
+export type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
+
+export type CredentialType = CredentialTable['type'];
+export type CredentialStatus = CredentialTable['status'];
+
+export interface CredentialMetadata {
+  id: string;
+  type: CredentialType;
+  name: string;
+  status: CredentialStatus;
+  keyHint: string | null;
+  expiresAt: string | null;
+  userId: string | null;
+  userEmail: string | null;
+  clientId: string | null;
+  redirectUris: string[];
+  requestedMcpId: string | null;
+  /** New registrations of the same app use this access too (BE-46). */
+  rememberApp: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt: string | null;
+  disconnectedAt: string | null;
+}
+
+export interface Credential extends CredentialMetadata {
+  access: McpAccess[];
+  accessGroupIds: string[];
+  listedUserId: string | null;
+}
+
+export interface NewApiKey {
+  name: string;
+  keyHash: string;
+  keyHint: string;
+  expiresAt: string;
+  access: McpAccess[];
+  accessGroupIds?: string[] | undefined;
+}
+
+export interface NewClient {
+  name: string;
+  userId: string;
+  userEmail: string | null;
+  clientId: string;
+  redirectUris: string[];
+  requestedMcpId: string;
+  listedUserId?: string | undefined;
+}
+
+export interface CredentialChange {
+  expectedAccessGroupIds?: string[] | undefined;
+  name?: string | undefined;
+  status?: CredentialStatus | undefined;
+  rememberApp?: boolean | undefined;
+  access?: McpAccess[] | undefined;
+  accessGroupIds?: string[] | undefined;
+}
+
+export interface Admission {
+  mcpId: string;
+  toolIds: string[];
+  rememberApp: boolean;
+}
+
+type NewRow = Omit<
+  CredentialTable,
+  'id' | 'remember_app' | 'created_at' | 'updated_at' | 'last_used_at' | 'disconnected_at'
+>;
+
+const emptyRow = {
+  key_hash: null,
+  key_hint: null,
+  expires_at: null,
+  user_id: null,
+  user_email: null,
+  client_id: null,
+  redirect_uris: null,
+  requested_mcp_id: null,
+};
+
+export type OwnClient = Pick<CredentialMetadata, 'id' | 'name' | 'status' | 'lastUsedAt' | 'createdAt'>;
+
+export interface SignedInUser {
+  listedUserId: string;
+  userId: string;
+}
+
+interface DisconnectCandidate extends SignedInUser {
+  id: string;
+  disconnectedAt: string | null;
+}
+
+export class CredentialRepository {
+  private readonly db: Kysely<Database>;
+
+  constructor(db: Kysely<Database>) {
+    this.db = db;
+  }
+
+  /** Returns credentials of one type in creation order, with listed-user access resolved when applicable. */
+  async list(type: CredentialType, ownerId: string | null = null): Promise<Credential[]> {
+    const rows = await this.db
+      .selectFrom('credentials')
+      .selectAll()
+      .where('type', '=', type)
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return hydrate(this.db, rows, ownerId);
+  }
+
+  /** Returns connected OAuth clients belonging to the current WorkOS account. */
+  async listOwnClients({ userId, listedUserId }: SignedInUser): Promise<OwnClient[]> {
+    const rows = await this.db
+      .selectFrom('credentials')
+      .select([
+        'id',
+        'name',
+        'status',
+        'created_at as createdAt',
+        'last_used_at as lastUsedAt',
+        'disconnected_at as disconnectedAt',
+      ])
+      .where('type', '=', 'oauth_grant')
+      .where('user_id', '=', userId)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+        ),
+      )
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute();
+    return rows.filter((row) => !isClientDisconnected(row));
+  }
+
+  /** Reads a credential only when it belongs to the current listed account. */
+  async findOwnClient({ userId, listedUserId }: SignedInUser, id: string): Promise<CredentialMetadata | null> {
+    const row = await this.db
+      .selectFrom('credentials')
+      .selectAll()
+      .where('id', '=', id)
+      .where('user_id', '=', userId)
+      .where('type', '=', 'oauth_grant')
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+        ),
+      )
+      .executeTakeFirst();
+    return row ? toMetadata(row) : null;
+  }
+
+  /** Reads all remembered registrations for this exact client and account. */
+  async registrationIds(id: string, userId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('credential_clients')
+      .select('client_id')
+      .where('credential_id', '=', id)
+      .where('user_id', '=', userId)
+      .execute();
+    return rows.map(({ client_id }) => client_id);
+  }
+
+  /** Sets the cutoff only if the same listed client is still eligible to disconnect. */
+  async disconnect({ id, userId, listedUserId, disconnectedAt }: DisconnectCandidate): Promise<boolean> {
+    const { numUpdatedRows } = await this.db
+      .updateTable('credentials')
+      .set({ disconnected_at: new Date().toISOString() })
+      .where('id', '=', id)
+      .where('type', '=', 'oauth_grant')
+      .where('user_id', '=', userId)
+      .where('status', '!=', 'revoked')
+      .where('disconnected_at', 'is not distinct from', disconnectedAt)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+        ),
+      )
+      .executeTakeFirst();
+    return numUpdatedRows > 0n;
+  }
+
+  /** Returns a credential with its access, or null when the ID is absent. */
+  async findById(id: string, ownerId: string | null = null): Promise<Credential | null> {
+    const row = await this.findWhere({ id });
+    return row ? (await hydrate(this.db, [row], ownerId))[0]! : null;
+  }
+
+  /** Returns the API key record and its access, or null if its hash is unknown. */
+  async findByKeyHash(keyHash: string): Promise<Credential | null> {
+    const row = await this.findWhere({ key_hash: keyHash });
+    return row ? (await hydrate(this.db, [row]))[0]! : null;
+  }
+
+  /** Finds a key without hydrating its direct grants or group assignments. */
+  async findKeyMetadata(keyHash: string): Promise<CredentialMetadata | null> {
+    const row = await this.findWhere({ key_hash: keyHash });
+    return row ? toMetadata(row) : null;
+  }
+
+  /** Resolves the original client or a remembered registration, returning null if neither exists. */
+  async findClient(userId: string, clientId: string): Promise<CredentialMetadata | null> {
+    const direct = await this.findWhere({ user_id: userId, client_id: clientId });
+    if (direct) {
+      return toMetadata(direct);
+    }
+    const registration = await this.db
+      .selectFrom('credential_clients')
+      .select('credential_id')
+      .where('user_id', '=', userId)
+      .where('client_id', '=', clientId)
+      .executeTakeFirst();
+    const registered = registration && (await this.findWhere({ id: registration.credential_id }));
+    return registered ? toMetadata(registered) : null;
+  }
+
+  /** The apps of this user that keep their access when they register again (BE-46). */
+  async listRemembered(userId: string): Promise<CredentialMetadata[]> {
+    const rows = await this.db
+      .selectFrom('credentials')
+      .selectAll()
+      .where('user_id', '=', userId)
+      .where('remember_app', '=', 1)
+      .execute();
+    return rows.map(toMetadata);
+  }
+
+  /** Associates a client registration with a credential without replacing an existing association. */
+  async addRegistration(credentialId: string, userId: string, clientId: string): Promise<void> {
+    await this.db
+      .insertInto('credential_clients')
+      .values({ credential_id: credentialId, user_id: userId, client_id: clientId })
+      .onConflict((conflict) => conflict.columns(['user_id', 'client_id']).doNothing())
+      .execute();
+  }
+
+  /** Counts credentials still waiting for approval. */
+  async countPending(): Promise<number> {
+    const { count } = await this.db
+      .selectFrom('credentials')
+      .select((expression) => expression.fn.countAll().as('count'))
+      .where('status', '=', 'pending')
+      .executeTakeFirstOrThrow();
+    return Number(count);
+  }
+
+  /** Creates an active API key and saves its direct grants and access groups in one transaction. */
+  createApiKey({ name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey): Promise<Credential> {
+    return this.db.transaction().execute(async (db) => {
+      const created = await insertCredential(db, {
+        ...emptyRow,
+        type: 'api_key',
+        status: 'active',
+        name,
+        key_hash: keyHash,
+        key_hint: keyHint,
+        expires_at: expiresAt,
+      });
+      await addAccess(db, 'credential', created.id, access);
+      if (accessGroupIds !== undefined) {
+        await replaceGroups(db, 'credential', created.id, accessGroupIds);
+      }
+      return (await hydrate(db, [created]))[0]!;
+    });
+  }
+
+  /** A new app has no access until it is admitted (BE-09, BE-62). */
+  createPendingClient({
+    name,
+    userId,
+    userEmail,
+    clientId,
+    redirectUris,
+    requestedMcpId,
+    listedUserId,
+  }: NewClient): Promise<CredentialMetadata> {
+    return this.db.transaction().execute(async (db) => {
+      if (listedUserId !== undefined) {
+        // Serialize with removal so a concurrent first registration cannot be left behind as pending (BE-60).
+        const listed = await db
+          .updateTable('users')
+          .set((eb) => ({ workos_user_id: eb.ref('workos_user_id') }))
+          .where('id', '=', listedUserId)
+          .where('workos_user_id', '=', userId)
+          .returning('id')
+          .executeTakeFirst();
+        if (!listed) {
+          throw credentialErrors.credentialAccessDenied();
+        }
+      }
+      return toMetadata(
+        await insertCredential(db, {
+          ...emptyRow,
+          type: 'oauth_grant',
+          status: 'pending',
+          name,
+          user_id: userId,
+          user_email: userEmail,
+          client_id: clientId,
+          redirect_uris: JSON.stringify(redirectUris),
+          requested_mcp_id: requestedMcpId,
+        }),
+      );
+    });
+  }
+
+  /** Updates the credential and its grants atomically, returning null for an absent ID. */
+  async update(
+    id: string,
+    { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds }: CredentialChange,
+    ownerId: string | null = null,
+  ): Promise<Credential | null> {
+    return this.db.transaction().execute(async (db) => {
+      let update = db
+        .updateTable('credentials')
+        .set({
+          ...(name !== undefined && { name }),
+          ...(status !== undefined && { status }),
+          ...(rememberApp !== undefined && { remember_app: Number(rememberApp) }),
+          updated_at: new Date().toISOString(),
+        })
+        .where('id', '=', id);
+      // A revoke that commits after the service read must still win against activation.
+      if (status === 'active') {
+        update = update.where((eb) => eb.or([eb('type', '!=', 'api_key'), eb('status', '!=', 'revoked')]));
+      }
+      const row = await update.returningAll().executeTakeFirst();
+      if (!row) {
+        if (
+          status === 'active' &&
+          (await db.selectFrom('credentials').select('id').where('id', '=', id).executeTakeFirst())
+        ) {
+          throw credentialErrors.apiKeyRevoked();
+        }
+        return null;
+      }
+      if (expectedAccessGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'credential', id, expectedAccessGroupIds);
+      }
+      if (access !== undefined) {
+        if (
+          row.type === 'oauth_grant' &&
+          row.user_id &&
+          row.user_id !== ownerId &&
+          (await db.selectFrom('users').select('id').where('workos_user_id', '=', row.user_id).executeTakeFirst())
+        ) {
+          throw credentialErrors.clientFollowsUser();
+        }
+        await replaceAccess(db, 'credential', id, access);
+      }
+      if (accessGroupIds !== undefined) {
+        await replaceGroups(db, 'credential', id, accessGroupIds);
+      }
+      return (await hydrate(db, [row], ownerId))[0]!;
+    });
+  }
+
+  /** Adds the requested MCP for the owner, without changing other approvals (BE-57). */
+  async admit(id: string, { mcpId, toolIds, rememberApp }: Admission): Promise<CredentialMetadata | null> {
+    return this.db.transaction().execute(async (db) => {
+      const row = await db
+        .updateTable('credentials')
+        .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
+        .where('id', '=', id)
+        .where('status', '!=', 'revoked')
+        .where((eb) =>
+          eb.or([
+            eb('status', '=', 'pending'),
+            eb.not(
+              eb.exists(
+                db
+                  .selectFrom('credential_mcps')
+                  .select('mcp_id')
+                  .where('credential_id', '=', id)
+                  .where('mcp_id', '=', mcpId),
+              ),
+            ),
+          ]),
+        )
+        .returningAll()
+        .executeTakeFirst();
+      if (!row) {
+        return null;
+      }
+      await addAccess(db, 'credential', id, [{ mcpId, toolIds, includeFutureTools: false }]);
+      return toMetadata(row);
+    });
+  }
+
+  /** Only a still-listed user can activate a waiting app, without a copy of its grants. */
+  async admitListed(
+    id: string,
+    listedId: string,
+    email: string,
+    rememberApp: boolean,
+  ): Promise<CredentialMetadata | null> {
+    const row = await this.db
+      .updateTable('credentials')
+      .set({
+        status: 'active',
+        user_email: email,
+        updated_at: new Date().toISOString(),
+        ...(rememberApp && { remember_app: 1 }),
+      })
+      .where('id', '=', id)
+      .where('status', '=', 'pending')
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('users')
+            .select('id')
+            .where('id', '=', listedId)
+            .whereRef('workos_user_id', '=', 'credentials.user_id'),
+        ),
+      )
+      .returningAll()
+      .executeTakeFirst();
+    return row ? toMetadata(row) : null;
+  }
+
+  /** Reads status and effective tool names for one MCP in one statement (BE-62). */
+  async callAccess(id: string, mcpId: string, isOwner: boolean): Promise<CredentialCallAccess | null> {
+    const db = this.db;
+    const credentialMcp = db
+      .selectFrom('credential_mcps')
+      .select('mcp_id')
+      .where('credential_id', '=', id)
+      .where('mcp_id', '=', mcpId);
+    const groupMcp = db
+      .selectFrom('credential_access_groups as membership')
+      .innerJoin('access_group_mcps as grant', 'grant.access_group_id', 'membership.access_group_id')
+      .select('grant.mcp_id')
+      .where('credential_id', '=', id)
+      .where('grant.mcp_id', '=', mcpId);
+    const rows = await db
+      .selectFrom('credentials as credential')
+      .leftJoin('users as listed', (join) =>
+        join
+          .onRef('listed.workos_user_id', '=', 'credential.user_id')
+          .on('credential.type', '=', 'oauth_grant')
+          // An owner app never joins to a listed identity, even after the owner changes (BE-62).
+          .on(sql.lit(!isOwner)),
+      )
+      .leftJoin('tools as tool', (join) =>
+        join
+          .on('tool.mcp_id', '=', mcpId)
+          .on((eb) =>
+            eb.or([
+              eb.and([
+                eb('listed.id', 'is not', null),
+                eb.or([
+                  eb.exists(
+                    eb
+                      .selectFrom('user_tools as direct')
+                      .select('direct.tool_id')
+                      .whereRef('direct.user_id', '=', 'listed.id')
+                      .whereRef('direct.tool_id', '=', 'tool.id'),
+                  ),
+                  eb.exists(
+                    eb
+                      .selectFrom('user_access_groups as membership')
+                      .innerJoin('access_group_tools as grant', 'grant.access_group_id', 'membership.access_group_id')
+                      .select('grant.tool_id')
+                      .whereRef('membership.user_id', '=', 'listed.id')
+                      .whereRef('grant.tool_id', '=', 'tool.id'),
+                  ),
+                ]),
+              ]),
+              eb.and([
+                eb('listed.id', 'is', null),
+                eb.or([
+                  eb.exists(
+                    eb
+                      .selectFrom('credential_tools as direct')
+                      .select('direct.tool_id')
+                      .where('direct.credential_id', '=', id)
+                      .whereRef('direct.tool_id', '=', 'tool.id'),
+                  ),
+                  eb.and([
+                    eb('credential.type', '=', 'api_key'),
+                    eb.exists(
+                      eb
+                        .selectFrom('credential_access_groups as membership')
+                        .innerJoin('access_group_tools as grant', 'grant.access_group_id', 'membership.access_group_id')
+                        .select('grant.tool_id')
+                        .where('membership.credential_id', '=', id)
+                        .whereRef('grant.tool_id', '=', 'tool.id'),
+                    ),
+                  ]),
+                ]),
+              ]),
+            ]),
+          ),
+      )
+      .where('credential.id', '=', id)
+      .select([
+        'credential.status',
+        'credential.disconnected_at as disconnectedAt',
+        'credential.last_used_at as lastUsedAt',
+        'listed.id as listedId',
+        'listed.email as listedEmail',
+        'tool.name',
+      ])
+      .select((eb) =>
+        eb
+          .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
+          .as('hasCredentialMcpGrant'),
+      )
+      .select((eb) =>
+        eb
+          .and([
+            sql.lit(!isOwner),
+            eb('credential.type', '=', 'oauth_grant'),
+            eb('listed.id', 'is', null),
+            eb.exists(
+              eb
+                .selectFrom('users as by_email')
+                .select('by_email.id')
+                .where((byEmail) =>
+                  byEmail.exists(
+                    clientsWithSavedEmail(db, byEmail.ref('by_email.email')).where(
+                      'app.user_id',
+                      '=',
+                      byEmail.ref('credential.user_id'),
+                    ),
+                  ),
+                ),
+            ),
+          ])
+          .as('requiresLink'),
+      )
+      .execute();
+    const first = rows[0];
+    if (!first) {
+      return null;
+    }
+    return {
+      ...first,
+      allowedToolNames: rows.flatMap(({ name }) => (name === null ? [] : [name])),
+    };
+  }
+
+  /** The write guard also covers concurrent requests that read the same old timestamp. */
+  async markUsed(id: string, time: string, cutoff: string, issuedAt: string | null = null): Promise<void> {
+    await this.db
+      .updateTable('credentials')
+      .set({ last_used_at: time })
+      .where('id', '=', id)
+      .where('status', '!=', 'revoked')
+      .where((eb) =>
+        eb.or([
+          eb('disconnected_at', 'is', null),
+          ...(issuedAt === null ? [] : [eb('disconnected_at', '<', issuedAt)]),
+        ]),
+      )
+      .where((eb) =>
+        eb.or([
+          eb('last_used_at', 'is', null),
+          eb('last_used_at', '<=', cutoff),
+          eb('last_used_at', '<=', eb.ref('disconnected_at')),
+        ]),
+      )
+      .execute();
+  }
+
+  /** Deletes a credential with its grants, group memberships, and remembered registrations, returning whether it existed. */
+  async delete(id: string): Promise<boolean> {
+    return (
+      (await this.db.deleteFrom('credentials').where('id', '=', id).returning('id').executeTakeFirst()) !== undefined
+    );
+  }
+
+  /** Reads the first credential matching all supplied fields without resolving its access. */
+  private findWhere(
+    where: Partial<Pick<CredentialTable, 'id' | 'key_hash' | 'user_id' | 'client_id'>>,
+  ): Promise<Selectable<CredentialTable> | undefined> {
+    return this.db
+      .selectFrom('credentials')
+      .selectAll()
+      .where((eb) => eb.and(where))
+      .executeTakeFirst();
+  }
+}
+
+/** Inserts a credential with a generated ID and matching creation and update timestamps. */
+async function insertCredential(db: Kysely<Database>, row: NewRow): Promise<Selectable<CredentialTable>> {
+  const now = new Date().toISOString();
+  return db
+    .insertInto('credentials')
+    .values({ id: `${CREDENTIAL_ID_PREFIX}${randomUUID()}`, ...row, created_at: now, updated_at: now })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+/** Batches the REST view of direct and inherited access. */
+async function hydrate(
+  db: Kysely<Database>,
+  rows: Selectable<CredentialTable>[],
+  ownerId: string | null = null,
+): Promise<Credential[]> {
+  const identities = [
+    ...new Set(rows.flatMap(({ user_id }) => (user_id === null || user_id === ownerId ? [] : [user_id]))),
+  ];
+  const linked = identities.length
+    ? await db.selectFrom('users').select(['id', 'workos_user_id']).where('workos_user_id', 'in', identities).execute()
+    : [];
+  const users = new Map(linked.map(({ id, workos_user_id }) => [workos_user_id, id]));
+  const userIds = [...users.values()];
+  const ownIds = rows.filter((row) => !users.has(row.user_id)).map(({ id }) => id);
+  const direct = await readAccess(db, 'credential', ownIds);
+  const userAccess = await readEffectiveUserAccess(db, userIds);
+  const keyGroups = await readGroups(
+    db,
+    'credential',
+    rows.filter(({ type }) => type === 'api_key').map(({ id }) => id),
+  );
+  return rows.map((row) => {
+    const userId = users.get(row.user_id) ?? null;
+    const ids = keyGroups.get(row.id) ?? [];
+    const access = userId === null ? (direct.get(row.id) ?? []) : (userAccess.get(userId) ?? []);
+    return { ...toMetadata(row), access, listedUserId: userId, accessGroupIds: ids };
+  });
+}
+
+/** Maps public metadata without exposing key material. */
+function toMetadata(row: Selectable<CredentialTable>): CredentialMetadata {
+  return {
+    id: row.id,
+    type: row.type,
+    name: row.name,
+    status: row.status,
+    keyHint: row.key_hint,
+    expiresAt: row.expires_at,
+    userId: row.user_id,
+    userEmail: row.user_email,
+    clientId: row.client_id,
+    redirectUris: row.redirect_uris === null ? [] : JSON.parse(row.redirect_uris),
+    requestedMcpId: row.requested_mcp_id,
+    rememberApp: row.remember_app === 1,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastUsedAt: row.last_used_at,
+    disconnectedAt: row.disconnected_at,
+  };
+}

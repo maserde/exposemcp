@@ -1,5 +1,9 @@
+import {
+  callErrorCodes,
+  MAX_ERROR_MESSAGE_CHARS,
+  MAX_MESSAGE_ID_CHARS,
+} from '@exposemcp/shared/connection/connection-constants.ts';
 import { z } from 'zod';
-import { callErrorCodes, MAX_ERROR_MESSAGE_CHARS, MAX_MESSAGE_ID_CHARS } from './connection/connection-constants.ts';
 
 const id = z.string().min(1).max(MAX_MESSAGE_ID_CHARS);
 

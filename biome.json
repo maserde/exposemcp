@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "extends": ["./biome-import-rules.json"],
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "plugins": ["./biome-plugins/no-private-names.grit"],
   "files": { "includes": ["packages/**", "*.json", "!**/package-lock.json"] },

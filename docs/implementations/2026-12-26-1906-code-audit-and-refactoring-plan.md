@@ -3,11 +3,14 @@
 - **Date:** 2026-12-26 19:06 WIB
 - **Status:** Accepted
 - **Scope:** All code at revision `3701af7`: Hub, Relay, shared code and dummy MCP
+- **Superseded by:** [2026-12-27-0900-engineering-project-structure.md](../requirements/2026-12-27-0900-engineering-project-structure.md) (two statements about folders)
 - **Based on:** ENG-01 to ENG-10, and ENG-12 and ENG-13 in [2026-12-26-1909-engineering-code-quality.md](../requirements/2026-12-26-1909-engineering-code-quality.md)
 
 ## Result of the audit
 
 The structure is good and no folder needs to move. There are real bugs, mostly in rare situations such as a restore, a failure or two changes at the same time. They are fixed first.
+
+> **Superseded by ENG-18 (2026-12-27):** Folders of the Hub do move, because a later audit found folders that import each other and too many topics in `access/`.
 
 The audit read the code in four parts. "Reproduced" means that a small program with fake data showed the problem. "Read" means that the code clearly allows it.
 
@@ -119,3 +122,5 @@ Count again, repeat the speed measurements of phases 7 and 8, test an update fro
 | C-BUG-04: a restore during the start of the Hub | The Hub is checked twice already. A lock file adds its own problems after a crash |
 | Faster lists, larger inserts for access groups, fewer reports from the Relay | No measurement shows a need at the size of this project |
 | Moving folders | The current structure is clear |
+
+> **Superseded by ENG-18 (2026-12-27):** The last row is no longer true. The Hub gets feature modules, see [2026-12-27-0900-engineering-project-structure.md](../requirements/2026-12-27-0900-engineering-project-structure.md).

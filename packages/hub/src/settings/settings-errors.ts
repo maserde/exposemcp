@@ -1,5 +1,5 @@
-import { httpProblemCodes } from '../http/http-constants.ts';
-import { HttpProblem } from '../http/problem.ts';
+import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const integrationErrors = {
   /** WorkOS rejected the supplied settings. */
@@ -25,5 +25,33 @@ export const settingsErrors = {
   missingEncryptionKey: (file: string): Error =>
     new Error(
       `The encryption key of the Hub is missing (${file}). Restore it from a backup. Or run "docker compose run --rm hub hub encryption create", and then set up the Hub again.`,
+    ),
+};
+
+/** Errors for a step that needs a finished setup. */
+export const setupNeededErrors = {
+  /** WorkOS is not configured. */
+  workosNotSetUp: (): HttpProblem =>
+    new HttpProblem(
+      503,
+      httpProblemCodes.setupNeeded,
+      'WorkOS is not set up yet. Run "hub setup" in the Hub container.',
+    ),
+  /** The Hub has not been set up. */
+  hubNotSetUp: (): HttpProblem =>
+    new HttpProblem(
+      503,
+      httpProblemCodes.setupNeeded,
+      'The Hub is not set up yet. Run "hub setup" in the Hub container.',
+    ),
+  /** The public address is not configured. */
+  publicAddressRequired: (): HttpProblem =>
+    new HttpProblem(409, httpProblemCodes.setupNeeded, 'The Hub has no public address yet. Run "hub setup" first.'),
+  /** Setup or an explicit hostname is required. */
+  publicAddressOrHostnameRequired: (): HttpProblem =>
+    new HttpProblem(
+      409,
+      httpProblemCodes.setupNeeded,
+      'The Hub has no public address yet. Run "hub setup" first, or give a hostname.',
     ),
 };

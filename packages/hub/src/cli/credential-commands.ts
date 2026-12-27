@@ -1,8 +1,14 @@
+import { AUTO_APPROVAL_PATH } from '@exposemcp/hub/modules/auto-approval/auto-approval-constants.ts';
+import type { AutoApprovalResponse } from '@exposemcp/hub/modules/auto-approval/auto-approval-schemas.ts';
+import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
+import type {
+  ApiKeyResponse,
+  ClientResponse,
+  CreatedApiKeyResponse,
+} from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
+import { API_KEYS_PATH, CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
+import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { DAY_MS } from '@exposemcp/shared';
-import { API_KEYS_PATH, AUTO_APPROVAL_PATH, CLIENTS_PATH, TOOLS_PATH } from '../access/access-constants.ts';
-import type { AutoApprovalResponse } from '../access/auto-approval-routes.ts';
-import { isClientDisconnected } from '../access/client-connection.ts';
-import type { ApiKeyResponse, ClientResponse, CreatedApiKeyResponse } from '../access/credential-routes.ts';
 import {
   ACCESS_USAGE,
   GROUP_USAGE,

@@ -4,6 +4,16 @@ import { delimiter } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { pairWithHub, readPairing, rotateRelayKey } from '@exposemcp/relay/pairing/pairing.ts';
+import { DATA_DIR, relayPaths } from '@exposemcp/relay/paths.ts';
+import { runRelay } from '@exposemcp/relay/run-relay.ts';
+import {
+  type LoginServiceState,
+  loginServiceState,
+  startLoginService,
+  stopLoginService,
+} from '@exposemcp/relay/service/login-service.ts';
+import { serviceIdentifiers } from '@exposemcp/relay/service/service-constants.ts';
 import {
   BACKUP_IDENTITY_WARNING,
   BACKUP_SECRET_WARNING,
@@ -11,16 +21,6 @@ import {
   findLogsByRequestId,
   readSecret,
 } from '@exposemcp/shared';
-import { pairWithHub, readPairing, rotateRelayKey } from '../pairing/pairing.ts';
-import { DATA_DIR, relayPaths } from '../paths.ts';
-import { runRelay } from '../run-relay.ts';
-import {
-  type LoginServiceState,
-  loginServiceState,
-  startLoginService,
-  stopLoginService,
-} from '../service/login-service.ts';
-import { serviceIdentifiers } from '../service/service-constants.ts';
 import { exportRelay, restoreRelay } from './backup.ts';
 import { cliErrors } from './cli-errors.ts';
 

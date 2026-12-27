@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { McpEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import {
   type Progress,
   progressSchema,
@@ -14,7 +15,6 @@ import {
   SseError,
   type Tool as ToolDefinition,
 } from '@modelcontextprotocol/client';
-import type { McpEntry } from '../config/parse-mcp-config.ts';
 import { createTransport } from './create-transport.ts';
 import { HealthCheck } from './health-check.ts';
 import { mcpLimits } from './mcp-constants.ts';

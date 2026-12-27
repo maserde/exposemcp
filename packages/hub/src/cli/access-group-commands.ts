@@ -1,5 +1,8 @@
-import { ACCESS_GROUPS_PATH, API_KEYS_PATH, TOOLS_PATH, USERS_PATH } from '../access/access-constants.ts';
-import type { ApiKeyResponse } from '../access/credential-routes.ts';
+import { ACCESS_GROUPS_PATH } from '@exposemcp/hub/modules/access-groups/access-groups-constants.ts';
+import type { ApiKeyResponse } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
+import { API_KEYS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
+import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
+import { USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
 import { ACCESS_USAGE, type AccessGroup, listGroups, resolveCliAccessInput } from './access-options.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult } from './command.ts';

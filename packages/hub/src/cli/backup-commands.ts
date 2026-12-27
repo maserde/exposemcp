@@ -1,5 +1,5 @@
+import { composeRestoreCommands, exportHub, restoreHub } from '@exposemcp/hub/setup/hub-backup.ts';
 import { BACKUP_IDENTITY_WARNING, BACKUP_SECRET_WARNING, readBackupPassword } from '@exposemcp/shared';
-import { composeRestoreCommands, exportHub, restoreHub } from '../setup/hub-backup.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandInput, CommandResult } from './command.ts';
 import { type Command, required } from './command.ts';

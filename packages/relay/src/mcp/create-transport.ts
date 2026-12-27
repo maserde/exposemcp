@@ -1,10 +1,10 @@
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
+import type { McpCommandEntry, McpEntry, McpUrlEntry } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import type { Transport } from '@modelcontextprotocol/client';
 import { type FetchLike, SSEClientTransport, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import type { McpCommandEntry, McpEntry, McpUrlEntry } from '../config/parse-mcp-config.ts';
 import { mcpErrors } from './mcp-errors.ts';
 import { type McpHttp, mcpHttp } from './mcp-http.ts';
 

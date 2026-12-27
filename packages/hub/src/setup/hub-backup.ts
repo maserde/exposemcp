@@ -1,6 +1,16 @@
 import { access, constants, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { extname, join } from 'node:path';
+import { snapshotDatabase, validateDatabase } from '@exposemcp/hub/db/backup-database.ts';
+import type { Database } from '@exposemcp/hub/db/database.ts';
+import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import { dbErrors } from '@exposemcp/hub/db/db-errors.ts';
+import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import type { HubPaths } from '@exposemcp/hub/paths.ts';
+import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
+import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import { Integrations, integrationNames } from '@exposemcp/hub/settings/integrations.ts';
+import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import {
   backupTimestamp,
   checkRestoreTargets,
@@ -17,16 +27,6 @@ import {
 } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { Kysely, SqliteDialect, sql } from 'kysely';
-import { snapshotDatabase, validateDatabase } from '../db/backup-database.ts';
-import type { Database } from '../db/database.ts';
-import { databaseErrorCodes } from '../db/db-constants.ts';
-import { dbErrors } from '../db/db-errors.ts';
-import { HubIdentityStore } from '../identity/hub-identity-store.ts';
-import type { HubPaths } from '../paths.ts';
-import { Encryption } from '../settings/encryption.ts';
-import { HubSettingsStore } from '../settings/hub-settings.ts';
-import { Integrations, integrationNames } from '../settings/integrations.ts';
-import { SettingsRepository } from '../settings/settings-repository.ts';
 import { recordOfflineChange } from './set-up-hub.ts';
 import { OWNER_SOCKET_CHECK_TIMEOUT_MS, OWNER_SOCKET_CONNECTION_REFUSED, setupAuditEvents } from './setup-constants.ts';
 import { setupErrors } from './setup-errors.ts';

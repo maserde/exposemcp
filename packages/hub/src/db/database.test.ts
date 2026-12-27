@@ -4,6 +4,22 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, type TestContext, test } from 'node:test';
+import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import { AccessGroupService } from '@exposemcp/hub/modules/access-groups/access-group-service.ts';
+import type { Credential, CredentialMetadata } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
+import {
+  CredentialService,
+  type CredentialServiceOptions,
+} from '@exposemcp/hub/modules/credentials/credential-service.ts';
+import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-resources/external-resource-repository.ts';
+import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-token-repository.ts';
+import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
+import { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
+import { RelayService, type RelayServiceOptions } from '@exposemcp/hub/modules/relays/relay-service.ts';
+import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import type {
@@ -16,21 +32,8 @@ import type {
 import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import pino from 'pino';
-import { AccessGroupService } from '../access/access-group-service.ts';
-import type { Credential, CredentialMetadata } from '../access/credential-repository.ts';
-import { CredentialRepository } from '../access/credential-repository.ts';
-import { CredentialService, type CredentialServiceOptions } from '../access/credential-service.ts';
-import { McpRepository } from '../access/mcp-repository.ts';
-import { UserRepository } from '../access/user-repository.ts';
-import { ExternalResourceRepository } from '../external-resources/external-resource-repository.ts';
-import { HubIdentityStore } from '../identity/hub-identity-store.ts';
-import { RelayConnections } from '../relays/relay-connections.ts';
-import { RelayService, type RelayServiceOptions } from '../relays/relay-service.ts';
-import { SettingsRepository } from '../settings/settings-repository.ts';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
-import { PairingTokenRepository } from './pairing-token-repository.ts';
-import { RelayRepository } from './relay-repository.ts';
 
 interface ReportedToolDefinition {
   [key: string]: unknown;

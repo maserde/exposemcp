@@ -3,7 +3,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { CallError } from '../call-error.ts';
+import { CallError } from '@exposemcp/shared/call-error.ts';
 import { createLogger } from './logger.ts';
 import { findLogsByRequestId } from './reader.ts';
 

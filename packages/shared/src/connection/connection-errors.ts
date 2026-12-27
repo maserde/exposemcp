@@ -1,4 +1,4 @@
-import { CallError } from '../call-error.ts';
+import { CallError } from '@exposemcp/shared/call-error.ts';
 import { callErrorCodes, MAX_MESSAGE_BYTES } from './connection-constants.ts';
 
 export const connectionErrors = {

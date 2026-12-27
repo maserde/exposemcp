@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { backupTimestamp, fileExists, fileSystemModes, makeBackupDirectory } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { DEFAULT_MIGRATION_LOCK_TABLE, DEFAULT_MIGRATION_TABLE } from 'kysely/migration';
 import type { Logger } from 'pino';
-import type { HubPaths } from '../paths.ts';
 import { openDatabase } from './database.ts';
 import { BACKUP_INTERVAL_MS, BACKUP_RETENTION_FILES, dbLogEvents } from './db-constants.ts';
 import { dbErrors } from './db-errors.ts';

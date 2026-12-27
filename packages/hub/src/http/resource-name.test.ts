@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseMcpConfig } from '../../../relay/src/config/parse-mcp-config.ts';
+import { parseMcpConfig } from '@exposemcp/relay/config/parse-mcp-config.ts';
 import { resourceName } from './schemas.ts';
 
 test('the Hub and Relay accept the same name boundaries and keep their own error messages', (): void => {

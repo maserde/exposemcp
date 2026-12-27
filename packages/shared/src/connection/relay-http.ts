@@ -1,6 +1,6 @@
+import { MAX_IDENTITY_PROOF_CHARS } from '@exposemcp/shared/identity/identity-constants.ts';
+import { publicKeySchema } from '@exposemcp/shared/identity/key-pair.ts';
 import { z } from 'zod';
-import { MAX_IDENTITY_PROOF_CHARS } from '../identity/identity-constants.ts';
-import { publicKeySchema } from '../identity/key-pair.ts';
 import { MAX_PAIRING_TOKEN_CHARS } from './connection-constants.ts';
 
 /** Builds the key-change path from either a Relay ID or the router parameter. */

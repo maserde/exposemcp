@@ -5,10 +5,10 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { startFakeCloudflare } from '@exposemcp/hub/testing/fake-cloudflare.ts';
+import { startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
+import { HubConnection } from '@exposemcp/relay/hub-connection/hub-connection.ts';
 import { createKeyPair, createLogger } from '@exposemcp/shared';
-import { HubConnection } from '../../../relay/src/hub-connection/hub-connection.ts';
-import { startFakeCloudflare } from '../testing/fake-cloudflare.ts';
-import { startTestHub, waitFor } from '../testing/start-test-hub.ts';
 import { HubSettingsStore } from './hub-settings.ts';
 
 /** Reads every raw line from the production application log writer. */

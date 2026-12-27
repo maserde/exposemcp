@@ -1,12 +1,14 @@
-import { CLIENTS_PATH, TOOLS_PATH, USER_INVITATIONS_SEGMENT, USERS_PATH } from '../access/access-constants.ts';
-import type { ClientResponse } from '../access/credential-routes.ts';
+import type { ClientResponse } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
+import { CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
+import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import type {
   CreateUserResponse,
   ReplacedAccessResponse,
   UserResponse,
   UserToolResponse,
-} from '../access/user-routes.ts';
-import type { SentInvitation } from '../access/user-service.ts';
+} from '@exposemcp/hub/modules/users/user-schemas.ts';
+import type { SentInvitation } from '@exposemcp/hub/modules/users/user-service.ts';
+import { USER_INVITATIONS_SEGMENT, USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
 import type { AccessGroup } from './access-options.ts';
 import {
   GROUP_USAGE,
