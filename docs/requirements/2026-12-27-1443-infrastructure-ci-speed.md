@@ -22,7 +22,7 @@ The first release run of 0.5.0 failed after the tag was set, because of a test t
 
 ### INF-09. The checks run in parallel, and problems are found before the tag
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:**
 - **Parallel tests:** the test files are divided over three jobs. The types, the lint rules and the Relay build are a fourth job. A failure in one part does not stop the others.
