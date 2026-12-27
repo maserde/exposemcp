@@ -1,0 +1,88 @@
+# Troubleshooting
+
+Start with the request ID. It is in the message of a failed tool call and in every error of the Hub. Use it on both sides:
+
+```bash
+hub logs --request REQUEST_ID
+npx @exposemcp/relay logs --request REQUEST_ID
+```
+
+## Quick checks
+
+| Command | Shows |
+| --- | --- |
+| `hub relays list` | Is the Relay online and paired? |
+| `hub mcps list` | Is the MCP online and exposed? |
+| `hub addresses list` | Are the tunnel, DNS records and WorkOS addresses right? |
+| `hub clients list` | Does an app wait for approval? |
+| `npx @exposemcp/relay status` | Does the Relay run, and with which Hub? |
+| `docker compose logs hub` | Why does the Hub not start? |
+
+## The Relay is offline
+
+1. Run `npx @exposemcp/relay status` on its machine. If it is stopped, run `npx @exposemcp/relay start`.
+2. Check that the machine can reach the Hub: open `https://hub.example.com/health` in a browser.
+3. If the Relay was removed or its key does not match, pair it again with `hub relays pair <name>`.
+
+On macOS, the service starts at login, not at boot. On Linux, you can also read the journal: `journalctl --user -u exposemcp-relay`.
+
+## An MCP stays offline
+
+- **The first start is slow.** `npx` or `uvx` may download a package. The Relay waits up to 5 minutes.
+- **A program is not found.** The service gets the `PATH` from the terminal in which you ran `start`. After you installed a new program, run `npx @exposemcp/relay start` again.
+- **A variable is missing.** Add it to `~/.exposemcp/.env`, or to the `env` of the entry. A program gets no other variables of your shell.
+- **An error in `mcp.json`.** The Relay keeps the running MCPs and writes the reason to its log.
+- **`hub-mcps.json` is missing.** MCPs with a reference such as `${TOKEN}` do not start. The log says how to repair it.
+
+The log of the Relay contains the last output lines of a program that failed. The files are in `~/.exposemcp/logs`.
+
+## An app cannot connect
+
+| What you see | Cause | Solution |
+| --- | --- | --- |
+| `404` at the address | The MCP is hidden, or the hostname is wrong | `hub mcps expose <mcp>`, and check `/mcp` at the end |
+| `client_not_approved` | The app waits for you | `hub clients approve <id>` |
+| `access_denied` | The app is blocked, or has no access to this MCP | Check `hub clients list`, or `hub users show <email>` |
+| `too_many_pending_clients` | 100 apps are waiting | Approve or remove some |
+| The app asks for a login again and again | Its token is not valid for this address | Remove the server in the app and add it again |
+| The app does not show a new tool | New tools are blocked | See [New and changed tools](../concepts/mcps-and-tools.md#new-and-changed-tools) |
+
+## A login fails
+
+The browser shows one general message, so that nobody can find out who is on the list. The log has the reason:
+
+| Reason in the log | Meaning |
+| --- | --- |
+| `unverified_email` | The email is not verified at WorkOS |
+| `unlisted_email` | The person is not on the list |
+| `linked_to_another_account` | This entry already belongs to another WorkOS account |
+| `link_lost` | The connection with the account changed during the login |
+| `stale_authentication` | The sign-in is older than the entry in the list. Log in again |
+
+After a successful login, the browser shows "not found". This is normal, because the console has no pages yet.
+
+If the login does not work at all, run `hub setup` again. It repairs the login settings and ends all open sessions.
+
+## An address does not work
+
+Run `hub addresses list`, solve the cause, and run `hub addresses repair`. Common causes:
+
+- The Cloudflare token has too few permissions. The message names the missing one.
+- Another DNS record already uses the name. The status is `conflict`.
+- The hostname is two levels below the domain. The free certificate of Cloudflare covers one level.
+
+## A change was refused
+
+| Code | Meaning |
+| --- | --- |
+| `relay_management_not_allowed` | The management level of the Relay does not allow this change |
+| `resource_changed` | Somebody changed it at the same time. Read it again and repeat |
+| `relay_change_unknown` | The Relay did not answer in time. Check the result before you repeat |
+| `mcp_in_use` | The Relay still offers this MCP. Uninstall it first |
+| `owner_login_needed` | The owner must log in once before auto-approval works |
+
+The page [Error codes](../reference/errors.md) lists all of them.
+
+## The Hub does not start
+
+`docker compose logs hub` shows the reason. The Hub stops on purpose when a key file is missing, and tells you the command to repair it. See [Lost key files](rotate-and-recover.md#lost-key-files).

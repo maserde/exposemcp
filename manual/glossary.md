@@ -1,0 +1,25 @@
+# Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **Access group** | A named set of MCPs and tools for users and API keys |
+| **API key** | A credential for scripts |
+| **Approve** | Allow a new client |
+| **Client** | An app or script that calls MCPs |
+| **Console** | The web interface of the Hub. Its web pages are not available yet |
+| **Credential** | What a client uses to get access: an OAuth grant or an API key |
+| **Disconnect** | A user ends the login of an own app. The app can connect again with a new login |
+| **Expose, hide** | Make an MCP public, or private again |
+| **Hub** | The public service. It handles login and access |
+| **Integration** | A connection of the Hub to WorkOS, Cloudflare or Loki |
+| **Invite** | Ask WorkOS to send an invitation email to a user |
+| **Management level** | What a Relay lets the Hub change in its MCPs: `off`, `url` or `all` |
+| **MCP** | One MCP (Model Context Protocol) server that a Relay offers |
+| **Owner** | The person who manages the Hub |
+| **Pair, unpair** | Connect a Relay to the Hub, or remove it |
+| **Relay** | The private service next to your MCP servers |
+| **Remove** (an MCP) | The Hub forgets the MCP, after its Relay no longer offers it |
+| **Role** | `owner` or `user`: what a person can do in the console |
+| **Tool** | One function of an MCP |
+| **Uninstall** | Take an MCP out of the Relay configuration. The record in the Hub stays |
+| **User** | A person on the list of the Hub. Their apps get access without waiting |
