@@ -370,6 +370,8 @@ test('every registered public-server owner route denies a listed user before val
     'HEAD /.well-known/oauth-authorization-server',
     'GET /.well-known/oauth-authorization-server/mcp',
     'HEAD /.well-known/oauth-authorization-server/mcp',
+    'GET /api/v1/relay-connection',
+    'HEAD /api/v1/relay-connection',
     'POST /api/v1/pairings',
     'PUT /api/v1/relays/:relayId/public-key',
     'GET /auth/login',
