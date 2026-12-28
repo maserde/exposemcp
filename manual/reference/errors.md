@@ -86,8 +86,8 @@ These codes are in the MCP error of a tool call.
 | `client_follows_user` | 409 | This app uses the access of its user. Change the user |
 | `credential_not_found` | 404 | No credential has this ID |
 | `api_key_revoked` | 409 | A revoked key cannot become active again |
-| `access_group_exists` | 409 | A group with this name exists |
-| `access_group_not_found` | 404 | No group has this ID |
+| `mcp_tool_group_exists` | 409 | A group with this name exists |
+| `mcp_tool_group_not_found` | 404 | No group has this ID |
 | `action_not_held` | 403 | The role has actions the caller does not hold. The error names them |
 | `own_role_change` | 403 | The caller cannot edit their own role or change their own assignment |
 | `access_not_held` | 403 | The caller does not hold the required MCP or tool access. The error names the IDs |

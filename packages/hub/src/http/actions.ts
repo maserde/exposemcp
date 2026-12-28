@@ -12,8 +12,11 @@ export const actionDefinitions = {
   'api_keys.manage': { description: 'Create, update and remove API keys', includes: ['api_keys.read'] },
   'users.read': { description: 'Read users and their tool access', includes: [] },
   'users.manage': { description: 'Add, update, invite and remove users', includes: ['users.read'] },
-  'access_groups.read': { description: 'Read access groups', includes: [] },
-  'access_groups.manage': { description: 'Create, update and remove access groups', includes: ['access_groups.read'] },
+  'mcp_tool_groups.read': { description: 'Read MCP tool groups', includes: [] },
+  'mcp_tool_groups.manage': {
+    description: 'Create, update and remove MCP tool groups',
+    includes: ['mcp_tool_groups.read'],
+  },
   'activity.read': { description: 'Read tool call activity', includes: [] },
   'integrations.read': { description: 'Read integrations and public addresses', includes: [] },
   'roles.read': { description: 'Read roles', includes: [] },

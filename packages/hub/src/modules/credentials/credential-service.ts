@@ -16,7 +16,7 @@ interface CreateApiKeyInput {
   name: string;
   expiresAt: string;
   access?: AccessInput[] | undefined;
-  accessGroupIds?: string[] | undefined;
+  mcpToolGroupIds?: string[] | undefined;
 }
 
 export interface CreatedCredential extends Credential {
@@ -63,13 +63,13 @@ export class CredentialService {
 
   /** Returns the key itself only here. Later, only its hash exists. */
   async createApiKey(
-    { name, expiresAt, access = [], accessGroupIds = [] }: CreateApiKeyInput,
+    { name, expiresAt, access = [], mcpToolGroupIds = [] }: CreateApiKeyInput,
     actor: ManagementActor,
   ): Promise<CreatedCredential> {
     if (Date.parse(expiresAt) <= Date.now()) {
       throw credentialErrors.expirationMustBeFuture();
     }
-    if (!access.length && !accessGroupIds.length) {
+    if (!access.length && !mcpToolGroupIds.length) {
       throw accessGrantErrors.accessRequired();
     }
     const key = createApiKey();
@@ -80,7 +80,7 @@ export class CredentialService {
         keyHint: key.slice(-4),
         expiresAt,
         access: await resolveAccess(this.options.db, access),
-        accessGroupIds,
+        mcpToolGroupIds,
       },
       actor,
     );

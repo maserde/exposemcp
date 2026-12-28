@@ -10,7 +10,7 @@
 
 **Status:** Accepted
 
-**Decision:** The owner chooses per credential and MCP how new tools are handled. For users on the list, the owner chooses this per MCP in an access group or in direct access, not per client (BE-62).
+**Decision:** The owner chooses per credential and MCP how new tools are handled. For users on the list, the owner chooses this per MCP in an MCP tool group or in direct access, not per client (BE-62).
 
 | Mode | New tools |
 |---|---|

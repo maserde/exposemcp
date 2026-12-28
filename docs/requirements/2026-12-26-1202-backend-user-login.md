@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-26 12:02 WIB
 - **Scope:** Who can log in to the console, and what they can see
-- **Related:** BE-10, BE-60, BE-62, [BE-86 to BE-89](2026-12-28-1545-backend-custom-roles.md) (custom roles, not built yet). Details in [BE-74 to BE-78](2026-12-27-0005-backend-user-login-details.md). Built, and part of version 0.4.0
+- **Related:** BE-10, BE-60, BE-62, [BE-86 to BE-89](2026-12-28-1545-backend-custom-roles.md) (custom roles). Details in [BE-74 to BE-78](2026-12-27-0005-backend-user-login-details.md). Built, and part of version 0.4.0
 
 ## Decision
 
@@ -18,7 +18,7 @@
 | `user` | A person on the users list (BE-60) | See their own data on "My access", and disconnect their own clients |
 
 **Flow:**
-1. The owner adds an email, and chooses access groups or direct access (BE-62).
+1. The owner adds an email, and chooses MCP tool groups or direct access (BE-62).
 2. The Hub asks WorkOS to send an invitation (BE-77).
 3. The person logs in on the AuthKit page. The Hub checks that the email is verified and on the list, and saves the WorkOS ID of the person in `users`.
 4. Anyone who is not on the list is refused, also with a valid WorkOS account.

@@ -1,7 +1,7 @@
 # Implementation plan: custom roles
 
 - **Date:** 2026-12-28 15:45 WIB
-- **Status:** Accepted (2026-12-28)
+- **Status:** Accepted (2026-12-28). All phases finished, see the [result](2026-12-28-1706-custom-roles-result.md)
 - **Scope:** Hub API and `hub` CLI. The console pages are not included
 - **Related:** BE-86 to BE-89 in [the decisions](../requirements/2026-12-28-1545-backend-custom-roles.md)
 
@@ -34,9 +34,9 @@ Every commit builds and passes (ENG-08). All phases are released together, so no
 
 ### R3: limits for MCP tools
 
-- One shared check in `modules/access-grants` that compares added access with the access of the person. Users, clients, API keys and access groups use it.
+- One shared check in `modules/access-grants` that compares added access with the access of the person. Users, clients, API keys and MCP tool groups use it.
 - Protect the clients of the owner.
-- **Done when:** tests cover each of these: direct tools, access groups, "include future tools", a new API key, an edited access group, and approving or unblocking a client.
+- **Done when:** tests cover each of these: direct tools, MCP tool groups, "include future tools", a new API key, an edited MCP tool group, and approving or unblocking a client.
 
 ### R4: CLI and documentation
 

@@ -1,31 +1,32 @@
 import type { AccessResponse, CliAccessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
-import type { AccessGroupResponse } from '@exposemcp/hub/modules/access-groups/access-group-schemas.ts';
-import { ACCESS_GROUPS_PATH } from '@exposemcp/hub/modules/access-groups/access-groups-constants.ts';
+import type { McpToolGroupResponse } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-schemas.ts';
+import { MCP_TOOL_GROUPS_PATH } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-groups-constants.ts';
 import { MCPS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import { type CommandInput, findOne } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 
 export type McpAccess = AccessResponse[number];
-export type AccessGroup = AccessGroupResponse;
+export type McpToolGroup = McpToolGroupResponse;
 
-export const GROUP_USAGE = '[--access-group <group>]...';
+export const GROUP_USAGE = '[--mcp-tool-group <group>]...';
 
-/** Fetches all access groups through the paginated owner API. */
-export const listGroups = ({ api }: CommandInput): Promise<AccessGroup[]> => api.list<AccessGroup>(ACCESS_GROUPS_PATH);
+/** Fetches all MCP tool groups through the paginated owner API. */
+export const listGroups = ({ api }: CommandInput): Promise<McpToolGroup[]> =>
+  api.list<McpToolGroup>(MCP_TOOL_GROUPS_PATH);
 
-/** Formats access group IDs as names in input order, using a fallback for removed groups. */
-export function groupLabels(groups: AccessGroup[], ids: string[]): string {
-  return ids.map((id) => groups.find((group) => group.id === id)?.name ?? 'removed access group').join(', ');
+/** Formats MCP tool group IDs as names in input order, using a fallback for removed groups. */
+export function groupLabels(groups: McpToolGroup[], ids: string[]): string {
+  return ids.map((id) => groups.find((group) => group.id === id)?.name ?? 'removed MCP tool group').join(', ');
 }
 
-/** Resolves access group names or IDs from CLI options and drops duplicate memberships. */
+/** Resolves MCP tool group names or IDs from CLI options and drops duplicate memberships. */
 export async function readGroupIds(input: CommandInput): Promise<string[]> {
   const groups = await listGroups(input);
-  return [...new Set(input.options['access-group']?.map((ref) => findOne(groups, 'access group', ref).id))];
+  return [...new Set(input.options['mcp-tool-group']?.map((ref) => findOne(groups, 'MCP tool group', ref).id))];
 }
 
-/** Requires an MCP or access group and rejects tool options when no MCP is specified. */
+/** Requires an MCP or MCP tool group and rejects tool options when no MCP is specified. */
 export function requireAccessChoice({ options }: CommandInput): void {
   if (!options.mcp?.length) {
     if (options.tool) {
@@ -34,7 +35,7 @@ export function requireAccessChoice({ options }: CommandInput): void {
     if (options['future-tools']) {
       throw cliErrors.futureToolsNeedMcp();
     }
-    if (!options['access-group']?.length) {
+    if (!options['mcp-tool-group']?.length) {
       throw cliErrors.mcpOrGroupRequired();
     }
   }

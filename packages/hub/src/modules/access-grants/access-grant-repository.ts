@@ -16,7 +16,7 @@ export interface KnownMcp {
 const owners = {
   credential: ['credential_mcps', 'credential_tools', 'credential_id'],
   user: ['user_mcps', 'user_tools', 'user_id'],
-  group: ['access_group_mcps', 'access_group_tools', 'access_group_id'],
+  group: ['mcp_tool_group_mcps', 'mcp_tool_group_tools', 'mcp_tool_group_id'],
 } as const;
 
 type AccessOwner = keyof typeof owners;
@@ -136,9 +136,9 @@ export async function grantFutureTool(db: Kysely<Database>, mcpId: string, toolI
   }
 }
 
-/** Reads which of these access groups exist. */
+/** Reads which of these MCP tool groups exist. */
 export async function readKnownGroupIds(db: Kysely<Database>, ids: string[]): Promise<Set<string>> {
-  const rows = await db.selectFrom('access_groups').select('id').where('id', 'in', ids).execute();
+  const rows = await db.selectFrom('mcp_tool_groups').select('id').where('id', 'in', ids).execute();
   return new Set(rows.map(({ id }) => id));
 }
 
@@ -149,13 +149,13 @@ export async function saveGroups(
   id: string,
   ids: string[],
 ): Promise<void> {
-  const table = owner === 'user' ? 'user_access_groups' : 'credential_access_groups';
+  const table = owner === 'user' ? 'user_mcp_tool_groups' : 'credential_mcp_tool_groups';
   const key = owner === 'user' ? 'user_id' : 'credential_id';
   await db.deleteFrom(table).where(sql.ref<string>(key), '=', id).execute();
   if (ids.length) {
     await db
       .insertInto(table)
-      .values(ids.map((access_group_id) => ({ [key]: id, access_group_id })))
+      .values(ids.map((mcp_tool_group_id) => ({ [key]: id, mcp_tool_group_id })))
       .execute();
   }
 }
@@ -170,17 +170,17 @@ export async function readGroups(
   if (!ids.length) {
     return groups;
   }
-  const table = owner === 'user' ? 'user_access_groups' : 'credential_access_groups';
+  const table = owner === 'user' ? 'user_mcp_tool_groups' : 'credential_mcp_tool_groups';
   const key = owner === 'user' ? 'user_id' : 'credential_id';
   const rows = await db
     .selectFrom(table)
-    .select([sql.ref<string>(key).as('ownerId'), 'access_group_id'])
+    .select([sql.ref<string>(key).as('ownerId'), 'mcp_tool_group_id'])
     .where(sql.ref<string>(key), 'in', ids)
-    .orderBy('access_group_id')
+    .orderBy('mcp_tool_group_id')
     .execute();
-  for (const { ownerId, access_group_id } of rows) {
+  for (const { ownerId, mcp_tool_group_id } of rows) {
     const list = groups.get(ownerId) ?? [];
-    list.push(access_group_id);
+    list.push(mcp_tool_group_id);
     groups.set(ownerId, list);
   }
   return groups;

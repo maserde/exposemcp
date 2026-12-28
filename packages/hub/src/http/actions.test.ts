@@ -4,14 +4,14 @@ import { actionSchema, expandActions } from './actions.ts';
 
 test('the action schema enumerates exactly the management actions', () => {
   assert.deepEqual([...actionSchema.options].sort(), [
-    'access_groups.manage',
-    'access_groups.read',
     'activity.read',
     'api_keys.manage',
     'api_keys.read',
     'clients.manage',
     'clients.read',
     'integrations.read',
+    'mcp_tool_groups.manage',
+    'mcp_tool_groups.read',
     'mcps.configure',
     'mcps.manage',
     'mcps.read',
@@ -41,7 +41,7 @@ test('manage, configure and assign include only the corresponding read action', 
   assert.deepEqual(expandActions(['clients.manage']), ['clients.manage', 'clients.read']);
   assert.deepEqual(expandActions(['api_keys.manage']), ['api_keys.manage', 'api_keys.read']);
   assert.deepEqual(expandActions(['users.manage']), ['users.manage', 'users.read']);
-  assert.deepEqual(expandActions(['access_groups.manage']), ['access_groups.manage', 'access_groups.read']);
+  assert.deepEqual(expandActions(['mcp_tool_groups.manage']), ['mcp_tool_groups.manage', 'mcp_tool_groups.read']);
   assert.deepEqual(expandActions(['roles.manage']), ['roles.manage', 'roles.read']);
   assert.deepEqual(expandActions(['roles.assign']), ['roles.assign', 'roles.read']);
 });

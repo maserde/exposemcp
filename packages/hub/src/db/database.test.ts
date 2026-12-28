@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, type TestContext, test } from 'node:test';
 import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
-import { AccessGroupService } from '@exposemcp/hub/modules/access-groups/access-group-service.ts';
 import type { Credential, CredentialMetadata } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import {
@@ -13,6 +12,7 @@ import {
   type CredentialServiceOptions,
 } from '@exposemcp/hub/modules/credentials/credential-service.ts';
 import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-resources/external-resource-repository.ts';
+import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-token-repository.ts';
 import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
@@ -256,12 +256,19 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const stamp = '2026-01-01T00:00:00.000Z';
       const user = { id: 'usr_before_roles', email: 'before-roles@example.com', created_at: stamp, updated_at: stamp };
       const group = { id: 'agr_before_roles', name: 'Before roles', created_at: stamp, updated_at: stamp };
+      // "access group" is the old name of "MCP tool group" (BE-90). This test runs on the pre-010 schema.
+      const historical = scoped as unknown as Kysely<
+        Database & {
+          access_groups: Database['mcp_tool_groups'];
+          user_access_groups: { user_id: string; access_group_id: string };
+        }
+      >;
       const membership = { user_id: user.id, access_group_id: group.id };
       assert.equal((await migrator.migrateTo('008_credential_disconnected_at')).error, undefined);
       try {
         await scoped.insertInto('users').values(user).execute();
-        await scoped.insertInto('access_groups').values(group).execute();
-        await scoped.insertInto('user_access_groups').values(membership).execute();
+        await historical.insertInto('access_groups').values(group).execute();
+        await historical.insertInto('user_access_groups').values(membership).execute();
         assert.equal((await migrator.migrateUp()).error, undefined);
         assert.deepEqual(
           await scoped.selectFrom('users').select('role_id').where('id', '=', user.id).executeTakeFirst(),
@@ -286,13 +293,148 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
           user,
         );
         assert.deepEqual(
-          await scoped.selectFrom('user_access_groups').selectAll().where('user_id', '=', user.id).executeTakeFirst(),
+          await historical
+            .selectFrom('user_access_groups')
+            .selectAll()
+            .where('user_id', '=', user.id)
+            .executeTakeFirst(),
           membership,
         );
       } finally {
         await migrateToLatest(db, schema);
         await scoped.deleteFrom('users').where('id', '=', user.id).execute();
-        await scoped.deleteFrom('access_groups').where('id', '=', group.id).execute();
+        await scoped.deleteFrom('mcp_tool_groups').where('id', '=', group.id).execute();
+      }
+    });
+
+    test('renames MCP tool groups and saved actions in both directions without changing assigned access', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }));
+      const users = new UserRepository(scoped);
+      const roles = new RoleService(scoped, pino({ level: 'silent' }));
+      const unlimited = { unlimited: true } as const;
+      const relay = await relays.create({ id: 'rly_group_rename', name: 'group-rename' });
+      await mcps.saveReported(relay.id, 'group-rename', [
+        { name: 'direct', inputSchema: { type: 'object' } },
+        { name: 'inherited', inputSchema: { type: 'object' } },
+      ]);
+      const mcp = (await mcps.list()).find(({ name }) => name === 'group-rename')!;
+      const [direct, inherited] = await mcps.listTools(mcp.id);
+      const directAccess = [{ mcpId: mcp.id, includeFutureTools: false, toolIds: [direct!.id] }];
+      const groupAccess = [{ mcpId: mcp.id, includeFutureTools: true, toolIds: [inherited!.id] }];
+      const group = await groups.create({ name: 'rename-group', access: groupAccess }, 'fixture', unlimited);
+      const role = await roles.create(
+        { name: 'rename-role', actions: ['mcp_tool_groups.manage', 'mcp_tool_groups.read', 'users.read'] },
+        unlimited,
+        'fixture',
+      );
+      const user = (await users.create(
+        'rename@example.com',
+        { access: directAccess, mcpToolGroupIds: [group.id] },
+        null,
+        unlimited,
+      ))!;
+      await scoped.updateTable('users').set({ role_id: role.id }).where('id', '=', user.id).execute();
+      const assignedUser = await users.findById(user.id);
+      const key = await credentials.createApiKey(
+        {
+          name: 'rename-key',
+          keyHash: 'rename-hash',
+          keyHint: 'test',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          access: directAccess,
+          mcpToolGroupIds: [group.id],
+        },
+        unlimited,
+      );
+
+      // "access group" is the old name of "MCP tool group" (BE-90); read the actual schema of migration 009.
+      const historical = scoped as unknown as Kysely<
+        Database & {
+          access_groups: Database['mcp_tool_groups'];
+          access_group_mcps: { access_group_id: string; mcp_id: string; include_future_tools: number };
+          access_group_tools: { access_group_id: string; tool_id: string };
+          user_access_groups: { user_id: string; access_group_id: string };
+          credential_access_groups: { credential_id: string; access_group_id: string };
+        }
+      >;
+      try {
+        const down = await migrator.migrateTo('009_roles');
+        assert.equal(down.error, undefined);
+        assert.equal(
+          (await historical.selectFrom('access_groups').select('name').where('id', '=', group.id).executeTakeFirst())
+            ?.name,
+          'rename-group',
+        );
+        assert.deepEqual(
+          await historical
+            .selectFrom('access_group_mcps')
+            .selectAll()
+            .where('access_group_id', '=', group.id)
+            .executeTakeFirst(),
+          { access_group_id: group.id, mcp_id: mcp.id, include_future_tools: 1 },
+        );
+        assert.deepEqual(
+          await historical
+            .selectFrom('access_group_tools')
+            .selectAll()
+            .where('access_group_id', '=', group.id)
+            .executeTakeFirst(),
+          { access_group_id: group.id, tool_id: inherited!.id },
+        );
+        assert.deepEqual(
+          await historical
+            .selectFrom('user_access_groups')
+            .selectAll()
+            .where('user_id', '=', user.id)
+            .executeTakeFirst(),
+          { user_id: user.id, access_group_id: group.id },
+        );
+        assert.deepEqual(
+          await historical
+            .selectFrom('credential_access_groups')
+            .selectAll()
+            .where('credential_id', '=', key.id)
+            .executeTakeFirst(),
+          { credential_id: key.id, access_group_id: group.id },
+        );
+        assert.deepEqual(
+          (
+            await historical
+              .selectFrom('role_actions')
+              .select('action')
+              .where('role_id', '=', role.id)
+              .orderBy('action')
+              .execute()
+          ).map(({ action }) => action),
+          ['access_groups.manage', 'access_groups.read', 'users.read'],
+        );
+        await assert.rejects(
+          historical
+            .insertInto('user_access_groups')
+            .values({ user_id: user.id, access_group_id: 'agr_missing' })
+            .execute(),
+        );
+
+        await migrateToLatest(db, schema);
+        assert.deepEqual(await groups.get(group.id), { ...group, userCount: 1, apiKeyCount: 1 });
+        assert.deepEqual(await users.findById(user.id), assignedUser);
+        assert.deepEqual(await credentials.findById(key.id), key);
+        assert.deepEqual(await roles.get(role.id), { ...role, userCount: 1 });
+        await assert.rejects(
+          scoped
+            .insertInto('user_mcp_tool_groups')
+            .values({ user_id: user.id, mcp_tool_group_id: 'agr_missing' })
+            .execute(),
+        );
+      } finally {
+        await migrateToLatest(db, schema);
+        await scoped.deleteFrom('users').where('id', '=', user.id).execute();
+        await scoped.deleteFrom('credentials').where('id', '=', key.id).execute();
+        await groups.delete(group.id, 'cleanup');
+        await roles.delete(role.id, unlimited, 'cleanup');
+        await relays.delete(relay.id);
       }
     });
 
@@ -663,7 +805,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     }, async () => {
       const scoped = db.withSchema(schema!);
       const logger = pino({ level: 'silent' });
-      const groups = new AccessGroupService(scoped, logger);
+      const groups = new McpToolGroupService(scoped, logger);
       const users = new UserRepository(scoped);
       const snapshot = await groups.create({ name: 'lock-snapshot' }, 'setup', { unlimited: true });
       const target = await groups.create({ name: 'lock-target' }, 'setup', { unlimited: true });
@@ -671,7 +813,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await mcps.saveReported('lock-relay', 'lock-files', [{ name: 'read', inputSchema: { type: 'object' } }]);
       const mcp = (await mcps.list()).find(({ name }) => name === 'lock-files')!;
       const grant = [{ mcpId: mcp.id, includeFutureTools: true, toolIds: [] }];
-      const user = (await users.create('lock@example.com', { accessGroupIds: [snapshot.id] }, null, {
+      const user = (await users.create('lock@example.com', { mcpToolGroupIds: [snapshot.id] }, null, {
         unlimited: true,
       }))!;
       const key = await credentials.createApiKey(
@@ -681,12 +823,12 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
           keyHint: 'fixture',
           expiresAt: later.toISOString(),
           access: [],
-          accessGroupIds: [snapshot.id],
+          mcpToolGroupIds: [snapshot.id],
         },
         { unlimited: true },
       );
-      await assertAccessLock(scoped, 'access_groups', target.id, (connection, winner) =>
-        new AccessGroupService(connection, logger).update(
+      await assertAccessLock(scoped, 'mcp_tool_groups', target.id, (connection, winner) =>
+        new McpToolGroupService(connection, logger).update(
           target.id,
           { expectedAccess: [], access: winner ? grant : [] },
           'test',
@@ -698,25 +840,25 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         new UserRepository(connection).update(
           user.id,
           {
-            expectedAccessGroupIds: [snapshot.id],
-            accessGroupIds: winner ? [target.id] : [],
+            expectedMcpToolGroupIds: [snapshot.id],
+            mcpToolGroupIds: winner ? [target.id] : [],
           },
           async () => {},
           { unlimited: true },
         ),
       );
-      assert.deepEqual((await users.findById(user.id))?.accessGroupIds, [target.id]);
+      assert.deepEqual((await users.findById(user.id))?.mcpToolGroupIds, [target.id]);
       await assertAccessLock(scoped, 'credentials', key.id, (connection, winner) =>
         new CredentialRepository(connection).update(
           key.id,
           {
-            expectedAccessGroupIds: [snapshot.id],
-            accessGroupIds: winner ? [target.id] : [],
+            expectedMcpToolGroupIds: [snapshot.id],
+            mcpToolGroupIds: winner ? [target.id] : [],
           },
           { unlimited: true },
         ),
       );
-      assert.deepEqual((await credentials.findById(key.id))?.accessGroupIds, [target.id]);
+      assert.deepEqual((await credentials.findById(key.id))?.mcpToolGroupIds, [target.id]);
     });
 
     test('saves what the Hub created outside', async () => {
@@ -831,7 +973,7 @@ async function relayRaceService(t: TestContext, db: Kysely<Database>): Promise<R
   };
 }
 
-type AccessParentTable = 'access_groups' | 'users' | 'credentials';
+type AccessParentTable = 'mcp_tool_groups' | 'users' | 'credentials';
 type AccessWrite = (db: Kysely<Database>, winner: boolean) => Promise<unknown>;
 
 /** Pauses the first writer at its first read and uses NOWAIT to prove it already owns the parent lock. */

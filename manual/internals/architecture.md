@@ -71,8 +71,8 @@ The Hub uses SQLite with foreign keys and write-ahead logging (WAL). The queries
 | `credentials`, `credential_clients` | API keys and apps, and the client IDs of an app |
 | `credential_mcps`, `credential_tools` | Direct access of a credential |
 | `users`, `user_mcps`, `user_tools` | People on the list and their direct access |
-| `access_groups`, `access_group_mcps`, `access_group_tools` | Groups and what they allow |
-| `user_access_groups`, `credential_access_groups` | Who has which group |
+| `mcp_tool_groups`, `mcp_tool_group_mcps`, `mcp_tool_group_tools` | Groups and what they allow |
+| `user_mcp_tool_groups`, `credential_mcp_tool_groups` | Who has which group |
 | `external_resources` | What the Hub created at Cloudflare and WorkOS |
 | `settings` | Hub settings and encrypted integration secrets |
 

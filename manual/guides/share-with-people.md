@@ -34,28 +34,28 @@ The person must log in with exactly this email, and the email must be verified. 
 
 Running `users allow` again for the same person updates the access. **`--mcp` replaces all direct access** and keeps the groups. So name every MCP that the person should have.
 
-## Use access groups
+## Use MCP tool groups
 
 If several people need the same access, use a group:
 
 ```bash
-hub access-groups create family
-hub access-groups allow family --mcp time
-hub access-groups assign family --user person@example.com
+hub mcp-tool-groups create family
+hub mcp-tool-groups allow family --mcp time
+hub mcp-tool-groups assign family --user person@example.com
 ```
 
 A person can have several groups. They get the sum of all groups and their direct access. You can also add a new person directly with a group:
 
 ```bash
-hub users allow other@example.com --access-group family
+hub users allow other@example.com --mcp-tool-group family
 ```
 
 | Task | Command |
 | --- | --- |
-| Take an MCP out of a group | `hub access-groups disallow family --mcp time` |
-| Take the group away from a person | `hub access-groups unassign family --user person@example.com` |
-| See who has the group | `hub access-groups show family` |
-| Delete the group | `hub access-groups remove family` |
+| Take an MCP out of a group | `hub mcp-tool-groups disallow family --mcp time` |
+| Take the group away from a person | `hub mcp-tool-groups unassign family --user person@example.com` |
+| See who has the group | `hub mcp-tool-groups show family` |
+| Delete the group | `hub mcp-tool-groups remove family` |
 
 A change of a group counts for all its people and keys from the next request.
 

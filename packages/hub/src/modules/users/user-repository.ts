@@ -44,7 +44,7 @@ export interface User {
   pictureUrl: string | null;
   roleId: string | null;
   mcpIds: string[];
-  accessGroupIds: string[];
+  mcpToolGroupIds: string[];
   access: McpAccess[];
   createdAt: string;
   updatedAt: string;
@@ -52,8 +52,8 @@ export interface User {
 
 export interface UserChange {
   access?: McpAccess[] | undefined;
-  accessGroupIds?: string[] | undefined;
-  expectedAccessGroupIds?: string[] | undefined;
+  mcpToolGroupIds?: string[] | undefined;
+  expectedMcpToolGroupIds?: string[] | undefined;
 }
 
 type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
@@ -82,7 +82,7 @@ interface ReplacedAccess {
   toolIds: string[];
 }
 
-export type ToolSource = { type: 'direct' } | { type: 'access_group'; accessGroupId: string };
+export type ToolSource = { type: 'direct' } | { type: 'mcp_tool_group'; mcpToolGroupId: string };
 
 /** Stores the list of people whose clients follow user access (BE-60, BE-62). */
 export class UserRepository {
@@ -274,10 +274,10 @@ export class UserRepository {
         return null;
       }
       const ids = await lockCredentialIds(db, row, ownerId);
-      await checkAccessWithGroups(db, actor, 'user', row.id, change.access, change.accessGroupIds);
+      await checkAccessWithGroups(db, actor, 'user', row.id, change.access, change.mcpToolGroupIds);
       await saveUserAccess(db, row.id, change);
       const [user] = await toUsers(db, [row]);
-      const groups = await readAccess(db, 'group', user!.accessGroupIds);
+      const groups = await readAccess(db, 'group', user!.mcpToolGroupIds);
       const effective = unionAccess([...user!.access, ...groups.values()].flat());
       const allowed = new Set(effective.flatMap(({ toolIds }) => toolIds));
       const old = await readAccess(db, 'credential', ids);
@@ -295,7 +295,7 @@ export class UserRepository {
   /** Updates a listed user's access transactionally and returns null if the user is absent. */
   update(id: string, change: UserChange, check: CheckUserRole, actor: ManagementActor): Promise<User | null> {
     return this.db.transaction().execute(async (db) => {
-      if (!actor.unlimited && (change.access !== undefined || change.accessGroupIds !== undefined)) {
+      if (!actor.unlimited && (change.access !== undefined || change.mcpToolGroupIds !== undefined)) {
         await lockGrantUsers(db, actor.listedUserId, id);
       }
       const row = await db
@@ -308,10 +308,10 @@ export class UserRepository {
         return null;
       }
       await check(db, row.role_id);
-      if (change.expectedAccessGroupIds !== undefined) {
-        await checkExpectedGroups(db, 'user', id, change.expectedAccessGroupIds);
+      if (change.expectedMcpToolGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'user', id, change.expectedMcpToolGroupIds);
       }
-      await checkAccessWithGroups(db, actor, 'user', id, change.access, change.accessGroupIds);
+      await checkAccessWithGroups(db, actor, 'user', id, change.access, change.mcpToolGroupIds);
       await saveUserAccess(db, id, change);
       return (await toUsers(db, [row]))[0]!;
     });
@@ -370,9 +370,9 @@ export class UserRepository {
       .select(['tool_id', sql<string | null>`null`.as('groupId')])
       .where('user_id', '=', id);
     const inherited = this.db
-      .selectFrom('user_access_groups as membership')
-      .innerJoin('access_group_tools as grants', 'grants.access_group_id', 'membership.access_group_id')
-      .select(['tool_id', 'membership.access_group_id as groupId'])
+      .selectFrom('user_mcp_tool_groups as membership')
+      .innerJoin('mcp_tool_group_tools as grants', 'grants.mcp_tool_group_id', 'membership.mcp_tool_group_id')
+      .select(['tool_id', 'membership.mcp_tool_group_id as groupId'])
       .where('user_id', '=', id);
     const rows = await this.db
       .selectFrom(direct.unionAll(inherited).as('sources'))
@@ -388,7 +388,7 @@ export class UserRepository {
       if (groupId === null) {
         item.sources.unshift({ type: 'direct' });
       } else {
-        item.sources.push({ type: 'access_group', accessGroupId: groupId });
+        item.sources.push({ type: 'mcp_tool_group', mcpToolGroupId: groupId });
       }
       tools.set(tool.id, item);
     }
@@ -457,13 +457,13 @@ async function lockCredentialIds(
   return (await candidates.where('credentials.id', 'in', ids).execute()).map(({ id }) => id);
 }
 
-/** Replaces supplied direct grants or access group memberships, leaving omitted fields unchanged. */
+/** Replaces supplied direct grants or MCP tool group memberships, leaving omitted fields unchanged. */
 async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChange): Promise<void> {
   if (change.access !== undefined) {
     await replaceAccess(db, 'user', id, change.access);
   }
-  if (change.accessGroupIds !== undefined) {
-    await replaceGroups(db, 'user', id, change.accessGroupIds);
+  if (change.mcpToolGroupIds !== undefined) {
+    await replaceGroups(db, 'user', id, change.mcpToolGroupIds);
   }
 }
 
@@ -490,7 +490,7 @@ async function toUsers(db: Kysely<Database>, rows: Selectable<UserTable>[]): Pro
     roleId: row.role_id,
     mcpIds: (access.get(row.id) ?? []).map(({ mcpId }) => mcpId),
     access: access.get(row.id) ?? [],
-    accessGroupIds: groups.get(row.id) ?? [],
+    mcpToolGroupIds: groups.get(row.id) ?? [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));

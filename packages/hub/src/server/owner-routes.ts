@@ -2,8 +2,6 @@ import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
 import { actionSchema } from '@exposemcp/hub/http/actions.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
-import { registerAccessGroupRoutes } from '@exposemcp/hub/modules/access-groups/access-group-routes.ts';
-import type { AccessGroupService } from '@exposemcp/hub/modules/access-groups/access-group-service.ts';
 import { registerActivityRoutes } from '@exposemcp/hub/modules/activity/activity-routes.ts';
 import type { ActivityStore } from '@exposemcp/hub/modules/activity/activity-store.ts';
 import type { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
@@ -14,6 +12,8 @@ import { registerPublicAddressRoutes } from '@exposemcp/hub/modules/external-res
 import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
 import { registerIntegrationRoutes } from '@exposemcp/hub/modules/integration-settings/integration-routes.ts';
 import type { IntegrationService } from '@exposemcp/hub/modules/integration-settings/integration-service.ts';
+import { registerMcpToolGroupRoutes } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-routes.ts';
+import type { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { registerMcpRoutes } from '@exposemcp/hub/modules/mcps/mcp-routes.ts';
 import type { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
 import { registerRelayOwnerRoutes } from '@exposemcp/hub/modules/relays/relay-routes.ts';
@@ -32,7 +32,7 @@ export interface OwnerServices {
   autoApproval: AutoApproval;
   userService: UserService;
   roleService: RoleService;
-  accessGroupService: AccessGroupService;
+  mcpToolGroupService: McpToolGroupService;
   integrationService: IntegrationService;
   addresses: PublicAddresses;
   audit: AuditLog;
@@ -53,7 +53,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerAutoApprovalRoutes(app, services.autoApproval);
   registerUserRoutes(app, services.userService);
   registerRoleRoutes(app, services.roleService);
-  registerAccessGroupRoutes(app, services.accessGroupService);
+  registerMcpToolGroupRoutes(app, services.mcpToolGroupService);
   registerActivityRoutes(app, services.activity);
   registerIntegrationRoutes(app, services.integrationService);
   registerPublicAddressRoutes(app, services.addresses);

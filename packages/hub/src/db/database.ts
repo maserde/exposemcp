@@ -109,7 +109,7 @@ export interface UserMcpTable {
   include_future_tools: Generated<number>;
 }
 
-export interface AccessGroupTable {
+export interface McpToolGroupTable {
   id: string;
   name: string;
   created_at: string;
@@ -149,11 +149,11 @@ export interface Database {
   role_actions: { role_id: string; action: string };
   user_mcps: UserMcpTable;
   user_tools: { user_id: string; tool_id: string };
-  access_groups: AccessGroupTable;
-  access_group_mcps: { access_group_id: string; mcp_id: string; include_future_tools: number };
-  access_group_tools: { access_group_id: string; tool_id: string };
-  user_access_groups: { user_id: string; access_group_id: string };
-  credential_access_groups: { credential_id: string; access_group_id: string };
+  mcp_tool_groups: McpToolGroupTable;
+  mcp_tool_group_mcps: { mcp_tool_group_id: string; mcp_id: string; include_future_tools: number };
+  mcp_tool_group_tools: { mcp_tool_group_id: string; tool_id: string };
+  user_mcp_tool_groups: { user_id: string; mcp_tool_group_id: string };
+  credential_mcp_tool_groups: { credential_id: string; mcp_tool_group_id: string };
   external_resources: ExternalResourceTable;
 }
 

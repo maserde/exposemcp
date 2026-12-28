@@ -247,8 +247,8 @@ test('applies the console owner, fresh-login and origin rules to configuration r
   workos.state.authTime -= 60 * 60;
   const oldLogin = await hub.logIn();
   const old = { ...headers, cookie: cookieFrom(oldLogin.cookies) };
-  const group = await owner('POST', '/api/v1/access-groups', { body: { name: 'browser-fixture' } });
-  await owner('POST', '/api/v1/users', { body: { email: 'listed@example.com', accessGroupIds: [group.body.id] } });
+  const group = await owner('POST', '/api/v1/mcp-tool-groups', { body: { name: 'browser-fixture' } });
+  await owner('POST', '/api/v1/users', { body: { email: 'listed@example.com', mcpToolGroupIds: [group.body.id] } });
   workos.state.user = { id: 'user_listed', email: 'listed@example.com', email_verified: true };
   workos.state.authTime = Math.ceil(Date.now() / 1000);
   const listedLogin = await hub.logIn();

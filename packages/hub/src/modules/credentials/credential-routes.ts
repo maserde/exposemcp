@@ -1,7 +1,7 @@
 import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '@exposemcp/hub/http/schemas.ts';
-import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
+import { accessInput, mcpToolGroupIds } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
 import type { CredentialType } from './credential-repository.ts';
 import { apiKeySchema, clientSchema, credentialStatusSchema } from './credential-schemas.ts';
@@ -34,7 +34,7 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
           name,
           expiresAt: timestamp,
           access: accessInput.optional(),
-          accessGroupIds: accessGroupIds.optional(),
+          mcpToolGroupIds: mcpToolGroupIds.optional(),
         }),
         response: { 201: apiKeySchema.extend({ key: z.string().describe('Shown only once.') }) },
       },
@@ -86,8 +86,8 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
         body:
           type === 'api_key'
             ? patch.extend({
-                accessGroupIds: accessGroupIds.optional(),
-                expectedAccessGroupIds: accessGroupIds.optional(),
+                mcpToolGroupIds: mcpToolGroupIds.optional(),
+                expectedMcpToolGroupIds: mcpToolGroupIds.optional(),
               })
             : patch,
         response: { 200: schema },

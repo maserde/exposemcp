@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-26 12:09 WIB
 - **Status:** Accepted (2026-12-26). Phases 7 to 10 are done (0.3.0 and 0.4.0)
-- **Scope:** Hub CLI, API and database for access groups, the login of users and the data of the console. The pages are planned separately
+- **Scope:** Hub CLI, API and database for MCP tool groups, the login of users and the data of the console. The pages are planned separately
 - Related: BE-62, BE-65 to BE-69, BE-74 to BE-78
 
 The phases continue the [first plan](2026-12-25-1915-implementation-plan.md), and its rules apply.
@@ -20,24 +20,24 @@ All support `--json`.
 
 | Phase | Command | What it does |
 |---|---|---|
-| 7 | `hub access-groups list`, `show <group>` | Groups with counts, or the MCPs, tools, users and keys of one group |
-| 7 | `hub access-groups create <name>`, `remove <group>` | New empty group, or delete it and show who loses access |
-| 7 | `hub access-groups allow <group> --mcp <mcp> [--tool <tool>]... [--future-tools]`, `disallow <group> --mcp <mcp>` | Adds or replaces the tools of an MCP (without `--tool`, all current tools), or removes the MCP |
-| 7 | `hub access-groups assign\|unassign <group> --user <email>` or `--key <key>` | Gives or takes a group |
-| 7 | `hub users allow <email> [--access-group <group>]... [--mcp <mcp>]... [--tool <tool>]... [--future-tools]` | A new user needs at least one group or MCP |
+| 7 | `hub mcp-tool-groups list`, `show <group>` | Groups with counts, or the MCPs, tools, users and keys of one group |
+| 7 | `hub mcp-tool-groups create <name>`, `remove <group>` | New empty group, or delete it and show who loses access |
+| 7 | `hub mcp-tool-groups allow <group> --mcp <mcp> [--tool <tool>]... [--future-tools]`, `disallow <group> --mcp <mcp>` | Adds or replaces the tools of an MCP (without `--tool`, all current tools), or removes the MCP |
+| 7 | `hub mcp-tool-groups assign\|unassign <group> --user <email>` or `--key <key>` | Gives or takes a group |
+| 7 | `hub users allow <email> [--mcp-tool-group <group>]... [--mcp <mcp>]... [--tool <tool>]... [--future-tools]` | A new user needs at least one group or MCP |
 | 7 | `hub users show <email>` | Groups, clients, and each tool with its source |
-| 7 | `hub keys create <name> --access-group <group>` | New option |
+| 7 | `hub keys create <name> --mcp-tool-group <group>` | New option |
 | 8 | `hub activity list [--user] [--client] [--key] [--mcp] [--result] [--since] [--until] [--limit]` | Who called which tool |
 | 8 | `hub clients list`, `hub keys list` | Now with "last used" |
 | 9 | `hub users invite <email>` | Sends the invitation again |
 
-`hub users allow --mcp` replaces the whole direct access of the user and does not change groups. `--access-group` does not change direct access. `--tool` works with one `--mcp`. A user who needs different tools of several MCPs gets an access group. There is no `hub mcps describe` (BE-69).
+`hub users allow --mcp` replaces the whole direct access of the user and does not change groups. `--mcp-tool-group` does not change direct access. `--tool` works with one `--mcp`. A user who needs different tools of several MCPs gets an MCP tool group. There is no `hub mcps describe` (BE-69).
 
-## Phase 7: access groups
+## Phase 7: MCP tool groups
 
 Done, [result](2026-12-26-1242-phase-7-result.md). Rules:
 
-- Access comes from access groups and direct access, per tool, and all clients of a user follow it. API keys can use groups.
+- Access comes from MCP tool groups and direct access, per tool, and all clients of a user follow it. API keys can use groups.
 - `mcpIds` of `/api/v1/users` and `hub users allow --mcp` mean direct access with all current tools.
 - The first client of a user saves their WorkOS ID, name and picture, after WorkOS confirms the verified email. The clients of the owner and of people not on the list work as before.
 - A client of a listed user that asks for an MCP without access is refused. It does not wait for approval.

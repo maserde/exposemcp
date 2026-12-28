@@ -2,7 +2,7 @@ import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
 import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
 import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, problemSchema, toPage } from '@exposemcp/hub/http/schemas.ts';
-import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
+import { accessInput, mcpToolGroupIds } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
 import { createdUserSchema, sentInvitationSchema, userSchema, userToolSchema } from './user-schemas.ts';
 import type { UserService } from './user-service.ts';
@@ -14,7 +14,7 @@ const params = z.object({ userId: z.string() });
 const change = {
   mcpIds: z.array(z.string()).min(1).max(MAX_DIRECT_USER_MCPS).optional(),
   access: accessInput.optional(),
-  accessGroupIds: accessGroupIds.optional(),
+  mcpToolGroupIds: mcpToolGroupIds.optional(),
 };
 
 /** Registers listed-user routes, including tool access and fresh-login checks for creation and updates. */
@@ -83,7 +83,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
       schema: {
         tags,
         params,
-        body: z.strictObject({ ...change, expectedAccessGroupIds: accessGroupIds.optional() }),
+        body: z.strictObject({ ...change, expectedMcpToolGroupIds: mcpToolGroupIds.optional() }),
         response: { 200: userSchema },
       },
     },

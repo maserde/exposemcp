@@ -146,13 +146,13 @@ docker compose exec hub hub users remove person@example.com
 
 Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` for each one.
 
-If several people or API keys need the same access, use an access group. A person has the access of all their groups, plus their direct access.
+If several people or API keys need the same access, use an MCP tool group. A person has the access of all their groups, plus their direct access.
 
 ```sh
-docker compose exec hub hub access-groups create family
-docker compose exec hub hub access-groups allow family --mcp time
-docker compose exec hub hub access-groups assign family --user person@example.com
-docker compose exec hub hub access-groups show family
+docker compose exec hub hub mcp-tool-groups create family
+docker compose exec hub hub mcp-tool-groups allow family --mcp time
+docker compose exec hub hub mcp-tool-groups assign family --user person@example.com
+docker compose exec hub hub mcp-tool-groups show family
 ```
 
 To see who called which tool and if it worked, use `hub activity list`. It can filter by user, client, key, MCP, result and time. The Hub keeps this list for 30 days. To change this, set `ACTIVITY_DAYS` in a `.env` file next to `compose.yml`.

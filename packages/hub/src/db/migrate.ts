@@ -174,6 +174,7 @@ const users: Migration = {
   },
 };
 
+// "access group" is the old name of "MCP tool group" (BE-90). This released migration keeps its original names.
 const accessGroups: Migration = {
   /** Introduces tool-level user access without granting tools reported later (BE-62). */
   async up(db: MigrationDatabase): Promise<void> {
@@ -296,6 +297,38 @@ const roles: Migration = {
   },
 };
 
+// "access group" is the old name of "MCP tool group" (BE-90). Keep both sides for rollback.
+const groupTableNames = [
+  ['access_groups', 'mcp_tool_groups'],
+  ['access_group_mcps', 'mcp_tool_group_mcps'],
+  ['access_group_tools', 'mcp_tool_group_tools'],
+  ['user_access_groups', 'user_mcp_tool_groups'],
+  ['credential_access_groups', 'credential_mcp_tool_groups'],
+] as const;
+const groupIdColumns = ['access_group_id', 'mcp_tool_group_id'] as const;
+const groupActionNames = [
+  ['access_groups.read', 'mcp_tool_groups.read'],
+  ['access_groups.manage', 'mcp_tool_groups.manage'],
+] as const;
+
+/** Renames tables, their group ID columns and saved actions without copying or deleting rows. */
+async function renameMcpToolGroups(db: MigrationDatabase, from: 0 | 1, to: 0 | 1): Promise<void> {
+  for (const names of groupTableNames) {
+    await db.schema.alterTable(names[from]).renameTo(names[to]).execute();
+    if (names !== groupTableNames[0]) {
+      await db.schema.alterTable(names[to]).renameColumn(groupIdColumns[from], groupIdColumns[to]).execute();
+    }
+  }
+  for (const names of groupActionNames) {
+    await db.updateTable('role_actions').set({ action: names[to] }).where('action', '=', names[from]).execute();
+  }
+}
+
+const mcpToolGroups: Migration = {
+  up: (db: MigrationDatabase): Promise<void> => renameMcpToolGroups(db, 0, 1),
+  down: (db: MigrationDatabase): Promise<void> => renameMcpToolGroups(db, 1, 0),
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -306,6 +339,7 @@ const migrations = {
   '007_credential_last_used': lastUsed,
   '008_credential_disconnected_at': disconnected,
   '009_roles': roles,
+  '010_mcp_tool_groups': mcpToolGroups,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

@@ -137,7 +137,7 @@ A person on the users list can disconnect their own app (API only, there is no p
 1. The Hub sends the browser to WorkOS AuthKit and asks for a new sign-in every time. A short-lived **login cookie** ties the answer to this browser.
 2. The first login connects the account with the verified owner email. After that, only this account ID is accepted as owner.
 3. The browser gets the **session cookie**, encrypted with the session password. It is sent only to the Hub, never to the address of an MCP.
-4. Important changes need a login from the last 10 minutes: integration secrets, users, access groups, auto-approval, and the configuration of MCPs on a Relay. The CLI is exempt.
+4. Important changes need a login from the last 10 minutes: integration secrets, users, MCP tool groups, auto-approval, and the configuration of MCPs on a Relay. The CLI is exempt.
 
 ### A user
 

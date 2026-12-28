@@ -11,11 +11,11 @@ type ActorRequest = (method: HTTPMethods, path: string, body?: object) => Promis
 
 /** Creates a listed test user through the local API with a group and optional role. */
 async function addUser(hub: Hub, name: string, roleId?: string): Promise<string> {
-  const groups = await hub.owner('GET', '/api/v1/access-groups');
+  const groups = await hub.owner('GET', '/api/v1/mcp-tool-groups');
   const group =
-    groups.body.items[0] ?? (await hub.owner('POST', '/api/v1/access-groups', { body: { name: 'team' } })).body;
+    groups.body.items[0] ?? (await hub.owner('POST', '/api/v1/mcp-tool-groups', { body: { name: 'team' } })).body;
   const created = await hub.owner('POST', '/api/v1/users', {
-    body: { email: `${name}@example.com`, accessGroupIds: [group.id] },
+    body: { email: `${name}@example.com`, mcpToolGroupIds: [group.id] },
   });
   assert.equal(created.status, 201);
   assert.equal(created.body.roleId, null);

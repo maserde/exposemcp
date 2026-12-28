@@ -7,7 +7,6 @@ import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts'
 import { identityErrors } from '@exposemcp/hub/identity/identity-errors.ts';
 import { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
-import { AccessGroupService } from '@exposemcp/hub/modules/access-groups/access-group-service.ts';
 import { openActivity } from '@exposemcp/hub/modules/activity/activity-store.ts';
 import { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
 import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
@@ -17,6 +16,7 @@ import { PublicAddresses } from '@exposemcp/hub/modules/external-resources/publi
 import { IntegrationService } from '@exposemcp/hub/modules/integration-settings/integration-service.ts';
 import { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
 import { McpAuthorizer } from '@exposemcp/hub/modules/mcp-endpoint/mcp-authorizer.ts';
+import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
 import { MeService } from '@exposemcp/hub/modules/me/me-service.ts';
@@ -143,7 +143,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     autoApproval,
     roleService,
     userService: new UserService({ users, db, hubSettings, workos, logger, roles: roleService }),
-    accessGroupService: new AccessGroupService(db, logger),
+    mcpToolGroupService: new McpToolGroupService(db, logger),
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,
     audit,

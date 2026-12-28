@@ -59,7 +59,7 @@ A blocked tool gives the same answer as a tool that does not exist. The [access 
 
 | Data | Hub | Relay |
 | --- | --- | --- |
-| Users, clients, API keys and access groups | Yes | No |
+| Users, clients, API keys and MCP tool groups | Yes | No |
 | Names and descriptions of tools | Yes | Only in memory |
 | MCP configuration, such as commands and addresses | No | Yes |
 | MCP secrets | No | Yes |

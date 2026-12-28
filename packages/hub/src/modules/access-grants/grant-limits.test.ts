@@ -63,16 +63,16 @@ async function setup(t: TestContext): Promise<Fixture> {
     includeFutureTools: true,
   };
   const local: Request = (method, path, body) => hub.owner(method, path, { body });
-  const heldGroup = await create(local, '/api/v1/access-groups', { name: 'held', access: [inheritable] });
-  const foreignGroup = await create(local, '/api/v1/access-groups', { name: 'foreign', access: [extra] });
+  const heldGroup = await create(local, '/api/v1/mcp-tool-groups', { name: 'held', access: [inheritable] });
+  const foreignGroup = await create(local, '/api/v1/mcp-tool-groups', { name: 'foreign', access: [extra] });
   const role = await create(local, '/api/v1/roles', {
     name: 'delegate',
-    actions: ['users.manage', 'api_keys.manage', 'clients.manage', 'access_groups.manage'],
+    actions: ['users.manage', 'api_keys.manage', 'clients.manage', 'mcp_tool_groups.manage'],
   });
   const delegateId = await create(local, '/api/v1/users', {
     email: 'delegate@example.com',
     access: [allowed],
-    accessGroupIds: [heldGroup],
+    mcpToolGroupIds: [heldGroup],
   });
   assert.equal((await local('PUT', `/api/v1/users/${delegateId}/role`, { roleId: role })).status, 200);
   const owner = await consoleClient(hub);
@@ -143,7 +143,7 @@ test('user updates use the effective delta and do not let callers add tools to t
   const target = await create(local, '/api/v1/users', {
     email: 'target@example.com',
     access: [extra],
-    accessGroupIds: [heldGroup],
+    mcpToolGroupIds: [heldGroup],
   });
   const path = `/api/v1/users/${target}`;
   assert.equal((await delegate('PATCH', path, { access: [allowed, inheritable] })).status, 200);
@@ -154,15 +154,15 @@ test('user updates use the effective delta and do not let callers add tools to t
 
 test('adding an MCP with no tools still requires MCP access', async (t) => {
   const { delegate, allowed, emptyForeign } = await setup(t);
-  const path = '/api/v1/access-groups';
+  const path = '/api/v1/mcp-tool-groups';
   denied(await delegate('POST', path, { name: 'empty-foreign', access: [emptyForeign] }), emptyForeign.mcpId);
   await create(delegate, path, { name: 'empty-held', access: [{ ...allowed, toolIds: [] }] });
 });
 
 test('turning on future tools requires the same opt-in while turning it off needs no such right', async (t) => {
   const { local, delegate, allowed, inheritable } = await setup(t);
-  const id = await create(local, '/api/v1/access-groups', { name: 'target', access: [allowed] });
-  const path = `/api/v1/access-groups/${id}`;
+  const id = await create(local, '/api/v1/mcp-tool-groups', { name: 'target', access: [allowed] });
+  const path = `/api/v1/mcp-tool-groups/${id}`;
   const future = { ...allowed, includeFutureTools: true };
   const refused = await delegate('PATCH', path, { access: [future] });
   denied(refused, allowed.mcpId);
@@ -177,15 +177,15 @@ test('user group assignments check the whole new group even when the tools are a
   const target = await create(local, '/api/v1/users', { email: 'target@example.com', access: [extra] });
   const path = `/api/v1/users/${target}`;
   denied(
-    await delegate('POST', '/api/v1/users', { email: 'group@example.com', accessGroupIds: [foreignGroup] }),
+    await delegate('POST', '/api/v1/users', { email: 'group@example.com', mcpToolGroupIds: [foreignGroup] }),
     extra.mcpId,
     extra.toolIds[1],
   );
-  denied(await delegate('PATCH', path, { accessGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
-  await create(delegate, '/api/v1/users', { email: 'held@example.com', accessGroupIds: [heldGroup] });
-  assert.equal((await delegate('PATCH', path, { accessGroupIds: [heldGroup] })).status, 200);
-  assert.equal((await local('PATCH', path, { accessGroupIds: [foreignGroup] })).status, 200);
-  assert.equal((await delegate('PATCH', path, { accessGroupIds: [] })).status, 200);
+  denied(await delegate('PATCH', path, { mcpToolGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
+  await create(delegate, '/api/v1/users', { email: 'held@example.com', mcpToolGroupIds: [heldGroup] });
+  assert.equal((await delegate('PATCH', path, { mcpToolGroupIds: [heldGroup] })).status, 200);
+  assert.equal((await local('PATCH', path, { mcpToolGroupIds: [foreignGroup] })).status, 200);
+  assert.equal((await delegate('PATCH', path, { mcpToolGroupIds: [] })).status, 200);
 });
 
 test('API key creation checks direct grants and groups before a key is returned', async (t) => {
@@ -193,8 +193,8 @@ test('API key creation checks direct grants and groups before a key is returned'
   const path = '/api/v1/api-keys';
   const args = { name: 'key-fixture', expiresAt: '2099-01-01T00:00:00.000Z' };
   denied(await delegate('POST', path, { ...args, access: [extra] }), extra.mcpId, extra.toolIds[1]);
-  denied(await delegate('POST', path, { ...args, accessGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
-  const result = await delegate('POST', path, { ...args, access: [allowed], accessGroupIds: [heldGroup] });
+  denied(await delegate('POST', path, { ...args, mcpToolGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
+  const result = await delegate('POST', path, { ...args, access: [allowed], mcpToolGroupIds: [heldGroup] });
   assert.equal(result.status, 201);
   assert.equal(typeof result.body.key, 'string');
 });
@@ -207,22 +207,44 @@ test('API key edits check the effective delta and newly assigned groups, but per
     access: [extra],
   });
   const path = `/api/v1/api-keys/${id}`;
-  denied(await delegate('PATCH', path, { accessGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
-  assert.equal((await local('PATCH', path, { accessGroupIds: [foreignGroup] })).status, 200);
-  assert.equal((await delegate('PATCH', path, { access: [allowed], accessGroupIds: [heldGroup] })).status, 200);
+  denied(await delegate('PATCH', path, { mcpToolGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
+  assert.equal((await local('PATCH', path, { mcpToolGroupIds: [foreignGroup] })).status, 200);
+  assert.equal((await delegate('PATCH', path, { access: [allowed], mcpToolGroupIds: [heldGroup] })).status, 200);
   denied(await delegate('PATCH', path, { access: [extra] }), extra.mcpId, extra.toolIds[1]);
-  assert.equal((await delegate('PATCH', path, { access: [allowed], accessGroupIds: [] })).status, 200);
+  assert.equal((await delegate('PATCH', path, { access: [allowed], mcpToolGroupIds: [] })).status, 200);
 });
 
-test('access group creation and edits grant only held tools and can remove tools not held', async (t) => {
+test('MCP tool group creation and edits grant only held tools and can remove tools not held', async (t) => {
   const { local, delegate, allowed, extra } = await setup(t);
-  const collection = '/api/v1/access-groups';
+  const collection = '/api/v1/mcp-tool-groups';
   denied(await delegate('POST', collection, { name: 'denied', access: [extra] }), extra.mcpId, extra.toolIds[1]);
   await create(delegate, collection, { name: 'allowed', access: [allowed] });
   const id = await create(local, collection, { name: 'existing', access: [extra] });
   const path = `${collection}/${id}`;
   assert.equal((await delegate('PATCH', path, { access: [allowed] })).status, 200);
   denied(await delegate('PATCH', path, { access: [extra] }), extra.mcpId, extra.toolIds[1]);
+});
+
+// "access group" is the old name of "MCP tool group" (BE-90).
+test('legacy and canonical MCP tool group paths share responses, action checks and delegation limits', async (t) => {
+  const { local, owner, delegate, allowed, extra } = await setup(t);
+  const legacy = '/api/v1/access-groups';
+  const canonical = '/api/v1/mcp-tool-groups';
+  const created = await delegate('POST', legacy, { name: 'alias-fixture', access: [allowed] });
+  assert.equal(created.status, 201);
+  assert.equal(created.headers.location, `${canonical}/${created.body.id}`);
+  const path = `/${created.body.id}`;
+  assert.deepEqual((await delegate('GET', legacy + path)).body, (await delegate('GET', canonical + path)).body);
+  assert.deepEqual((await delegate('GET', legacy)).body, (await delegate('GET', canonical)).body);
+  for (const base of [legacy, canonical]) {
+    denied(await delegate('PATCH', base + path, { access: [extra] }), extra.mcpId, extra.toolIds[1]);
+    assert.equal((await delegate('PATCH', base + path, { access: [allowed] })).status, 200);
+  }
+  const spec = await owner('GET', '/api/v1/openapi.json');
+  assert.ok(spec.body.paths[canonical]);
+  assert.equal(spec.body.paths[legacy], undefined);
+  assert.equal((await local('DELETE', legacy + path)).status, 204);
+  assert.equal((await local('GET', canonical + path)).body.code, 'mcp_tool_group_not_found');
 });
 
 test('client access changes can remove unknown tools but cannot add them, including the legacy route', async (t) => {
@@ -255,12 +277,12 @@ test('approval, unblocking, and remembering require all resulting client access'
 
 test('approving or remembering a listed client checks its inherited listed-user access', async (t) => {
   const { local, delegate, db, extra, heldGroup, foreignGroup } = await setup(t);
-  const id = await create(local, '/api/v1/users', { email: 'target@example.com', accessGroupIds: [foreignGroup] });
+  const id = await create(local, '/api/v1/users', { email: 'target@example.com', mcpToolGroupIds: [foreignGroup] });
   await db.updateTable('users').set({ workos_user_id: 'user_target' }).where('id', '=', id).execute();
   const path = await client(db, 'crd_listed', 'user_target', 'pending');
   denied(await delegate('PATCH', path, { status: 'active' }), extra.mcpId, extra.toolIds[1]);
   denied(await delegate('PATCH', path, { rememberApp: true }), extra.mcpId, extra.toolIds[1]);
-  assert.equal((await local('PATCH', `/api/v1/users/${id}`, { accessGroupIds: [heldGroup] })).status, 200);
+  assert.equal((await local('PATCH', `/api/v1/users/${id}`, { mcpToolGroupIds: [heldGroup] })).status, 200);
   assert.equal((await delegate('PATCH', path, { status: 'active', rememberApp: true })).status, 200);
 });
 
@@ -281,9 +303,9 @@ test('protects owner clients by saved email before the first owner login, then b
   const db = openDatabase(hub.paths.database);
   t.after(() => db.destroy());
   const local: Request = (method, path, body) => hub.owner(method, path, { body });
-  const group = await create(local, '/api/v1/access-groups', { name: 'team' });
+  const group = await create(local, '/api/v1/mcp-tool-groups', { name: 'team' });
   const role = await create(local, '/api/v1/roles', { name: 'delegate', actions: ['clients.manage'] });
-  const user = await create(local, '/api/v1/users', { email: 'delegate@example.com', accessGroupIds: [group] });
+  const user = await create(local, '/api/v1/users', { email: 'delegate@example.com', mcpToolGroupIds: [group] });
   assert.equal((await local('PUT', `/api/v1/users/${user}/role`, { roleId: role })).status, 200);
   const ownerAccount = hub.workos.state.user;
   hub.workos.state.user = { id: 'user_delegate', email: 'delegate@example.com', email_verified: true };
@@ -315,15 +337,15 @@ test('protects owner clients by saved email before the first owner login, then b
 
 test('inherited tools and future-tool flags cannot hide new direct grants', async (t) => {
   const { local, delegate, allowed, extra } = await setup(t);
-  const group = await create(local, '/api/v1/access-groups', {
+  const group = await create(local, '/api/v1/mcp-tool-groups', {
     name: 'inherited-only',
     access: [{ ...extra, includeFutureTools: true }],
   });
-  const user = await create(local, '/api/v1/users', { email: 'target@example.com', accessGroupIds: [group] });
+  const user = await create(local, '/api/v1/users', { email: 'target@example.com', mcpToolGroupIds: [group] });
   const key = await create(local, '/api/v1/api-keys', {
     name: 'target-key',
     expiresAt: '2099-01-01T00:00:00.000Z',
-    accessGroupIds: [group],
+    mcpToolGroupIds: [group],
   });
   for (const path of [`/api/v1/users/${user}`, `/api/v1/api-keys/${key}`]) {
     const toolCopy = await delegate('PATCH', path, { access: [extra] });
@@ -343,7 +365,7 @@ test('inherited tools and future-tool flags cannot hide new direct grants', asyn
     assert.match(futureCopy.body.detail, /includeFutureTools/);
     const direct = await delegate('PATCH', path, { access: [allowed] });
     assert.deepEqual([direct.status, direct.body.access], [200, [allowed]]);
-    assert.equal((await delegate('PATCH', path, { access: [], accessGroupIds: [] })).status, 200);
+    assert.equal((await delegate('PATCH', path, { access: [], mcpToolGroupIds: [] })).status, 200);
   }
 });
 

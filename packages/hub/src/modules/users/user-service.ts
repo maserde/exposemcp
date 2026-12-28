@@ -17,8 +17,8 @@ import { userLogEvents } from './users-constants.ts';
 import { userErrors } from './users-errors.ts';
 
 interface ResolvedUserAccess {
-  accessGroupIds: string[] | undefined;
-  expectedAccessGroupIds: string[] | undefined;
+  mcpToolGroupIds: string[] | undefined;
+  expectedMcpToolGroupIds: string[] | undefined;
   access: McpAccess[] | undefined;
 }
 
@@ -49,8 +49,8 @@ interface CreatedUserWithInvitation extends CreatedUser {
 interface UserInput {
   mcpIds?: string[] | undefined;
   access?: AccessInput[] | undefined;
-  accessGroupIds?: string[] | undefined;
-  expectedAccessGroupIds?: string[] | undefined;
+  mcpToolGroupIds?: string[] | undefined;
+  expectedMcpToolGroupIds?: string[] | undefined;
 }
 
 /** The people whose clients get access without waiting, and to which MCPs (BE-60). */
@@ -61,7 +61,7 @@ export class UserService {
     this.options = options;
   }
 
-  /** Returns listed users with their direct MCPs and access group memberships. */
+  /** Returns listed users with their direct MCPs and MCP tool group memberships. */
   list(): Promise<User[]> {
     return this.options.users.list();
   }
@@ -87,7 +87,7 @@ export class UserService {
       throw userErrors.ownerCannotBeListed();
     }
     const change = await this.resolve(input);
-    if (!change.access?.length && !change.accessGroupIds?.length) {
+    if (!change.access?.length && !change.mcpToolGroupIds?.length) {
       throw accessGrantErrors.accessRequired();
     }
     const user = await this.options.users.create(email, change, settings?.ownerUserId ?? null, actor);
@@ -185,8 +185,8 @@ export class UserService {
   private async resolve({
     mcpIds,
     access,
-    accessGroupIds,
-    expectedAccessGroupIds,
+    mcpToolGroupIds,
+    expectedMcpToolGroupIds,
   }: UserInput): Promise<ResolvedUserAccess> {
     if (mcpIds !== undefined && access !== undefined) {
       throw userErrors.conflictingAccessOptions();
@@ -194,16 +194,16 @@ export class UserService {
     const input =
       mcpIds === undefined ? access : [...new Set(mcpIds)].map((mcpId) => ({ mcpId, includeFutureTools: false }));
     return {
-      accessGroupIds,
-      expectedAccessGroupIds,
+      mcpToolGroupIds,
+      expectedMcpToolGroupIds,
       access: input && (await resolveAccess(this.options.db, input, mcpIds === undefined ? 'access' : 'mcpIds')),
     };
   }
 
-  /** Logs which listed user changed and the resulting MCP and access group IDs. */
-  private log(logEvent: LogEvent, { email, mcpIds, accessGroupIds }: User, requestId?: string): void {
+  /** Logs which listed user changed and the resulting MCP and MCP tool group IDs. */
+  private log(logEvent: LogEvent, { email, mcpIds, mcpToolGroupIds }: User, requestId?: string): void {
     this.options.logger.warn(
-      { event: logEvent.event, requestId, userEmail: email, mcpIds, accessGroupIds },
+      { event: logEvent.event, requestId, userEmail: email, mcpIds, mcpToolGroupIds },
       logEvent.message,
     );
   }

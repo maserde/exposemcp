@@ -1,5 +1,5 @@
 import { timestamp } from '@exposemcp/hub/http/schemas.ts';
-import { accessGroupIds, accessSchema } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
+import { accessSchema, mcpToolGroupIds } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
 
 export const userSchema = z.object({
@@ -9,7 +9,7 @@ export const userSchema = z.object({
   name: z.string().nullable(),
   pictureUrl: z.string().nullable(),
   roleId: z.string().nullable(),
-  accessGroupIds,
+  mcpToolGroupIds,
   access: accessSchema,
   createdAt: timestamp,
   updatedAt: timestamp,
@@ -37,7 +37,7 @@ export const userToolSchema = z.object({
   sources: z.array(
     z.discriminatedUnion('type', [
       z.object({ type: z.literal('direct') }),
-      z.object({ type: z.literal('access_group'), accessGroupId: z.string() }),
+      z.object({ type: z.literal('mcp_tool_group'), mcpToolGroupId: z.string() }),
     ]),
   ),
 });

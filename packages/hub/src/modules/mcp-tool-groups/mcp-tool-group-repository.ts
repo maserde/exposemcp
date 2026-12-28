@@ -1,4 +1,4 @@
-import type { AccessGroupTable, Database } from '@exposemcp/hub/db/database.ts';
+import type { Database, McpToolGroupTable } from '@exposemcp/hub/db/database.ts';
 import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import {
   type McpAccess,
@@ -13,7 +13,7 @@ import {
 } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import type { Kysely, Selectable } from 'kysely';
 
-export interface AccessGroup {
+export interface McpToolGroup {
   id: string;
   name: string;
   createdAt: string;
@@ -23,7 +23,7 @@ export interface AccessGroup {
   access: McpAccess[];
 }
 
-interface AccessGroupSave {
+interface McpToolGroupSave {
   id: string;
   isNew: boolean;
   name: string | undefined;
@@ -33,27 +33,35 @@ interface AccessGroupSave {
   actor: ManagementActor;
 }
 
-/** Stores access group metadata and grants. */
-export class AccessGroupRepository {
+/** Stores MCP tool group metadata and grants. */
+export class McpToolGroupRepository {
   private readonly db: Kysely<Database>;
 
-  /** Uses the Hub database for access groups. */
+  /** Uses the Hub database for MCP tool groups. */
   constructor(db: Kysely<Database>) {
     this.db = db;
   }
 
-  /** Lists hydrated access groups or reads only the group with the given ID. */
-  async list(id?: string): Promise<AccessGroup[]> {
+  /** Lists hydrated MCP tool groups or reads only the group with the given ID. */
+  async list(id?: string): Promise<McpToolGroup[]> {
     return this.read(this.db, id);
   }
 
   /** Removes the group and returns its previous row, if it existed. */
-  async delete(id: string): Promise<Selectable<AccessGroupTable> | undefined> {
-    return this.db.deleteFrom('access_groups').where('id', '=', id).returningAll().executeTakeFirst();
+  async delete(id: string): Promise<Selectable<McpToolGroupTable> | undefined> {
+    return this.db.deleteFrom('mcp_tool_groups').where('id', '=', id).returningAll().executeTakeFirst();
   }
 
   /** Updates the group row before checking and replacing grants in the same transaction. */
-  async save({ id, isNew, name, now, access, checkAccess, actor }: AccessGroupSave): Promise<AccessGroup | undefined> {
+  async save({
+    id,
+    isNew,
+    name,
+    now,
+    access,
+    checkAccess,
+    actor,
+  }: McpToolGroupSave): Promise<McpToolGroup | undefined> {
     return this.db.transaction().execute(async (db) => {
       const limited = !actor.unlimited && access !== undefined;
       if (limited) {
@@ -61,9 +69,9 @@ export class AccessGroupRepository {
         await lockGrantGroups(db, actor.listedUserId, isNew ? [] : [id]);
       }
       const row = await (isNew
-        ? db.insertInto('access_groups').values({ id, name: name!, created_at: now, updated_at: now })
+        ? db.insertInto('mcp_tool_groups').values({ id, name: name!, created_at: now, updated_at: now })
         : db
-            .updateTable('access_groups')
+            .updateTable('mcp_tool_groups')
             .set({ ...(name !== undefined && { name }), updated_at: now })
             .where('id', '=', id)
       )
@@ -88,22 +96,22 @@ export class AccessGroupRepository {
   }
 
   /** Counts assignments without multiplying user and key rows. */
-  private async read(db: Kysely<Database>, id?: string): Promise<AccessGroup[]> {
+  private async read(db: Kysely<Database>, id?: string): Promise<McpToolGroup[]> {
     const query = db
-      .selectFrom('access_groups as groups')
+      .selectFrom('mcp_tool_groups as groups')
       .selectAll('groups')
       .select((eb) => [
         eb
-          .selectFrom('user_access_groups')
+          .selectFrom('user_mcp_tool_groups')
           .select((sub) => sub.fn.countAll().as('count'))
-          .whereRef('access_group_id', '=', 'groups.id')
+          .whereRef('mcp_tool_group_id', '=', 'groups.id')
           .as('userCount'),
         eb
-          .selectFrom('credential_access_groups')
-          .innerJoin('credentials', 'credentials.id', 'credential_access_groups.credential_id')
+          .selectFrom('credential_mcp_tool_groups')
+          .innerJoin('credentials', 'credentials.id', 'credential_mcp_tool_groups.credential_id')
           .select((sub) => sub.fn.countAll().as('count'))
           .where('credentials.type', '=', 'api_key')
-          .whereRef('access_group_id', '=', 'groups.id')
+          .whereRef('mcp_tool_group_id', '=', 'groups.id')
           .as('apiKeyCount'),
       ])
       .orderBy('name')

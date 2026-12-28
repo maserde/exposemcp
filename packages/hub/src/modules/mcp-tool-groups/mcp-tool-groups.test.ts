@@ -23,7 +23,7 @@ interface ToolListBody {
 interface ToolListResponse {
   body: ToolListBody;
 }
-interface AccessGroupFixture extends TestHub {
+interface McpToolGroupFixture extends TestHub {
   relay: Awaited<ReturnType<TestHub['connectRelay']>>;
   files: ExposedMcp;
   empty: ExposedMcp;
@@ -47,14 +47,14 @@ interface ListedPerson {
   profile_picture_url: string;
 }
 
-const groups = '/api/v1/access-groups';
+const groups = '/api/v1/mcp-tool-groups';
 const users = '/api/v1/users';
 const keys = '/api/v1/api-keys';
 const clients = '/api/v1/clients';
 const expiresAt = '2099-01-01T00:00:00.000Z';
 
 /** Starts an isolated Hub with a real Relay connection and two known tools. */
-async function setup(t: TestContext): Promise<AccessGroupFixture> {
+async function setup(t: TestContext): Promise<McpToolGroupFixture> {
   const hub = await startTestHub(t);
   const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('empty', [])]);
   const files = await hub.expose('files');
@@ -120,7 +120,7 @@ test('both clients follow the union on the next list and call; overlapping grant
   const grant = [{ mcpId: h.files.id, toolIds: [h.read.id] }];
   const a = (await h.groupsPost('first', grant)).body.id;
   const b = (await h.groupsPost('second', grant)).body.id;
-  const made = await h.addUser({ accessGroupIds: [a, b], access: [{ mcpId: h.files.id, toolIds: [h.write.id] }] });
+  const made = await h.addUser({ mcpToolGroupIds: [a, b], access: [{ mcpId: h.files.id, toolIds: [h.write.id] }] });
   assert.equal(made.status, 201);
   const id = made.body.id;
   const tokens = await Promise.all([h.token('one'), h.token('two')]);
@@ -132,7 +132,7 @@ test('both clients follow the union on the next list and call; overlapping grant
   const [read] = sourcePage.body.items;
   assert.deepEqual([read.id, read.name, read.mcpId], [h.read.id, 'read', h.files.id]);
   assert.deepEqual(
-    read.sources.map(({ accessGroupId }: { accessGroupId: string }) => accessGroupId).sort(),
+    read.sources.map(({ mcpToolGroupId }: { mcpToolGroupId: string }) => mcpToolGroupId).sort(),
     [a, b].sort(),
   );
   const next = await h.owner('GET', `${users}/${id}/tools?limit=1&cursor=${sourcePage.body.nextCursor}`);
@@ -141,7 +141,7 @@ test('both clients follow the union on the next list and call; overlapping grant
   for (const value of tokens) {
     assert.deepEqual(names(await h.list(value)), ['read', 'write']);
   }
-  assert.equal((await h.owner('PATCH', `${users}/${id}`, { body: { accessGroupIds: [a] } })).status, 200);
+  assert.equal((await h.owner('PATCH', `${users}/${id}`, { body: { mcpToolGroupIds: [a] } })).status, 200);
   for (const value of tokens) {
     assert.deepEqual(names(await h.list(value)), ['write']);
     assert.equal((await h.call(value, 'read')).body.error.data.code, 'tool_not_found');
@@ -161,18 +161,21 @@ test('group CRUD, pagination, counts, group-only API keys, and owner-only routes
   const id = create.body.id;
   assert.match(id, /^agr_/);
   assert.equal(create.headers.location, `${groups}/${id}`);
-  assert.equal((await h.groupsPost('one')).body.code, 'access_group_exists');
+  assert.equal((await h.groupsPost('one')).body.code, 'mcp_tool_group_exists');
   const other = (await h.groupsPost('two')).body.id;
-  assert.equal((await h.owner('PATCH', `${groups}/${id}`, { body: { name: 'two' } })).body.code, 'access_group_exists');
+  assert.equal(
+    (await h.owner('PATCH', `${groups}/${id}`, { body: { name: 'two' } })).body.code,
+    'mcp_tool_group_exists',
+  );
   const first = await h.owner('GET', `${groups}?limit=1`);
   assert.equal(first.body.nextCursor, id);
   assert.equal((await h.owner('GET', `${groups}?limit=1&cursor=${id}`)).body.items[0].id, other);
   assert.equal((await h.visitor('GET', groups)).status, 401);
-  const api = await h.owner('POST', keys, { body: { name: 'scripts', expiresAt, accessGroupIds: [id] } });
+  const api = await h.owner('POST', keys, { body: { name: 'scripts', expiresAt, mcpToolGroupIds: [id] } });
   assert.equal(api.status, 201);
-  assert.deepEqual(api.body.accessGroupIds, [id]);
+  assert.deepEqual(api.body.mcpToolGroupIds, [id]);
   assert.deepEqual(names(await h.list(api.body.key)), ['read']);
-  const person = await h.addUser({ accessGroupIds: [id] });
+  const person = await h.addUser({ mcpToolGroupIds: [id] });
   assert.equal(person.status, 201);
   const group = (await h.owner('GET', `${groups}/${id}`)).body;
   assert.deepEqual([group.userCount, group.apiKeyCount], [1, 1]);
@@ -186,9 +189,9 @@ test('group CRUD, pagination, counts, group-only API keys, and owner-only routes
   );
   assert.deepEqual(names(await h.list(api.body.key)), ['read', 'write']);
   assert.equal((await h.owner('DELETE', `${groups}/${id}`)).status, 204);
-  assert.equal((await h.owner('GET', `${groups}/${id}`)).body.code, 'access_group_not_found');
-  assert.deepEqual((await h.owner('GET', `${users}/${person.body.id}`)).body.accessGroupIds, []);
-  assert.deepEqual((await h.owner('GET', `${keys}/${api.body.id}`)).body.accessGroupIds, []);
+  assert.equal((await h.owner('GET', `${groups}/${id}`)).body.code, 'mcp_tool_group_not_found');
+  assert.deepEqual((await h.owner('GET', `${users}/${person.body.id}`)).body.mcpToolGroupIds, []);
+  assert.deepEqual((await h.owner('GET', `${keys}/${api.body.id}`)).body.mcpToolGroupIds, []);
   assert.deepEqual(names(await h.list(api.body.key)), ['write']);
   const openapi = (await h.owner('GET', '/api/v1/openapi.json')).body;
   assert.ok(openapi.paths[groups].post.requestBody);
@@ -226,7 +229,7 @@ test('shared access validation preserves the BE-59 explicit-empty exception', as
   assert.equal((await h.addUser({ access: omitted })).status, 422);
   assert.equal((await h.addUser({ access: explicit })).status, 201);
   assert.equal((await h.addUser({ mcpIds: [h.files.id], access: [] })).status, 422);
-  assert.equal((await h.addUser({ accessGroupIds: ['missing'] }, 'new@example.com')).status, 422);
+  assert.equal((await h.addUser({ mcpToolGroupIds: ['missing'] }, 'new@example.com')).status, 422);
   assert.equal((await h.addUser({}, 'new@example.com')).status, 422);
   assert.equal((await h.owner('POST', keys, { body: { name: 'empty', expiresAt } })).status, 422);
 });
@@ -438,13 +441,16 @@ test('a new client cannot inherit group-only grants from an unverified email', a
   const group = await h.groupsPost('verified-only', [{ mcpId: h.files.id, toolIds: [h.read.id] }]);
   assert.equal(group.status, 201);
   const { id } = group.body;
-  const created = await h.addUser({ accessGroupIds: [id] });
+  const created = await h.addUser({ mcpToolGroupIds: [id] });
   assert.equal(created.status, 201);
   assert.deepEqual(created.body.mcpIds, []);
-  assert.equal((await h.owner('PATCH', `${users}/${created.body.id}`, { body: { accessGroupIds: [id] } })).status, 200);
+  assert.equal(
+    (await h.owner('PATCH', `${users}/${created.body.id}`, { body: { mcpToolGroupIds: [id] } })).status,
+    200,
+  );
   for (const event of ['user_created', 'user_changed']) {
     const entry = h.events.find((row) => row.event === event);
-    assert.deepEqual(entry?.accessGroupIds, [id]);
+    assert.deepEqual(entry?.mcpToolGroupIds, [id]);
     assert.deepEqual(entry?.mcpIds, []);
   }
   h.person.email_verified = false;
@@ -526,25 +532,25 @@ test('compares saved access without regard to order and rejects stale group or m
   const after = await h.owner('GET', pathA);
   assert.deepEqual([after.body.name, after.body.access], ['snapshot-a', []]);
 
-  const user = await h.addUser({ accessGroupIds: [a, b] });
-  const key = await h.owner('POST', keys, { body: { name: 'snapshot', expiresAt, accessGroupIds: [a, b] } });
+  const user = await h.addUser({ mcpToolGroupIds: [a, b] });
+  const key = await h.owner('POST', keys, { body: { name: 'snapshot', expiresAt, mcpToolGroupIds: [a, b] } });
   assert.equal(user.status, 201);
   assert.equal(key.status, 201);
   const paths = [`${users}/${user.body.id}`, `${keys}/${key.body.id}`];
   for (const path of paths) {
-    const winner = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [b, a], accessGroupIds: [a, c] } });
+    const winner = await h.owner('PATCH', path, { body: { expectedMcpToolGroupIds: [b, a], mcpToolGroupIds: [a, c] } });
     assert.equal(winner.status, 200);
-    const loser = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [a, b], accessGroupIds: [b] } });
+    const loser = await h.owner('PATCH', path, { body: { expectedMcpToolGroupIds: [a, b], mcpToolGroupIds: [b] } });
     assert.deepEqual([loser.status, loser.body.code], [409, 'resource_changed']);
-    const legacy = await h.owner('PATCH', path, { body: { accessGroupIds: [a, c] } });
+    const legacy = await h.owner('PATCH', path, { body: { mcpToolGroupIds: [a, c] } });
     assert.equal(legacy.status, 200);
   }
   assert.equal((await h.owner('DELETE', pathA)).status, 204);
   for (const path of paths) {
-    const removed = await h.owner('PATCH', path, { body: { expectedAccessGroupIds: [a, c], accessGroupIds: [] } });
+    const removed = await h.owner('PATCH', path, { body: { expectedMcpToolGroupIds: [a, c], mcpToolGroupIds: [] } });
     assert.deepEqual([removed.status, removed.body.code], [409, 'resource_changed']);
-    assert.deepEqual((await h.owner('GET', path)).body.accessGroupIds, [c]);
+    assert.deepEqual((await h.owner('GET', path)).body.mcpToolGroupIds, [c]);
   }
   const missing = await h.owner('PATCH', pathA, { body: { expectedAccess, access: [] } });
-  assert.deepEqual([missing.status, missing.body.code], [404, 'access_group_not_found']);
+  assert.deepEqual([missing.status, missing.body.code], [404, 'mcp_tool_group_not_found']);
 });

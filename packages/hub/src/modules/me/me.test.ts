@@ -42,7 +42,7 @@ async function setup(t: TestContext): Promise<Fixture> {
   const hidden = items.find(({ name }: { name: string }) => name === 'hidden');
   const parallelTools = await owner('GET', `/api/v1/mcps/${reports.id}/tools`);
   const read = parallelTools.body.items.find(({ name }: { name: string }) => name === 'read');
-  const group = await owner('POST', '/api/v1/access-groups', {
+  const group = await owner('POST', '/api/v1/mcp-tool-groups', {
     body: { name: 'grouped-access', access: [{ mcpId: grouped.id }] },
   });
   assert.equal(group.status, 201);
@@ -56,7 +56,7 @@ async function setup(t: TestContext): Promise<Fixture> {
       const created = await owner('POST', '/api/v1/users', {
         body: {
           email,
-          accessGroupIds: [group.body.id],
+          mcpToolGroupIds: [group.body.id],
           access: [
             { mcpId: reports.id, toolIds: [read.id] },
             { mcpId: hidden.id },

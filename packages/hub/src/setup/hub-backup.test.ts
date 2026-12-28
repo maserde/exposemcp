@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { backUpDaily, snapshotDatabase, validateDatabase } from '@exposemcp/hub/db/backup-database.ts';
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
-import { createMigrator, migrationNames } from '@exposemcp/hub/db/migrate.ts';
+import { createMigrator, migrateToLatest, migrationNames } from '@exposemcp/hub/db/migrate.ts';
 import { createHub } from '@exposemcp/hub/hub.ts';
 import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import type { Credential } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
@@ -461,6 +461,51 @@ test('restores an older SQLite backup that predates the settings table without m
   await oldDatabase(origin);
   assert.ok(await restoreHub(paths, origin.database, true));
   assert.deepEqual(applied(paths.database), migrationNames().slice(0, INITIAL_MIGRATION_COUNT));
+});
+
+test('restores a pre-010 backup with MCP tool groups and migrates it on startup', async (t) => {
+  const { paths } = await setup(t);
+  const { paths: origin } = await setup(t);
+  await (await createHub({ paths, logger })).close();
+  const db = openDatabase(origin.database);
+  const stamp = '2026-01-01T00:00:00.000Z';
+  try {
+    await migrateToLatest(db);
+    await db
+      .insertInto('mcp_tool_groups')
+      .values({ id: 'agr_backup', name: 'backup-group', created_at: stamp, updated_at: stamp })
+      .execute();
+    await db
+      .insertInto('users')
+      .values({ id: 'usr_group_backup', email: 'reader@example.com', created_at: stamp, updated_at: stamp })
+      .execute();
+    await db
+      .insertInto('user_mcp_tool_groups')
+      .values({ user_id: 'usr_group_backup', mcp_tool_group_id: 'agr_backup' })
+      .execute();
+    assert.equal((await createMigrator(db).migrateTo('009_roles')).error, undefined);
+  } finally {
+    await db.destroy();
+  }
+  assert.ok(await restoreHub(paths, origin.database, true));
+  assert.equal(applied(paths.database).at(-1), '009_roles');
+  const hub = await createHub({ paths, logger });
+  try {
+    const response = await hub.ownerServer.inject('/api/v1/mcp-tool-groups/agr_backup');
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), {
+      id: 'agr_backup',
+      name: 'backup-group',
+      access: [],
+      userCount: 1,
+      apiKeyCount: 0,
+      createdAt: stamp,
+      updatedAt: stamp,
+    });
+  } finally {
+    await hub.close();
+  }
+  assert.equal(applied(paths.database).at(-1), '010_mcp_tool_groups');
 });
 
 test('restores a pre-disconnect backup with its client and migrates it on startup', async (t) => {

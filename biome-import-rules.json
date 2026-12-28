@@ -579,7 +579,7 @@
       }
     },
     {
-      "includes": ["packages/hub/src/modules/access-groups/**", "!**/*.test.ts", "!**/testing/**"],
+      "includes": ["packages/hub/src/modules/mcp-tool-groups/**", "!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {
           "style": {
@@ -602,10 +602,10 @@
                   {
                     "group": [
                       "@exposemcp/hub/modules/**",
-                      "!@exposemcp/hub/modules/access-groups/**",
+                      "!@exposemcp/hub/modules/mcp-tool-groups/**",
                       "!@exposemcp/hub/modules/access-grants/**"
                     ],
-                    "message": "The module access-groups may import only these modules: access-grants (ENG-18)."
+                    "message": "The module mcp-tool-groups may import only these modules: access-grants (ENG-18)."
                   },
                   {
                     "group": [

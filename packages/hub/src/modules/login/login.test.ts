@@ -69,14 +69,14 @@ test('the owner logs in with AuthKit, uses the API and logs out', async (t) => {
     role: 'owner',
     customRole: null,
     actions: [
-      'access_groups.manage',
-      'access_groups.read',
       'activity.read',
       'api_keys.manage',
       'api_keys.read',
       'clients.manage',
       'clients.read',
       'integrations.read',
+      'mcp_tool_groups.manage',
+      'mcp_tool_groups.read',
       'mcps.configure',
       'mcps.manage',
       'mcps.read',
@@ -185,11 +185,11 @@ test('changing a secret needs a login from the last minutes, and the secret neve
 
 /** Adds a user through the local owner API and returns the list entry ID. */
 async function addUser(owner: TestHub['owner'], email: string): Promise<string> {
-  const groups = await owner('GET', '/api/v1/access-groups');
+  const groups = await owner('GET', '/api/v1/mcp-tool-groups');
   assert.equal(groups.status, 200);
   const group =
-    groups.body.items[0] ?? (await owner('POST', '/api/v1/access-groups', { body: { name: 'login-fixture' } })).body;
-  const created = await owner('POST', '/api/v1/users', { body: { email, accessGroupIds: [group.id] } });
+    groups.body.items[0] ?? (await owner('POST', '/api/v1/mcp-tool-groups', { body: { name: 'login-fixture' } })).body;
+  const created = await owner('POST', '/api/v1/users', { body: { email, mcpToolGroupIds: [group.id] } });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(typeof created.body.id, 'string');
   return created.body.id;
@@ -414,11 +414,17 @@ test('every registered public-server management route checks its action before v
     ['POST /api/v1/roles', 'roles.manage'],
     ['PATCH /api/v1/roles/:roleId', 'roles.manage'],
     ['DELETE /api/v1/roles/:roleId', 'roles.manage'],
-    ['GET /api/v1/access-groups', 'access_groups.read'],
-    ['POST /api/v1/access-groups', 'access_groups.manage'],
-    ['GET /api/v1/access-groups/:accessGroupId', 'access_groups.read'],
-    ['PATCH /api/v1/access-groups/:accessGroupId', 'access_groups.manage'],
-    ['DELETE /api/v1/access-groups/:accessGroupId', 'access_groups.manage'],
+    ['GET /api/v1/mcp-tool-groups', 'mcp_tool_groups.read'],
+    ['POST /api/v1/mcp-tool-groups', 'mcp_tool_groups.manage'],
+    ['GET /api/v1/mcp-tool-groups/:mcpToolGroupId', 'mcp_tool_groups.read'],
+    ['PATCH /api/v1/mcp-tool-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    ['DELETE /api/v1/mcp-tool-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    // "access group" is the old name of "MCP tool group" (BE-90).
+    ['GET /api/v1/access-groups', 'mcp_tool_groups.read'],
+    ['POST /api/v1/access-groups', 'mcp_tool_groups.manage'],
+    ['GET /api/v1/access-groups/:mcpToolGroupId', 'mcp_tool_groups.read'],
+    ['PATCH /api/v1/access-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    ['DELETE /api/v1/access-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
     ['GET /api/v1/activity', 'activity.read'],
     ['GET /api/v1/integrations', 'integrations.read'],
     ['GET /api/v1/integrations/workos', 'integrations.read'],

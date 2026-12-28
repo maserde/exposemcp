@@ -8,21 +8,21 @@ import Sqlite from 'better-sqlite3';
 
 test('labels grant sources, counts, and optional list columns consistently', async (t) => {
   const { run, list, mcp, workos } = await startGroupCliHub(t);
-  await run('access-groups create direct');
-  await run('access-groups allow direct --mcp reports --future-tools');
-  const allowed = await run('users allow reader@example.com --mcp files --future-tools --access-group direct');
+  await run('mcp-tool-groups create direct');
+  await run('mcp-tool-groups allow direct --mcp reports --future-tools');
+  const allowed = await run('users allow reader@example.com --mcp files --future-tools --mcp-tool-group direct');
   assert.match(
     allowed,
-    /^All clients of reader@example\.com can use now:\nDirect MCPs: files\.\nAccess groups: direct\.\nClients that already wait must connect again\. Blocked clients stay blocked\.\nInvitation sent\.$/,
+    /^All clients of reader@example\.com can use now:\nDirect MCPs: files\.\nMCP tool groups: direct\.\nClients that already wait must connect again\. Blocked clients stay blocked\.\nInvitation sent\.$/,
   );
-  await run('users allow second@example.com --access-group direct');
+  await run('users allow second@example.com --mcp-tool-group direct');
   await run('users allow third@example.com --mcp files');
-  await run('keys create grouped --days 1 --access-group direct --json');
+  await run('keys create grouped --days 1 --mcp-tool-group direct --json');
   await run('keys create standalone --days 1 --mcp files --json');
   assert.equal((await list()).status, 200);
   const hostname = 'mcp-files.example.com';
   assert.equal((await mcp(hostname, await workos.mcpToken(hostname), 'tools/list')).body.code, 'client_not_approved');
-  const groupList = await run('access-groups list');
+  const groupList = await run('mcp-tool-groups list');
   assert.match(groupList, /^direct\treports\t2 users\t1 API key\tagr_/m);
   const shown = await run('users show reader@example.com');
   assert.match(shown, /^files\tread\tdirect$/m);
@@ -32,8 +32,8 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const keyList = await run('keys list');
   const clientList = await run('clients list');
   for (const [text, width, groupColumn, values] of [
-    [userList, 6, 4, ['direct', 'no access group']],
-    [keyList, 7, 5, ['direct', 'no access group']],
+    [userList, 6, 4, ['direct', 'no MCP tool group']],
+    [keyList, 7, 5, ['direct', 'no MCP tool group']],
     [clientList, 9, 7, ['follows the user', '-']],
   ] as const) {
     const rows = text.split('\n').map((line) => line.split('\t'));
@@ -46,16 +46,16 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const keyHelp = help.split('\n').findIndex((line) => line.startsWith('  hub keys access '));
   assert.equal(
     help.split('\n')[keyHelp + 1]?.trim(),
-    'Replace direct access for this API key and keep its access groups',
+    'Replace direct access for this API key and keep its MCP tool groups',
   );
-  assert.match(help, /Delete the access group and show who loses this access/);
-  const removed = await run('access-groups remove direct');
+  assert.match(help, /Delete the MCP tool group and show who loses this access/);
+  const removed = await run('mcp-tool-groups remove direct');
   assert.match(removed, /These users and API keys lose the access that came from this group:/);
   for (const [command, text] of [
-    ['access-groups list', groupList],
+    ['mcp-tool-groups list', groupList],
     ['users show', shown],
     ['users allow', allowed],
-    ['access-groups remove', removed],
+    ['mcp-tool-groups remove', removed],
     [
       'keys access help',
       help

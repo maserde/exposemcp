@@ -51,9 +51,9 @@ test('creates, lists, changes and removes roles; warns for the saved actions', a
 
 test('assigns a role by ID, shows it, refuses deleting it while in use, and removes the assignment', async (t) => {
   const { cli } = await startCliHub(t);
-  const group = await cli('access-groups create members');
+  const group = await cli('mcp-tool-groups create members');
   assert.equal(group.code, 0, group.stderr);
-  const created = await cli('users allow person@example.com --access-group members');
+  const created = await cli('users allow person@example.com --mcp-tool-group members');
   assert.equal(created.code, 0, created.stderr);
   const role = await cli('roles create reader --action activity.read --json');
   assert.equal(role.code, 0, role.stderr);

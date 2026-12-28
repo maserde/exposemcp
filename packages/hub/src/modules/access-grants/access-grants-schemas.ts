@@ -27,4 +27,4 @@ export const accessInput = z
 
 export type CliAccessInput = z.infer<typeof accessInput>[number];
 
-export const accessGroupIds = z.array(z.string()).max(MAX_GROUPS_PER_ACCESS_CHANGE);
+export const mcpToolGroupIds = z.array(z.string()).max(MAX_GROUPS_PER_ACCESS_CHANGE);

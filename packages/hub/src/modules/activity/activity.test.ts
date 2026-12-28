@@ -373,6 +373,7 @@ test('the pre-update snapshot only contains the main database', async (t) => {
   await activity.close();
   const legacy = openDatabase(paths.database);
   try {
+    // "access group" is the old name of "MCP tool group" (BE-90). This test uses the released migration ID.
     const result = await createMigrator(legacy).migrateTo('006_access_groups');
     assert.equal(result.error, undefined);
     await legacy.insertInto('settings').values({ name: 'fixture', value: 'old value', updated_at: old }).execute();

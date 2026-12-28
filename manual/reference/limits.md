@@ -38,7 +38,7 @@ These values are fixed in the code, except where a setting is named. You cannot 
 | Limit | Value |
 | --- | --- |
 | MCPs in one access change | 100 |
-| Access groups in one change | 100 |
+| MCP tool groups in one change | 100 |
 | Tools for each MCP in one change | 1000 |
 | Name of a credential | 100 characters |
 | Lifetime of an API key | 1 to 3650 days |

@@ -2,9 +2,9 @@
 
 - **Date:** 2026-12-28 15:45 WIB
 - **Scope:** Who can manage which part of the Hub
-- **Related:** BE-10, BE-60, BE-62, [BE-65](2026-12-26-1202-backend-user-login.md), [BE-76](2026-12-27-0005-backend-user-login-details.md), [BE-79 to BE-85](2026-12-27-1035-backend-mcp-management.md). Not built yet, see the [plan](../implementations/2026-12-28-1545-custom-roles-plan.md)
+- **Related:** BE-10, BE-60, BE-62, [BE-65](2026-12-26-1202-backend-user-login.md), [BE-76](2026-12-27-0005-backend-user-login-details.md), [BE-79 to BE-85](2026-12-27-1035-backend-mcp-management.md). Built, see the [result](../implementations/2026-12-28-1706-custom-roles-result.md)
 
-A role decides what a person can **manage in the Hub**. An access group (BE-62) decides which **MCP tools** a person can use. They stay separate.
+A role decides what a person can **manage in the Hub**. An MCP tool group (BE-62) decides which **MCP tools** a person can use. They stay separate.
 
 ## Decisions
 
@@ -42,11 +42,13 @@ A role decides what a person can **manage in the Hub**. An access group (BE-62) 
 - They cannot change their own role, neither its assignment nor its actions.
 
 **MCP tools:**
-- A person can add only tools that they can use themselves. This applies to users, clients, API keys and access groups, and to approving or unblocking a client.
-- They can assign an access group only if they can use every tool in it.
+- A person can add only tools that they can use themselves. This applies to users, clients, API keys and MCP tool groups, and to approving or unblocking a client.
+- They can assign an MCP tool group only if they can use every tool in it.
 - "Include future tools" (BE-21) needs the same setting for that MCP in their own access.
 - Removing access needs only the `manage` action.
-- Only the owner can change the clients of the owner.
+- Only the owner can change the clients of the owner. Before the first console login of the owner, the Hub recognizes these clients by the saved email.
+- Direct access is compared only with direct access. Tools that somebody has through a group are not a reason to give them directly.
+- A saved action that this version of the Hub does not know gives no right, and only the owner can give or change a role that has it.
 
 **Why:** without these limits, a person who can create roles or API keys can give themselves everything. Blocking only changes to their own access is not enough, because a new API key is shown to the person who creates it.
 
@@ -55,6 +57,8 @@ A role decides what a person can **manage in the Hub**. An access group (BE-62) 
 **Consequences:**
 - An administrator needs access to a tool before they can give it to others.
 - When the owner takes an action or a tool from a person, everything that this person gave to others stays. The owner must review it.
+- An API key or a user follows their MCP tool groups. When the owner adds a tool to a group, everybody in it gets the tool, also a key that a limited person created.
+- An error names the actions or tools that are missing, and assigning a role returns the user. A person can see these names without the matching `read` action.
 
 ### BE-88. The actions, and what stays only for the owner
 
@@ -69,7 +73,7 @@ A role decides what a person can **manage in the Hub**. An access group (BE-62) 
 | Clients | `clients.read`, `clients.manage` |
 | API keys | `api_keys.read`, `api_keys.manage` |
 | Users | `users.read`, `users.manage` |
-| Access groups | `access_groups.read`, `access_groups.manage` |
+| MCP tool groups | `mcp_tool_groups.read`, `mcp_tool_groups.manage` |
 | Activity | `activity.read` |
 | Integrations and public addresses | `integrations.read` |
 | Roles | `roles.read`, `roles.manage` (create, edit, delete), `roles.assign` |
@@ -80,6 +84,7 @@ A role decides what a person can **manage in the Hub**. An access group (BE-62) 
 - Changing integrations and repairing public addresses. A changed WorkOS connection could let somebody log in as another person.
 - Auto-approval, because it applies only to the clients of the owner (BE-57).
 - Changing the Hub key, because it affects every Relay.
+- The OpenAPI document.
 
 **New actions must be easy to add:**
 - The list is in one place in code. A new feature adds its action there and names it on its routes. It needs no migration and no seeder.
@@ -101,6 +106,6 @@ A role decides what a person can **manage in the Hub**. An access group (BE-62) 
 
 **Status:** Accepted
 
-**Decision:** Each management change from the console saves the ID and email of the person. Today it saves only the actor, such as `owner`.
+**Decision:** Each management change from the console saves the ID and email of the person. For the local `hub` CLI, both are `null`.
 
 **Why:** with several people who manage the Hub, `user` does not say who did it.

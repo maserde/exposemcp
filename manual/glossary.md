@@ -2,7 +2,7 @@
 
 | Term | Meaning |
 | --- | --- |
-| **Access group** | A named set of MCPs and tools for users and API keys |
+| **MCP tool group** | A named set of MCPs and tools for users and API keys, formerly called an access group |
 | **Action** | One right to read or change a part of the Hub |
 | **API key** | A credential for scripts |
 | **Approve** | Allow a new client |

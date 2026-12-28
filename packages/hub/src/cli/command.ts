@@ -25,7 +25,7 @@ export const OPTIONS = {
   until: { type: 'string' },
   limit: { type: 'string' },
   mcp: { type: 'string', multiple: true },
-  'access-group': { type: 'string', multiple: true },
+  'mcp-tool-group': { type: 'string', multiple: true },
   user: { type: 'string' },
   role: { type: 'string' },
   none: { type: 'boolean' },

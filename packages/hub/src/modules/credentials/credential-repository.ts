@@ -66,7 +66,7 @@ export interface CredentialMetadata {
 
 export interface Credential extends CredentialMetadata {
   access: McpAccess[];
-  accessGroupIds: string[];
+  mcpToolGroupIds: string[];
   listedUserId: string | null;
 }
 
@@ -76,7 +76,7 @@ export interface NewApiKey {
   keyHint: string;
   expiresAt: string;
   access: McpAccess[];
-  accessGroupIds?: string[] | undefined;
+  mcpToolGroupIds?: string[] | undefined;
 }
 
 export interface NewClient {
@@ -90,12 +90,12 @@ export interface NewClient {
 }
 
 export interface CredentialChange {
-  expectedAccessGroupIds?: string[] | undefined;
+  expectedMcpToolGroupIds?: string[] | undefined;
   name?: string | undefined;
   status?: CredentialStatus | undefined;
   rememberApp?: boolean | undefined;
   access?: McpAccess[] | undefined;
-  accessGroupIds?: string[] | undefined;
+  mcpToolGroupIds?: string[] | undefined;
 }
 
 export interface Admission {
@@ -287,9 +287,9 @@ export class CredentialRepository {
     return Number(count);
   }
 
-  /** Creates an active API key and saves its direct grants and access groups in one transaction. */
+  /** Creates an active API key and saves its direct grants and MCP tool groups in one transaction. */
   createApiKey(
-    { name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey,
+    { name, keyHash, keyHint, expiresAt, access, mcpToolGroupIds }: NewApiKey,
     actor: ManagementActor,
   ): Promise<Credential> {
     return this.db.transaction().execute(async (db) => {
@@ -305,10 +305,10 @@ export class CredentialRepository {
         key_hint: keyHint,
         expires_at: expiresAt,
       });
-      await checkAccessWithGroups(db, actor, 'credential', created.id, access, accessGroupIds);
+      await checkAccessWithGroups(db, actor, 'credential', created.id, access, mcpToolGroupIds);
       await addAccess(db, 'credential', created.id, access);
-      if (accessGroupIds !== undefined) {
-        await replaceGroups(db, 'credential', created.id, accessGroupIds);
+      if (mcpToolGroupIds !== undefined) {
+        await replaceGroups(db, 'credential', created.id, mcpToolGroupIds);
       }
       return (await hydrate(db, [created]))[0]!;
     });
@@ -361,7 +361,7 @@ export class CredentialRepository {
     actor: ManagementActor,
     owner: OwnerIdentity | null = null,
   ): Promise<Credential | null> {
-    const { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds } = change;
+    const { name, status, rememberApp, access, mcpToolGroupIds, expectedMcpToolGroupIds } = change;
     const ownerId = owner?.ownerUserId ?? null;
     return this.db.transaction().execute(async (db) => {
       if (!actor.unlimited) {
@@ -390,8 +390,8 @@ export class CredentialRepository {
         }
         return null;
       }
-      if (expectedAccessGroupIds !== undefined) {
-        await checkExpectedGroups(db, 'credential', id, expectedAccessGroupIds);
+      if (expectedMcpToolGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'credential', id, expectedMcpToolGroupIds);
       }
       if (access !== undefined) {
         if (
@@ -404,8 +404,8 @@ export class CredentialRepository {
         }
         await replaceAccess(db, 'credential', id, access);
       }
-      if (accessGroupIds !== undefined) {
-        await replaceGroups(db, 'credential', id, accessGroupIds);
+      if (mcpToolGroupIds !== undefined) {
+        await replaceGroups(db, 'credential', id, mcpToolGroupIds);
       }
       return (await hydrate(db, [row], ownerId))[0]!;
     });
@@ -483,8 +483,8 @@ export class CredentialRepository {
       .where('credential_id', '=', id)
       .where('mcp_id', '=', mcpId);
     const groupMcp = db
-      .selectFrom('credential_access_groups as membership')
-      .innerJoin('access_group_mcps as grant', 'grant.access_group_id', 'membership.access_group_id')
+      .selectFrom('credential_mcp_tool_groups as membership')
+      .innerJoin('mcp_tool_group_mcps as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
       .select('grant.mcp_id')
       .where('credential_id', '=', id)
       .where('grant.mcp_id', '=', mcpId);
@@ -514,8 +514,12 @@ export class CredentialRepository {
                   ),
                   eb.exists(
                     eb
-                      .selectFrom('user_access_groups as membership')
-                      .innerJoin('access_group_tools as grant', 'grant.access_group_id', 'membership.access_group_id')
+                      .selectFrom('user_mcp_tool_groups as membership')
+                      .innerJoin(
+                        'mcp_tool_group_tools as grant',
+                        'grant.mcp_tool_group_id',
+                        'membership.mcp_tool_group_id',
+                      )
                       .select('grant.tool_id')
                       .whereRef('membership.user_id', '=', 'listed.id')
                       .whereRef('grant.tool_id', '=', 'tool.id'),
@@ -536,8 +540,12 @@ export class CredentialRepository {
                     eb('credential.type', '=', 'api_key'),
                     eb.exists(
                       eb
-                        .selectFrom('credential_access_groups as membership')
-                        .innerJoin('access_group_tools as grant', 'grant.access_group_id', 'membership.access_group_id')
+                        .selectFrom('credential_mcp_tool_groups as membership')
+                        .innerJoin(
+                          'mcp_tool_group_tools as grant',
+                          'grant.mcp_tool_group_id',
+                          'membership.mcp_tool_group_id',
+                        )
                         .select('grant.tool_id')
                         .where('membership.credential_id', '=', id)
                         .whereRef('grant.tool_id', '=', 'tool.id'),
@@ -676,7 +684,7 @@ async function checkCredentialChange(
     return;
   }
   if (row.type === 'api_key') {
-    await checkAccessWithGroups(db, actor, 'credential', id, change.access, change.accessGroupIds);
+    await checkAccessWithGroups(db, actor, 'credential', id, change.access, change.mcpToolGroupIds);
     return;
   }
   if (isOwnerClient(row.user_id, row.user_email, owner)) {
@@ -741,7 +749,7 @@ async function hydrate(
     const userId = users.get(row.user_id) ?? null;
     const ids = keyGroups.get(row.id) ?? [];
     const access = userId === null ? (direct.get(row.id) ?? []) : (userAccess.get(userId) ?? []);
-    return { ...toMetadata(row), access, listedUserId: userId, accessGroupIds: ids };
+    return { ...toMetadata(row), access, listedUserId: userId, mcpToolGroupIds: ids };
   });
 }
 

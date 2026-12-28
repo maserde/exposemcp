@@ -10,7 +10,7 @@ flowchart LR
     N[App of a person who is not on the list] --> OA
     U[App of a user] --> UA[Access of the user]
     K[API key] --> KA[Access of the key]
-    UA --> S[Direct access + access groups]
+    UA --> S[Direct access + MCP tool groups]
     KA --> S
 ```
 
@@ -33,17 +33,19 @@ Without `--future-tools`, a new tool stays blocked until you allow it. An update
 
 A client does not see a blocked tool in the tool list. If it calls the tool anyway, it gets the same answer as for a tool that does not exist.
 
-## Access groups
+## MCP tool groups
 
-An access group is a named set of MCPs and tools. You can give it to users and to API keys. The result is always the **sum** of all groups and the direct access. No rule can take a tool away.
+An MCP tool group was previously called an access group. Its behavior is unchanged.
+
+An MCP tool group is a named set of MCPs and tools. You can give it to users and to API keys. The result is always the **sum** of all groups and the direct access. No rule can take a tool away.
 
 Example: Ana has the group `family` with the MCP `time`, and direct access to one tool of `grafana`. All apps of Ana can use the tools of `time` and this one tool.
 
 A group cannot be given to an app of the owner or to a person who is not on the list.
 
-## Roles are not access groups
+## Roles are not MCP tool groups
 
-A role controls what a person can manage in the Hub. An access group controls which MCP tools they or their API keys can use. A custom role adds management actions, not tool access. Delegates can give others only actions and tool access they already hold, and cannot edit their own role or assignment.
+A role controls what a person can manage in the Hub. An MCP tool group controls which MCP tools they or their API keys can use. A custom role adds management actions, not tool access. Delegates can give others only actions and tool access they already hold, and cannot edit their own role or assignment.
 
 ## Approval of apps
 

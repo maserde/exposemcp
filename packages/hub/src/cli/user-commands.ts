@@ -9,7 +9,7 @@ import type {
 } from '@exposemcp/hub/modules/users/user-schemas.ts';
 import type { SentInvitation } from '@exposemcp/hub/modules/users/user-service.ts';
 import { USER_INVITATIONS_SEGMENT, USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
-import type { AccessGroup } from './access-options.ts';
+import type { McpToolGroup } from './access-options.ts';
 import {
   GROUP_USAGE,
   groupLabels,
@@ -31,7 +31,7 @@ interface UpdatedUserResponse extends UserResponse {
 
 interface UserDetails {
   user: User;
-  accessGroups: AccessGroup[];
+  mcpToolGroups: McpToolGroup[];
   clients: ClientResponse[];
   tools: UserToolResponse[];
 }
@@ -88,20 +88,20 @@ export const userCommands: Record<string, Command> = {
   'users list': {
     input: { maxArgs: 0, options: [] },
     usage: '',
-    help: 'Show users with their direct MCPs, access groups and custom roles',
+    help: 'Show users with their direct MCPs, MCP tool groups and custom roles',
     run: async (input: CommandInput): Promise<CommandResult<User[]>> => {
       const data = await input.api.list<User>(USERS_PATH);
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
-      const groups = data.some((user) => user.accessGroupIds.length) ? await listGroups(input) : [];
+      const groups = data.some((user) => user.mcpToolGroupIds.length) ? await listGroups(input) : [];
       const roles = data.some(({ roleId }) => roleId !== null) ? await listRoles(input) : [];
       const roleNames = new Map(roles.map(({ id, name }) => [id, name]));
-      const rows = data.map(({ id, email, mcpIds, createdAt, accessGroupIds, roleId }) => [
+      const rows = data.map(({ id, email, mcpIds, createdAt, mcpToolGroupIds, roleId }) => [
         email,
         mcpIds.map((mcpId) => names.get(mcpId) ?? REMOVED_MCP).join(',') ||
-          (accessGroupIds.length ? 'no direct MCP' : 'no MCP'),
+          (mcpToolGroupIds.length ? 'no direct MCP' : 'no MCP'),
         createdAt,
         id,
-        groupLabels(groups, accessGroupIds) || 'no access group',
+        groupLabels(groups, mcpToolGroupIds) || 'no MCP tool group',
         roleLabel(roleNames, roleId),
       ]);
       return { data, text: table(rows, 'There are no users on the list yet.') };
@@ -132,27 +132,27 @@ export const userCommands: Record<string, Command> = {
     },
   },
   'users allow': {
-    input: { maxArgs: 1, options: ['access-group', 'mcp', 'tool', 'future-tools'] },
+    input: { maxArgs: 1, options: ['mcp-tool-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<email> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
-    help: 'Invite a new user or update access. --mcp replaces all direct access and keeps the groups. --access-group adds groups and keeps direct access',
+    help: 'Invite a new user or update access. --mcp replaces all direct access and keeps the groups. --mcp-tool-group adds groups and keeps direct access',
     run: async (input: CommandInput): Promise<CommandResult<UpdatedUserResponse | CreateUserResponse>> => {
       const email = required(input.args[0], 'the email of the person').toLowerCase();
       requireAccessChoice(input);
       const current = (await input.api.list<User>(USERS_PATH)).find((user) => user.email === email);
       const access = input.options.mcp ? await resolveCliAccessInput(input) : undefined;
-      const accessGroupIds = input.options['access-group']
-        ? [...new Set([...(current?.accessGroupIds ?? []), ...(await readGroupIds(input))])]
+      const mcpToolGroupIds = input.options['mcp-tool-group']
+        ? [...new Set([...(current?.mcpToolGroupIds ?? []), ...(await readGroupIds(input))])]
         : undefined;
-      const change = { access, accessGroupIds };
+      const change = { access, mcpToolGroupIds };
       const data = current
         ? await input.api.call<UpdatedUserResponse>('PATCH', `${USERS_PATH}/${current.id}`, change)
         : await input.api.call<CreateUserResponse>('POST', USERS_PATH, { email, ...change });
       const mcps = data.mcpIds.length ? await listMcps(input) : [];
-      const groups = data.accessGroupIds.length ? await listGroups(input) : [];
+      const groups = data.mcpToolGroupIds.length ? await listGroups(input) : [];
       const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? REMOVED_MCP);
       return {
         data,
-        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nAccess groups: ${groupLabels(groups, data.accessGroupIds) || NO_LABELS}.\nClients that already wait must connect again. Blocked clients stay blocked.${invitationText(email, data.invitation)}${await replacedWarning(input, data.replacedAccess ?? [])}`,
+        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nMCP tool groups: ${groupLabels(groups, data.mcpToolGroupIds) || NO_LABELS}.\nClients that already wait must connect again. Blocked clients stay blocked.${invitationText(email, data.invitation)}${await replacedWarning(input, data.replacedAccess ?? [])}`,
       };
     },
   },
@@ -179,15 +179,15 @@ export const userCommands: Record<string, Command> = {
         input.api.list<UserToolResponse>(`${USERS_PATH}/${user.id}/tools`),
         user.roleId === null ? [] : listRoles(input),
       ]);
-      const membership = new Set(user.accessGroupIds);
-      const accessGroups = groups.filter(({ id }) => membership.has(id));
+      const membership = new Set(user.mcpToolGroupIds);
+      const mcpToolGroups = groups.filter(({ id }) => membership.has(id));
       // Reversing the input keeps the first match for each ID, as the former searches did.
       const groupNames = new Map(groups.toReversed().map(({ id, name }) => [id, name]));
       const mcpNames = new Map(mcps.toReversed().map(({ id, name }) => [id, name]));
       /** Resolves an MCP label, including references to removed MCPs. */
       const mcpName = (id: string): string => mcpNames.get(id) ?? REMOVED_MCP;
       /** Resolves a group label, including references to removed groups. */
-      const groupName = (id: string): string => groupNames.get(id) ?? 'removed access group';
+      const groupName = (id: string): string => groupNames.get(id) ?? 'removed MCP tool group';
       const linkedAccounts = new Set(
         allClients.filter(({ listedUserId }) => listedUserId === user.id).map(({ userId }) => userId),
       );
@@ -198,7 +198,7 @@ export const userCommands: Record<string, Command> = {
       );
       const future = [
         { label: DIRECT_LABEL, access: user.access },
-        ...accessGroups.map(({ name, access }) => ({ label: `group ${name}`, access })),
+        ...mcpToolGroups.map(({ name, access }) => ({ label: `group ${name}`, access })),
       ].flatMap(({ label, access }) =>
         access.filter(({ includeFutureTools }) => includeFutureTools).map(({ mcpId }) => [mcpName(mcpId), label]),
       );
@@ -206,16 +206,16 @@ export const userCommands: Record<string, Command> = {
         mcpName(mcpId),
         name,
         sources
-          .map((source) => (source.type === 'direct' ? DIRECT_LABEL : `group ${groupName(source.accessGroupId)}`))
+          .map((source) => (source.type === 'direct' ? DIRECT_LABEL : `group ${groupName(source.mcpToolGroupId)}`))
           .join(', '),
       ]);
       return {
-        data: { user, accessGroups, clients, tools },
+        data: { user, mcpToolGroups, clients, tools },
         text: [
           `User: ${terminalText(user.email)}`,
           `Name: ${terminalText(user.name ?? 'not available')}`,
           `Role: ${roleLabel(new Map(roles.map(({ id, name }) => [id, name])), user.roleId)}`,
-          `Access groups: ${user.accessGroupIds.map(groupName).join(', ') || NO_LABELS}`,
+          `MCP tool groups: ${user.mcpToolGroupIds.map(groupName).join(', ') || NO_LABELS}`,
           `Clients:\n${table(
             clients.map(({ name, status, id }) => [name, status, id]),
             'No clients.',

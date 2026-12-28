@@ -67,7 +67,7 @@ The owner can use all management routes. A listed user with a custom role can us
 | Relays | `relays.read` for reads; `relays.manage` for changes and pairing tokens |
 | MCPs and tools | `mcps.read` for reads; `mcps.manage` for catalog, exposure and review changes; `mcps.configure` for adding MCPs and all configuration routes, including reads |
 | Clients and API keys | `clients.read`, `clients.manage`, `api_keys.read`, `api_keys.manage` |
-| Users and access groups | `users.read`, `users.manage`, `access_groups.read`, `access_groups.manage` |
+| Users and MCP tool groups | `users.read`, `users.manage`, `mcp_tool_groups.read`, `mcp_tool_groups.manage` |
 | Activity | `activity.read` |
 | Integrations and public addresses | `integrations.read` for reads |
 | Roles | `roles.read` for reads; `roles.manage` for role changes; `roles.assign` for user assignments |
@@ -108,7 +108,7 @@ Secrets in `POST` and `PUT` must be [encrypted for the Relay](../internals/manag
 | Route | Purpose |
 | --- | --- |
 | `GET /api-keys` | List, with the filter `status` |
-| `POST /api-keys` | Create, with `name`, `expiresAt`, `access` and `accessGroupIds`. The response contains `key` once |
+| `POST /api-keys` | Create, with `name`, `expiresAt`, `access` and `mcpToolGroupIds`. The response contains `key` once |
 | `GET /api-keys/{id}` | Read, without the key itself |
 | `PATCH /api-keys/{id}` | Change the name, status or access |
 | `DELETE /api-keys/{id}` | Delete |
@@ -122,7 +122,9 @@ Secrets in `POST` and `PUT` must be [encrypted for the Relay](../internals/manag
 
 The routes `/oauth-grants` do the same as `/clients`.
 
-### Users and access groups
+### Users and MCP tool groups
+
+The old `/api/v1/access-groups` collection and item paths remain aliases. Both paths use the new fields, action names and errors. New `Location` headers use `/api/v1/mcp-tool-groups`.
 
 | Route | Purpose |
 | --- | --- |
@@ -134,13 +136,13 @@ The routes `/oauth-grants` do the same as `/clients`.
 | `GET /users/{id}/tools` | All tools of the person, with the source of each |
 | `POST /users/{id}/invitations` | Send the invitation again |
 | `PUT /users/{id}/role` | Assign a role with `{ "roleId": "rol_example" }` or remove it with `{ "roleId": null }`. Returns the user |
-| `GET /access-groups` | List |
-| `POST /access-groups` | Create, with `name` and `access` |
-| `GET /access-groups/{id}` | Read |
-| `PATCH /access-groups/{id}` | Change the name or access |
-| `DELETE /access-groups/{id}` | Delete |
+| `GET /mcp-tool-groups` | List |
+| `POST /mcp-tool-groups` | Create, with `name` and `access` |
+| `GET /mcp-tool-groups/{id}` | Read |
+| `PATCH /mcp-tool-groups/{id}` | Change the name or access |
+| `DELETE /mcp-tool-groups/{id}` | Delete |
 
-To avoid lost changes, send the value that you read before: `expectedAccessGroupIds` for users and keys, or `expectedAccess` for groups. If it changed in between, the answer is `409` with `resource_changed`.
+To avoid lost changes, send the value that you read before: `expectedMcpToolGroupIds` for users and keys, or `expectedAccess` for groups. If it changed in between, the answer is `409` with `resource_changed`.
 
 User responses include `roleId`, which is `null` when unassigned. User POST and PATCH do not accept it.
 

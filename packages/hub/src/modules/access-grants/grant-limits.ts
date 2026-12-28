@@ -31,7 +31,7 @@ export async function lockGrantGroups(
   const ids = [...new Set([...groupIds, ...[...memberships.values()].flat()])].sort();
   for (const id of ids) {
     await db
-      .updateTable('access_groups')
+      .updateTable('mcp_tool_groups')
       .set((eb) => ({ updated_at: eb.ref('updated_at') }))
       .where('id', '=', id)
       .execute();
@@ -82,13 +82,13 @@ export async function checkAccessWithGroups(
   owner: 'user' | 'credential',
   id: string,
   access: McpAccess[] | undefined,
-  accessGroupIds: string[] | undefined,
+  mcpToolGroupIds: string[] | undefined,
 ): Promise<void> {
-  if (actor.unlimited || (access === undefined && accessGroupIds === undefined)) {
+  if (actor.unlimited || (access === undefined && mcpToolGroupIds === undefined)) {
     return;
   }
   const oldGroups = (await readGroups(db, owner, [id])).get(id) ?? [];
-  const newGroups = (accessGroupIds ?? []).filter((group) => !oldGroups.includes(group));
+  const newGroups = (mcpToolGroupIds ?? []).filter((group) => !oldGroups.includes(group));
   await lockGrantGroups(db, actor.listedUserId, newGroups);
   const groupAccess = await readAccess(db, 'group', newGroups);
   const oldDirect = access === undefined ? [] : ((await readAccess(db, owner, [id])).get(id) ?? []);
