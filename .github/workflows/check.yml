@@ -14,8 +14,10 @@ concurrency:
   group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
+# The ruleset of `main` requires these jobs by name, so change a name there too (INF-11).
 jobs:
   check:
+    name: Code checks and Relay build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,6 +35,7 @@ jobs:
   # Each job runs one part of the test files. The slowest file decides how fast a part can be, so split a file that
   # takes much longer than the others.
   test:
+    name: Tests (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -68,6 +71,7 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
 
   image:
+    name: Hub image build (Intel and ARM)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
