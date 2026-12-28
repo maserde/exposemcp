@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { actionSchema, expandActions } from '@exposemcp/hub/http/actions.ts';
+import { actionSchema, expandSavedActions } from '@exposemcp/hub/http/actions.ts';
 import type { ConsoleSession, SessionRole } from '@exposemcp/hub/http/console-session.ts';
 import { type WorkOsConnection, workOsUserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
@@ -205,13 +205,14 @@ export class ConsoleLogin {
     const userId = current.user.id;
     const role: SessionRole = userId === ownerUserId ? 'owner' : 'user';
     const authenticatedAtMs = loginTimeMs(current.accessToken);
-    const linked = role === 'user' ? await this.options.users.findLinked(userId) : undefined;
+    const linked = role === 'user' ? await this.options.users.findConsoleIdentity(userId) : undefined;
     if (role === 'user' && (!linked || !coversUserEntry(authenticatedAtMs, linked.createdAt))) {
       return null;
     }
     return {
       role,
-      actions: role === 'owner' ? expandActions(actionSchema.options) : [],
+      actions: role === 'owner' ? actionSchema.options.toSorted() : expandSavedActions(linked?.savedActions ?? []),
+      customRole: linked?.customRole ?? null,
       listedUserId: linked?.id ?? null,
       userId,
       email: current.user.email,

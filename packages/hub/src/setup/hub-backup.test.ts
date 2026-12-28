@@ -212,6 +212,27 @@ test('exports online, refuses online restore, and restores credentials, decrypta
   t.after(() => hub.close());
   await hub.ownerServer.listen({ path: paths.ownerSocket });
   const expected = await populate(paths);
+  const stamp = '2026-01-01T00:00:00.000Z';
+  const source = openDatabase(paths.database);
+  try {
+    await source
+      .insertInto('roles')
+      .values({ id: 'rol_backup', name: 'backup-role', created_at: stamp, updated_at: stamp })
+      .execute();
+    await source.insertInto('role_actions').values({ role_id: 'rol_backup', action: 'roles.manage' }).execute();
+    await source
+      .insertInto('users')
+      .values({
+        id: 'usr_backup',
+        email: 'backup@example.com',
+        role_id: 'rol_backup',
+        created_at: stamp,
+        updated_at: stamp,
+      })
+      .execute();
+  } finally {
+    await source.destroy();
+  }
   const originalIdentity = (await HubIdentityStore.load(paths.identity))?.current;
   const output = await hubCli(paths, ['backup', 'export', '--json']);
   assert.equal(output.status, 0, output.stderr);
@@ -235,6 +256,17 @@ test('exports online, refuses online restore, and restores credentials, decrypta
     const db = openDatabase(restored.database);
     try {
       assert.deepEqual(await new CredentialRepository(db).findByKeyHash('test-hash'), expected.credential);
+      assert.deepEqual(await db.selectFrom('roles').select('name').where('id', '=', 'rol_backup').executeTakeFirst(), {
+        name: 'backup-role',
+      });
+      assert.deepEqual(
+        await db.selectFrom('role_actions').select('action').where('role_id', '=', 'rol_backup').executeTakeFirst(),
+        { action: 'roles.manage' },
+      );
+      assert.deepEqual(
+        await db.selectFrom('users').select('role_id').where('id', '=', 'usr_backup').executeTakeFirst(),
+        { role_id: 'rol_backup' },
+      );
       const saved = (await new SettingsRepository(db).find('fixture-setting')) as { value: string };
       assert.equal(await (await Encryption.load(restored.encryptionKey))?.decrypt(saved.value), SECRET);
     } finally {

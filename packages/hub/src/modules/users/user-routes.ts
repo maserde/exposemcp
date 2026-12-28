@@ -1,5 +1,6 @@
 import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
-import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
+import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, problemSchema, toPage } from '@exposemcp/hub/http/schemas.ts';
 import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
@@ -72,7 +73,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
         },
       },
     },
-    async ({ params: { userId }, id }) => service.invite(userId, id),
+    async (request) => service.invite(request.params.userId, managementActor(request), request.id),
   );
   app.patch(
     `${path}/:userId`,
@@ -86,7 +87,25 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
         response: { 200: userSchema },
       },
     },
-    async (request) => service.update(request.params.userId, request.body),
+    async (request) => service.update(request.params.userId, request.body, managementActor(request), request.id),
+  );
+  app.put(
+    `${path}/:userId/role`,
+    {
+      config: { action: 'roles.assign' },
+      preHandler: requireFreshLogin,
+      schema: { tags, params, body: z.strictObject({ roleId: z.string().nullable() }), response: { 200: userSchema } },
+    },
+    async (request) => {
+      const user = await service.assignRole(
+        request.params.userId,
+        request.body.roleId,
+        managementActor(request),
+        request.id,
+      );
+      markOwnerChangeSaved(request)({ roleId: user.roleId });
+      return user;
+    },
   );
   app.delete(
     `${path}/:userId`,
@@ -100,7 +119,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
       },
     },
     async (request, reply) => {
-      await service.delete(request.params.userId);
+      await service.delete(request.params.userId, managementActor(request), request.id);
       return reply.code(204).send(null);
     },
   );

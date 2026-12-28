@@ -36,6 +36,18 @@ export function expandActions(actions: readonly Action[]): Action[] {
   return [...expanded];
 }
 
+/** Expands only action names known to this version of the Hub. */
+export function expandSavedActions(saved: readonly string[]): Action[] {
+  const known: Action[] = [];
+  for (const name of saved) {
+    const action = actionSchema.safeParse(name);
+    if (action.success) {
+      known.push(action.data);
+    }
+  }
+  return expandActions(known).sort();
+}
+
 declare module 'fastify' {
   interface FastifyContextConfig {
     action?: Action | 'owner_only';

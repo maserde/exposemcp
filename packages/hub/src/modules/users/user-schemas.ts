@@ -8,6 +8,7 @@ export const userSchema = z.object({
   mcpIds: z.array(z.string()),
   name: z.string().nullable(),
   pictureUrl: z.string().nullable(),
+  roleId: z.string().nullable(),
   accessGroupIds,
   access: accessSchema,
   createdAt: timestamp,

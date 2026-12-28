@@ -264,6 +264,38 @@ const disconnected: Migration = {
   },
 };
 
+const roles: Migration = {
+  /** Adds roles and attaches them to existing users without rebuilding the users table. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .createTable('roles')
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
+      .addColumn('name', 'text', (column) => column.unique().notNull())
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .addColumn('updated_at', 'text', (column) => column.notNull())
+      .execute();
+    await db.schema
+      .createTable('role_actions')
+      .addColumn('role_id', 'text', (column) => column.notNull().references('roles.id').onDelete('cascade'))
+      .addColumn('action', 'text', (column) => column.notNull())
+      .addPrimaryKeyConstraint('role_actions_primary', ['role_id', 'action'])
+      .execute();
+    await db.schema
+      .alterTable('users')
+      .addColumn('role_id', 'text', (column) => column.references('roles.id').onDelete('restrict'))
+      .execute();
+    await db.schema.createIndex('users_role_id_index').on('users').column('role_id').execute();
+  },
+
+  /** Removes the outgoing reference before dropping roles, leaving existing user rows intact. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropIndex('users_role_id_index').execute();
+    await db.schema.alterTable('users').dropColumn('role_id').execute();
+    await db.schema.dropTable('role_actions').execute();
+    await db.schema.dropTable('roles').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -273,6 +305,7 @@ const migrations = {
   '006_access_groups': accessGroups,
   '007_credential_last_used': lastUsed,
   '008_credential_disconnected_at': disconnected,
+  '009_roles': roles,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

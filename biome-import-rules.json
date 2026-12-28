@@ -523,9 +523,10 @@
                     "group": [
                       "@exposemcp/hub/modules/**",
                       "!@exposemcp/hub/modules/users/**",
-                      "!@exposemcp/hub/modules/access-grants/**"
+                      "!@exposemcp/hub/modules/access-grants/**",
+                      "!@exposemcp/hub/modules/roles/**"
                     ],
-                    "message": "The module users may import only these modules: access-grants (ENG-18)."
+                    "message": "The module users may import only these modules: access-grants and roles (ENG-18)."
                   },
                   {
                     "group": [
@@ -533,6 +534,42 @@
                       "@exposemcp/hub/{hub,main,hub-errors}.ts"
                     ],
                     "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["packages/hub/src/modules/roles/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
+                    "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/hub/modules/**",
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
+                    "message": "The module roles imports no other module and only uses integrations and base parts (ENG-18)."
                   }
                 ]
               }

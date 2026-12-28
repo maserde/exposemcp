@@ -67,6 +67,27 @@ test('the owner logs in with AuthKit, uses the API and logs out', async (t) => {
     email: 'Owner@example.com',
     authenticatedAt: new Date(workos.state.authTime * 1000).toISOString(),
     role: 'owner',
+    customRole: null,
+    actions: [
+      'access_groups.manage',
+      'access_groups.read',
+      'activity.read',
+      'api_keys.manage',
+      'api_keys.read',
+      'clients.manage',
+      'clients.read',
+      'integrations.read',
+      'mcps.configure',
+      'mcps.manage',
+      'mcps.read',
+      'relays.manage',
+      'relays.read',
+      'roles.assign',
+      'roles.manage',
+      'roles.read',
+      'users.manage',
+      'users.read',
+    ],
   });
   assert.equal((await visitor('GET', '/api/v1/relays', { headers })).status, 200);
   const created = await visitor('POST', '/api/v1/relays', { headers, body: { name: 'home' } });
@@ -203,6 +224,8 @@ test('simultaneous listed logins link one account and later logins update only c
       email: 'Listed@example.com',
       authenticatedAt: new Date(workos.state.authTime * 1000).toISOString(),
       role: 'user',
+      customRole: null,
+      actions: [],
     });
   }
   const saved = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
@@ -385,6 +408,12 @@ test('every registered public-server management route checks its action before v
     ['DELETE /api/v1/users/:userId', 'users.manage'],
     ['GET /api/v1/users/:userId/tools', 'users.read'],
     ['POST /api/v1/users/:userId/invitations', 'users.manage'],
+    ['PUT /api/v1/users/:userId/role', 'roles.assign'],
+    ['GET /api/v1/roles', 'roles.read'],
+    ['GET /api/v1/roles/:roleId', 'roles.read'],
+    ['POST /api/v1/roles', 'roles.manage'],
+    ['PATCH /api/v1/roles/:roleId', 'roles.manage'],
+    ['DELETE /api/v1/roles/:roleId', 'roles.manage'],
     ['GET /api/v1/access-groups', 'access_groups.read'],
     ['POST /api/v1/access-groups', 'access_groups.manage'],
     ['GET /api/v1/access-groups/:accessGroupId', 'access_groups.read'],

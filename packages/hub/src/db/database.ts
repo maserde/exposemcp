@@ -98,6 +98,7 @@ export interface UserTable {
   workos_user_id: string | null;
   name: string | null;
   picture_url: string | null;
+  role_id: Generated<string | null>;
   created_at: string;
   updated_at: string;
 }
@@ -109,6 +110,13 @@ export interface UserMcpTable {
 }
 
 export interface AccessGroupTable {
+  id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoleTable {
   id: string;
   name: string;
   created_at: string;
@@ -137,6 +145,8 @@ export interface Database {
   credential_mcps: CredentialMcpTable;
   credential_tools: CredentialToolTable;
   users: UserTable;
+  roles: RoleTable;
+  role_actions: { role_id: string; action: string };
   user_mcps: UserMcpTable;
   user_tools: { user_id: string; tool_id: string };
   access_groups: AccessGroupTable;

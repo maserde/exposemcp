@@ -24,6 +24,7 @@ import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-to
 import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
 import { RelayService } from '@exposemcp/hub/modules/relays/relay-service.ts';
+import { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { UserService } from '@exposemcp/hub/modules/users/user-service.ts';
 import { registerLocalOwnerServer } from '@exposemcp/hub/server/owner-routes.ts';
@@ -117,6 +118,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     encryption,
   });
   const users = new UserRepository(db);
+  const roleService = new RoleService(db, logger);
   const autoApproval = new AutoApproval({
     settings,
     mcps,
@@ -139,7 +141,8 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     mcpService,
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     autoApproval,
-    userService: new UserService({ users, db, hubSettings, workos, logger }),
+    roleService,
+    userService: new UserService({ users, db, hubSettings, workos, logger, roles: roleService }),
     accessGroupService: new AccessGroupService(db, logger),
     integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
     addresses,

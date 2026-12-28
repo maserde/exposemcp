@@ -38,6 +38,7 @@ interface FakeWorkOsState {
   authorizedApps: FakeAuthorizedApp[];
   beforeAuthorizedDelete: ((id: string) => Promise<number | undefined>) | null;
   invitationRefusals: Map<string, string>;
+  beforeSendInvitation: (() => Promise<void>) | null;
   dropInvitationConnection: boolean;
   pageSize: number;
   failNext: { path: string; status: number } | null;
@@ -75,6 +76,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     authorizedApps: [],
     beforeAuthorizedDelete: null,
     invitationRefusals: new Map(),
+    beforeSendInvitation: null,
     dropInvitationConnection: false,
     pageSize: 10,
     failNext: null,
@@ -147,6 +149,9 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
       if (state.dropInvitationConnection) {
         request.socket.destroy();
         return;
+      }
+      if (request.method === 'POST') {
+        await state.beforeSendInvitation?.();
       }
       return serveInvitations(response, request.method, pathname, searchParams, body, state);
     }

@@ -11,6 +11,7 @@ export type SessionRole = z.infer<typeof sessionRoleSchema>;
 export interface ConsoleSession {
   role: SessionRole;
   actions: readonly Action[];
+  customRole: { id: string; name: string } | null;
   listedUserId: string | null;
   userId: string;
   email: string;

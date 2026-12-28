@@ -1,4 +1,5 @@
 import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
+import { actionSchema } from '@exposemcp/hub/http/actions.ts';
 import { sessionRoleSchema } from '@exposemcp/hub/http/console-session.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { problemSchema, timestamp } from '@exposemcp/hub/http/schemas.ts';
@@ -49,6 +50,8 @@ const sessionSchema = z.object({
   email: z.string(),
   authenticatedAt: timestamp,
   role: sessionRoleSchema,
+  customRole: z.object({ id: z.string(), name: z.string() }).nullable(),
+  actions: z.array(actionSchema).readonly(),
 });
 
 /** The login of the current browser. */

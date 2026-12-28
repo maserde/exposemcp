@@ -18,6 +18,8 @@ import { registerMcpRoutes } from '@exposemcp/hub/modules/mcps/mcp-routes.ts';
 import type { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
 import { registerRelayOwnerRoutes } from '@exposemcp/hub/modules/relays/relay-routes.ts';
 import type { RelayService } from '@exposemcp/hub/modules/relays/relay-service.ts';
+import { registerRoleRoutes } from '@exposemcp/hub/modules/roles/role-routes.ts';
+import type { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { registerUserRoutes } from '@exposemcp/hub/modules/users/user-routes.ts';
 import type { UserService } from '@exposemcp/hub/modules/users/user-service.ts';
 import { ownerAuditEvents } from './server-constants.ts';
@@ -29,6 +31,7 @@ export interface OwnerServices {
   credentialService: CredentialService;
   autoApproval: AutoApproval;
   userService: UserService;
+  roleService: RoleService;
   accessGroupService: AccessGroupService;
   integrationService: IntegrationService;
   addresses: PublicAddresses;
@@ -49,6 +52,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerCredentialRoutes(app, services.credentialService);
   registerAutoApprovalRoutes(app, services.autoApproval);
   registerUserRoutes(app, services.userService);
+  registerRoleRoutes(app, services.roleService);
   registerAccessGroupRoutes(app, services.accessGroupService);
   registerActivityRoutes(app, services.activity);
   registerIntegrationRoutes(app, services.integrationService);

@@ -14,7 +14,7 @@ import {
   replaceGroups,
   unionAccess,
 } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
-import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
+import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 
 type ListedUserIdentity = Pick<User, 'id' | 'email'>;
 
@@ -40,6 +40,7 @@ export interface User {
   email: string;
   name: string | null;
   pictureUrl: string | null;
+  roleId: string | null;
   mcpIds: string[];
   accessGroupIds: string[];
   access: McpAccess[];
@@ -58,6 +59,13 @@ type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
 interface InvitationRecipient {
   email: string;
   workosUserId: string | null;
+}
+
+type CheckUserRole = (db: Transaction<Database>, roleId: string | null) => Promise<void>;
+
+interface LinkedConsoleIdentity extends LinkedUserIdentity {
+  customRole: { id: string; name: string } | null;
+  savedActions: string[];
 }
 
 interface LoginCandidate {
@@ -111,13 +119,45 @@ export class UserRepository {
     return row ? (await toUsers(this.db, [row]))[0]! : null;
   }
 
-  /** Reads the email and account link needed to send an invitation. */
-  findInvitationRecipient(id: string): Promise<InvitationRecipient | undefined> {
-    return this.db
+  /** Resolves the recipient and checks the locked assignment before any invitation is sent. */
+  findInvitationRecipient(id: string, check: CheckUserRole): Promise<InvitationRecipient | undefined> {
+    return this.db.transaction().execute(async (db) => {
+      const row = await lockUser(db, id);
+      if (!row) {
+        return undefined;
+      }
+      await check(db, row.role_id);
+      return { email: row.email, workosUserId: row.workos_user_id };
+    });
+  }
+
+  /** Loads account linkage, role metadata and saved actions in a single request snapshot. */
+  async findConsoleIdentity(workosId: string): Promise<LinkedConsoleIdentity | undefined> {
+    const rows = await this.db
       .selectFrom('users')
-      .select(['email', 'workos_user_id as workosUserId'])
-      .where('id', '=', id)
-      .executeTakeFirst();
+      .leftJoin('roles', 'roles.id', 'users.role_id')
+      .leftJoin('role_actions', 'role_actions.role_id', 'roles.id')
+      .select([
+        'users.id',
+        'users.email',
+        'users.created_at as createdAt',
+        'roles.id as roleId',
+        'roles.name as roleName',
+        'role_actions.action',
+      ])
+      .where('users.workos_user_id', '=', workosId)
+      .execute();
+    const first = rows[0];
+    if (!first) {
+      return undefined;
+    }
+    return {
+      id: first.id,
+      email: first.email,
+      createdAt: first.createdAt,
+      customRole: first.roleId !== null && first.roleName !== null ? { id: first.roleId, name: first.roleName } : null,
+      savedActions: rows.flatMap(({ action }) => (action === null ? [] : [action])),
+    };
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
@@ -242,7 +282,7 @@ export class UserRepository {
   }
 
   /** Updates a listed user's access transactionally and returns null if the user is absent. */
-  update(id: string, change: UserChange): Promise<User | null> {
+  update(id: string, change: UserChange, check?: CheckUserRole): Promise<User | null> {
     return this.db.transaction().execute(async (db) => {
       const row = await db
         .updateTable('users')
@@ -253,6 +293,7 @@ export class UserRepository {
       if (!row) {
         return null;
       }
+      await check?.(db, row.role_id);
       if (change.expectedAccessGroupIds !== undefined) {
         await checkExpectedGroups(db, 'user', id, change.expectedAccessGroupIds);
       }
@@ -262,8 +303,15 @@ export class UserRepository {
   }
 
   /** Removes the person and blocks their existing apps in one transaction. */
-  delete(id: string, ownerId: string | null): Promise<string[] | null> {
+  delete(id: string, ownerId: string | null, check?: CheckUserRole): Promise<string[] | null> {
     return this.db.transaction().execute(async (db) => {
+      if (check) {
+        const target = await lockUser(db, id);
+        if (!target) {
+          return null;
+        }
+        await check(db, target.role_id);
+      }
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)
@@ -281,6 +329,24 @@ export class UserRepository {
           .execute();
       }
       return ids;
+    });
+  }
+
+  /** Locks the target, checks its old and new roles, then writes the assignment. */
+  assignRole(id: string, roleId: string | null, check: CheckUserRole): Promise<User | null> {
+    return this.db.transaction().execute(async (db) => {
+      const row = await lockUser(db, id);
+      if (!row) {
+        return null;
+      }
+      await check(db, row.role_id);
+      const updated = await db
+        .updateTable('users')
+        .set({ role_id: roleId, updated_at: new Date().toISOString() })
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return (await toUsers(db, [updated]))[0]!;
     });
   }
 
@@ -367,6 +433,16 @@ async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChan
   }
 }
 
+/** Acquires the target user lock without changing its timestamp or assignment. */
+function lockUser(db: Transaction<Database>, id: string): Promise<Selectable<UserTable> | undefined> {
+  return db
+    .updateTable('users')
+    .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirst();
+}
+
 /** Assembles responses from batched direct grants and memberships. */
 async function toUsers(db: Kysely<Database>, rows: Selectable<UserTable>[]): Promise<User[]> {
   const ids = rows.map(({ id }) => id);
@@ -377,6 +453,7 @@ async function toUsers(db: Kysely<Database>, rows: Selectable<UserTable>[]): Pro
     email: row.email,
     name: row.name,
     pictureUrl: row.picture_url,
+    roleId: row.role_id,
     mcpIds: (access.get(row.id) ?? []).map(({ mcpId }) => mcpId),
     access: access.get(row.id) ?? [],
     accessGroupIds: groups.get(row.id) ?? [],

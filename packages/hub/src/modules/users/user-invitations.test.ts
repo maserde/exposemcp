@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { setTimeout as deadline } from 'node:timers/promises';
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
 import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
@@ -89,6 +90,40 @@ test('sends an email-only invitation after creating a user, and the owner can re
   assert.ok(
     openapi.paths['/api/v1/users'].post.responses['201'].content['application/json'].schema.properties.invitation,
   );
+});
+
+test('a pending WorkOS invitation does not block another Hub database read', async (t) => {
+  const { add, invite, owner, workos } = await setup(t);
+  const created = await add('reader@example.com');
+  assert.equal(created.status, 201);
+  const waiting = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  workos.state.beforeSendInvitation = async (): Promise<void> => {
+    waiting.resolve();
+    await release.promise;
+  };
+  const retry = invite(created.body.id);
+  const abort = new AbortController();
+  const timeout = deadline(2000, undefined, { signal: abort.signal }).then(() =>
+    assert.fail('The user list did not finish while WorkOS was waiting.'),
+  );
+  let read: ReturnType<typeof owner> | undefined;
+  try {
+    await Promise.race([
+      waiting.promise,
+      retry.then(() => assert.fail('The invitation finished without reaching the WorkOS gate.')),
+      timeout,
+    ]);
+    read = owner('GET', '/api/v1/users');
+    const response = await Promise.race([read, timeout]);
+    assert.equal(response.status, 200);
+    assert.equal(response.body.items[0]?.email, 'reader@example.com');
+  } finally {
+    release.resolve();
+    abort.abort();
+    await Promise.all([retry, read]);
+  }
+  assert.deepEqual((await retry).body, { status: 'sent', reason: null });
 });
 
 test('provider refusal never rolls back a user and retry returns a safe provider reason', async (t) => {

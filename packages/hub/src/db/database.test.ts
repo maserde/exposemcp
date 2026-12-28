@@ -18,6 +18,7 @@ import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-to
 import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
 import { RelayService, type RelayServiceOptions } from '@exposemcp/hub/modules/relays/relay-service.ts';
+import { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
@@ -247,6 +248,146 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         await migrateToLatest(db, schema);
         await scoped.deleteFrom('credentials').where('id', '=', id).execute();
       }
+    });
+
+    test('adds and rolls back roles without dropping users or their memberships', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = '2026-01-01T00:00:00.000Z';
+      const user = { id: 'usr_before_roles', email: 'before-roles@example.com', created_at: stamp, updated_at: stamp };
+      const group = { id: 'agr_before_roles', name: 'Before roles', created_at: stamp, updated_at: stamp };
+      const membership = { user_id: user.id, access_group_id: group.id };
+      assert.equal((await migrator.migrateTo('008_credential_disconnected_at')).error, undefined);
+      try {
+        await scoped.insertInto('users').values(user).execute();
+        await scoped.insertInto('access_groups').values(group).execute();
+        await scoped.insertInto('user_access_groups').values(membership).execute();
+        assert.equal((await migrator.migrateUp()).error, undefined);
+        assert.deepEqual(
+          await scoped.selectFrom('users').select('role_id').where('id', '=', user.id).executeTakeFirst(),
+          { role_id: null },
+        );
+        await scoped
+          .insertInto('roles')
+          .values({ id: 'rol_fixture', name: 'Fixture', created_at: stamp, updated_at: stamp })
+          .execute();
+        await scoped.insertInto('role_actions').values({ role_id: 'rol_fixture', action: 'future.read' }).execute();
+        await scoped.updateTable('users').set({ role_id: 'rol_fixture' }).where('id', '=', user.id).execute();
+        await assert.rejects(scoped.deleteFrom('roles').where('id', '=', 'rol_fixture').execute());
+        const rollback = await migrator.migrateDown();
+        assert.equal(rollback.error, undefined);
+        await assert.rejects(scoped.selectFrom('users').select('role_id').execute());
+        assert.deepEqual(
+          await scoped
+            .selectFrom('users')
+            .select(['id', 'email', 'created_at', 'updated_at'])
+            .where('id', '=', user.id)
+            .executeTakeFirst(),
+          user,
+        );
+        assert.deepEqual(
+          await scoped.selectFrom('user_access_groups').selectAll().where('user_id', '=', user.id).executeTakeFirst(),
+          membership,
+        );
+      } finally {
+        await migrateToLatest(db, schema);
+        await scoped.deleteFrom('users').where('id', '=', user.id).execute();
+        await scoped.deleteFrom('access_groups').where('id', '=', group.id).execute();
+      }
+    });
+
+    test('an assignment racing a role edit compares the committed actions after locking', async () => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const logger = pino({ level: 'silent' });
+      const roles = new RoleService(scoped, logger);
+      const role = await roles.create({ name: 'race-role', actions: ['mcps.read'] }, { unlimited: true }, 'fixture');
+      const stamp = '2026-01-01T00:00:00.000Z';
+      await scoped
+        .insertInto('users')
+        .values({
+          id: 'usr_role_race',
+          email: 'role-race@example.com',
+          created_at: stamp,
+          updated_at: stamp,
+        })
+        .execute();
+      const edited = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const attempted = Promise.withResolvers<string>();
+      let actionInsert: PluginTransformQueryArgs['queryId'] | undefined;
+      const editingDb = scoped.withPlugin({
+        transformQuery({ node, queryId }) {
+          if (node.kind === 'InsertQueryNode') {
+            actionInsert = queryId;
+          }
+          return node;
+        },
+        async transformResult({ result, queryId }) {
+          if (queryId === actionInsert) {
+            edited.resolve();
+            await release.promise;
+          }
+          return result;
+        },
+      });
+      const editing = new RoleService(editingDb, logger).update(
+        role.id,
+        { actions: ['mcps.manage'] },
+        { unlimited: true },
+        'edit',
+      );
+      let assigned: Promise<void> | undefined;
+      try {
+        await Promise.race([
+          edited.promise,
+          editing.then(() => assert.fail('Role edit never reached its action write')),
+        ]);
+        if (schema) {
+          await assert.rejects(
+            scoped.selectFrom('roles').select('id').where('id', '=', role.id).forUpdate().noWait().executeTakeFirst(),
+            { code: '55P03' },
+          );
+        }
+        const assignmentRoles = new RoleService(scoped, logger);
+        const users = new UserRepository(scoped);
+        assigned = assert.rejects(
+          users.assignRole('usr_role_race', role.id, async (tx, oldRoleId) => {
+            const instrumented = tx.withPlugin({
+              transformQuery({ node }) {
+                attempted.resolve(node.kind);
+                return node;
+              },
+              transformResult: async ({ result }) => result,
+            });
+            await assignmentRoles.checkUserRoles(
+              instrumented,
+              {
+                unlimited: false,
+                listedUserId: 'usr_delegate',
+                actions: ['roles.assign', 'roles.read', 'mcps.read'],
+              },
+              oldRoleId,
+              role.id,
+            );
+          }),
+          { status: 403, code: 'action_not_held' },
+        );
+        if (schema) {
+          assert.equal(
+            await Promise.race([attempted.promise, assigned.then(() => 'finished early')]),
+            'UpdateQueryNode',
+          );
+        }
+      } finally {
+        release.resolve();
+        await Promise.all([editing, assigned]);
+      }
+      assert.equal(
+        (await scoped.selectFrom('users').select('role_id').where('id', '=', 'usr_role_race').executeTakeFirst())
+          ?.role_id,
+        null,
+      );
+      assert.deepEqual((await roles.get(role.id)).actions, ['mcps.manage']);
     });
 
     test('creates, finds, lists by name, pairs, and deletes Relays', async () => {

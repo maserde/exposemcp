@@ -1,9 +1,13 @@
 import type { Database } from '@exposemcp/hub/db/database.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import { type AccessInput, resolveAccess } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
 import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
+import type { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
+import { roleLogEvents } from '@exposemcp/hub/modules/roles/roles-constants.ts';
+import { roleErrors } from '@exposemcp/hub/modules/roles/roles-errors.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
@@ -24,6 +28,7 @@ interface CreateUserInput extends UserInput {
 
 export interface UserServiceOptions {
   users: UserRepository;
+  roles: RoleService;
   db: Kysely<Database>;
   hubSettings: HubSettingsStore;
   workos: WorkOsConnection;
@@ -99,8 +104,10 @@ export class UserService {
   }
 
   /** Sends another invitation only to a listed user who has not yet linked an account. */
-  async invite(id: string, requestId: string): Promise<SentInvitation> {
-    const user = await this.options.users.findInvitationRecipient(id);
+  async invite(id: string, actor: ManagementActor, requestId: string): Promise<SentInvitation> {
+    const user = await this.options.users.findInvitationRecipient(id, (db, roleId) =>
+      this.options.roles.checkUserRoles(db, actor, roleId),
+    );
     if (!user) {
       throw userErrors.userNotFound(id);
     }
@@ -117,29 +124,48 @@ export class UserService {
   }
 
   /** Updates a listed user's grants or group memberships, changing the access their client apps inherit. */
-  async update(id: string, input: UserInput): Promise<User> {
-    const user = await this.options.users.update(id, await this.resolve(input));
+  async update(id: string, input: UserInput, actor: ManagementActor, requestId: string): Promise<User> {
+    const user = await this.options.users.update(id, await this.resolve(input), (db, roleId) =>
+      this.options.roles.checkUserRoles(db, actor, roleId),
+    );
     if (!user) {
       throw userErrors.userNotFound(id);
     }
-    this.log(userLogEvents.userChanged, user);
+    this.log(userLogEvents.userChanged, user, requestId);
     return user;
   }
 
   /** Removes a listed user and revokes all existing client credentials associated with them in the same transaction. */
-  async delete(id: string): Promise<void> {
+  async delete(id: string, actor: ManagementActor, requestId: string): Promise<void> {
     const user = await this.get(id);
     const credentialIds = await this.options.users.delete(
       id,
       (await this.options.hubSettings.find())?.ownerUserId ?? null,
+      (db, roleId) => this.options.roles.checkUserRoles(db, actor, roleId),
     );
     if (!credentialIds) {
       throw userErrors.userNotFound(id);
     }
     this.options.logger.warn(
-      { event: userLogEvents.userRemoved.event, userEmail: user.email, credentialIds },
+      { event: userLogEvents.userRemoved.event, requestId, userEmail: user.email, credentialIds },
       userLogEvents.userRemoved.message,
     );
+  }
+
+  /** Changes a user's assignment after checking delegation against both locked roles. */
+  async assignRole(id: string, roleId: string | null, actor: ManagementActor, requestId: string): Promise<User> {
+    if (!actor.unlimited && actor.listedUserId === id) {
+      throw roleErrors.ownRoleChange();
+    }
+    const user = await this.options.users.assignRole(id, roleId, (db, currentRoleId) =>
+      this.options.roles.checkUserRoles(db, actor, currentRoleId, roleId),
+    );
+    if (!user) {
+      throw userErrors.userNotFound(id);
+    }
+    const { event, message } = roleLogEvents.assigned;
+    this.options.logger.info({ event, requestId, userId: id, roleId }, message);
+    return user;
   }
 
   /** Returns effective tools and their grant sources for a listed person. */
