@@ -1,5 +1,3 @@
-import type { IncomingMessage } from 'node:http';
-import type { Socket } from 'node:net';
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
 import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
 import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
@@ -19,9 +17,10 @@ import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-conne
 import { registerRelayPublicRoutes } from '@exposemcp/hub/modules/relays/relay-routes.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { MAX_MESSAGE_BYTES, RELAY_CONNECTION_PATH } from '@exposemcp/shared';
+import websocket from '@fastify/websocket';
 import type { FastifyInstance, FastifyRequest, onRouteHookHandler } from 'fastify';
 import type { Logger } from 'pino';
-import { WebSocketServer } from 'ws';
+import type { WebSocket } from 'ws';
 import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
 import { serverLogEvents } from './server-constants.ts';
 
@@ -43,63 +42,95 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
   if (options.onPublicRoute) {
     app.addHook('onRoute', options.onPublicRoute);
   }
-  app.get('/health', { schema: { hide: true } }, async () => ({ status: 'ok' }));
-
-  registerMcpEndpoint(app as unknown as FastifyInstance, {
-    relays,
-    authorize: (request: FastifyRequest): Promise<CallAccess> => authorizer.authorize(request),
-    audit,
-    activity: options.activity,
-    logger,
+  app.register(websocket, {
+    options: { maxPayload: MAX_MESSAGE_BYTES },
+    /** RelayConnections logs socket errors; the route logs unexpected handler failures separately. */
+    errorHandler(): void {
+      // The Relay already handles this error.
+    },
+    /** Closes all Relays, including sockets that have not yet sent a Relay ID. */
+    preClose(this: FastifyInstance, done: () => void): void {
+      relays.close();
+      for (const socket of this.websocketServer.clients) {
+        socket.terminate();
+      }
+      this.websocketServer.close(done);
+    },
   });
-  registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, workos);
 
-  /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
-  const isHubHost = async (hostname: string): Promise<boolean> => {
-    const settings = await hubSettings.find();
-    return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
-  };
-  app.register(async (hub) => {
-    hub.addHook('onRequest', async ({ hostname }) => {
-      if (!(await isHubHost(hostname))) {
+  // The plugin must install its request and route hooks before the public routes load.
+  app.after(async () => {
+    app.addHook('onRequest', async (request, reply) => {
+      if (!request.ws) {
+        return;
+      }
+      // Upgrade responses cannot reuse the detached HTTP socket.
+      reply.header('connection', 'close');
+      const isRelayUpgrade =
+        request.method === 'GET' &&
+        request.raw.url === RELAY_CONNECTION_PATH &&
+        request.headers.upgrade?.toLowerCase() === 'websocket';
+      if (!isRelayUpgrade) {
         throw httpErrors.addressNotFound();
       }
     });
-    registerRelayPublicRoutes(hub, options.relayService, audit);
-    registerLoginRoutes(hub, login);
-    hub.register(async (shared) => {
-      shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
-      registerSessionRoutes(shared, login);
-    });
-    hub.register(async (listed) => {
-      listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
-      registerMeRoutes(listed, options.me);
-    });
-    hub.register(async (owner) => {
-      owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'owner'));
-      registerOwnerRoutes(owner, options);
-    });
-  });
 
-  const webSockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
-  /** Upgrades the Relay connection path on the Hub hostname and refuses other WebSocket requests. */
-  const connect = async (request: IncomingMessage, socket: Socket, head: Buffer): Promise<void> => {
-    const hostname = new URL(`http://${request.headers.host}`).hostname;
-    if (request.url !== RELAY_CONNECTION_PATH || !(await isHubHost(hostname))) {
-      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-      return;
-    }
-    webSockets.handleUpgrade(request, socket, head, (webSocket) => void relays.accept(webSocket));
-  };
-  app.server.on('upgrade', (request, socket, head) => {
-    connect(request, socket as Socket, head).catch((error: unknown) => {
-      logger.warn(
-        { event: serverLogEvents.relayConnectionFailed.event, error },
-        serverLogEvents.relayConnectionFailed.message,
-      );
-      socket.destroy();
+    app.get('/health', { schema: { hide: true } }, async () => ({ status: 'ok' }));
+
+    registerMcpEndpoint(app as unknown as FastifyInstance, {
+      relays,
+      authorize: (request: FastifyRequest): Promise<CallAccess> => authorizer.authorize(request),
+      audit,
+      activity: options.activity,
+      logger,
+    });
+    registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, workos);
+
+    /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
+    const isHubHost = async (hostname: string): Promise<boolean> => {
+      const settings = await hubSettings.find();
+      return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
+    };
+    app.register(async (hub) => {
+      hub.addHook('onRequest', async ({ hostname }) => {
+        if (!(await isHubHost(hostname))) {
+          throw httpErrors.addressNotFound();
+        }
+      });
+      hub.route({
+        method: 'GET',
+        url: RELAY_CONNECTION_PATH,
+        schema: { hide: true },
+        /** Keeps the regular HTTP response identical to a missing address. */
+        async handler(): Promise<never> {
+          throw httpErrors.addressNotFound();
+        },
+        /** Starts Relay authentication immediately and logs unexpected handler failures. */
+        async wsHandler(socket: WebSocket, request: FastifyRequest): Promise<void> {
+          try {
+            await relays.accept(socket);
+          } catch (error) {
+            const { event, message } = serverLogEvents.relayConnectionFailed;
+            request.log.error({ event, error }, message);
+            socket.terminate();
+          }
+        },
+      });
+      registerRelayPublicRoutes(hub, options.relayService, audit);
+      registerLoginRoutes(hub, login);
+      hub.register(async (shared) => {
+        shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
+        registerSessionRoutes(shared, login);
+      });
+      hub.register(async (listed) => {
+        listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
+        registerMeRoutes(listed, options.me);
+      });
+      hub.register(async (owner) => {
+        owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'owner'));
+        registerOwnerRoutes(owner, options);
+      });
     });
   });
-  app.addHook('preClose', async () => relays.close());
   return app as unknown as FastifyInstance;
 }

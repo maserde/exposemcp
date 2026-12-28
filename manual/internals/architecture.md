@@ -21,7 +21,7 @@ The Hub never imports the Relay, and the Relay never imports the Hub. Both know 
 | Kysely with better-sqlite3 | Database queries |
 | Zod | Checks of all input, and the OpenAPI document |
 | Official MCP SDK (client and server) | The MCP protocol on both sides |
-| ws | The WebSocket between Hub and Relay |
+| ws, `@fastify/websocket` | The WebSocket between Hub and Relay |
 | jose | Signatures, tokens and encryption |
 | age-encryption | Encrypted exports |
 | WorkOS and Cloudflare SDKs | Login and public addresses |
