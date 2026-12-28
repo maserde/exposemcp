@@ -22,6 +22,7 @@ import {
 } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { clientsWithSavedEmail } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { type Kysely, type Selectable, type SqlBool, sql, type Transaction } from 'kysely';
+import { isOwnerClient, type OwnerIdentity } from './client-app.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
 import { credentialErrors } from './credentials-errors.ts';
@@ -358,12 +359,13 @@ export class CredentialRepository {
     id: string,
     change: CredentialChange,
     actor: ManagementActor,
-    ownerId: string | null = null,
+    owner: OwnerIdentity | null = null,
   ): Promise<Credential | null> {
     const { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds } = change;
+    const ownerId = owner?.ownerUserId ?? null;
     return this.db.transaction().execute(async (db) => {
       if (!actor.unlimited) {
-        await checkCredentialChange(db, id, change, ownerId, actor);
+        await checkCredentialChange(db, id, change, owner, actor);
       }
       let update = db
         .updateTable('credentials')
@@ -658,9 +660,10 @@ async function checkCredentialChange(
   db: Transaction<Database>,
   id: string,
   change: CredentialChange,
-  ownerId: string | null,
+  owner: OwnerIdentity | null,
   actor: Extract<ManagementActor, { unlimited: false }>,
 ): Promise<void> {
+  const ownerId = owner?.ownerUserId ?? null;
   const linked = await linkedCredentialUser(db, id, ownerId);
   await lockGrantUsers(db, actor.listedUserId, ...(linked ? [linked] : []));
   const row = await db
@@ -676,7 +679,7 @@ async function checkCredentialChange(
     await checkAccessWithGroups(db, actor, 'credential', id, change.access, change.accessGroupIds);
     return;
   }
-  if (ownerId !== null && row.user_id === ownerId) {
+  if (isOwnerClient(row.user_id, row.user_email, owner)) {
     throw credentialErrors.ownerClient();
   }
   if (linked !== (await linkedCredentialUser(db, id, ownerId))) {

@@ -273,17 +273,7 @@ export class UserRepository {
       if (!row) {
         return null;
       }
-      const ids = await findCredentialIds(db, email, null, ownerId);
-      if (!actor.unlimited) {
-        // Lock legacy credentials before taking access group locks for the delegation check.
-        for (const id of ids) {
-          await db
-            .updateTable('credentials')
-            .set((eb) => ({ updated_at: eb.ref('updated_at') }))
-            .where('id', '=', id)
-            .execute();
-        }
-      }
+      const ids = await lockCredentialIds(db, row, ownerId);
       await checkAccessWithGroups(db, actor, 'user', row.id, change.access, change.accessGroupIds);
       await saveUserAccess(db, row.id, change);
       const [user] = await toUsers(db, [row]);
@@ -338,12 +328,12 @@ export class UserRepository {
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)
-        .returning(['email', 'workos_user_id'])
+        .returning(['id', 'email', 'workos_user_id'])
         .executeTakeFirst();
       if (!row) {
         return null;
       }
-      const ids = await findCredentialIds(db, row.email, row.workos_user_id, ownerId);
+      const ids = await lockCredentialIds(db, row, ownerId);
       if (ids.length) {
         await db
           .updateTable('credentials')
@@ -423,14 +413,13 @@ export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<st
     .where((eb) => eb(eb.fn<string>('lower', ['app.user_email']), '=', email));
 }
 
-/** Finds all apps sharing the same WorkOS account as a previously saved email. */
-async function findCredentialIds(
-  db: Kysely<Database>,
-  email: string,
-  workosId: string | null,
-  ownerId: string | null = null,
+/** Locks candidate apps in ID order and rechecks links before changing any of them. */
+async function lockCredentialIds(
+  db: Transaction<Database>,
+  { id: entryId, email, workos_user_id: workosId }: Pick<Selectable<UserTable>, 'id' | 'email' | 'workos_user_id'>,
+  ownerId: string | null,
 ): Promise<string[]> {
-  const rows = await db
+  const candidates = db
     .selectFrom('credentials')
     .select('id')
     .where('type', '=', 'oauth_grant')
@@ -441,9 +430,31 @@ async function findCredentialIds(
         eb('user_id', 'in', clientsWithSavedEmail(db, eb.val(email))),
       ]),
     )
-    .orderBy('id')
-    .execute();
-  return rows.map(({ id }) => id);
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('users')
+            .select('users.id')
+            .whereRef('users.workos_user_id', '=', 'credentials.user_id')
+            .where('users.id', '!=', entryId),
+        ),
+      ),
+    )
+    .orderBy('id');
+  const ids = (await candidates.execute()).map(({ id }) => id);
+  if (ids.length === 0) {
+    return [];
+  }
+  for (const id of ids) {
+    await db
+      .updateTable('credentials')
+      .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+      .where('id', '=', id)
+      .execute();
+  }
+  // Linking a user also locks these credentials. Check again in case linking committed while we waited.
+  return (await candidates.where('credentials.id', 'in', ids).execute()).map(({ id }) => id);
 }
 
 /** Replaces supplied direct grants or access group memberships, leaving omitted fields unchanged. */

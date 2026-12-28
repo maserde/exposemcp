@@ -1,4 +1,3 @@
-import type { Action } from '@exposemcp/hub/http/actions.ts';
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
@@ -20,7 +19,7 @@ export const roleErrors = {
   resourceChanged: (): HttpProblem =>
     new HttpProblem(409, 'resource_changed', 'The role actions changed. Read the role and try again.'),
   /** The caller cannot give or change actions they do not hold. */
-  actionNotHeld: (actions: readonly Action[]): HttpProblem =>
+  actionNotHeld: (actions: readonly string[]): HttpProblem =>
     new HttpProblem(403, 'action_not_held', `You do not hold these actions: ${actions.join(', ')}.`),
   /** The caller cannot change their own role or assignment. */
   ownRoleChange: (): HttpProblem => new HttpProblem(403, 'own_role_change', 'You cannot change your own role.'),

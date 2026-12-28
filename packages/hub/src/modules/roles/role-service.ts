@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { Database } from '@exposemcp/hub/db/database.ts';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
-import { expandSavedActions } from '@exposemcp/hub/http/actions.ts';
+import { actionSchema, expandSavedActions } from '@exposemcp/hub/http/actions.ts';
 import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely, Transaction } from 'kysely';
@@ -139,12 +139,14 @@ export class RoleService {
   }
 }
 
-/** Compares expanded known actions; an unknown stored name never grants a permission. */
+/** Refuses delegation of both unheld known actions and unknown saved actions. */
 function requireHeldActions(actor: ManagementActor, actions: readonly string[]): void {
   if (actor.unlimited) {
     return;
   }
-  const missing = expandSavedActions(actions).filter((action) => !actor.actions.includes(action));
+  const unknown = actions.filter((action) => !actionSchema.safeParse(action).success);
+  const unheld = expandSavedActions(actions).filter((action) => !actor.actions.includes(action));
+  const missing = [...new Set([...unknown, ...unheld])].sort();
   if (missing.length > 0) {
     throw roleErrors.actionNotHeld(missing);
   }

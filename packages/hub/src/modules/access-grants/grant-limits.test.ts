@@ -100,12 +100,19 @@ function denied(response: Response, mcpId: string, toolId?: string): void {
 }
 
 /** Inserts a client with a safe redirect URI and no vendor side effects. */
-async function client(db: Db, id: string, userId: string, status: 'pending' | 'revoked' | 'active'): Promise<string> {
+async function client(
+  db: Db,
+  id: string,
+  userId: string,
+  status: 'pending' | 'revoked' | 'active',
+  userEmail: string | null = null,
+): Promise<string> {
   await db
     .insertInto('credentials')
     .values({
       id,
       user_id: userId,
+      user_email: userEmail,
       type: 'oauth_grant',
       name: id,
       client_id: id,
@@ -267,4 +274,103 @@ test('delegates may read owner clients, but only unlimited callers may change or
   assert.deepEqual([remove.status, remove.body.code], [403, 'owner_client']);
   assert.equal((await owner('PATCH', path, { access: [extra] })).status, 200);
   assert.equal((await local('DELETE', path)).status, 204);
+});
+
+test('protects owner clients by saved email before the first owner login, then by ID only', async (t) => {
+  const hub = await startTestHub(t);
+  const db = openDatabase(hub.paths.database);
+  t.after(() => db.destroy());
+  const local: Request = (method, path, body) => hub.owner(method, path, { body });
+  const group = await create(local, '/api/v1/access-groups', { name: 'team' });
+  const role = await create(local, '/api/v1/roles', { name: 'delegate', actions: ['clients.manage'] });
+  const user = await create(local, '/api/v1/users', { email: 'delegate@example.com', accessGroupIds: [group] });
+  assert.equal((await local('PUT', `/api/v1/users/${user}/role`, { roleId: role })).status, 200);
+  const ownerAccount = hub.workos.state.user;
+  hub.workos.state.user = { id: 'user_delegate', email: 'delegate@example.com', email_verified: true };
+  hub.workos.state.authTime = Math.floor(Date.now() / 1000);
+  const delegate = await consoleClient(hub);
+  const prior = await client(db, 'crd_prior_owner', 'user_other', 'active', 'OwNeR@ExAmPlE.cOm');
+  const ownerPath = await client(db, 'crd_known_owner', 'user_owner', 'active', 'old@example.com');
+  assert.equal((await delegate('GET', prior)).status, 200);
+  const patch = await delegate('PATCH', prior, { name: 'renamed' });
+  const remove = await delegate('DELETE', prior);
+  assert.deepEqual(
+    [
+      [patch.status, patch.body.code],
+      [remove.status, remove.body.code],
+    ],
+    [
+      [403, 'owner_client'],
+      [403, 'owner_client'],
+    ],
+  );
+  hub.workos.state.user = ownerAccount;
+  const owner = await consoleClient(hub);
+  assert.equal((await delegate('PATCH', prior, { name: 'allowed' })).status, 200);
+  assert.equal((await delegate('DELETE', prior)).status, 204);
+  const known = await delegate('DELETE', ownerPath);
+  assert.deepEqual([known.status, known.body.code], [403, 'owner_client']);
+  assert.equal((await owner('DELETE', ownerPath)).status, 204);
+});
+
+test('inherited tools and future-tool flags cannot hide new direct grants', async (t) => {
+  const { local, delegate, allowed, extra } = await setup(t);
+  const group = await create(local, '/api/v1/access-groups', {
+    name: 'inherited-only',
+    access: [{ ...extra, includeFutureTools: true }],
+  });
+  const user = await create(local, '/api/v1/users', { email: 'target@example.com', accessGroupIds: [group] });
+  const key = await create(local, '/api/v1/api-keys', {
+    name: 'target-key',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    accessGroupIds: [group],
+  });
+  for (const path of [`/api/v1/users/${user}`, `/api/v1/api-keys/${key}`]) {
+    const toolCopy = await delegate('PATCH', path, { access: [extra] });
+    const futureCopy = await delegate('PATCH', path, { access: [{ ...allowed, includeFutureTools: true }] });
+    assert.deepEqual(
+      [
+        [toolCopy.status, toolCopy.body.code],
+        [futureCopy.status, futureCopy.body.code],
+      ],
+      [
+        [403, 'access_not_held'],
+        [403, 'access_not_held'],
+      ],
+      path,
+    );
+    assert.ok(toolCopy.body.detail.includes(extra.toolIds[1]));
+    assert.match(futureCopy.body.detail, /includeFutureTools/);
+    const direct = await delegate('PATCH', path, { access: [allowed] });
+    assert.deepEqual([direct.status, direct.body.access], [200, [allowed]]);
+    assert.equal((await delegate('PATCH', path, { access: [], accessGroupIds: [] })).status, 200);
+  }
+});
+
+test('creating and removing an old email entry leaves clients linked to another user untouched', async (t) => {
+  const { local, owner, delegate, db, allowed, extra } = await setup(t);
+  const role = await create(local, '/api/v1/roles', { name: 'more-rights', actions: ['roles.manage'] });
+  const target = await create(local, '/api/v1/users', { email: 'current@example.com', access: [extra] });
+  assert.equal((await local('PUT', `/api/v1/users/${target}/role`, { roleId: role })).status, 200);
+  const paths = await Promise.all([
+    client(db, 'crd_old_email', 'user_target', 'active', 'OLD@example.com'),
+    client(db, 'crd_sibling', 'user_target', 'active', 'current@example.com'),
+  ]);
+  assert.equal((await local('PATCH', paths[0]!, { access: [extra] })).status, 200);
+  await db.updateTable('users').set({ workos_user_id: 'user_target' }).where('id', '=', target).execute();
+  for (const caller of [delegate, owner]) {
+    const created = await caller('POST', '/api/v1/users', { email: 'old@example.com', access: [allowed] });
+    assert.equal(created.status, 201);
+    const removed = await caller('DELETE', `/api/v1/users/${created.body.id}`);
+    assert.equal(removed.status, 204);
+    const apps = await Promise.all(paths.map((path) => caller('GET', path)));
+    assert.deepEqual(
+      { replacedAccess: created.body.replacedAccess, statuses: apps.map(({ body }) => body.status) },
+      {
+        replacedAccess: [],
+        statuses: ['active', 'active'],
+      },
+    );
+    assert.ok(apps.every(({ body }) => body.listedUserId === target));
+  }
 });

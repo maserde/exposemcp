@@ -7,7 +7,7 @@ import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import { createApiKey, hashApiKey } from './api-key.ts';
-import { canRemember } from './client-app.ts';
+import { canRemember, isOwnerClient, type OwnerIdentity } from './client-app.ts';
 import type { Credential, CredentialChange, CredentialRepository, CredentialType } from './credential-repository.ts';
 import { credentialLogEvents } from './credentials-constants.ts';
 import { credentialErrors } from './credentials-errors.ts';
@@ -49,10 +49,12 @@ export class CredentialService {
 
   /** Returns the credential only if its type matches the requested collection. */
   async get(type: CredentialType, id: string): Promise<Credential> {
-    const credential = await this.options.credentials.findById(
-      id,
-      type === 'oauth_grant' ? await this.ownerId() : null,
-    );
+    return this.getByType(type, id, type === 'oauth_grant' ? await this.ownerId() : null);
+  }
+
+  /** Uses the same owner identity snapshot for the lookup and the ensuing management change. */
+  private async getByType(type: CredentialType, id: string, ownerId: string | null): Promise<Credential> {
+    const credential = await this.options.credentials.findById(id, ownerId);
     if (credential?.type !== type) {
       throw credentialErrors.credentialNotFound(id);
     }
@@ -93,9 +95,9 @@ export class CredentialService {
     { access, ...change }: UpdateCredentialInput,
     actor: ManagementActor,
   ): Promise<Credential> {
-    const current = await this.get(type, id);
-    const ownerId = type === 'oauth_grant' ? await this.ownerId() : null;
-    checkOwnerClient(current, ownerId, actor);
+    const owner = type === 'oauth_grant' ? await this.options.hubSettings.find() : null;
+    const current = await this.getByType(type, id, owner?.ownerUserId ?? null);
+    checkOwnerClient(current, owner, actor);
     if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
       throw credentialErrors.clientFollowsUser();
     }
@@ -113,7 +115,7 @@ export class CredentialService {
         access: access && (await resolveAccess(this.options.db, access)),
       },
       actor,
-      ownerId,
+      owner,
     );
     if (!updated) {
       throw credentialErrors.credentialNotFound(id);
@@ -124,8 +126,9 @@ export class CredentialService {
 
   /** Removes a credential and its saved access without cancelling tool calls already in flight. */
   async delete(type: CredentialType, id: string, actor: ManagementActor): Promise<void> {
-    const credential = await this.get(type, id);
-    checkOwnerClient(credential, type === 'oauth_grant' ? await this.ownerId() : null, actor);
+    const owner = type === 'oauth_grant' ? await this.options.hubSettings.find() : null;
+    const credential = await this.getByType(type, id, owner?.ownerUserId ?? null);
+    checkOwnerClient(credential, owner, actor);
     await this.options.credentials.delete(id);
     this.log(credentialLogEvents.credentialDeleted, credential);
   }
@@ -145,9 +148,9 @@ export class CredentialService {
   }
 }
 
-/** Refuses changes to a client whose immutable WorkOS identity is the Hub owner's. */
-function checkOwnerClient(credential: Credential, ownerId: string | null, actor: ManagementActor): void {
-  if (!actor.unlimited && ownerId !== null && credential.userId === ownerId) {
+/** Refuses delegated changes to a client identified as belonging to the owner. */
+function checkOwnerClient(credential: Credential, owner: OwnerIdentity | null, actor: ManagementActor): void {
+  if (!actor.unlimited && isOwnerClient(credential.userId, credential.userEmail, owner)) {
     throw credentialErrors.ownerClient();
   }
 }

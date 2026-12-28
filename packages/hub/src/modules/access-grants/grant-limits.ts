@@ -75,7 +75,7 @@ export async function checkAccessChange(
   }
 }
 
-/** Checks effective access and the entire grant of each newly assigned group before replacing anything. */
+/** Checks direct changes separately from the full grants of newly assigned groups. */
 export async function checkAccessWithGroups(
   db: Transaction<Database>,
   actor: ManagementActor,
@@ -88,15 +88,9 @@ export async function checkAccessWithGroups(
     return;
   }
   const oldGroups = (await readGroups(db, owner, [id])).get(id) ?? [];
-  const nextGroups = accessGroupIds ?? oldGroups;
-  const groups = [...new Set([...oldGroups, ...nextGroups])];
-  await lockGrantGroups(db, actor.listedUserId, groups);
-  const groupAccess = await readAccess(db, 'group', groups);
-  const oldDirect = (await readAccess(db, owner, [id])).get(id) ?? [];
-  const before = unionAccess([...oldDirect, ...oldGroups.flatMap((group) => groupAccess.get(group) ?? [])]);
-  const after = unionAccess([...(access ?? oldDirect), ...nextGroups.flatMap((group) => groupAccess.get(group) ?? [])]);
-  const required = nextGroups
-    .filter((group) => !oldGroups.includes(group))
-    .flatMap((group) => groupAccess.get(group) ?? []);
-  await checkAccessChange(db, actor, before, after, required);
+  const newGroups = (accessGroupIds ?? []).filter((group) => !oldGroups.includes(group));
+  await lockGrantGroups(db, actor.listedUserId, newGroups);
+  const groupAccess = await readAccess(db, 'group', newGroups);
+  const oldDirect = access === undefined ? [] : ((await readAccess(db, owner, [id])).get(id) ?? []);
+  await checkAccessChange(db, actor, oldDirect, access ?? [], [...groupAccess.values()].flat());
 }

@@ -222,6 +222,34 @@ test('session permissions refresh at the next request while My access stays avai
   });
 });
 
+test('delegates cannot edit or assign a role with an unknown saved action', async (t) => {
+  const { hub, db } = await setup(t);
+  const delegateRole = await addRole(hub, 'delegate', ['roles.manage', 'roles.assign']);
+  const targetRole = await addRole(hub, 'future-role', ['roles.read']);
+  await addUser(hub, 'delegate', delegateRole);
+  const user = await addUser(hub, 'target');
+  await db.insertInto('role_actions').values({ role_id: targetRole, action: 'future.saved' }).execute();
+  const actor = await signIn(hub, 'delegate');
+  const edit = await actor('PATCH', `/api/v1/roles/${targetRole}`, { name: 'renamed' });
+  const assign = await actor('PUT', `/api/v1/users/${user}/role`, { roleId: targetRole });
+  assert.deepEqual(
+    [
+      [edit.status, edit.body.code],
+      [assign.status, assign.body.code],
+    ],
+    [
+      [403, 'action_not_held'],
+      [403, 'action_not_held'],
+    ],
+  );
+  assert.equal(edit.body.detail, 'You do not hold these actions: future.saved.');
+  assert.equal(assign.body.detail, 'You do not hold these actions: future.saved.');
+  assert.equal((await hub.owner('PATCH', `/api/v1/roles/${targetRole}`, { body: { name: 'renamed' } })).status, 200);
+  assert.equal((await hub.owner('PUT', `/api/v1/users/${user}/role`, { body: { roleId: targetRole } })).status, 200);
+  const target = await signIn(hub, 'target');
+  assert.deepEqual((await target('GET', '/api/v1/session')).body.actions, ['roles.read']);
+});
+
 test('every role write and assignment needs a recent console login', async (t) => {
   const { hub } = await setup(t);
   const role = await addRole(hub, 'existing', ['roles.read']);
