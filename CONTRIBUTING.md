@@ -112,3 +112,5 @@ If you change database code, also run the suite with `TEST_POSTGRES_URL` set. Re
 
 - [Engineering standards](ENGINEERING.md)
 - [All decisions](docs/requirements/)
+
+Push your branch and open a pull request. `main` accepts no direct pushes, and all checks must pass before the merge ([INF-11](docs/requirements/2026-12-28-1444-infrastructure-branch-rules.md)).
