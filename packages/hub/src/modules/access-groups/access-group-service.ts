@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { AccessGroupTable, Database } from '@exposemcp/hub/db/database.ts';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import type { AccessInput } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
 import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
@@ -54,13 +55,17 @@ export class AccessGroupService {
   }
 
   /** Creates a named access group with the supplied MCP and tool grants. */
-  async create({ name, access }: CreateAccessGroupInput, requestId: string): Promise<AccessGroup> {
-    return this.save({ name, access }, accessGroupLogEvents.accessGroupCreated, requestId);
+  async create(
+    { name, access }: CreateAccessGroupInput,
+    requestId: string,
+    actor: ManagementActor,
+  ): Promise<AccessGroup> {
+    return this.save({ name, access }, accessGroupLogEvents.accessGroupCreated, requestId, actor);
   }
 
   /** Updates the grants inherited by group members, rejecting changes when the supplied snapshot is stale. */
-  async update(id: string, input: GroupInput, requestId: string): Promise<AccessGroup> {
-    return this.save(input, accessGroupLogEvents.accessGroupChanged, requestId, id);
+  async update(id: string, input: GroupInput, requestId: string, actor: ManagementActor): Promise<AccessGroup> {
+    return this.save(input, accessGroupLogEvents.accessGroupChanged, requestId, actor, id);
   }
 
   /** Removes the group and its assignments via cascading foreign keys. */
@@ -77,6 +82,7 @@ export class AccessGroupService {
     { name, access, expectedAccess }: GroupInput,
     logEvent: LogEvent,
     requestId: string,
+    actor: ManagementActor,
     existingId?: string,
   ): Promise<AccessGroup> {
     const now = new Date().toISOString();
@@ -90,7 +96,7 @@ export class AccessGroupService {
             }
           };
     const group = await this.groups
-      .save({ id, isNew: existingId === undefined, name, now, access, checkAccess })
+      .save({ id, isNew: existingId === undefined, name, now, access, checkAccess, actor })
       .catch((error: unknown) => {
         const code = (error as { code?: string }).code;
         if (code === databaseErrorCodes.postgresUniqueViolation || code === databaseErrorCodes.sqliteUniqueViolation) {

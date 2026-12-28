@@ -51,8 +51,8 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
         response: { 201: createdUserSchema },
       },
     },
-    async ({ body, id }, reply) => {
-      const user = await service.create(body, id);
+    async (request, reply) => {
+      const user = await service.create(request.body, request.id, managementActor(request));
       return reply.code(201).header('location', `${path}/${user.id}`).send(user);
     },
   );

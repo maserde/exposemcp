@@ -1,10 +1,16 @@
 import type { AccessGroupTable, Database } from '@exposemcp/hub/db/database.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import {
   type McpAccess,
   readAccess,
   replaceAccess,
 } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import { type AccessInput, resolveAccess } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import {
+  checkAccessChange,
+  lockGrantGroups,
+  lockGrantUsers,
+} from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import type { Kysely, Selectable } from 'kysely';
 
 export interface AccessGroup {
@@ -24,6 +30,7 @@ interface AccessGroupSave {
   now: string;
   access: AccessInput[] | undefined;
   checkAccess: ((saved: McpAccess[]) => void) | undefined;
+  actor: ManagementActor;
 }
 
 /** Stores access group metadata and grants. */
@@ -46,8 +53,13 @@ export class AccessGroupRepository {
   }
 
   /** Updates the group row before checking and replacing grants in the same transaction. */
-  async save({ id, isNew, name, now, access, checkAccess }: AccessGroupSave): Promise<AccessGroup | undefined> {
+  async save({ id, isNew, name, now, access, checkAccess, actor }: AccessGroupSave): Promise<AccessGroup | undefined> {
     return this.db.transaction().execute(async (db) => {
+      const limited = !actor.unlimited && access !== undefined;
+      if (limited) {
+        await lockGrantUsers(db, actor.listedUserId);
+        await lockGrantGroups(db, actor.listedUserId, isNew ? [] : [id]);
+      }
       const row = await (isNew
         ? db.insertInto('access_groups').values({ id, name: name!, created_at: now, updated_at: now })
         : db
@@ -60,12 +72,15 @@ export class AccessGroupRepository {
       if (!row) {
         return undefined;
       }
+      const before = !isNew && (checkAccess || limited) ? ((await readAccess(db, 'group', [id])).get(id) ?? []) : [];
       if (checkAccess) {
         // The row update above serializes PATCHes before they read their grants.
-        checkAccess((await readAccess(db, 'group', [id])).get(id) ?? []);
+        checkAccess(before);
       }
       if (access !== undefined) {
-        await replaceAccess(db, 'group', id, await resolveAccess(db, access));
+        const after = await resolveAccess(db, access);
+        await checkAccessChange(db, actor, before, after);
+        await replaceAccess(db, 'group', id, after);
       }
       const [group] = await this.read(db, id);
       return group!;

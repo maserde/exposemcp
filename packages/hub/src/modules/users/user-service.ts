@@ -76,7 +76,11 @@ export class UserService {
   }
 
   /** Saves a listed user before asking WorkOS to send their invitation. */
-  async create({ email, ...input }: CreateUserInput, requestId: string): Promise<CreatedUserWithInvitation> {
+  async create(
+    { email, ...input }: CreateUserInput,
+    requestId: string,
+    actor: ManagementActor,
+  ): Promise<CreatedUserWithInvitation> {
     // Removing a person blocks all their clients, and this must never happen to the owner by accident.
     const settings = await this.options.hubSettings.find();
     if (email === settings?.ownerEmail) {
@@ -86,7 +90,7 @@ export class UserService {
     if (!change.access?.length && !change.accessGroupIds?.length) {
       throw accessGrantErrors.accessRequired();
     }
-    const user = await this.options.users.create(email, change, settings?.ownerUserId ?? null);
+    const user = await this.options.users.create(email, change, settings?.ownerUserId ?? null, actor);
     if (!user) {
       throw userErrors.alreadyExists(email);
     }
@@ -125,8 +129,11 @@ export class UserService {
 
   /** Updates a listed user's grants or group memberships, changing the access their client apps inherit. */
   async update(id: string, input: UserInput, actor: ManagementActor, requestId: string): Promise<User> {
-    const user = await this.options.users.update(id, await this.resolve(input), (db, roleId) =>
-      this.options.roles.checkUserRoles(db, actor, roleId),
+    const user = await this.options.users.update(
+      id,
+      await this.resolve(input),
+      (db, roleId) => this.options.roles.checkUserRoles(db, actor, roleId),
+      actor,
     );
     if (!user) {
       throw userErrors.userNotFound(id);

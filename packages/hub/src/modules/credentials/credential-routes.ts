@@ -1,3 +1,4 @@
+import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '@exposemcp/hub/http/schemas.ts';
 import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
@@ -38,8 +39,8 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
         response: { 201: apiKeySchema.extend({ key: z.string().describe('Shown only once.') }) },
       },
     },
-    async ({ body }, reply) => {
-      const apiKey = await service.createApiKey(body);
+    async (request, reply) => {
+      const apiKey = await service.createApiKey(request.body, managementActor(request));
       return reply.code(201).header('location', `${API_KEYS_PATH}/${apiKey.id}`).send(apiKey);
     },
   );
@@ -92,13 +93,13 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
         response: { 200: schema },
       },
     },
-    async (request) => service.update(type, request.params.credentialId, request.body),
+    async (request) => service.update(type, request.params.credentialId, request.body, managementActor(request)),
   );
   app.delete(
     `${path}/:credentialId`,
     { config: { action: manage }, schema: { tags, params, response: { 204: noContent } } },
     async (request, reply) => {
-      await service.delete(type, request.params.credentialId);
+      await service.delete(type, request.params.credentialId, managementActor(request));
       return reply.code(204).send(null);
     },
   );

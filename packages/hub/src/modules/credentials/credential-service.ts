@@ -1,4 +1,5 @@
 import type { Database } from '@exposemcp/hub/db/database.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import { type AccessInput, resolveAccess } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
 import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -59,12 +60,10 @@ export class CredentialService {
   }
 
   /** Returns the key itself only here. Later, only its hash exists. */
-  async createApiKey({
-    name,
-    expiresAt,
-    access = [],
-    accessGroupIds = [],
-  }: CreateApiKeyInput): Promise<CreatedCredential> {
+  async createApiKey(
+    { name, expiresAt, access = [], accessGroupIds = [] }: CreateApiKeyInput,
+    actor: ManagementActor,
+  ): Promise<CreatedCredential> {
     if (Date.parse(expiresAt) <= Date.now()) {
       throw credentialErrors.expirationMustBeFuture();
     }
@@ -72,21 +71,31 @@ export class CredentialService {
       throw accessGrantErrors.accessRequired();
     }
     const key = createApiKey();
-    const credential = await this.options.credentials.createApiKey({
-      name,
-      keyHash: hashApiKey(key),
-      keyHint: key.slice(-4),
-      expiresAt,
-      access: await resolveAccess(this.options.db, access),
-      accessGroupIds,
-    });
+    const credential = await this.options.credentials.createApiKey(
+      {
+        name,
+        keyHash: hashApiKey(key),
+        keyHint: key.slice(-4),
+        expiresAt,
+        access: await resolveAccess(this.options.db, access),
+        accessGroupIds,
+      },
+      actor,
+    );
     this.log(credentialLogEvents.apiKeyCreated, credential);
     return { ...credential, key };
   }
 
   /** Updates a credential without letting revoked API keys reactivate or listed-user clients override access. */
-  async update(type: CredentialType, id: string, { access, ...change }: UpdateCredentialInput): Promise<Credential> {
+  async update(
+    type: CredentialType,
+    id: string,
+    { access, ...change }: UpdateCredentialInput,
+    actor: ManagementActor,
+  ): Promise<Credential> {
     const current = await this.get(type, id);
+    const ownerId = type === 'oauth_grant' ? await this.ownerId() : null;
+    checkOwnerClient(current, ownerId, actor);
     if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
       throw credentialErrors.clientFollowsUser();
     }
@@ -103,7 +112,8 @@ export class CredentialService {
         ...change,
         access: access && (await resolveAccess(this.options.db, access)),
       },
-      type === 'oauth_grant' ? await this.ownerId() : null,
+      actor,
+      ownerId,
     );
     if (!updated) {
       throw credentialErrors.credentialNotFound(id);
@@ -113,8 +123,9 @@ export class CredentialService {
   }
 
   /** Removes a credential and its saved access without cancelling tool calls already in flight. */
-  async delete(type: CredentialType, id: string): Promise<void> {
+  async delete(type: CredentialType, id: string, actor: ManagementActor): Promise<void> {
     const credential = await this.get(type, id);
+    checkOwnerClient(credential, type === 'oauth_grant' ? await this.ownerId() : null, actor);
     await this.options.credentials.delete(id);
     this.log(credentialLogEvents.credentialDeleted, credential);
   }
@@ -131,5 +142,12 @@ export class CredentialService {
       { event: logEvent.event, credentialId: id, type, name, status, clientId, mcpIds },
       logEvent.message,
     );
+  }
+}
+
+/** Refuses changes to a client whose immutable WorkOS identity is the Hub owner's. */
+function checkOwnerClient(credential: Credential, ownerId: string | null, actor: ManagementActor): void {
+  if (!actor.unlimited && ownerId !== null && credential.userId === ownerId) {
+    throw credentialErrors.ownerClient();
   }
 }

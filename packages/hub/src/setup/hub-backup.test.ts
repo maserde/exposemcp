@@ -61,13 +61,16 @@ async function populate(paths: HubPaths): Promise<BackupContents> {
   const db = openDatabase(paths.database);
   try {
     const relay = await new RelayRepository(db).create({ id: 'fixture-relay', name: 'office' });
-    const credential = await new CredentialRepository(db).createApiKey({
-      name: 'fixture key',
-      keyHash: 'test-hash',
-      keyHint: 'fixture',
-      expiresAt: '2031-01-01T00:00:00.000Z',
-      access: [],
-    });
+    const credential = await new CredentialRepository(db).createApiKey(
+      {
+        name: 'fixture key',
+        keyHash: 'test-hash',
+        keyHint: 'fixture',
+        expiresAt: '2031-01-01T00:00:00.000Z',
+        access: [],
+      },
+      { unlimited: true },
+    );
     const encryption = await Encryption.load(paths.encryptionKey);
     assert.ok(encryption);
     await new SettingsRepository(db).save('fixture-setting', { value: await encryption.encrypt(SECRET) });

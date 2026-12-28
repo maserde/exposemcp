@@ -462,13 +462,16 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const [mcp] = await mcps.list();
       const [read, write] = await mcps.listTools(mcp!.id);
       const key = (name: string, includeFutureTools: boolean): Promise<Credential> =>
-        credentials.createApiKey({
-          name,
-          keyHash: name,
-          keyHint: 'abcd',
-          expiresAt: later.toISOString(),
-          access: [{ mcpId: mcp!.id, includeFutureTools, toolIds: [read!.id] }],
-        });
+        credentials.createApiKey(
+          {
+            name,
+            keyHash: name,
+            keyHint: 'abcd',
+            expiresAt: later.toISOString(),
+            access: [{ mcpId: mcp!.id, includeFutureTools, toolIds: [read!.id] }],
+          },
+          { unlimited: true },
+        );
       const [normal, future] = [await key('normal', false), await key('future', true)];
       const [erase] = await mcps.saveReported('relay-5', 'files', [tool('read'), tool('erase')]);
       assert.deepEqual([erase!.name, erase!.review], ['erase', 'new']);
@@ -480,9 +483,13 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       assert.equal((await mcps.listTools(mcp!.id)).length, 3, 'an offline MCP keeps its tools');
       assert.equal((await mcps.markToolReviewed(erase!.id))!.review, 'reviewed');
 
-      await credentials.update(normal.id, {
-        access: [{ mcpId: mcp!.id, includeFutureTools: false, toolIds: [write!.id] }],
-      });
+      await credentials.update(
+        normal.id,
+        {
+          access: [{ mcpId: mcp!.id, includeFutureTools: false, toolIds: [write!.id] }],
+        },
+        { unlimited: true },
+      );
       assert.deepEqual(await toolIds(normal.id), [write!.id]);
       assert.equal((await mcps.update(mcp!.id, { hostname: 'a.example.com', exposed: true }))!.exposed, true);
       assert.equal((await mcps.findByHostname('a.example.com'))!.id, mcp!.id);
@@ -494,13 +501,16 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('an activation already in flight cannot undo an API key revocation', async (t) => {
       const scoped = schema ? db.withSchema(schema) : db;
       const repo = new CredentialRepository(scoped);
-      const key = await repo.createApiKey({
-        name: 'revocation-race',
-        keyHash: 'revocation-fixture',
-        keyHint: 'fixture',
-        access: [],
-        expiresAt: later.toISOString(),
-      });
+      const key = await repo.createApiKey(
+        {
+          name: 'revocation-race',
+          keyHash: 'revocation-fixture',
+          keyHint: 'fixture',
+          access: [],
+          expiresAt: later.toISOString(),
+        },
+        { unlimited: true },
+      );
       const service = new CredentialService({
         credentials: repo,
         db: scoped,
@@ -521,7 +531,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
           return update(...args);
         },
       );
-      const activation = service.update('api_key', key.id, { status: 'active' });
+      const activation = service.update('api_key', key.id, { status: 'active' }, { unlimited: true });
       const rejected = assert.rejects(activation, {
         status: 409,
         code: 'api_key_revoked',
@@ -529,7 +539,10 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       });
       try {
         await Promise.race([entered.promise, rejected.then(() => assert.fail('Activation never reached the save.'))]);
-        assert.equal((await service.update('api_key', key.id, { status: 'revoked' })).status, 'revoked');
+        assert.equal(
+          (await service.update('api_key', key.id, { status: 'revoked' }, { unlimited: true })).status,
+          'revoked',
+        );
       } finally {
         release.resolve();
       }
@@ -652,41 +665,56 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const logger = pino({ level: 'silent' });
       const groups = new AccessGroupService(scoped, logger);
       const users = new UserRepository(scoped);
-      const snapshot = await groups.create({ name: 'lock-snapshot' }, 'setup');
-      const target = await groups.create({ name: 'lock-target' }, 'setup');
+      const snapshot = await groups.create({ name: 'lock-snapshot' }, 'setup', { unlimited: true });
+      const target = await groups.create({ name: 'lock-target' }, 'setup', { unlimited: true });
       await relays.create({ id: 'lock-relay', name: 'lock-relay' });
       await mcps.saveReported('lock-relay', 'lock-files', [{ name: 'read', inputSchema: { type: 'object' } }]);
       const mcp = (await mcps.list()).find(({ name }) => name === 'lock-files')!;
       const grant = [{ mcpId: mcp.id, includeFutureTools: true, toolIds: [] }];
-      const user = (await users.create('lock@example.com', { accessGroupIds: [snapshot.id] }, null))!;
-      const key = await credentials.createApiKey({
-        name: 'lock-key',
-        keyHash: 'lock-fixture',
-        keyHint: 'fixture',
-        expiresAt: later.toISOString(),
-        access: [],
-        accessGroupIds: [snapshot.id],
-      });
+      const user = (await users.create('lock@example.com', { accessGroupIds: [snapshot.id] }, null, {
+        unlimited: true,
+      }))!;
+      const key = await credentials.createApiKey(
+        {
+          name: 'lock-key',
+          keyHash: 'lock-fixture',
+          keyHint: 'fixture',
+          expiresAt: later.toISOString(),
+          access: [],
+          accessGroupIds: [snapshot.id],
+        },
+        { unlimited: true },
+      );
       await assertAccessLock(scoped, 'access_groups', target.id, (connection, winner) =>
         new AccessGroupService(connection, logger).update(
           target.id,
           { expectedAccess: [], access: winner ? grant : [] },
           'test',
+          { unlimited: true },
         ),
       );
       assert.deepEqual((await groups.get(target.id)).access, grant);
       await assertAccessLock(scoped, 'users', user.id, (connection, winner) =>
-        new UserRepository(connection).update(user.id, {
-          expectedAccessGroupIds: [snapshot.id],
-          accessGroupIds: winner ? [target.id] : [],
-        }),
+        new UserRepository(connection).update(
+          user.id,
+          {
+            expectedAccessGroupIds: [snapshot.id],
+            accessGroupIds: winner ? [target.id] : [],
+          },
+          async () => {},
+          { unlimited: true },
+        ),
       );
       assert.deepEqual((await users.findById(user.id))?.accessGroupIds, [target.id]);
       await assertAccessLock(scoped, 'credentials', key.id, (connection, winner) =>
-        new CredentialRepository(connection).update(key.id, {
-          expectedAccessGroupIds: [snapshot.id],
-          accessGroupIds: winner ? [target.id] : [],
-        }),
+        new CredentialRepository(connection).update(
+          key.id,
+          {
+            expectedAccessGroupIds: [snapshot.id],
+            accessGroupIds: winner ? [target.id] : [],
+          },
+          { unlimited: true },
+        ),
       );
       assert.deepEqual((await credentials.findById(key.id))?.accessGroupIds, [target.id]);
     });
@@ -716,7 +744,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await assert.rejects(credentials.createPendingClient(input));
       assert.equal(await credentials.countPending(), 1);
       assert.deepEqual(await credentials.findClient('user_1', 'client_1'), client);
-      await credentials.update(client.id, { status: 'active' });
+      await credentials.update(client.id, { status: 'active' }, { unlimited: true });
       assert.equal(await credentials.countPending(), 0);
 
       const admit = (): Promise<CredentialMetadata | null> =>
@@ -728,7 +756,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await credentials.addRegistration(client.id, 'user_1', 'client_2');
       assert.equal((await credentials.findClient('user_1', 'client_2'))!.id, client.id);
       assert.equal(await credentials.findClient('user_2', 'client_2'), null);
-      await credentials.update(client.id, { status: 'revoked' });
+      await credentials.update(client.id, { status: 'revoked' }, { unlimited: true });
       assert.equal(await admit(), null);
       await relays.delete('relay-6');
       assert.equal((await credentials.findById(client.id))!.requestedMcpId, null);

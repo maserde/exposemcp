@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { CredentialTable, Database } from '@exposemcp/hub/db/database.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import {
   addAccess,
   type McpAccess,
@@ -12,8 +13,15 @@ import {
   readEffectiveUserAccess,
   replaceGroups,
 } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
+import {
+  checkAccessChange,
+  checkAccessWithGroups,
+  lockGrantGroups,
+  lockGrantUsers,
+} from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { clientsWithSavedEmail } from '@exposemcp/hub/modules/users/user-repository.ts';
-import { type Kysely, type Selectable, type SqlBool, sql } from 'kysely';
+import { type Kysely, type Selectable, type SqlBool, sql, type Transaction } from 'kysely';
 import { isClientDisconnected } from './client-connection.ts';
 import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
 import { credentialErrors } from './credentials-errors.ts';
@@ -279,8 +287,14 @@ export class CredentialRepository {
   }
 
   /** Creates an active API key and saves its direct grants and access groups in one transaction. */
-  createApiKey({ name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey): Promise<Credential> {
+  createApiKey(
+    { name, keyHash, keyHint, expiresAt, access, accessGroupIds }: NewApiKey,
+    actor: ManagementActor,
+  ): Promise<Credential> {
     return this.db.transaction().execute(async (db) => {
+      if (!actor.unlimited) {
+        await lockGrantUsers(db, actor.listedUserId);
+      }
       const created = await insertCredential(db, {
         ...emptyRow,
         type: 'api_key',
@@ -290,6 +304,7 @@ export class CredentialRepository {
         key_hint: keyHint,
         expires_at: expiresAt,
       });
+      await checkAccessWithGroups(db, actor, 'credential', created.id, access, accessGroupIds);
       await addAccess(db, 'credential', created.id, access);
       if (accessGroupIds !== undefined) {
         await replaceGroups(db, 'credential', created.id, accessGroupIds);
@@ -341,10 +356,15 @@ export class CredentialRepository {
   /** Updates the credential and its grants atomically, returning null for an absent ID. */
   async update(
     id: string,
-    { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds }: CredentialChange,
+    change: CredentialChange,
+    actor: ManagementActor,
     ownerId: string | null = null,
   ): Promise<Credential | null> {
+    const { name, status, rememberApp, access, accessGroupIds, expectedAccessGroupIds } = change;
     return this.db.transaction().execute(async (db) => {
+      if (!actor.unlimited) {
+        await checkCredentialChange(db, id, change, ownerId, actor);
+      }
       let update = db
         .updateTable('credentials')
         .set({
@@ -613,6 +633,72 @@ export class CredentialRepository {
       .selectAll()
       .where((eb) => eb.and(where))
       .executeTakeFirst();
+  }
+}
+
+/** Finds the user this client currently follows without treating the Hub owner as a listed person. */
+async function linkedCredentialUser(
+  db: Kysely<Database>,
+  id: string,
+  ownerId: string | null,
+): Promise<string | undefined> {
+  const user = await db
+    .selectFrom('credentials')
+    .innerJoin('users', 'users.workos_user_id', 'credentials.user_id')
+    .select('users.id')
+    .where('credentials.id', '=', id)
+    .where('credentials.type', '=', 'oauth_grant')
+    .$if(ownerId !== null, (query) => query.where('credentials.user_id', '!=', ownerId!))
+    .executeTakeFirst();
+  return user?.id;
+}
+
+/** Locks users before the credential, then checks the complete access when activating or remembering a client. */
+async function checkCredentialChange(
+  db: Transaction<Database>,
+  id: string,
+  change: CredentialChange,
+  ownerId: string | null,
+  actor: Extract<ManagementActor, { unlimited: false }>,
+): Promise<void> {
+  const linked = await linkedCredentialUser(db, id, ownerId);
+  await lockGrantUsers(db, actor.listedUserId, ...(linked ? [linked] : []));
+  const row = await db
+    .updateTable('credentials')
+    .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirst();
+  if (!row) {
+    return;
+  }
+  if (row.type === 'api_key') {
+    await checkAccessWithGroups(db, actor, 'credential', id, change.access, change.accessGroupIds);
+    return;
+  }
+  if (ownerId !== null && row.user_id === ownerId) {
+    throw credentialErrors.ownerClient();
+  }
+  if (linked !== (await linkedCredentialUser(db, id, ownerId))) {
+    // A new link needs a user lock; do not acquire it after the credential lock.
+    throw accessGrantErrors.resourceChanged();
+  }
+  const activating = change.status === 'active' && row.status !== 'active';
+  const remembering = change.rememberApp === true;
+  const needsCompleteAccess = activating || remembering;
+  if (linked) {
+    if (change.access !== undefined) {
+      throw credentialErrors.clientFollowsUser();
+    }
+    if (needsCompleteAccess && linked !== actor.listedUserId) {
+      await lockGrantGroups(db, actor.listedUserId, [], linked);
+      const current = (await readEffectiveUserAccess(db, [linked])).get(linked) ?? [];
+      await checkAccessChange(db, actor, [], current);
+    }
+  } else if (needsCompleteAccess || change.access !== undefined) {
+    await lockGrantGroups(db, actor.listedUserId, []);
+    const before = (await readAccess(db, 'credential', [id])).get(id) ?? [];
+    await checkAccessChange(db, actor, needsCompleteAccess ? [] : before, change.access ?? before);
   }
 }
 

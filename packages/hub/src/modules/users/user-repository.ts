@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, UserTable } from '@exposemcp/hub/db/database.ts';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { UserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import {
   type McpAccess,
@@ -14,6 +15,7 @@ import {
   replaceGroups,
   unionAccess,
 } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
+import { checkAccessWithGroups, lockGrantUsers } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 
 type ListedUserIdentity = Pick<User, 'id' | 'email'>;
@@ -251,8 +253,16 @@ export class UserRepository {
   }
 
   /** Creates the list entry and replaces existing client grants in the same transaction. */
-  create(email: string, change: UserChange, ownerId: string | null): Promise<CreatedUser | null> {
+  create(
+    email: string,
+    change: UserChange,
+    ownerId: string | null,
+    actor: ManagementActor,
+  ): Promise<CreatedUser | null> {
     return this.db.transaction().execute(async (db) => {
+      if (!actor.unlimited) {
+        await lockGrantUsers(db, actor.listedUserId);
+      }
       const now = new Date().toISOString();
       const row = await db
         .insertInto('users')
@@ -263,12 +273,23 @@ export class UserRepository {
       if (!row) {
         return null;
       }
+      const ids = await findCredentialIds(db, email, null, ownerId);
+      if (!actor.unlimited) {
+        // Lock legacy credentials before taking access group locks for the delegation check.
+        for (const id of ids) {
+          await db
+            .updateTable('credentials')
+            .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+            .where('id', '=', id)
+            .execute();
+        }
+      }
+      await checkAccessWithGroups(db, actor, 'user', row.id, change.access, change.accessGroupIds);
       await saveUserAccess(db, row.id, change);
       const [user] = await toUsers(db, [row]);
       const groups = await readAccess(db, 'group', user!.accessGroupIds);
       const effective = unionAccess([...user!.access, ...groups.values()].flat());
       const allowed = new Set(effective.flatMap(({ toolIds }) => toolIds));
-      const ids = await findCredentialIds(db, email, null, ownerId);
       const old = await readAccess(db, 'credential', ids);
       const replacedAccess = [...old].flatMap(([credentialId, access]) =>
         access.flatMap(({ mcpId, toolIds }) => {
@@ -282,8 +303,11 @@ export class UserRepository {
   }
 
   /** Updates a listed user's access transactionally and returns null if the user is absent. */
-  update(id: string, change: UserChange, check?: CheckUserRole): Promise<User | null> {
+  update(id: string, change: UserChange, check: CheckUserRole, actor: ManagementActor): Promise<User | null> {
     return this.db.transaction().execute(async (db) => {
+      if (!actor.unlimited && (change.access !== undefined || change.accessGroupIds !== undefined)) {
+        await lockGrantUsers(db, actor.listedUserId, id);
+      }
       const row = await db
         .updateTable('users')
         .set({ updated_at: new Date().toISOString() })
@@ -293,25 +317,24 @@ export class UserRepository {
       if (!row) {
         return null;
       }
-      await check?.(db, row.role_id);
+      await check(db, row.role_id);
       if (change.expectedAccessGroupIds !== undefined) {
         await checkExpectedGroups(db, 'user', id, change.expectedAccessGroupIds);
       }
+      await checkAccessWithGroups(db, actor, 'user', id, change.access, change.accessGroupIds);
       await saveUserAccess(db, id, change);
       return (await toUsers(db, [row]))[0]!;
     });
   }
 
   /** Removes the person and blocks their existing apps in one transaction. */
-  delete(id: string, ownerId: string | null, check?: CheckUserRole): Promise<string[] | null> {
+  delete(id: string, ownerId: string | null, check: CheckUserRole): Promise<string[] | null> {
     return this.db.transaction().execute(async (db) => {
-      if (check) {
-        const target = await lockUser(db, id);
-        if (!target) {
-          return null;
-        }
-        await check(db, target.role_id);
+      const target = await lockUser(db, id);
+      if (!target) {
+        return null;
       }
+      await check(db, target.role_id);
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)

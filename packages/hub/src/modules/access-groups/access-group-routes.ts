@@ -1,4 +1,5 @@
 import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
+import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, toPage } from '@exposemcp/hub/http/schemas.ts';
 import { accessInput, accessSchema } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
@@ -35,8 +36,8 @@ export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupServ
       preHandler: requireFreshLogin,
       schema: { tags, body: input, response: { 201: accessGroupSchema } },
     },
-    async ({ body, id }, reply) => {
-      const created = await service.create(body, id);
+    async (request, reply) => {
+      const created = await service.create(request.body, request.id, managementActor(request));
       return reply.code(201).header('location', `${path}/${created.id}`).send(created);
     },
   );
@@ -47,7 +48,7 @@ export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupServ
       preHandler: requireFreshLogin,
       schema: { tags, params, body: patch, response: { 200: accessGroupSchema } },
     },
-    async ({ params, body, id }) => service.update(params.accessGroupId, body, id),
+    async (request) => service.update(request.params.accessGroupId, request.body, request.id, managementActor(request)),
   );
   app.delete(
     `${path}/:accessGroupId`,
