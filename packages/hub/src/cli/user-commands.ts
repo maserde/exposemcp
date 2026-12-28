@@ -18,9 +18,11 @@ import {
   requireAccessChoice,
   resolveCliAccessInput,
 } from './access-options.ts';
+import { cliErrors } from './cli-errors.ts';
 import type { CommandResult } from './command.ts';
 import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
+import { findRole, listRoles, roleLabel } from './role-commands.ts';
 
 interface UpdatedUserResponse extends UserResponse {
   replacedAccess?: never;
@@ -86,20 +88,47 @@ export const userCommands: Record<string, Command> = {
   'users list': {
     input: { maxArgs: 0, options: [] },
     usage: '',
-    help: 'Show users with their direct MCPs and access groups',
+    help: 'Show users with their direct MCPs, access groups and custom roles',
     run: async (input: CommandInput): Promise<CommandResult<User[]>> => {
       const data = await input.api.list<User>(USERS_PATH);
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
       const groups = data.some((user) => user.accessGroupIds.length) ? await listGroups(input) : [];
-      const rows = data.map(({ id, email, mcpIds, createdAt, accessGroupIds }) => [
+      const roles = data.some(({ roleId }) => roleId !== null) ? await listRoles(input) : [];
+      const roleNames = new Map(roles.map(({ id, name }) => [id, name]));
+      const rows = data.map(({ id, email, mcpIds, createdAt, accessGroupIds, roleId }) => [
         email,
         mcpIds.map((mcpId) => names.get(mcpId) ?? REMOVED_MCP).join(',') ||
           (accessGroupIds.length ? 'no direct MCP' : 'no MCP'),
         createdAt,
         id,
         groupLabels(groups, accessGroupIds) || 'no access group',
+        roleLabel(roleNames, roleId),
       ]);
       return { data, text: table(rows, 'There are no users on the list yet.') };
+    },
+  },
+  'users role': {
+    input: { maxArgs: 1, options: ['role', 'none'] },
+    usage: '<email> (--role <role> | --none)',
+    help: 'Assign or remove a listed user’s custom role',
+    run: async (input): Promise<CommandResult<User>> => {
+      const { role, none } = input.options;
+      const assignsRole = role !== undefined;
+      if (assignsRole === Boolean(none)) {
+        throw cliErrors.roleOrNoneRequired();
+      }
+      const user = await findUser(input);
+      const assigned =
+        role === undefined ? null : await findRole(input, required(role, '--role with a role name or ID'));
+      const data = await input.api.call<User>('PUT', `${USERS_PATH}/${encodeURIComponent(user.id)}/role`, {
+        roleId: assigned?.id ?? null,
+      });
+      return {
+        data,
+        text: assigned
+          ? `${terminalText(data.email)} now has the role "${terminalText(assigned.name)}".`
+          : `${terminalText(data.email)} now has no custom role.`,
+      };
     },
   },
   'users allow': {
@@ -143,11 +172,12 @@ export const userCommands: Record<string, Command> = {
     help: 'Show a user, their clients, and where each tool grant comes from',
     run: async (input: CommandInput): Promise<CommandResult<UserDetails>> => {
       const user = await findUser(input);
-      const [groups, mcps, allClients, tools] = await Promise.all([
+      const [groups, mcps, allClients, tools, roles] = await Promise.all([
         listGroups(input),
         listMcps(input),
         input.api.list<ClientResponse>(CLIENTS_PATH),
         input.api.list<UserToolResponse>(`${USERS_PATH}/${user.id}/tools`),
+        user.roleId === null ? [] : listRoles(input),
       ]);
       const membership = new Set(user.accessGroupIds);
       const accessGroups = groups.filter(({ id }) => membership.has(id));
@@ -182,8 +212,9 @@ export const userCommands: Record<string, Command> = {
       return {
         data: { user, accessGroups, clients, tools },
         text: [
-          `User: ${user.email}`,
+          `User: ${terminalText(user.email)}`,
           `Name: ${terminalText(user.name ?? 'not available')}`,
+          `Role: ${roleLabel(new Map(roles.map(({ id, name }) => [id, name])), user.roleId)}`,
           `Access groups: ${user.accessGroupIds.map(groupName).join(', ') || NO_LABELS}`,
           `Clients:\n${table(
             clients.map(({ name, status, id }) => [name, status, id]),

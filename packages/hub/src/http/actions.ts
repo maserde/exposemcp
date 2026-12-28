@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const actionDefinitions = {
+export const actionDefinitions = {
   'relays.read': { description: 'Read Relays', includes: [] },
   'relays.manage': { description: 'Create and unpair Relays or issue pairing tokens', includes: ['relays.read'] },
   'mcps.read': { description: 'Read MCPs and tools', includes: [] },

@@ -19,7 +19,7 @@ flowchart LR
 | App of the owner | The access of this one app | Yes, or auto-approval |
 | App of a user on the list | The access of the user, the same for all their apps | No |
 | App of somebody else | The access of this one app | Yes |
-| Script with an API key | The access of the key | No, the owner created the key |
+| Script with an API key | The access of the key | No, the key was created with its access |
 
 ## Access per tool
 
@@ -41,9 +41,13 @@ Example: Ana has the group `family` with the MCP `time`, and direct access to on
 
 A group cannot be given to an app of the owner or to a person who is not on the list.
 
+## Roles are not access groups
+
+A role controls what a person can manage in the Hub. An access group controls which MCP tools they or their API keys can use. A custom role adds management actions, not tool access. Delegates can give others only actions and tool access they already hold, and cannot edit their own role or assignment.
+
 ## Approval of apps
 
-When an unknown app calls an MCP, the Hub adds it to a waiting list and refuses the call. The owner sees the app with its person, the requested MCP and its redirect addresses.
+When an unknown app calls an MCP, the Hub adds it to a waiting list and refuses the call. The owner or a delegate with `clients.read` can see the app, its person, the requested MCP and its redirect addresses.
 
 > [!WARNING]
 > An app chooses its own name. Check the user and the redirect addresses before you approve it, not only the name.
@@ -64,7 +68,7 @@ It exists for apps that cannot wait for a manual approval. Turn it off right aft
 
 | Action | Effect |
 | --- | --- |
-| Revoke a client | The app is blocked at once. The owner can approve it again |
+| Revoke a client | The app is blocked at once. The owner or a delegate with `clients.manage` and all its resulting access can approve it again. Only the owner can change the owner's clients |
 | Remove a client | The Hub forgets it. The app can ask again |
 | Revoke an API key | The key is blocked at once, and it can never be active again |
 | Remove a user | All apps of this person are blocked at once |

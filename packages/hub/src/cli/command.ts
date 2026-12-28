@@ -6,6 +6,7 @@ import type { OwnerApi } from './owner-api.ts';
 export interface CommandResult<Data> {
   data: Data;
   text: string;
+  warnings?: string[];
 }
 
 export interface CommandStatus {
@@ -26,6 +27,10 @@ export const OPTIONS = {
   mcp: { type: 'string', multiple: true },
   'access-group': { type: 'string', multiple: true },
   user: { type: 'string' },
+  role: { type: 'string' },
+  none: { type: 'boolean' },
+  name: { type: 'string' },
+  action: { type: 'string', multiple: true },
   key: { type: 'string' },
   tool: { type: 'string', multiple: true },
   'future-tools': { type: 'boolean' },
@@ -107,10 +112,13 @@ export function findOne<Item extends { id: string; name: string }>(
   const wanted = required(ref, `the name of the ${kind}`);
   const matches = items.filter(({ id, name }) => id === wanted || name === wanted);
   if (matches.length === 0) {
-    throw cliErrors.namedItemNotFound(kind, wanted);
+    throw cliErrors.namedItemNotFound(kind, terminalText(wanted));
   }
   if (matches.length > 1) {
-    throw cliErrors.ambiguousItemName(wanted, matches);
+    throw cliErrors.ambiguousItemName(
+      terminalText(wanted),
+      matches.map(({ id }) => ({ id: terminalText(id) })),
+    );
   }
   return matches[0]!;
 }

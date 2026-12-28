@@ -84,3 +84,15 @@ hub users remove person@example.com
 ## What a user can do alone
 
 A user can log in to the Hub and use the API for their own data: their profile, their MCPs and their apps. They can disconnect one of their own apps. The app then needs a new login. There is no web page for this yet.
+
+## Let a person help you manage the Hub
+
+First add the person to the users list. A role lets them manage part of the Hub; it does not give them more MCP tools.
+
+```bash
+hub roles actions
+hub roles create activity-reader --action activity.read
+hub users role person@example.com --role activity-reader
+```
+
+They sign in at `https://hub.example.com/auth/login` and use the [REST API](../reference/rest-api.md). There are no console management pages yet. Remove their role with `hub users role person@example.com --none`. Review what they granted to others separately; removing their role does not undo those grants.

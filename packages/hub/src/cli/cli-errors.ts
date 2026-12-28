@@ -113,6 +113,15 @@ export const cliErrors = {
   removeGroupMcpOnly: (): Error => new Error('Use only --mcp to remove access from an access group.'),
   /** At least one MCP option is required. */
   mcpOptionRequired: (): Error => new Error('Add at least one MCP with --mcp <mcp>.'),
+  /** A new role needs at least one action. */
+  roleActionRequired: (): Error => new Error('Add at least one action with --action <action>.'),
+  /** The action does not exist in the Hub action catalog. */
+  unknownRoleAction: (action: string, valid: string): Error =>
+    new Error(`Unknown action "${action}". Valid actions: ${valid}.`),
+  /** No change was requested for this role. */
+  roleChangeRequired: (): Error => new Error('Give --name or at least one --action to change the role.'),
+  /** Assignment and removal are mutually exclusive. */
+  roleOrNoneRequired: (): Error => new Error('Use exactly one of --role <role> or --none.'),
   /** The MCP is not in the selected access group. */
   mcpNotInGroup: (mcpName: string, groupName: string): Error =>
     new Error(`The MCP "${mcpName}" is not in the access group "${groupName}".`),

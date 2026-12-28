@@ -32,7 +32,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const keyList = await run('keys list');
   const clientList = await run('clients list');
   for (const [text, width, groupColumn, values] of [
-    [userList, 5, 4, ['direct', 'no access group']],
+    [userList, 6, 4, ['direct', 'no access group']],
     [keyList, 7, 5, ['direct', 'no access group']],
     [clientList, 9, 7, ['follows the user', '-']],
   ] as const) {

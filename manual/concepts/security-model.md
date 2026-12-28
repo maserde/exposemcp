@@ -29,6 +29,12 @@ A general tool, such as "run SQL" or "call any API", can do the work of blocked 
 
 At the level `all`, whoever controls the Hub can run programs as your user on the machine of the Relay. The encryption of secrets does not prevent this. Use `off` or `url` when you can.
 
+### Custom roles
+
+- `mcps.configure` can start programs on a Relay with management level `all`. Give it only to people you trust with that machine.
+- `relays.manage` can pair another machine as a Relay. That machine then receives the calls to its MCPs.
+- Taking away a role or action does not undo access the person already gave to others. Review those grants separately.
+
 ### Cloudflare can read the traffic
 
 HTTPS ends at Cloudflare. The tunnel does not hide requests or tool results from Cloudflare.

@@ -58,7 +58,7 @@ The Hub looks at the hostname of each request first:
 | --- | --- |
 | Hub hostname | Login, REST API, pairing and the WebSocket of the Relays |
 | Hostname of an exposed MCP | `/mcp` and the OAuth discovery documents |
-| Local socket file | The owner routes of the REST API, for the `hub` command |
+| Local socket file | The management routes of the REST API, unrestricted for the `hub` command |
 
 ## Database
 

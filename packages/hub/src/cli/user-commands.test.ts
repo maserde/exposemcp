@@ -10,6 +10,7 @@ test('users show preserves labels, missing references, repeated sources, and cat
     id: 'reader',
     email: 'reader@example.test',
     name: null,
+    roleId: null,
     mcpIds: ['missing'],
     access: [{ mcpId: 'missing', includeFutureTools: true, toolIds: [] }],
     accessGroupIds: ['second', 'missing', 'first', 'second'],
@@ -61,6 +62,7 @@ test('users show preserves labels, missing references, repeated sources, and cat
     [
       'User: reader@example.test',
       'Name: not available',
+      'Role: no custom role',
       'Access groups: Readers, removed access group, Readers, Readers',
       'Clients:',
       'No clients.',

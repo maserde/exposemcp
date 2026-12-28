@@ -2,6 +2,7 @@ import { request } from 'node:http';
 import { MAX_OWNER_API_PAGE_ROWS } from '@exposemcp/hub/http/http-constants.ts';
 import type { Page } from '@exposemcp/hub/http/schemas.ts';
 import { cliErrors } from './cli-errors.ts';
+import { terminalText } from './command.ts';
 
 interface OwnerApiResponse {
   status: number;
@@ -22,9 +23,17 @@ export class OwnerApi {
     const data = text ? JSON.parse(text) : undefined;
     if (status >= 400) {
       const fields = (data?.errors ?? [])
-        .map((error: { field: string; message: string }) => ` ${error.field}: ${error.message}`)
+        .map(
+          (error: { field: string; message: string }) =>
+            ` ${terminalText(error.field)}: ${terminalText(error.message)}`,
+        )
         .join('');
-      throw cliErrors.ownerRequestFailed(data?.detail, fields, data?.code, data?.requestId);
+      throw cliErrors.ownerRequestFailed(
+        terminalText(String(data?.detail)),
+        fields,
+        terminalText(String(data?.code)),
+        terminalText(String(data?.requestId)),
+      );
     }
     return data;
   }

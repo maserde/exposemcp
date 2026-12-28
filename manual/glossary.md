@@ -3,6 +3,7 @@
 | Term | Meaning |
 | --- | --- |
 | **Access group** | A named set of MCPs and tools for users and API keys |
+| **Action** | One right to read or change a part of the Hub |
 | **API key** | A credential for scripts |
 | **Approve** | Allow a new client |
 | **Client** | An app or script that calls MCPs |
@@ -15,11 +16,11 @@
 | **Invite** | Ask WorkOS to send an invitation email to a user |
 | **Management level** | What a Relay lets the Hub change in its MCPs: `off`, `url` or `all` |
 | **MCP** | One MCP (Model Context Protocol) server that a Relay offers |
-| **Owner** | The person who manages the Hub |
+| **Owner** | The one person with full Hub management access |
 | **Pair, unpair** | Connect a Relay to the Hub, or remove it |
 | **Relay** | The private service next to your MCP servers |
 | **Remove** (an MCP) | The Hub forgets the MCP, after its Relay no longer offers it |
-| **Role** | `owner` or `user`: what a person can do in the console |
+| **Role** | Built-in `owner` or `user`, or a custom set of Hub management actions |
 | **Tool** | One function of an MCP |
 | **Uninstall** | Take an MCP out of the Relay configuration. The record in the Hub stays |
-| **User** | A person on the list of the Hub. Their apps get access without waiting |
+| **User** | A listed person. Their apps get access without waiting, and they can have one custom role |

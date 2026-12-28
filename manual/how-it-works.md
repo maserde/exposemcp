@@ -64,7 +64,7 @@ A blocked tool gives the same answer as a tool that does not exist. The [access 
 | MCP configuration, such as commands and addresses | No | Yes |
 | MCP secrets | No | Yes |
 | Tool results | Never saved | Never saved |
-| Tool inputs | Only if the owner turns it on for an MCP | Never saved |
+| Tool inputs | Only if enabled for that MCP by the owner or a delegate with `mcps.manage` | Never saved |
 
 ## Terms
 

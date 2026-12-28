@@ -54,7 +54,7 @@ If the Hub already has data, the command stops. Add `--replace` after the file n
 The command checks the file, the keys and the database before it replaces anything.
 
 > [!CAUTION]
-> A restore brings old access back. A client or key that you revoked after the backup is active again. Check `hub clients list`, `hub keys list` and `hub users list` after the restart.
+> A restore can bring back revoked clients and keys, removed roles, or old role assignments. After the restart, check `hub clients list`, `hub keys list`, `hub roles list` and `hub users list`. This also applies to daily copies.
 
 ### Restore a daily copy
 

@@ -112,11 +112,25 @@ The access of an app of a listed user cannot be changed here, because it follows
 
 | Command | What it does |
 | --- | --- |
-| `hub users list` | Shows the people on the list |
+| `hub users list` | Shows the people on the list and their roles |
 | `hub users allow <email> [access options]` | Adds and invites a person, or updates their access |
 | `hub users invite <email>` | Sends the invitation again |
-| `hub users show <email>` | Shows each tool and where the access comes from |
+| `hub users show <email>` | Shows the role, each tool and where the access comes from |
+| `hub users role <email> --role <role>` | Assigns a custom role by name or ID |
+| `hub users role <email> --none` | Removes the custom role from a user |
 | `hub users remove <email>` | Removes the person and blocks all their apps |
+
+## Roles
+
+| Command | What it does |
+| --- | --- |
+| `hub roles list` | Shows each role's name, people count, chosen actions and ID |
+| `hub roles actions` | Shows the available actions, what they do and what they include |
+| `hub roles create <name> --action <action>...` | Creates a role with one or more actions |
+| `hub roles change <role> [--name <name>] [--action <action>...]` | Renames a role or replaces all its actions, and shows what was added and removed |
+| `hub roles remove <role>` | Deletes a role that is not assigned to anyone |
+
+Repeat `--action` for each action. When changing a role, omitting `--action` keeps the saved actions. If someone changes the actions after the CLI reads them, the edit is refused; read the role and try again. Warnings for `mcps.configure` and `relays.manage` are printed to stderr with `--json`.
 
 ## Access groups
 
