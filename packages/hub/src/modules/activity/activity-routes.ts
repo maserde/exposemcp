@@ -9,6 +9,7 @@ export function registerActivityRoutes(app: RestApp, activity: ActivityStore | u
   app.get(
     '/api/v1/activity',
     {
+      config: { action: 'activity.read' },
       schema: {
         tags: ['activity'],
         summary: 'List tool call activity',

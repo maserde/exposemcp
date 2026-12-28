@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { actionSchema, expandActions } from '@exposemcp/hub/http/actions.ts';
 import type { ConsoleSession, SessionRole } from '@exposemcp/hub/http/console-session.ts';
 import { type WorkOsConnection, workOsUserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
@@ -210,6 +211,7 @@ export class ConsoleLogin {
     }
     return {
       role,
+      actions: role === 'owner' ? expandActions(actionSchema.options) : [],
       listedUserId: linked?.id ?? null,
       userId,
       email: current.user.email,

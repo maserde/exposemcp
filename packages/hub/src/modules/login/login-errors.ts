@@ -1,3 +1,4 @@
+import type { Action } from '@exposemcp/hub/http/actions.ts';
 import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
@@ -12,6 +13,9 @@ export const loginErrors = {
     new HttpProblem(403, 'login_not_allowed', 'This account is not on the users list. Ask the Hub owner for access.'),
   /** The session cannot use a route reserved for the owner. */
   ownerRequired: (): HttpProblem => new HttpProblem(403, 'owner_required', 'Only the Hub owner can use this route.'),
+  /** The session does not have the management action required by the route. */
+  actionRequired: (action: Action): HttpProblem =>
+    new HttpProblem(403, 'action_required', `This route requires the ${action} action.`),
   /** The session cannot use a route reserved for listed users. */
   userRequired: (): HttpProblem => new HttpProblem(403, 'user_required', 'Only a listed user can use this route.'),
   /** The login callback has no usable code. */

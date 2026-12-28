@@ -29,22 +29,26 @@ const hostname = z
   .max(MAX_MCP_HOSTNAME_CHARS)
   .regex(/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/, 'Use a full hostname in lowercase letters.');
 
-/** Registers the owner MCP and tool catalog routes, including exposure changes and tool review. */
+/** Registers MCP and tool catalog routes, including exposure changes and tool review. */
 export function registerMcpRoutes(app: RestApp, service: McpService): void {
   registerConfigurationRoutes(app, service);
   app.get(
     MCPS_PATH,
-    { schema: { tags: ['mcps'], querystring: pageQuery, response: { 200: listOf(mcpSchema) } } },
+    {
+      config: { action: 'mcps.read' },
+      schema: { tags: ['mcps'], querystring: pageQuery, response: { 200: listOf(mcpSchema) } },
+    },
     async ({ query }) => toPage(await service.list(), query),
   );
   app.get(
     `${MCPS_PATH}/:mcpId`,
-    { schema: { tags: ['mcps'], params: mcpParams, response: { 200: mcpSchema } } },
+    { config: { action: 'mcps.read' }, schema: { tags: ['mcps'], params: mcpParams, response: { 200: mcpSchema } } },
     async ({ params }) => service.get(params.mcpId),
   );
   app.patch(
     `${MCPS_PATH}/:mcpId`,
     {
+      config: { action: 'mcps.manage' },
       schema: {
         tags: ['mcps'],
         params: mcpParams,
@@ -56,7 +60,7 @@ export function registerMcpRoutes(app: RestApp, service: McpService): void {
   );
   app.delete(
     `${MCPS_PATH}/:mcpId`,
-    { schema: { tags: ['mcps'], params: mcpParams, response: { 204: noContent } } },
+    { config: { action: 'mcps.manage' }, schema: { tags: ['mcps'], params: mcpParams, response: { 204: noContent } } },
     async (request, reply) => {
       await service.delete(request.params.mcpId, markOwnerChangeSaved(request));
       return reply.code(204).send(null);
@@ -65,6 +69,7 @@ export function registerMcpRoutes(app: RestApp, service: McpService): void {
   app.get(
     `${MCPS_PATH}/:mcpId/tools`,
     {
+      config: { action: 'mcps.read' },
       schema: { tags: ['tools'], params: mcpParams, querystring: pageQuery, response: { 200: listOf(toolSchema) } },
     },
     async ({ params, query }) => toPage(await service.listTools(params.mcpId), query),
@@ -72,6 +77,7 @@ export function registerMcpRoutes(app: RestApp, service: McpService): void {
   app.get(
     TOOLS_PATH,
     {
+      config: { action: 'mcps.read' },
       schema: {
         tags: ['tools'],
         querystring: pageQuery.extend({ review: z.enum(['new', 'changed', 'reviewed']).optional() }),
@@ -83,6 +89,7 @@ export function registerMcpRoutes(app: RestApp, service: McpService): void {
   app.patch(
     `${TOOLS_PATH}/:toolId`,
     {
+      config: { action: 'mcps.manage' },
       schema: {
         tags: ['tools'],
         params: z.object({ toolId: z.string() }),
@@ -96,7 +103,7 @@ export function registerMcpRoutes(app: RestApp, service: McpService): void {
 
 const configurationErrors = {
   401: problemSchema.describe('unauthenticated: Login required.'),
-  403: problemSchema.describe('owner_required, wrong_origin or fresh_login_needed'),
+  403: problemSchema.describe('action_required (mcps.configure), wrong_origin or fresh_login_needed'),
   404: problemSchema.describe('relay_not_found or mcp_not_found'),
   409: problemSchema.describe(
     'relay_management_not_allowed, relay_management_not_supported, mcp_name_taken or resource_changed',
@@ -106,13 +113,14 @@ const configurationErrors = {
   503: problemSchema.describe('relay_offline'),
 };
 
-/** Registers owner configuration actions for both the local socket and the console. */
+/** Registers MCP configuration routes for both the local socket and the console. */
 function registerConfigurationRoutes(app: RestApp, service: McpService): void {
   const tags = ['mcps'];
   const configPath = `${MCPS_PATH}/:mcpId${MCP_CONFIGURATION_SEGMENT}`;
   app.post(
     MCPS_PATH,
     {
+      config: { action: 'mcps.configure' },
       errorHandler: safeConfigurationError,
       preHandler: requireFreshLogin,
       schema: { tags, body: createMcpSchema, response: { 201: mcpSchema, ...configurationErrors } },
@@ -125,6 +133,7 @@ function registerConfigurationRoutes(app: RestApp, service: McpService): void {
   app.get(
     configPath,
     {
+      config: { action: 'mcps.configure' },
       errorHandler: safeConfigurationError,
       schema: { tags, params: mcpParams, response: { 200: mcpConfigurationSchema, ...configurationErrors } },
     },
@@ -136,6 +145,7 @@ function registerConfigurationRoutes(app: RestApp, service: McpService): void {
   app.put(
     configPath,
     {
+      config: { action: 'mcps.configure' },
       errorHandler: safeConfigurationError,
       preHandler: requireFreshLogin,
       schema: {
@@ -156,6 +166,7 @@ function registerConfigurationRoutes(app: RestApp, service: McpService): void {
   app.delete(
     configPath,
     {
+      config: { action: 'mcps.configure' },
       errorHandler: safeConfigurationError,
       preHandler: requireFreshLogin,
       schema: {

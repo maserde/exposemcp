@@ -26,6 +26,7 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
   app.post(
     API_KEYS_PATH,
     {
+      config: { action: 'api_keys.manage' },
       schema: {
         tags: ['api-keys'],
         body: z.strictObject({
@@ -52,9 +53,12 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
 function registerCommonRoutes(app: RestApp, service: CredentialService, path: string, type: CredentialType): void {
   const tags = [path.split('/').at(-1)!];
   const schema = type === 'api_key' ? apiKeySchema : clientSchema;
+  const read = type === 'api_key' ? 'api_keys.read' : 'clients.read';
+  const manage = type === 'api_key' ? 'api_keys.manage' : 'clients.manage';
   app.get(
     path,
     {
+      config: { action: read },
       schema: {
         tags,
         querystring: pageQuery.extend({ status: credentialStatusSchema.optional() }),
@@ -66,12 +70,15 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       return toPage(query.status ? credentials.filter((item) => item.status === query.status) : credentials, query);
     },
   );
-  app.get(`${path}/:credentialId`, { schema: { tags, params, response: { 200: schema } } }, async (request) =>
-    service.get(type, request.params.credentialId),
+  app.get(
+    `${path}/:credentialId`,
+    { config: { action: read }, schema: { tags, params, response: { 200: schema } } },
+    async (request) => service.get(type, request.params.credentialId),
   );
   app.patch(
     `${path}/:credentialId`,
     {
+      config: { action: manage },
       schema: {
         tags,
         params,
@@ -89,7 +96,7 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
   );
   app.delete(
     `${path}/:credentialId`,
-    { schema: { tags, params, response: { 204: noContent } } },
+    { config: { action: manage }, schema: { tags, params, response: { 204: noContent } } },
     async (request, reply) => {
       await service.delete(type, request.params.credentialId);
       return reply.code(204).send(null);

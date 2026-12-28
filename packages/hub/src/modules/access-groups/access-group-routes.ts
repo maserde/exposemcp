@@ -13,21 +13,28 @@ const params = z.object({ accessGroupId: z.string() });
 const input = z.strictObject({ name: resourceName, access: accessInput.optional() });
 const patch = input.partial().extend({ expectedAccess: accessSchema.optional() });
 
-/** Registers owner routes for access groups, requiring a fresh login for create, update, and delete. */
+/** Registers access group routes, requiring a fresh login for create, update, and delete. */
 export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupService): void {
   app.get(
     path,
-    { schema: { tags, querystring: pageQuery, response: { 200: listOf(accessGroupSchema) } } },
+    {
+      config: { action: 'access_groups.read' },
+      schema: { tags, querystring: pageQuery, response: { 200: listOf(accessGroupSchema) } },
+    },
     async ({ query }) => toPage(await service.list(), query),
   );
   app.get(
     `${path}/:accessGroupId`,
-    { schema: { tags, params, response: { 200: accessGroupSchema } } },
+    { config: { action: 'access_groups.read' }, schema: { tags, params, response: { 200: accessGroupSchema } } },
     async ({ params }) => service.get(params.accessGroupId),
   );
   app.post(
     path,
-    { preHandler: requireFreshLogin, schema: { tags, body: input, response: { 201: accessGroupSchema } } },
+    {
+      config: { action: 'access_groups.manage' },
+      preHandler: requireFreshLogin,
+      schema: { tags, body: input, response: { 201: accessGroupSchema } },
+    },
     async ({ body, id }, reply) => {
       const created = await service.create(body, id);
       return reply.code(201).header('location', `${path}/${created.id}`).send(created);
@@ -35,12 +42,20 @@ export function registerAccessGroupRoutes(app: RestApp, service: AccessGroupServ
   );
   app.patch(
     `${path}/:accessGroupId`,
-    { preHandler: requireFreshLogin, schema: { tags, params, body: patch, response: { 200: accessGroupSchema } } },
+    {
+      config: { action: 'access_groups.manage' },
+      preHandler: requireFreshLogin,
+      schema: { tags, params, body: patch, response: { 200: accessGroupSchema } },
+    },
     async ({ params, body, id }) => service.update(params.accessGroupId, body, id),
   );
   app.delete(
     `${path}/:accessGroupId`,
-    { preHandler: requireFreshLogin, schema: { tags, params, response: { 204: noContent } } },
+    {
+      config: { action: 'access_groups.manage' },
+      preHandler: requireFreshLogin,
+      schema: { tags, params, response: { 204: noContent } },
+    },
     async ({ params, id }, reply) => {
       await service.delete(params.accessGroupId, id);
       return reply.code(204).send(null);

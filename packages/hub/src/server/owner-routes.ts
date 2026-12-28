@@ -1,5 +1,6 @@
 import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
+import { actionSchema } from '@exposemcp/hub/http/actions.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { registerAccessGroupRoutes } from '@exposemcp/hub/modules/access-groups/access-group-routes.ts';
 import type { AccessGroupService } from '@exposemcp/hub/modules/access-groups/access-group-service.ts';
@@ -20,6 +21,7 @@ import type { RelayService } from '@exposemcp/hub/modules/relays/relay-service.t
 import { registerUserRoutes } from '@exposemcp/hub/modules/users/user-routes.ts';
 import type { UserService } from '@exposemcp/hub/modules/users/user-service.ts';
 import { ownerAuditEvents } from './server-constants.ts';
+import { serverErrors } from './server-errors.ts';
 
 export interface OwnerServices {
   relayService: RelayService;
@@ -34,8 +36,14 @@ export interface OwnerServices {
   activity: ActivityStore | undefined;
 }
 
-/** All routes to manage the Hub. The caller must make sure that only the owner reaches them. */
+/** Registers and checks action declarations for the management routes on either listener. */
 export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void {
+  app.addHook('onRoute', ({ config, method, url }) => {
+    const action = config?.action;
+    if (action !== 'owner_only' && !actionSchema.safeParse(action).success) {
+      throw serverErrors.invalidManagementAction([method].flat().join(', '), url);
+    }
+  });
   registerRelayOwnerRoutes(app, services.relayService);
   registerMcpRoutes(app, services.mcpService);
   registerCredentialRoutes(app, services.credentialService);
@@ -45,19 +53,25 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerActivityRoutes(app, services.activity);
   registerIntegrationRoutes(app, services.integrationService);
   registerPublicAddressRoutes(app, services.addresses);
-  app.get('/api/v1/openapi.json', { schema: { hide: true } }, async () => app.swagger());
+  app.get('/api/v1/openapi.json', { config: { action: 'owner_only' }, schema: { hide: true } }, async () =>
+    app.swagger(),
+  );
 
   app.addHook('onResponse', async (request, reply) => {
-    if (request.method === 'GET' || (reply.statusCode >= 400 && !request.ownerChangeSaved) || !request.actor) {
+    const isRead = request.method === 'GET' || request.method === 'HEAD';
+    if (isRead || (reply.statusCode >= 400 && !request.ownerChangeSaved) || !request.actor) {
       return;
     }
     const route = request.routeOptions.url ?? request.url;
     const [pathId] = Object.values(request.params as Record<string, string>);
     const createdId = reply.getHeader('location')?.toString().split('/').at(-1);
+    const session = request.consoleSession;
     services.audit.recordChange({
       event: ownerAuditEvents.ownerChange,
       requestId: request.id,
       actor: request.actor,
+      actorId: session?.listedUserId ?? session?.userId,
+      actorEmail: session?.email,
       resourceId: pathId ?? createdId ?? route.split('/').at(-1)!,
       details: { method: request.method, route, ...request.ownerChangeDetails },
     });

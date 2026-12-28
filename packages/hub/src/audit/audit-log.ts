@@ -36,6 +36,8 @@ export interface AuditChange {
   requestId?: string;
   event: string;
   actor: AuditActor;
+  actorId?: string;
+  actorEmail?: string;
   resourceId: string;
   /** Caller-selected metadata only, never tool results or raw request data. */
   details?: Record<string, unknown>;
@@ -123,14 +125,23 @@ export class AuditLog {
   }
 
   /** Records a change with caller-selected, redacted details. */
-  recordChange({ time = new Date().toISOString(), requestId, event, actor, resourceId, details }: AuditChange): void {
+  recordChange({
+    time = new Date().toISOString(),
+    requestId,
+    event,
+    actor,
+    actorId,
+    actorEmail,
+    resourceId,
+    details,
+  }: AuditChange): void {
     let safeDetails: unknown = null;
     if (details !== undefined) {
       try {
         safeDetails = JSON.parse(redactAuditJson(details));
       } catch {
         this.config.logger.error(
-          { event: auditAppLogEvents.auditDetailsInvalid.event, resourceId },
+          { event: auditAppLogEvents.auditDetailsInvalid.event, requestId, resourceId },
           auditAppLogEvents.auditDetailsInvalid.message,
         );
       }
@@ -147,10 +158,12 @@ export class AuditLog {
           actor === auditActors.user ? auditFileLogEvents.userChangeMessage : auditFileLogEvents.ownerChangeMessage,
         requestId,
         actor,
+        actorId: actorId ?? null,
+        actorEmail: actorEmail ?? null,
         resourceId,
         details: safeDetails,
       },
-      { resourceId },
+      { resourceId, ...(requestId && { requestId }) },
     );
   }
 

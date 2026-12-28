@@ -20,20 +20,29 @@ const change = {
 export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.get(
     path,
-    { schema: { tags, querystring: pageQuery, response: { 200: listOf(userSchema) } } },
+    {
+      config: { action: 'users.read' },
+      schema: { tags, querystring: pageQuery, response: { 200: listOf(userSchema) } },
+    },
     async ({ query }) => toPage(await service.list(), query),
   );
-  app.get(`${path}/:userId`, { schema: { tags, params, response: { 200: userSchema } } }, async (request) =>
-    service.get(request.params.userId),
+  app.get(
+    `${path}/:userId`,
+    { config: { action: 'users.read' }, schema: { tags, params, response: { 200: userSchema } } },
+    async (request) => service.get(request.params.userId),
   );
   app.get(
     `${path}/:userId/tools`,
-    { schema: { tags, params, querystring: pageQuery, response: { 200: listOf(userToolSchema) } } },
+    {
+      config: { action: 'users.read' },
+      schema: { tags, params, querystring: pageQuery, response: { 200: listOf(userToolSchema) } },
+    },
     async ({ params, query }) => toPage(await service.tools(params.userId), query),
   );
   app.post(
     path,
     {
+      config: { action: 'users.manage' },
       preHandler: requireFreshLogin,
       schema: {
         tags,
@@ -49,6 +58,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.post(
     `${path}/:userId/${USER_INVITATIONS_SEGMENT}`,
     {
+      config: { action: 'users.manage' },
       schema: {
         tags,
         params,
@@ -67,6 +77,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.patch(
     `${path}/:userId`,
     {
+      config: { action: 'users.manage' },
       preHandler: requireFreshLogin,
       schema: {
         tags,
@@ -80,6 +91,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
   app.delete(
     `${path}/:userId`,
     {
+      config: { action: 'users.manage' },
       schema: {
         tags,
         params,
