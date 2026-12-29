@@ -46,6 +46,42 @@ export interface FakeWorkOs {
 export const API_KEY = 'sk_test_0123456789abcdef';
 const CLIENT_ID = 'client_hub';
 
+/** Keeps the account behind each grant independent of the next browser sign-in. */
+class RefreshAccounts {
+  private readonly accounts = new Map<string, FakeWorkOsUser>();
+  private sequence = 0;
+
+  /** Generates distinct fixture tokens unless a test supplies a rotation response. */
+  issue(person: FakeWorkOsUser, replacement?: string): string {
+    let token = replacement;
+    const existing = token === undefined ? undefined : this.accounts.get(token);
+    if (token === undefined || (existing && existing.id !== person.id)) {
+      do {
+        this.sequence++;
+        token = `refresh_${this.sequence}`;
+      } while (this.accounts.has(token));
+    }
+
+    this.accounts.set(token, person);
+
+    return token;
+  }
+
+  /** Resolves live account data even when the fixture replaced the original object. */
+  current(token: string, state: FakeWorkOsState): FakeWorkOsUser | undefined {
+    const account = this.accounts.get(token);
+    if (!account) {
+      return undefined;
+    }
+
+    if (state.user.id === account.id) {
+      return state.user;
+    }
+
+    return state.users.find(({ id }) => id === account.id) ?? account;
+  }
+}
+
 /** A local stand-in for WorkOS with real signatures, so tests need no account and no internet. */
 export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
@@ -69,6 +105,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     requests: [],
   };
 
+  const accounts = new RefreshAccounts();
   const server = createServer(async (request, response) => {
     const { pathname, searchParams } = new URL(request.url!, origin);
     let text = '';
@@ -92,7 +129,8 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     }
 
     if (pathname === '/user_management/authenticate') {
-      const refresh = body.grant_type === 'refresh_token' ? state.refresh : null;
+      const renewing = body.grant_type === 'refresh_token';
+      const refresh = renewing ? state.refresh : null;
       if (refresh && body.client_secret !== API_KEY) {
         return send(response, { error: 'invalid_client' }, 401);
       }
@@ -131,10 +169,20 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
         return send(response, { error: 'invalid_grant', error_description: 'The code is not valid' }, 400);
       }
 
+      const account = renewing ? accounts.current(body.refresh_token, state) : state.user;
+      if (!account && !refresh) {
+        return send(response, { error: 'invalid_grant' }, 400);
+      }
+
+      // SDK tests can supply an explicit refresh response without a preceding browser login.
+      const person = account ?? state.user;
+      const refreshToken = accounts.issue(person, refresh?.refreshToken);
+      const accessToken = await sign({ sub: person.id, sid: 'session_1', auth_time: state.authTime }, 300);
+
       return send(response, {
-        user: toUser(state.user),
-        access_token: await sign({ sid: 'session_1', auth_time: state.authTime }, 300),
-        refresh_token: refresh?.refreshToken ?? 'refresh_1',
+        user: toUser(person),
+        access_token: accessToken,
+        refresh_token: refreshToken,
         authentication_method: 'GoogleOAuth',
       });
     }

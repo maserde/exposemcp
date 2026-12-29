@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, before, beforeEach, describe, test } from 'node:test';
 import { type Database, openDatabase } from '@exposemcp/hub/db/database.ts';
 import { createMigrator, migrateToLatest } from '@exposemcp/hub/db/migrate.ts';
+import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { Kysely, PostgresDialect } from 'kysely';
@@ -19,6 +20,7 @@ async function addGrant(records: OAuthRepository, grantId: string, userId: strin
   await records.adapter('Grant').upsert(grantId, {}, 31_536_000);
   await records.adapter('RefreshToken').upsert(`token-${grantId}`, { grantId }, 2_592_000);
   await records.addLogin(grantId, 'client', {
+    confirmedAt: null,
     identity: {
       userId,
       email: `${grantId}@example.com`,
@@ -188,13 +190,58 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       assert.equal((await records.findSavedGrant('person', 'client', first))?.profile.email, 'g1@example.com');
     });
 
+    test('only the matching unlinked address supplies its creation time', async () => {
+      const users = new UserRepository(db);
+      const stamp = new Date().toISOString();
+      const entry = { id: 'candidate', email: 'candidate@example.com' };
+      await db
+        .insertInto('users')
+        .values({
+          ...entry,
+          login_user_id: null,
+          name: null,
+          picture_url: null,
+          created_at: stamp,
+          updated_at: stamp,
+        })
+        .execute();
+
+      try {
+        const matches = await users.unlinked(undefined, entry.email);
+        const unrelated = await users.unlinked(undefined, 'other@example.com');
+
+        assert.deepEqual(matches, [{ ...entry, createdAt: stamp }]);
+        assert.deepEqual(unrelated, []);
+      } finally {
+        await db.deleteFrom('users').where('id', '=', entry.id).execute();
+      }
+    });
+
     test('rotation saves the encrypted replacement and check timestamp', async () => {
       await records.adapter('Client').upsert('client', {});
       await addGrant(records, 'g2', 'person');
-      assert.equal(await records.checked('g2', 'rotated'), true);
+
+      const confirmedAt = new Date().toISOString();
+      const identity = {
+        userId: 'person',
+        name: 'New Name',
+        pictureUrl: 'https://example.com/new.png',
+        email: 'current@example.com',
+        emailVerified: false,
+        authenticatedAtMs: null,
+      };
+
+      const saved = await records.checked('g2', { status: 'active', refreshToken: 'rotated', identity }, confirmedAt);
 
       const row = await records.login('g2');
+      assert.equal(saved, true);
       assert.ok(row?.checked_at);
+      assert.equal(row.identity_confirmed_at, confirmedAt);
+      assert.deepEqual(
+        [row.email, row.email_verified, row.name, row.picture_url],
+        [identity.email, 0, identity.name, identity.pictureUrl],
+      );
+
       assert.notEqual(row.refresh_token, 'rotated');
       assert.equal(await encryption.decrypt(row.refresh_token!), 'rotated');
     });

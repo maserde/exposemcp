@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import type { Database } from '@exposemcp/hub/db/database.ts';
-import type { LoginIdentity, ProviderLogin } from '@exposemcp/hub/integrations/login-provider.ts';
+import type { LoginIdentity, ProviderLogin, RenewedLogin } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { SECOND_MS } from '@exposemcp/shared';
 import type { Kysely, Transaction } from 'kysely';
@@ -21,8 +21,18 @@ type RecordRow = Database['oauth_records'];
 
 type LoginRow = Database['oauth_logins'];
 
-interface SavedGrant {
+interface ConfirmedLogin extends ProviderLogin {
+  confirmedAt: string | null;
+}
+
+export interface GrantIdentity {
+  grantId: string;
+  confirmedAt: string | null;
+  checkedAt: string | null;
   profile: LoginIdentity;
+}
+
+interface SavedGrant extends GrantIdentity {
   clientPayload: string | null;
 }
 
@@ -212,7 +222,11 @@ export class OAuthRepository {
   }
 
   /** Saves a provider login and promotes its registration in one transaction. */
-  async addLogin(grantId: string, clientId: string, { identity, refreshToken }: ProviderLogin): Promise<void> {
+  async addLogin(
+    grantId: string,
+    clientId: string,
+    { identity, refreshToken, confirmedAt }: ConfirmedLogin,
+  ): Promise<void> {
     const encrypted = refreshToken ? await this.encryption.encrypt(refreshToken) : null;
 
     await this.db.transaction().execute(async (db) => {
@@ -240,6 +254,7 @@ export class OAuthRepository {
           name: identity.name,
           picture_url: identity.pictureUrl,
           refresh_token: encrypted,
+          identity_confirmed_at: confirmedAt,
           checked_at: null,
           created_at: now(),
         })
@@ -253,10 +268,24 @@ export class OAuthRepository {
   }
 
   /** Persists the rotated secret only if the grant has not been disconnected. */
-  async checked(grantId: string, token: string): Promise<boolean> {
+  async checked(grantId: string, renewal: RenewedLogin, confirmedAt: string): Promise<boolean> {
+    const { identity, refreshToken } = renewal;
+    const profile = identity && {
+      email: identity.email,
+      email_verified: Number(identity.emailVerified),
+      name: identity.name,
+      picture_url: identity.pictureUrl,
+    };
+
     const result = await this.db
       .updateTable('oauth_logins')
-      .set({ refresh_token: await this.encryption.encrypt(token), checked_at: now() })
+      .set({
+        ...profile,
+        refresh_token: await this.encryption.encrypt(refreshToken),
+        // An unavailable identity endpoint must remain retryable even after token rotation.
+        checked_at: renewal.identityFailure ? null : confirmedAt,
+        identity_confirmed_at: identity ? confirmedAt : null,
+      })
       .where('grant_id', '=', grantId)
       .executeTakeFirst();
 
@@ -285,13 +314,25 @@ export class OAuthRepository {
       .where('r.expires_at', '>', timestamp)
       .where('l.user_id', '=', userId)
       .where('l.client_id', '=', clientId)
-      .select(['l.email', 'l.email_verified', 'l.name', 'l.picture_url', 'client.payload'])
+      .select([
+        'l.grant_id',
+        'l.identity_confirmed_at',
+        'l.checked_at',
+        'l.email',
+        'l.email_verified',
+        'l.name',
+        'l.picture_url',
+        'client.payload',
+      ])
       .executeTakeFirst();
     if (!row) {
       return null;
     }
 
     return {
+      grantId: row.grant_id,
+      confirmedAt: row.identity_confirmed_at,
+      checkedAt: row.checked_at,
       clientPayload: row.payload === null ? null : await this.encryption.decrypt(row.payload),
       profile: {
         userId,

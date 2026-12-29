@@ -26,6 +26,10 @@ export const mcpEndpointErrors = {
 };
 
 export const mcpAuthorizationErrors = {
+  /** Keeps the grant retryable when the provider cannot confirm the current address. */
+  identityUnavailable: (): HttpProblem =>
+    new HttpProblem(503, 'integration_unavailable', 'The login provider is unavailable. Try again later.'),
+
   /** The Hub owner has not approved this client. */
   clientNotApproved: (id: string): HttpProblem =>
     new HttpProblem(403, 'client_not_approved', `The owner of the Hub must approve this client first (${id}).`),

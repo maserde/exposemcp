@@ -18,7 +18,7 @@ import {
 import { checkAccessWithGroups, lockGrantUsers } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 
-type ListedUserIdentity = Pick<User, 'id' | 'email'>;
+export type ListedUserIdentity = Pick<User, 'id' | 'email' | 'createdAt'>;
 
 export interface EffectiveUserTool {
   id: string;
@@ -56,8 +56,6 @@ export interface UserChange {
   expectedMcpToolGroupIds?: string[] | undefined;
 }
 
-type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
-
 interface InvitationRecipient {
   email: string;
   loginUserId: string | null;
@@ -65,7 +63,7 @@ interface InvitationRecipient {
 
 type CheckUserRole = (db: Transaction<Database>, roleId: string | null) => Promise<void>;
 
-interface LinkedConsoleIdentity extends LinkedUserIdentity {
+interface LinkedConsoleIdentity extends ListedUserIdentity {
   customRole: { id: string; name: string } | null;
   savedActions: string[];
 }
@@ -168,7 +166,7 @@ export class UserRepository {
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
-  findLinked(loginUserId: string): Promise<LinkedUserIdentity | undefined> {
+  findLinked(loginUserId: string): Promise<ListedUserIdentity | undefined> {
     return this.db
       .selectFrom('users')
       .select(['id', 'email', 'created_at as createdAt'])
@@ -201,13 +199,14 @@ export class UserRepository {
   }
 
   /** Captures candidates before login so a removed entry cannot be linked later. */
-  unlinked(loginUserId?: string): Promise<ListedUserIdentity[]> {
+  unlinked(loginUserId?: string, email?: string): Promise<ListedUserIdentity[]> {
     const db = this.db;
 
     return db
       .selectFrom('users')
-      .select(['id', 'email'])
+      .select(['id', 'email', 'created_at as createdAt'])
       .where('login_user_id', 'is', null)
+      .$if(email !== undefined, (query) => query.where('email', '=', email!))
       .$if(loginUserId !== undefined, (query) =>
         query.where((eb) =>
           eb.exists(clientsWithSavedEmail(db, eb.ref('users.email')).where('app.user_id', '=', loginUserId!)),
@@ -222,7 +221,7 @@ export class UserRepository {
     loginUserId: string,
     name: string | null,
     pictureUrl: string | null,
-  ): Promise<LinkedUserIdentity | undefined> {
+  ): Promise<ListedUserIdentity | undefined> {
     try {
       return await this.db.transaction().execute(async (db) => {
         const linked = await db

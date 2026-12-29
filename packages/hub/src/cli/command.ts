@@ -38,7 +38,7 @@ export const OPTIONS = {
   'remember-app': { description: 'Remember apps that register again each time' },
   days: { value: 'number', description: 'API key lifetime in days' },
   hostname: { value: 'name', description: 'Public hostname for this MCP' },
-  email: { value: 'email', description: 'Google account email of the owner' },
+  email: { value: 'email', description: 'Verified email of the Hub owner' },
   url: { value: 'address', description: 'Service URL' },
   command: { value: 'program', description: 'Program to run on the Relay' },
   arg: { value: 'value', multiple: true, description: 'Program argument, including dash values (repeatable)' },

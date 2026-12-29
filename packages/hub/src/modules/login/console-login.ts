@@ -6,11 +6,10 @@ import type { UserRepository } from '@exposemcp/hub/modules/users/user-repositor
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
-import { SECOND_MS } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { type ConsoleSessionRepository, type SessionPayload, sessionDigest } from './console-session-repository.ts';
-import { LoginChecks } from './login-checks.ts';
+import { coversUserEntry, LoginChecks } from './login-checks.ts';
 import {
   CALLBACK_PATH,
   LOGIN_TIME_LIMIT_MS,
@@ -269,12 +268,6 @@ function loginDiagnostics(cause: unknown): object {
 
   const code = 'code' in cause ? cause.code : undefined;
   return { name: cause.name, code };
-}
-
-/** Rounds the entry time down to whole seconds so a login in the same second is accepted. */
-function coversUserEntry(authenticatedAtMs: number | null, createdAt: string): boolean {
-  const createdSecond = Math.floor(Date.parse(createdAt) / SECOND_MS) * SECOND_MS;
-  return authenticatedAtMs !== null && authenticatedAtMs >= createdSecond;
 }
 
 /** Compares login state values using a timing-safe comparison for equal-length byte sequences. */

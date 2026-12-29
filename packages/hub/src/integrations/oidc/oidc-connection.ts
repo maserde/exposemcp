@@ -50,16 +50,22 @@ function authenticationTime(claims: client.IDToken, loginStartedAtMs: number | n
 /** Reads verification only for the same email and subject. */
 async function readIdentity(
   configuration: client.Configuration,
-  claims: client.IDToken,
+  claims: Partial<client.IDToken> & Pick<client.IDToken, 'sub'>,
   accessToken: string,
   authenticatedAtMs: number | null,
 ): Promise<LoginIdentity> {
   let email = claims.email;
   let verified = claims.email_verified === true;
+  let name = claims.name;
+  let picture = claims.picture;
 
   const needsUserInfo = email === undefined || claims.email_verified === undefined;
   if (needsUserInfo && configuration.serverMetadata().userinfo_endpoint) {
     const profile = await client.fetchUserInfo(configuration, accessToken, claims.sub);
+
+    name ??= profile.name;
+    picture ??= profile.picture;
+
     if (email === undefined) {
       email = profile.email;
       verified = profile.email_verified === true;
@@ -77,8 +83,8 @@ async function readIdentity(
     userId: claims.sub,
     email: address.data,
     emailVerified: verified,
-    name: z.string().safeParse(claims.name).data ?? null,
-    pictureUrl: z.url().safeParse(claims.picture).data ?? null,
+    name: z.string().safeParse(name).data ?? null,
+    pictureUrl: z.url().safeParse(picture).data ?? null,
     authenticatedAtMs,
   };
 }
@@ -197,14 +203,31 @@ export class OidcConnection implements LoginProvider {
     try {
       const configuration = await this.loadConfiguration();
       const renewed = await client.refreshTokenGrant(configuration, refreshToken);
-      if (renewed.id_token && renewed.claims()?.sub !== userId) {
+      const claims = renewed.claims();
+      if (renewed.id_token && claims?.sub !== userId) {
         return this.refuse(requestId);
       }
 
+      const replacement = renewed.refresh_token ?? refreshToken;
       const { event, message } = oidcLogEvents.loginRenewed;
       this.options.logger.info({ event, requestId }, message);
 
-      return { status: 'active', refreshToken: renewed.refresh_token ?? refreshToken };
+      try {
+        const identity = await readIdentity(configuration, claims ?? { sub: userId }, renewed.access_token, null);
+
+        return { status: 'active', refreshToken: replacement, identity };
+      } catch (error) {
+        // UserInfo may fail after rotation. Its response can contain tokens or email addresses.
+        this.logFailure('renew-identity', error, requestId);
+
+        const unavailable = !(error instanceof HttpProblem) && isProviderOutage(error);
+
+        return {
+          status: 'active',
+          refreshToken: replacement,
+          identityFailure: unavailable ? 'unavailable' : undefined,
+        };
+      }
     } catch (error) {
       if (invalidGrant(error)) {
         return this.refuse(requestId);

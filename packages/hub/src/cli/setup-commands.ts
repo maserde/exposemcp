@@ -58,6 +58,15 @@ const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email() });
 
 const providerOptions = ['client-id', 'authkit-url', 'provider', 'issuer-url', 'invitation-url'] as const;
 
+const providerPrerequisites = `Before running this command with Keycloak or OIDC:
+  Create a confidential client for the Hub. Have its client ID, secret and exact issuer URL ready.
+  Register https://<hub-hostname>/auth/callback as a redirect URI. Use your public Hub hostname.
+  Enable authorization code flow, PKCE S256 and refresh tokens. Allow openid, profile and email.
+  Allow offline_access if advertised. The owner needs a verified, current email.
+  Keycloak: use the realm issuer, enable Client authentication and Standard flow, and allow
+  https://<hub-hostname> as a post-logout redirect URI. The Hub tests Standard flow and the callback.
+  OIDC: return a signed ID token with a stable sub and support fresh login with auth_time.`;
+
 type SecretReader = (prompt: string) => Promise<string>;
 
 type ProviderInput =
@@ -177,31 +186,24 @@ async function runProviderChange({ paths, options }: CommandInput): Promise<Comm
   }
 }
 
-/** Lists only the steps still needed for an existing Hub. */
-function changeChecklist(name: ProviderName, publicUrl: string): string {
-  const instructions =
-    name === 'workos'
-      ? `In WorkOS, enable Google and set the initiate login URI to ${publicUrl}/auth/login.`
-      : 'Enable code flow, PKCE S256 and refresh tokens.';
-
-  return `Saved.
-
-  1. Start the Hub.
-  2. Add ${publicUrl}/auth/callback to the ${name} client redirect URIs.
-  3. ${instructions}
-  4. Log in at ${publicUrl}/auth/login with the verified owner email.`;
+/** WorkOS credentials are tested without checking sign-in methods or application redirects. */
+function workOsSteps(publicUrl: string): string {
+  return `In WorkOS, enable a sign-in method for your users, such as Google.
+  In Applications > Redirects, set the Initiate login URI to ${publicUrl}/auth/login for invitations
+  and the default redirect URI to ${publicUrl}/auth/callback.`;
 }
 
-/** Explains which redirect must be added by hand for an external issuer. */
-function oidcChecklist(name: 'oidc' | 'keycloak', hub: HubSetupResult): string {
-  const location =
-    name === 'keycloak' ? 'Keycloak realm, Clients, Valid redirect URIs' : 'your OIDC client redirect URIs';
+/** Lists only the steps still needed for an existing Hub. */
+export function changeChecklist(name: ProviderName, publicUrl: string): string {
+  const steps = ['Start the Hub.'];
+  if (name === 'workos') {
+    steps.push(workOsSteps(publicUrl));
+  }
 
-  return `Saved.
+  steps.push(`Log in at ${publicUrl}/auth/login with the verified owner email.`);
+  steps.push('Ask everyone to sign in again and register their MCP apps again.');
 
-  1. Add ${hub.publicUrl}/auth/callback to ${location}.
-  2. Enable code flow, PKCE S256 and refresh tokens.
-  3. Log in at ${hub.publicUrl}/auth/login as ${hub.ownerEmail}.`;
+  return `Saved.\n\n${steps.map((step, index) => `  ${index + 1}. ${step}`).join('\n')}`;
 }
 
 /** Validates CLI setup values and reports all schema issues with their field paths. */
@@ -216,24 +218,24 @@ function parseInput<Schema extends z.ZodType>(schema: Schema, input: unknown): z
 }
 
 /** Formats the remaining integration and owner login steps after saving Hub settings. */
-function checklist(publicUrl: string, ownerEmail: string): string {
+export function setupChecklist(name: ProviderName, { publicUrl, ownerEmail }: HubSetupResult): string {
+  const steps = ['Saved.'];
+  if (name === 'workos') {
+    steps.push(workOsSteps(publicUrl));
+  }
+
   const domain = new URL(publicUrl).hostname.split('.').slice(1).join('.');
-  return `Saved. The Hub uses the new settings at once. Now do this in the WorkOS dashboard:
-
-  1. Authentication: turn on Google
-  2. Connect, Configuration: turn on "Client ID Metadata Document" and "Dynamic Client Registration"
-  3. Applications, your application, Redirects: set "Initiate login URI" to ${publicUrl}/auth/login
-     and the default redirect URI to ${publicUrl}/auth/callback. Without the first one, invitation links do not work
-
-Then connect Cloudflare. The Hub creates its tunnel, DNS records and WorkOS addresses itself:
-
-  4. Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for ${domain}:
+  steps.push(`If the Hub is not reachable yet, connect Cloudflare:
+  Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for ${domain}:
      Account, Cloudflare One Connector: cloudflared, Edit (or the older name: Cloudflare Tunnel)
      Zone, DNS, Edit
      Zone, Zone, Read
-  5. Run "hub integrations set cloudflare" and enter the token
+  Run "hub integrations set cloudflare" and enter the token.
+  The Hub then creates its tunnel and DNS records itself.`);
 
-Then log in at ${publicUrl}/auth/login as ${ownerEmail}. The first login connects this account to the Hub.`;
+  steps.push(`Log in at ${publicUrl}/auth/login as ${ownerEmail} and check ${publicUrl}/api/v1/session.`);
+
+  return steps.join('\n\n');
 }
 
 /** Collects settings and prompts for the credentials required by the selected integration. */
@@ -290,6 +292,7 @@ export const setupCommands: Record<string, Command> = {
     options: ['url', 'email', ...providerOptions],
     summary: 'Set up the Hub or repair login',
     help: 'Set up or repair login. To switch providers or issuers, use hub login-provider change',
+    details: providerPrerequisites,
     run: async ({ options, paths }: CommandInput): Promise<CommandResult<HubSetupResult>> => {
       const provider = setupProvider(options);
       const data = parseInput(setupSchema, {
@@ -300,14 +303,13 @@ export const setupCommands: Record<string, Command> = {
       const input = await readProvider(provider, options, readSecret);
       await setUpHub(paths, { ...data, ...input });
 
-      const text = provider === 'workos' ? checklist(data.publicUrl, data.ownerEmail) : oidcChecklist(provider, data);
-
-      return { data, text };
+      return { data, text: setupChecklist(provider, data) };
     },
   },
   'login-provider change': {
     options: providerOptions,
     summary: 'Change the login provider or issuer',
+    details: providerPrerequisites,
     help: 'Stop the Hub first. Supply --provider and client settings. Enter the secret, then the Hub hostname on the next line. This ends sessions and app approvals.',
     run: runProviderChange,
   },
@@ -360,7 +362,7 @@ export const setupCommands: Record<string, Command> = {
     run: (input: CommandInput): Promise<CommandResult<Integration>> => saveIntegration('loki', input),
   },
   'addresses list': {
-    help: 'Compare the tunnel, DNS records and WorkOS addresses with what the Hub needs',
+    help: 'Compare the tunnel, DNS records and WorkOS callback with what the Hub needs',
     run: async ({ api }: CommandInput): Promise<CommandResult<PublicAddress[]>> => {
       const data = await api.list<PublicAddress>(PUBLIC_ADDRESSES_PATH);
       return { data, text: addressTable(data) };
@@ -376,7 +378,7 @@ export const setupCommands: Record<string, Command> = {
   },
   'integrations remove': {
     args: [['<integration>', 'Integration name: workos, keycloak, oidc, cloudflare, or loki']],
-    help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS addresses stay',
+    help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS callback stay',
     run: async ({ args: [name], api }: CommandInput): Promise<CommandResult<RemovedIntegration>> => {
       await api.call('DELETE', `/api/v1/integrations/${required(name, 'the name of the integration')}`);
 

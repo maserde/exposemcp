@@ -105,13 +105,54 @@ for (const code of ['wrong', 'verify-email']) {
   });
 }
 
+test('refresh tokens keep their own current account across sign-ins and rotation', async (t) => {
+  const { provider, state } = await setup(t);
+  const input = { code: 'private-code', codeVerifier: 'private-verifier', requestId: 'finish' };
+  const owner = state.user;
+  const reader = { id: 'reader', email: 'first@example.com', email_verified: true };
+  state.users.push(reader);
+
+  state.user = reader;
+  const first = await provider.finishLogin(input);
+
+  state.user = owner;
+  const second = await provider.finishLogin(input);
+  assert.notEqual(first.refreshToken, second.refreshToken);
+
+  reader.email = 'second@example.com';
+  state.refresh = { refreshToken: 'rotated-reader' };
+  const rotated = await provider.checkLogin(first.refreshToken, 'rotate', reader.id);
+
+  assert.equal(rotated.status, 'active');
+  assert.equal(rotated.identity?.email, reader.email);
+  assert.equal(rotated.refreshToken, 'rotated-reader');
+
+  reader.email_verified = false;
+  state.refresh = null;
+  const current = await provider.checkLogin(rotated.refreshToken, 'again', reader.id);
+
+  assert.equal(current.status, 'active');
+  assert.equal(current.identity?.userId, reader.id);
+  assert.equal(current.identity?.emailVerified, false);
+});
+
 test('returns the rotated refresh token', async (t) => {
   const { provider, state } = await setup(t);
   state.refresh = { refreshToken: 'refresh_2' };
 
-  assert.deepEqual(await provider.checkLogin('private-refresh', 'renew'), {
+  const renewed = await provider.checkLogin('private-refresh', 'renew');
+
+  assert.deepEqual(renewed, {
     status: 'active',
     refreshToken: 'refresh_2',
+    identity: {
+      userId: 'user_owner',
+      email: 'Owner@example.com',
+      emailVerified: true,
+      name: null,
+      pictureUrl: null,
+      authenticatedAtMs: null,
+    },
   });
 
   assert.equal(state.requests[0]?.body.refresh_token, 'private-refresh');

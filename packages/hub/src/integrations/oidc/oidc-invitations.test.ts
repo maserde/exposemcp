@@ -113,7 +113,9 @@ for (const provider of ['oidc', 'keycloak'] as const) {
     );
 
     assert.equal(result.code, 0, result.stderr);
-    assert.ok(result.stdout.includes(`${hub.url}/auth/callback`));
+    assert.ok(result.stdout.includes(`${hub.url}/auth/login`));
+    assert.ok(result.stdout.includes(`${hub.url}/api/v1/session`));
+    assert.doesNotMatch(result.stdout, /auth\/callback|redirect URI|PKCE|code flow/i);
     assert.doesNotMatch(result.stdout + result.stderr, /test-only-client-secret/);
 
     const saved = await hub.cli(`integrations set ${provider} ${options}`, input);

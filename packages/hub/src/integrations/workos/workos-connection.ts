@@ -134,7 +134,7 @@ export class WorkOsConnection implements LoginProvider {
   }
 
   /** Keeps the grant retryable unless WorkOS explicitly rejects the refresh grant. */
-  async checkLogin(refreshToken: string, requestId: string): Promise<LoginCheck> {
+  async checkLogin(refreshToken: string, requestId: string, userId?: string): Promise<LoginCheck> {
     const { loginActive, loginRefused, loginCheckFailed } = workosLogEvents;
 
     try {
@@ -142,12 +142,31 @@ export class WorkOsConnection implements LoginProvider {
       const result = await userManagement.authenticateWithRefreshToken({ refreshToken });
       const newest = refreshTokenSchema.parse(result.refreshToken);
 
+      const account = loginUserSchema.safeParse(result.user);
+      if (!account.success) {
+        const error = loginDiagnostics(account.error);
+        this.logger.warn({ event: loginCheckFailed.event, requestId, error }, loginCheckFailed.message);
+
+        return { status: 'active', refreshToken: newest };
+      }
+
+      const { id, email, emailVerified } = account.data;
+      if (userId !== undefined && id !== userId) {
+        this.logger.info({ event: loginRefused.event, requestId }, loginRefused.message);
+
+        return { status: 'refused' };
+      }
+
+      const identity = { userId: id, email, emailVerified, ...workOsUserProfile(result.user), authenticatedAtMs: null };
+
       this.logger.info({ event: loginActive.event, requestId }, loginActive.message);
-      return { status: 'active', refreshToken: newest };
+
+      return { status: 'active', refreshToken: newest, identity };
     } catch (cause) {
       const error = loginDiagnostics(cause);
       if (isInvalidGrant(cause)) {
         this.logger.info({ event: loginRefused.event, requestId, error }, loginRefused.message);
+
         return { status: 'refused' };
       }
 

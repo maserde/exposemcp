@@ -1,5 +1,4 @@
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
-import type { LoginIdentity } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
 import { hashApiKey, isApiKey } from '@exposemcp/hub/modules/credentials/api-key.ts';
 import { isSameApp } from '@exposemcp/hub/modules/credentials/client-app.ts';
@@ -11,8 +10,8 @@ import type {
 import { credentialErrors } from '@exposemcp/hub/modules/credentials/credentials-errors.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
-import type { ClientApp, OAuthService, VerifiedToken } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
-import type { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import type { ClientApp, McpGrant, OAuthService, VerifiedToken } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
+import type { ListedUserIdentity, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import type { FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
@@ -23,6 +22,11 @@ import {
   mcpAuthorizationLogEvents,
 } from './mcp-endpoint-constants.ts';
 import { mcpAuthorizationErrors } from './mcp-endpoint-errors.ts';
+
+interface ClientIdentity {
+  listed?: ListedUserIdentity;
+  email: string | null;
+}
 
 interface ResolvedMcpCredential {
   credential: CredentialMetadata;
@@ -187,8 +191,11 @@ export class McpAuthorizer {
 
     requireCurrentClientLogin(known?.disconnectedAt ?? null, user.issuedAt, mcp.hostname);
 
-    const listed = isOwner ? undefined : await this.resolveListedUser(profile, known, id);
-    const client = known ?? (await this.requestApproval(user, mcp, app, listed?.email ?? profile.email, listed?.id));
+    const { listed, email }: ClientIdentity = isOwner
+      ? { email: profile.email }
+      : await this.resolveListedUser(grant, user, known, mcp.hostname, id);
+
+    const client = known ?? (await this.requestApproval(user, mcp, app, email, listed?.id));
     const credential = { ...client, clientId: user.clientId };
     if (listed) {
       await autoApproval.admitListed(credential, listed, mcp, id);
@@ -199,40 +206,52 @@ export class McpAuthorizer {
 
   /** Links by verified email only until the provider identity has a stable user link. */
   private async resolveListedUser(
-    profile: LoginIdentity,
+    grant: McpGrant,
+    token: VerifiedToken,
     known: CredentialMetadata | null,
+    hostname: string | null,
     id: string,
-  ): ReturnType<UserRepository['findLinked']> {
-    const { users, logger } = this.options;
-    const { userId } = profile;
-    let listed = await users.findLinked(userId);
-    if (listed || !profile.emailVerified) {
-      return listed;
+  ): Promise<ClientIdentity> {
+    const { users, logger, oauth } = this.options;
+    const { userId } = token;
+    const listed = await users.findLinked(userId);
+    if (listed) {
+      return { listed, email: listed.email };
     }
 
-    const candidates = await users.unlinked(known?.status === 'active' ? userId : undefined);
-    const candidate = candidates.find(({ email }) => email === profile.email.toLowerCase());
-    if (candidate) {
-      const linked = await users.link(candidate.id, userId, profile.name, profile.pictureUrl);
-      if (linked) {
-        logger.info(
-          {
-            event: mcpAuthorizationLogEvents.userLinked.event,
-            requestId: id,
-            userId: linked.id,
-            userEmail: linked.email,
-          },
-          mcpAuthorizationLogEvents.userLinked.message,
-        );
-      }
-
-      listed = linked ?? (await users.findLinked(userId));
-      if (!listed) {
-        throw credentialErrors.credentialAccessDenied();
-      }
+    const savedEmail = grant.profile.email.toLowerCase();
+    const [candidate] = await users.unlinked(known?.status === 'active' ? userId : undefined, savedEmail);
+    if (!candidate) {
+      return { email: grant.profile.email };
     }
 
-    return listed;
+    const profile = await oauth.profileForEntry(grant, token, candidate.createdAt, id);
+    if (profile === 'refused') {
+      throw mcpAuthorizationErrors.credentialRequired(hostname);
+    }
+
+    if (profile === 'unavailable') {
+      throw mcpAuthorizationErrors.identityUnavailable();
+    }
+
+    if (!profile?.emailVerified || profile.email.toLowerCase() !== candidate.email) {
+      return { email: profile?.email ?? null };
+    }
+
+    const linked = await users.link(candidate.id, userId, profile.name, profile.pictureUrl);
+    if (linked) {
+      const { event, message } = mcpAuthorizationLogEvents.userLinked;
+      logger.info({ event, requestId: id, userId: linked.id, userEmail: linked.email }, message);
+
+      return { listed: linked, email: linked.email };
+    }
+
+    const concurrent = await users.findLinked(userId);
+    if (!concurrent) {
+      throw credentialErrors.credentialAccessDenied();
+    }
+
+    return { listed: concurrent, email: concurrent.email };
   }
 
   /** Reads API-key metadata and rejects keys without a valid future expiry. */

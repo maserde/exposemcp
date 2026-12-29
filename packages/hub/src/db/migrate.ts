@@ -434,6 +434,18 @@ const loginUserId: Migration = {
   },
 };
 
+const loginConfirmation: Migration = {
+  /** Existing checks prove token validity, not when the stored email was confirmed. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('oauth_logins').addColumn('identity_confirmed_at', 'text').execute();
+  },
+
+  /** Removes only the identity timestamp. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('oauth_logins').dropColumn('identity_confirmed_at').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -449,6 +461,7 @@ const migrations = {
   '012_hub_tokens': hubTokens,
   '013_console_sessions': consoleSessions,
   '014_login_user_id': loginUserId,
+  '015_login_confirmation': loginConfirmation,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

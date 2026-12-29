@@ -37,7 +37,14 @@ export interface LoginResult extends ProviderLogin {
   logoutHint: string | null;
 }
 
-export type LoginCheck = { status: 'active'; refreshToken: string } | { status: 'refused' };
+export interface RenewedLogin {
+  status: 'active';
+  refreshToken: string;
+  identity?: LoginIdentity;
+  identityFailure?: 'unavailable';
+}
+
+export type LoginCheck = RenewedLogin | { status: 'refused' };
 
 export interface LoginProvider {
   /** Starts a PKCE login, requiring a new sign-in when requested. */

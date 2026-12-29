@@ -39,6 +39,7 @@ const authorizationSchema = z.object({
 });
 
 const pendingLoginSchema = z.object({
+  confirmedAt: z.iso.datetime().nullable().default(null),
   identity: z.object({
     userId: z.string().min(1),
     email: z.string(),
@@ -172,6 +173,8 @@ async function savePendingLogin(
   const callbackUrl = new URL(attempt.issuer + CALLBACK_PATH);
   callbackUrl.search = loginCallbackParameters(request).toString();
 
+  // Consent can be delayed. Only the provider exchange can establish freshness.
+  const confirmedAt = new Date().toISOString();
   const { identity, refreshToken } = await login.finishLogin({
     code,
     codeVerifier: attempt.verifier,
@@ -182,7 +185,8 @@ async function savePendingLogin(
   });
 
   const lifetime = Math.min(LOGIN_ATTEMPT_LIFETIME_SECONDS, expiresAtSeconds - Date.now() / SECOND_MS);
-  await records.adapter(PENDING_LOGIN_MODEL).upsert(attempt.uid, { extra: { identity, refreshToken } }, lifetime);
+  const extra = { identity, refreshToken, confirmedAt };
+  await records.adapter(PENDING_LOGIN_MODEL).upsert(attempt.uid, { extra }, lifetime);
 }
 
 /** Translates expected browser failures and logs unexpected errors once. */

@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
-import { LoginChecks } from '@exposemcp/hub/modules/login/login-checks.ts';
+import { coversUserEntry, LoginChecks } from '@exposemcp/hub/modules/login/login-checks.ts';
 import type { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -26,7 +26,7 @@ import {
 } from './oauth-constants.ts';
 import { oauthErrors } from './oauth-errors.ts';
 import { createProvider } from './oauth-provider.ts';
-import type { OAuthRepository } from './oauth-repository.ts';
+import type { GrantIdentity, OAuthRepository } from './oauth-repository.ts';
 
 const sealedKeysSchema = z.object({ ciphertext: z.string() });
 
@@ -73,9 +73,29 @@ export interface ClientApp {
   redirectUris: string[];
 }
 
-interface McpGrant {
+export interface McpGrant extends GrantIdentity {
   app: ClientApp;
-  profile: LoginIdentity;
+}
+
+type RenewalOutcome = 'active' | 'cached' | 'refused' | 'identity_unavailable';
+
+type EntryProfile = LoginIdentity | 'refused' | 'unavailable' | null;
+
+/** Missing evidence is never equivalent to a successful token check. */
+function hasCurrentIdentity(grant: GrantIdentity, createdAt: string): boolean {
+  return grant.confirmedAt !== null && coversUserEntry(Date.parse(grant.confirmedAt), createdAt);
+}
+
+/** Returns a reusable check time, excluding absent, invalid and future timestamps. */
+function recentCheckTime(checkedAt: string | null): number | null {
+  if (checkedAt === null) {
+    return null;
+  }
+
+  const timestamp = Date.parse(checkedAt);
+  const age = Date.now() - timestamp;
+
+  return age >= 0 && age < LOGIN_CHECK_CACHE_MS ? timestamp : null;
 }
 
 const clientMetadataSchema = z.object({
@@ -134,7 +154,7 @@ function errorDetails(cause: unknown): ErrorDetails {
 export class OAuthService {
   readonly options: OAuthOptions;
   private runtime?: OAuthRuntime;
-  private readonly checks = new LoginChecks();
+  private readonly checks = new LoginChecks<RenewalOutcome>();
   private readonly requests = new WeakMap<IncomingMessage, OAuthRequestContext>();
 
   /** Shares a repository and login provider across issuer changes. */
@@ -318,7 +338,9 @@ export class OAuthService {
       return this.refuseToken(context, 'no_client');
     }
 
-    return { app, profile: saved.profile };
+    const { profile, grantId, checkedAt, confirmedAt } = saved;
+
+    return { app, profile, grantId, checkedAt, confirmedAt };
   }
 
   /** Validates the stored registration or consent snapshot against the signed client ID. */
@@ -347,34 +369,104 @@ export class OAuthService {
     return this.options.records.endLogins(userId, [...clientIds], transaction);
   }
 
+  /** Rechecks only the grant named by this token when the candidate is newer than its identity. */
+  async profileForEntry(
+    grant: McpGrant,
+    token: VerifiedToken,
+    createdAt: string,
+    requestId: string,
+  ): Promise<EntryProfile> {
+    if (hasCurrentIdentity(grant, createdAt)) {
+      return grant.profile;
+    }
+
+    const { grantId, checkedAt } = grant;
+    if (grant.confirmedAt === null && coversUserEntry(recentCheckTime(checkedAt), createdAt)) {
+      return null;
+    }
+
+    const context = { requestId, clientId: token.clientId };
+    const check = (): Promise<RenewalOutcome> => this.checkProviderLogin(grantId, token.userId, context, checkedAt);
+
+    try {
+      let result = await this.checks.run(grantId, check);
+      if (result === 'cached') {
+        // A concurrent token request used its validity cache without checking the email.
+        result = await this.checks.run(grantId, check);
+      }
+
+      if (result === 'refused') {
+        return 'refused';
+      }
+
+      if (result === 'identity_unavailable') {
+        return 'unavailable';
+      }
+    } catch (error) {
+      if (error instanceof errors.TemporarilyUnavailable) {
+        return 'unavailable';
+      }
+
+      throw error;
+    }
+
+    const current = await this.findSavedGrant(token, context);
+    if (!current || current.grantId !== grantId) {
+      return 'refused';
+    }
+
+    return hasCurrentIdentity(current, createdAt) ? current.profile : null;
+  }
+
   /** Shares one in-flight rotation per grant, including failures. */
   async renew(grantId: string, userId: string, context: OAuthRequestContext): Promise<boolean> {
-    return this.checks.run(grantId, () => this.checkProviderLogin(grantId, userId, context));
+    const result = await this.checks.run(grantId, () => this.checkProviderLogin(grantId, userId, context));
+
+    return result !== 'refused';
   }
 
   /** Persists rotation before issuance and distinguishes refusals from outages. */
-  private async checkProviderLogin(grantId: string, userId: string, context: OAuthRequestContext): Promise<boolean> {
+  private async checkProviderLogin(
+    grantId: string,
+    userId: string,
+    context: OAuthRequestContext,
+    observedCheck?: string | null,
+  ): Promise<RenewalOutcome> {
     const { records, login, encryption } = this.options;
     const row = await records.login(grantId);
     if (row?.refresh_token && row.user_id === userId && row.client_id === context.clientId) {
-      if (row.checked_at && Date.now() - Date.parse(row.checked_at) < LOGIN_CHECK_CACHE_MS) {
-        return true;
+      if (observedCheck !== undefined && row.checked_at !== observedCheck) {
+        return 'active';
+      }
+
+      if (observedCheck === undefined && recentCheckTime(row.checked_at) !== null) {
+        return 'cached';
       }
 
       const token = await encryption.decrypt(row.refresh_token);
+      const confirmedAt = new Date().toISOString();
       const result = await login.checkLogin(token, context.requestId, userId).catch((error: unknown) => {
         this.log('warn', oauthLogEvents.providerUnavailable, context, error);
         throw oauthErrors.providerUnavailable();
       });
 
-      if (result.status === 'active' && result.refreshToken) {
-        return records.checked(grantId, result.refreshToken);
+      if (
+        result.status === 'active' &&
+        result.refreshToken &&
+        (!result.identity || result.identity.userId === userId)
+      ) {
+        const saved = await records.checked(grantId, result, confirmedAt);
+        if (!saved) {
+          return 'refused';
+        }
+
+        return result.identityFailure ? 'identity_unavailable' : 'active';
       }
     }
 
     await records.revoke(grantId);
     this.log('warn', oauthLogEvents.renewalRefused, context);
 
-    return false;
+    return 'refused';
   }
 }

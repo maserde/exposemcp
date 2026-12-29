@@ -154,6 +154,7 @@ export interface OAuthLoginTable {
   name: string | null;
   picture_url: string | null;
   refresh_token: string | null;
+  identity_confirmed_at: string | null;
   checked_at: string | null;
   created_at: string;
 }
