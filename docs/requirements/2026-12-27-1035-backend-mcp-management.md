@@ -65,7 +65,7 @@ With the CLI, the plain secret is for a moment in the memory of the CLI process,
 
 **Decision:** The first client is the `hub` CLI. The pages of the console are not included, but they need no change in the backend:
 - The CLI uses only the REST API (BE-43), with no private route or shortcut.
-- The routes work with the session of the owner on the public server, with the same protection against cross-site requests as all other routes.
+- The routes work with the session of the owner, or of a person with the action `mcps.configure` (BE-88), on the public server, with the same protection against cross-site requests as all other routes.
 - Every change needs a recent login (`requireFreshLogin`), except on the local socket.
 - All inputs, outputs and error codes are in the OpenAPI document.
 - A browser can encrypt with standard Web Crypto.

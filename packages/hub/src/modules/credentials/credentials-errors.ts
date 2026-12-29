@@ -2,6 +2,9 @@ import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const credentialErrors = {
+  /** Only unlimited callers may change or delete the owner's clients. */
+  ownerClient: (): HttpProblem =>
+    new HttpProblem(403, 'owner_client', 'Only the Hub owner can change or delete this client.'),
   /** Denies access to this MCP without revealing the source of the grants. */
   credentialAccessDenied: (): HttpProblem =>
     new HttpProblem(403, 'access_denied', 'This credential has no access to this MCP.'),

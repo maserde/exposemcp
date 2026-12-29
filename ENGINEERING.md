@@ -113,11 +113,12 @@ Add new concepts here.
 | **MCP** | one MCP server a Relay offers | service, integration |
 | **Tool** | one function of an MCP | action, command |
 | **Client** | app that calls MCPs (e.g. Claude) | consumer, user, grant |
-| **Owner** | person managing the Hub | admin, user |
-| **User** | listed person; can log in, their clients get access without waiting (BE-60, BE-65) | allowed user, member |
+| **Owner** | one person with full Hub management access (BE-65, BE-86) | admin, user |
+| **User** | listed person; their clients get access without waiting and they can have one custom role (BE-60, BE-65, BE-86) | allowed user, member |
 | **Console** | Hub web interface for owner and users (ENG-17) | dashboard, platform, admin panel |
-| **Role** | `owner` or `user`: abilities in console (BE-65) | permission, access group |
-| **Access group** | named set of MCPs and tools for users and API keys (BE-62) | role, team, user group |
+| **Role** | built-in `owner` or `user`, or a custom set of Hub management actions (BE-65, BE-86) | permission, MCP tool group |
+| **Action** | one right to read or change a part of the Hub (BE-88) | permission, tool |
+| **MCP tool group** | named set of MCPs and tools for users and API keys (BE-62, BE-90) | role, team, user group |
 | **Credential** | what a client uses for access: OAuth grant or API key | token (as general term) |
 | **API key** | credential for scripts | static token, access key |
 | **Integration** | WorkOS, Cloudflare or Loki | provider, connector |

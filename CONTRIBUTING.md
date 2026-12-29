@@ -21,7 +21,7 @@ npm test
 Run one test file with the same Node test runner:
 
 ```sh
-node --test packages/hub/src/modules/access-groups/access-groups.test.ts
+node --test packages/hub/src/modules/mcp-tool-groups/mcp-tool-groups.test.ts
 ```
 
 Run the database tests with PostgreSQL enabled:
@@ -81,22 +81,22 @@ In `packages/hub/src/`, `main.ts` starts the program and `hub.ts` connects all p
 
 ## Add a Hub feature
 
-Create one folder under `packages/hub/src/modules/`. Use `modules/access-groups/` as a working example:
+Create one folder under `packages/hub/src/modules/`. Use `modules/mcp-tool-groups/` as a working example:
 
 | File | What it does |
 | --- | --- |
-| `access-group-routes.ts` | Validates HTTP requests and calls the service. |
-| `access-group-schemas.ts` | Defines the response schema and type shared with the CLI. |
-| `access-group-service.ts` | Implements the rules for creating, updating, and removing groups. |
-| `access-group-repository.ts` | Reads and writes groups and saves grants in the same transaction. |
-| `access-groups-errors.ts` | Defines feature errors, such as a duplicate group name. |
-| `access-groups-constants.ts` | Defines the route path and log events. |
-| `access-groups.test.ts` | Tests group routes, permissions, and grant changes. |
+| `mcp-tool-group-routes.ts` | Validates HTTP requests and calls the service. |
+| `mcp-tool-group-schemas.ts` | Defines the response schema and type shared with the CLI. |
+| `mcp-tool-group-service.ts` | Implements the rules for creating, updating, and removing groups. |
+| `mcp-tool-group-repository.ts` | Reads and writes groups and saves grants in the same transaction. |
+| `mcp-tool-groups-errors.ts` | Defines feature errors, such as a duplicate group name. |
+| `mcp-tool-groups-constants.ts` | Defines the route path and log events. |
+| `mcp-tool-groups.test.ts` | Tests group routes, permissions, and grant changes. |
 
 1. Define the feature's request and response shapes. Put shapes shared outside the routes in a `*-schemas.ts` file.
-2. Put the feature rules in the service and the database queries in the repository. Keep related writes in the same transaction, as the access group repository does.
+2. Put the feature rules in the service and the database queries in the repository. Keep related writes in the same transaction, as the MCP tool group repository does.
 3. Add HTTP routes when needed. Have them call the service. Keep feature errors and constants in the feature folder.
-4. Connect the feature in [`hub.ts`](packages/hub/src/hub.ts). It creates `AccessGroupService` with the database and logger. For owner routes, register the feature in [`server/owner-routes.ts`](packages/hub/src/server/owner-routes.ts). It calls `registerAccessGroupRoutes` with that service.
+4. Connect the feature in [`hub.ts`](packages/hub/src/hub.ts). It creates `McpToolGroupService` with the database and logger. For management routes, name the action of each route (BE-88) and register the feature in [`server/owner-routes.ts`](packages/hub/src/server/owner-routes.ts). It calls `registerMcpToolGroupRoutes` with that service.
 5. A new module may import base folders and integrations, but no other module. If it needs one, add its rule to [`biome-import-rules.json`](biome-import-rules.json), and check that it makes no cycle, also not through a third module. For example, `relays` uses `external-resources`, which uses `login`, so `login` may not use `relays`.
 6. Add tests next to the code. Cover success and failure.
 

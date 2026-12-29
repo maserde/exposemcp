@@ -11,7 +11,7 @@ ExposeMCP has no master password. Each credential proves one thing to one receiv
 flowchart LR
     App[AI app] -- "1. access token" --> Hub
     Script -- "2. API key" --> Hub
-    Browser[Browser of the owner] -- "3. session cookie" --> Hub
+    Browser[Browser of the owner or a listed user] -- "3. session cookie" --> Hub
     Hub <-- "4. Hub key and Relay key" --> Relay
     Relay -- "5. MCP secrets" --> MCP[MCP server]
     Hub -- "6. integration secrets" --> Ext[WorkOS, Cloudflare, Loki]
@@ -137,11 +137,13 @@ A person on the users list can disconnect their own app (API only, there is no p
 1. The Hub sends the browser to WorkOS AuthKit and asks for a new sign-in every time. A short-lived **login cookie** ties the answer to this browser.
 2. The first login connects the account with the verified owner email. After that, only this account ID is accepted as owner.
 3. The browser gets the **session cookie**, encrypted with the session password. It is sent only to the Hub, never to the address of an MCP.
-4. Important changes need a login from the last 10 minutes: integration secrets, users, access groups, auto-approval, and the configuration of MCPs on a Relay. The CLI is exempt.
+4. Important changes need a login from the last 10 minutes: integration secrets, users, MCP tool groups, auto-approval, and the configuration of MCPs on a Relay. The CLI is exempt.
 
 ### A user
 
-A person on the users list uses the same login page and gets the same kind of cookie, with the role `user`, so they reach only their own data. The Hub checks the list at every request. After `hub users remove <email>`, the session stops at the next request. It stays stopped if the person is added again, because the sign-in must be newer than the list entry.
+A listed person uses the same login page. Their built-in role stays `user`. They can read their own data and disconnect their own apps. A custom role adds management actions, not MCP tool access. There are no console management pages yet; a person with a custom role uses the API.
+
+The Hub checks the list and role at every request. Role edits and assignment changes count from the next request. After `hub users remove <email>`, the session stops at the next request. It stays stopped if the person is added again, because the sign-in must be newer than the list entry.
 
 **If the session cookie of a user leaks:** end the session of the person in the WorkOS dashboard. The cookie stops when its access token ends, normally after some minutes. To stop it at once, run `hub users remove <email>` and add the person again. This also blocks all their apps, and you must approve each one again with `hub clients approve`.
 
@@ -199,6 +201,8 @@ These actions on the machine remove this protection, so check the address of the
 **What the encryption does not prevent:** a compromised Hub can give the command a false key and read secrets entered after that. At the level `all`, it can also run a program that reads all secrets of the user.
 
 ## Backups and logs
+
+The audit log records the ID and email of the person who makes a management change through the console API. Local CLI changes have no person ID or email. An assignment also records the role ID or `null` when removed.
 
 | File | Contains | Protected by |
 |---|---|---|

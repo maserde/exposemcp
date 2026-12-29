@@ -58,7 +58,21 @@ Users, groups, keys and clients use the same shape for access:
 
 Without `toolIds`, the MCP is given with its current tools.
 
-## Owner routes
+## Management routes
+
+The owner can use all management routes. A listed user with a custom role can use routes for their actions. There are no console management pages yet. `manage`, `configure` and `assign` include `read` in the same area.
+
+| Area | Actions |
+| --- | --- |
+| Relays | `relays.read` for reads; `relays.manage` for changes and pairing tokens |
+| MCPs and tools | `mcps.read` for reads; `mcps.manage` for catalog, exposure and review changes; `mcps.configure` for adding MCPs and all configuration routes, including reads |
+| Clients and API keys | `clients.read`, `clients.manage`, `api_keys.read`, `api_keys.manage` |
+| Users and MCP tool groups | `users.read`, `users.manage`, `mcp_tool_groups.read`, `mcp_tool_groups.manage` |
+| Activity | `activity.read` |
+| Integrations and public addresses | `integrations.read` for reads |
+| Roles | `roles.read` for reads; `roles.manage` for role changes; `roles.assign` for user assignments |
+
+Hub key changes, auto-approval, integration changes, public address repairs and the OpenAPI document remain owner-only. Delegates cannot change or delete the owner's clients.
 
 ### Relays
 
@@ -94,7 +108,7 @@ Secrets in `POST` and `PUT` must be [encrypted for the Relay](../internals/manag
 | Route | Purpose |
 | --- | --- |
 | `GET /api-keys` | List, with the filter `status` |
-| `POST /api-keys` | Create, with `name`, `expiresAt`, `access` and `accessGroupIds`. The response contains `key` once |
+| `POST /api-keys` | Create, with `name`, `expiresAt`, `access` and `mcpToolGroupIds`. The response contains `key` once |
 | `GET /api-keys/{id}` | Read, without the key itself |
 | `PATCH /api-keys/{id}` | Change the name, status or access |
 | `DELETE /api-keys/{id}` | Delete |
@@ -108,7 +122,9 @@ Secrets in `POST` and `PUT` must be [encrypted for the Relay](../internals/manag
 
 The routes `/oauth-grants` do the same as `/clients`.
 
-### Users and access groups
+### Users and MCP tool groups
+
+The old `/api/v1/access-groups` collection and item paths remain aliases. Both paths use the new fields, action names and errors. New `Location` headers use `/api/v1/mcp-tool-groups`.
 
 | Route | Purpose |
 | --- | --- |
@@ -119,13 +135,28 @@ The routes `/oauth-grants` do the same as `/clients`.
 | `DELETE /users/{id}` | Remove the person and block their apps |
 | `GET /users/{id}/tools` | All tools of the person, with the source of each |
 | `POST /users/{id}/invitations` | Send the invitation again |
-| `GET /access-groups` | List |
-| `POST /access-groups` | Create, with `name` and `access` |
-| `GET /access-groups/{id}` | Read |
-| `PATCH /access-groups/{id}` | Change the name or access |
-| `DELETE /access-groups/{id}` | Delete |
+| `PUT /users/{id}/role` | Assign a role with `{ "roleId": "rol_example" }` or remove it with `{ "roleId": null }`. Returns the user |
+| `GET /mcp-tool-groups` | List |
+| `POST /mcp-tool-groups` | Create, with `name` and `access` |
+| `GET /mcp-tool-groups/{id}` | Read |
+| `PATCH /mcp-tool-groups/{id}` | Change the name or access |
+| `DELETE /mcp-tool-groups/{id}` | Delete |
 
-To avoid lost changes, send the value that you read before: `expectedAccessGroupIds` for users and keys, or `expectedAccess` for groups. If it changed in between, the answer is `409` with `resource_changed`.
+To avoid lost changes, send the value that you read before: `expectedMcpToolGroupIds` for users and keys, or `expectedAccess` for groups. If it changed in between, the answer is `409` with `resource_changed`.
+
+User responses include `roleId`, which is `null` when unassigned. User POST and PATCH do not accept it.
+
+### Roles
+
+| Route | Purpose |
+| --- | --- |
+| `GET /roles` | List custom roles, paged |
+| `GET /roles/{id}` | Read a role |
+| `POST /roles` | Create with `name` and one or more `actions` |
+| `PATCH /roles/{id}` | Change `name` or replace `actions`; optionally send `expectedActions` to detect a stale edit |
+| `DELETE /roles/{id}` | Delete a role with no assignments |
+
+A role returns `id`, `name`, `actions`, `userCount`, `createdAt` and `updatedAt`. Its `actions` are the saved choices, not the implied actions. Role writes and assignments need a recent login. A delegate cannot assign a role to themselves, edit their own role, or grant an action they do not hold.
 
 ### Activity, integrations and addresses
 
@@ -139,16 +170,18 @@ To avoid lost changes, send the value that you read before: `expectedAccessGroup
 | `GET /public-addresses` | Compare the addresses with Cloudflare and WorkOS |
 | `POST /public-addresses/repairs` | Repair them |
 
-## Routes for every logged-in person
+## Session and personal routes
 
 | Route | Purpose |
 | --- | --- |
-| `GET /session` | The current session |
+| `GET /session` | The current session. `role` remains `owner` or `user`. `customRole` is `{ "id": "rol_example", "name": "activity-reader" }` or `null`. `actions` lists the effective actions, including implied actions; the owner has all actions |
 | `DELETE /session` | Log out |
 | `GET /me` | The own profile |
 | `GET /me/mcps` | The own MCPs and tools |
 | `GET /me/clients` | The own apps |
 | `DELETE /me/clients/{id}` | Disconnect an own app |
+
+Both built-in roles can use `/session`. The `/me` routes are for listed users, including people with a custom role.
 
 ## Routes for Relays
 

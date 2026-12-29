@@ -17,10 +17,10 @@
 | Phase | What was done |
 |---|---|
 | S1 | `http/` imports only `audit/` and itself. Servers moved to `server/`. `requireFreshLogin` and session types moved to `http/` (to avoid a `users`/`login` cycle). There is no `server-errors.ts` |
-| S2 | `access/` was split into modules (2.1 to 2.8): `access-grants`, `users`, `access-groups`, `credentials`, `mcps`, `auto-approval`, `me`, `mcp-endpoint`. Only repositories contain queries, and a user change with its groups and access stays one transaction. `credentialAccessDenied` belongs to `credentials`. `testing/start-access-hub.ts` is the shared test setup |
+| S2 | `access/` was split into modules (2.1 to 2.8): `access-grants`, `users`, `mcp-tool-groups`, `credentials`, `mcps`, `auto-approval`, `me`, `mcp-endpoint`. Only repositories contain queries, and a user change with its groups and access stays one transaction. `credentialAccessDenied` belongs to `credentials`. `testing/start-access-hub.ts` is the shared test setup |
 | S3 | `external-resources`, `relays`, `login`, `activity` to `modules/`. `workos`, `cloudflare`, `loki` to `integrations/`. Relay repositories from `db/` to `modules/relays/`. Integration routes and service to `modules/integration-settings/`. Shared response shapes are in `*-schemas.ts` |
 | S4 | No folder cycles, also not through types. `setupNeededErrors` is in `settings/settings-errors.ts`. `UserProfile` is in `integrations/workos/`. `npm run check` refuses wrong directions with Biome (`biome-import-rules.json`, included by `biome.json`). A new module may import no other module until the file allows it |
-| S5 | `CONTRIBUTING.md` (setup, commands, folders, import directions, add a feature with `modules/access-groups/`), linked from `README.md` |
+| S5 | `CONTRIBUTING.md` (setup, commands, folders, import directions, add a feature with `modules/mcp-tool-groups/`), linked from `README.md` |
 | S6 | Imports from other folders use the package name, such as `@exposemcp/hub/http/problem.ts` (ENG-19) |
 
 ## Not in this plan

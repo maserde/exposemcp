@@ -5,10 +5,27 @@ import { request } from 'node:http';
 import { connect } from 'node:net';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
+import pino from 'pino';
 import { WebSocket } from 'ws';
+import { type OwnerServices, registerOwnerRoutes } from './owner-routes.ts';
 
 const TEST_TIMEOUT_MS = 3_000;
+
+test('a management route without an action aborts startup', async (t) => {
+  const app = createRestApp(pino({ level: 'silent' }));
+  t.after(() => app.close());
+  app.register(async (management) => {
+    // No route handlers run during registration, so this fixture does not need services.
+    registerOwnerRoutes(management, {} as OwnerServices);
+    management.get('/api/v1/missing-action', async () => ({}));
+  });
+  await assert.rejects(
+    async () => app.ready(),
+    /Management route GET \/api\/v1\/missing-action must declare a valid config\.action or owner_only\./,
+  );
+});
 
 /** Returns the HTTP status of a WebSocket upgrade attempt, including an unexpected handshake. */
 function upgradeStatus(url: URL, method: 'GET' | 'POST' | 'HEAD', host: string): Promise<number | undefined> {

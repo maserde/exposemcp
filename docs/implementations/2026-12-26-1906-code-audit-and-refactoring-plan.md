@@ -33,7 +33,7 @@ Finished (`c66cc2f`, `7246913`, `84134cc`, BE-73). All 14 bugs have tests. If a 
 | A-BUG-03 | Tool names over 200 characters were cut, so the wrong tool could be called |
 | A-BUG-01 | A revoked API key could become active when two changes overlapped |
 | A-BUG-02 | An older key change of a Relay could overwrite a newer one |
-| C-BUG-02 | Concurrent `access-groups allow` could lose a change. A change based on old data is refused |
+| C-BUG-02 | Concurrent `mcp-tool-groups allow` could lose a change. A change based on old data is refused |
 | C-BUG-03 | A failed setup could mix old and new settings |
 | C-BUG-05 | The CLI ignored unused options and reported success. Unknown options are refused |
 | C-BUG-06, B-BUG-05 | Missing audit entries for an offline new Hub key, a Relay key change and a saved Cloudflare token when a later step fails |
@@ -45,7 +45,7 @@ Finished (`c66cc2f`, `7246913`, `84134cc`, BE-73). All 14 bugs have tests. If a 
 
 ### R3: simpler and faster
 
-Finished (`90b5441`, `e1f144c`, `96e8d33`). The API key check does 3 database reads instead of 6 to 8, repeated lookups are gone, access groups have their own repository (BE-29), shared rules and messages have one place, and GitHub also runs the database tests on PostgreSQL (BE-31). Hub and Relay 0.2.0 work with the new code in both directions.
+Finished (`90b5441`, `e1f144c`, `96e8d33`). The API key check does 3 database reads instead of 6 to 8, repeated lookups are gone, MCP tool groups have their own repository (BE-29), shared rules and messages have one place, and GitHub also runs the database tests on PostgreSQL (BE-31). Hub and Relay 0.2.0 work with the new code in both directions.
 
 ### R3b: TypeScript conventions
 
@@ -70,4 +70,4 @@ Finished on 2026-12-26.
 | B-BUG-01: after a lost answer, the Hub takes over a DNS record or WorkOS address with exactly the wanted name and values | Chosen in phase 3 so that a retry works. Risk: it is deleted later with the MCP |
 | A-BUG-04: an approved client keeps its access when its person is added with a new email | The Hub cannot know this without asking WorkOS at each call. It belongs in the release notes |
 | C-BUG-04: a restore during the start of the Hub | The Hub is already checked twice. A lock file has its own problems after a crash |
-| Faster lists, larger inserts for access groups, fewer Relay reports | No measurement shows a need |
+| Faster lists, larger inserts for MCP tool groups, fewer Relay reports | No measurement shows a need |

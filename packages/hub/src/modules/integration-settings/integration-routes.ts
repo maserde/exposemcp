@@ -5,11 +5,14 @@ import { type IntegrationName, integrationNames, integrationSchemas } from '@exp
 import { integrationSchema } from './integration-schemas.ts';
 import type { IntegrationService } from './integration-service.ts';
 
-/** Registers the owner integration list and routes for each supported integration. */
+/** Registers the integration list and routes for each supported integration. */
 export function registerIntegrationRoutes(app: RestApp, service: IntegrationService): void {
   app.get(
     '/api/v1/integrations',
-    { schema: { tags: ['integrations'], querystring: pageQuery, response: { 200: listOf(integrationSchema) } } },
+    {
+      config: { action: 'integrations.read' },
+      schema: { tags: ['integrations'], querystring: pageQuery, response: { 200: listOf(integrationSchema) } },
+    },
     async () => ({ items: await service.list(), nextCursor: null }),
   );
   for (const name of integrationNames) {
@@ -17,14 +20,19 @@ export function registerIntegrationRoutes(app: RestApp, service: IntegrationServ
   }
 }
 
-/** Registers an integration's settings routes, requiring a fresh login for changes and removal. */
+/** Registers integration settings routes, with changes and removal restricted to a recent owner session. */
 function registerIntegration(app: RestApp, service: IntegrationService, name: IntegrationName): void {
   const path = `/api/v1/integrations/${name}`;
   const tags = ['integrations'];
-  app.get(path, { schema: { tags, response: { 200: integrationSchema } } }, async () => service.get(name));
+  app.get(
+    path,
+    { config: { action: 'integrations.read' }, schema: { tags, response: { 200: integrationSchema } } },
+    async () => service.get(name),
+  );
   app.put(
     path,
     {
+      config: { action: 'owner_only' },
       preHandler: requireFreshLogin,
       schema: { tags, body: integrationSchemas[name], response: { 200: integrationSchema } },
     },
@@ -32,7 +40,7 @@ function registerIntegration(app: RestApp, service: IntegrationService, name: In
   );
   app.delete(
     path,
-    { preHandler: requireFreshLogin, schema: { tags, response: { 204: noContent } } },
+    { config: { action: 'owner_only' }, preHandler: requireFreshLogin, schema: { tags, response: { 204: noContent } } },
     async (request, reply) => {
       await service.delete(name, markOwnerChangeSaved(request));
       return reply.code(204).send(null);

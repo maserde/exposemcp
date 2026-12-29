@@ -42,7 +42,7 @@
 
 **Status:** Accepted
 
-**Decision:** the routes under `/api/v1/me` answer the owner with 403 `user_required`. All management routes answer a user with 403 `owner_required`.
+**Decision:** the routes under `/api/v1/me` answer the owner with 403 `user_required`. Management routes answer a person whose role does not allow the request with 403 (BE-88).
 
 **Why:** the owner is not on the users list and has access to every MCP, so "My access" would have no useful content.
 

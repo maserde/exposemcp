@@ -1,25 +1,25 @@
-# Backend: access groups
+# Backend: MCP tool groups
 
 - **Date:** 2026-12-26 11:56 WIB
 - **Scope:** What decides which tools a user or an API key can use
-- **Related:** BE-09, BE-19, BE-21, BE-60. Built in phase 7, see the [result](../implementations/2026-12-26-1242-phase-7-result.md)
+- **Related:** [BE-90](2026-12-28-1643-backend-mcp-tool-groups.md) (the name; the old name was "access group"), BE-09, BE-19, BE-21, BE-60. Built in phase 7, see the [result](../implementations/2026-12-26-1242-phase-7-result.md)
 
 ## Decision
 
-### BE-62. Access belongs to the user, and comes from access groups and direct access
+### BE-62. Access belongs to the user, and comes from MCP tool groups and direct access
 
 **Status:** Accepted
 
-**Decision:** An **access group** is a named set of MCPs and tools. It can be given to users and to API keys. There is only this one kind of group.
+**Decision:** An **MCP tool group** is a named set of MCPs and tools. It can be given to users and to API keys. There is only this one kind of group.
 
 ```text
-client of a user on the list → user → tools from access groups + tools from direct access
-API key → tools from access groups + tools from direct access
+client of a user on the list → user → tools from MCP tool groups + tools from direct access
+API key → tools from MCP tool groups + tools from direct access
 ```
 
 **Rules:**
-- A user or a key can have several access groups. The result is the sum. There is no rule that denies a tool.
-- Access is set per tool, in access groups and in direct access.
+- A user or a key can have several MCP tool groups. The result is the sum. There is no rule that denies a tool.
+- Access is set per tool, in MCP tool groups and in direct access.
 - An MCP that is added without a choice of tools gives all its current tools. Tools that appear later stay blocked, unless "include future tools" is on for that MCP (BE-21).
 - All clients of a user on the list have exactly the access of the user. No tools are copied to the client. The owner can block one client, but not give it more or less.
 - A change of a group or a user counts from the next request.

@@ -11,7 +11,7 @@ test('authorization performs exactly three database reads for known API keys, wi
   await connectRelay('home', [online('files', ['read']), online('other', ['query'])]);
   const files = await expose('files');
   const other = await expose('other');
-  const group = await owner('POST', '/api/v1/access-groups', {
+  const group = await owner('POST', '/api/v1/mcp-tool-groups', {
     body: { name: 'readers', access: [{ mcpId: files.id }, { mcpId: other.id }] },
   });
   assert.equal(group.status, 201);
@@ -39,7 +39,7 @@ test('authorization performs exactly three database reads for known API keys, wi
     body: { name: 'direct', expiresAt, access: [{ mcpId: files.id }, { mcpId: other.id }] },
   });
   const grouped = await owner('POST', '/api/v1/api-keys', {
-    body: { name: 'grouped', expiresAt, accessGroupIds: [group.body.id] },
+    body: { name: 'grouped', expiresAt, mcpToolGroupIds: [group.body.id] },
   });
   assert.equal(direct.status, 201);
   assert.equal(grouped.status, 201);
@@ -54,7 +54,7 @@ test('authorization performs exactly three database reads for known API keys, wi
   }
   assert.equal(
     (
-      await owner('PATCH', `/api/v1/access-groups/${group.body.id}`, {
+      await owner('PATCH', `/api/v1/mcp-tool-groups/${group.body.id}`, {
         body: { access: [{ mcpId: other.id }] },
       })
     ).status,

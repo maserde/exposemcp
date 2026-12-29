@@ -105,7 +105,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       usage: `<name> ${ACCESS_USAGE}`,
       help:
         subject === 'keys'
-          ? 'Replace direct access for this API key and keep its access groups'
+          ? 'Replace direct access for this API key and keep its MCP tool groups'
           : `Replace what this ${kind} can use`,
       run: async (input: CommandInput): Promise<CommandResult<Credential>> => {
         const credential = await find(input);
@@ -145,21 +145,21 @@ export const credentialCommands: Record<string, Command> = {
     help: 'Show the API keys',
     run: async (input: CommandInput): Promise<CommandResult<ApiKeyResponse[]>> => {
       const data = await input.api.list<ApiKeyResponse>(API_KEYS_PATH);
-      const groups = data.some((key) => key.accessGroupIds?.length) ? await listGroups(input) : [];
+      const groups = data.some((key) => key.mcpToolGroupIds?.length) ? await listGroups(input) : [];
       const rows = data.map((key) => [
         key.name,
         key.status,
         `••••${key.keyHint}`,
         `until ${key.expiresAt}`,
         key.id,
-        groupLabels(groups, key.accessGroupIds ?? []) || 'no access group',
+        groupLabels(groups, key.mcpToolGroupIds ?? []) || 'no MCP tool group',
         key.lastUsedAt ?? 'never used',
       ]);
       return { data, text: table(rows, 'There are no API keys yet.') };
     },
   },
   'keys create': {
-    input: { maxArgs: 1, options: ['days', 'access-group', 'mcp', 'tool', 'future-tools'] },
+    input: { maxArgs: 1, options: ['days', 'mcp-tool-group', 'mcp', 'tool', 'future-tools'] },
     usage: `<name> --days <n> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
     help: 'Create an API key for a script. It is shown only once',
     run: async (input: CommandInput): Promise<CommandResult<CreatedApiKeyResponse>> => {
@@ -174,7 +174,7 @@ export const credentialCommands: Record<string, Command> = {
         name,
         expiresAt,
         access: input.options.mcp ? await resolveCliAccessInput(input) : undefined,
-        accessGroupIds: input.options['access-group'] ? await readGroupIds(input) : undefined,
+        mcpToolGroupIds: input.options['mcp-tool-group'] ? await readGroupIds(input) : undefined,
       };
       const data = await input.api.call<CreatedApiKeyResponse>('POST', API_KEYS_PATH, body);
       return { data, text: `API key "${name}", valid until ${expiresAt}. It is shown only now:\n${data.key}` };

@@ -83,7 +83,7 @@ Several commands use the same options:
 | `--mcp <mcp>` ... | Gives access to this MCP, with its current tools |
 | `--tool <name>` ... | Only these tools. Needs exactly one `--mcp` |
 | `--future-tools` | Also tools that appear later. Needs `--mcp` |
-| `--access-group <group>` ... | Gives an access group |
+| `--mcp-tool-group <group>` ... | Gives an MCP tool group |
 
 ## API keys
 
@@ -112,24 +112,40 @@ The access of an app of a listed user cannot be changed here, because it follows
 
 | Command | What it does |
 | --- | --- |
-| `hub users list` | Shows the people on the list |
+| `hub users list` | Shows the people on the list and their roles |
 | `hub users allow <email> [access options]` | Adds and invites a person, or updates their access |
 | `hub users invite <email>` | Sends the invitation again |
-| `hub users show <email>` | Shows each tool and where the access comes from |
+| `hub users show <email>` | Shows the role, each tool and where the access comes from |
+| `hub users role <email> --role <role>` | Assigns a custom role by name or ID |
+| `hub users role <email> --none` | Removes the custom role from a user |
 | `hub users remove <email>` | Removes the person and blocks all their apps |
 
-## Access groups
+## Roles
 
 | Command | What it does |
 | --- | --- |
-| `hub access-groups list` | Shows the groups |
-| `hub access-groups show <group>` | Shows the access, people and keys of a group |
-| `hub access-groups create <name>` | Creates an empty group |
-| `hub access-groups allow <group> --mcp <mcp>...` | Adds access |
-| `hub access-groups disallow <group> --mcp <mcp>...` | Takes access away |
-| `hub access-groups assign <group> --user <email>\|--key <key>` | Gives the group to a person or key |
-| `hub access-groups unassign <group> --user <email>\|--key <key>` | Takes it away |
-| `hub access-groups remove <group>` | Deletes the group |
+| `hub roles list` | Shows each role's name, people count, chosen actions and ID |
+| `hub roles actions` | Shows the available actions, what they do and what they include |
+| `hub roles create <name> --action <action>...` | Creates a role with one or more actions |
+| `hub roles change <role> [--name <name>] [--action <action>...]` | Renames a role or replaces all its actions, and shows what was added and removed |
+| `hub roles remove <role>` | Deletes a role that is not assigned to anyone |
+
+Repeat `--action` for each action. When changing a role, omitting `--action` keeps the saved actions. If someone changes the actions after the CLI reads them, the edit is refused; read the role and try again. Warnings for `mcps.configure` and `relays.manage` are printed to stderr with `--json`.
+
+## MCP tool groups
+
+The old `hub access-groups` command and `--access-group` option mean the same as `hub mcp-tool-groups` and `--mcp-tool-group`.
+
+| Command | What it does |
+| --- | --- |
+| `hub mcp-tool-groups list` | Shows the groups |
+| `hub mcp-tool-groups show <group>` | Shows the access, people and keys of a group |
+| `hub mcp-tool-groups create <name>` | Creates an empty group |
+| `hub mcp-tool-groups allow <group> --mcp <mcp>...` | Adds access |
+| `hub mcp-tool-groups disallow <group> --mcp <mcp>...` | Takes access away |
+| `hub mcp-tool-groups assign <group> --user <email>\|--key <key>` | Gives the group to a person or key |
+| `hub mcp-tool-groups unassign <group> --user <email>\|--key <key>` | Takes it away |
+| `hub mcp-tool-groups remove <group>` | Deletes the group |
 
 ## Activity and logs
 

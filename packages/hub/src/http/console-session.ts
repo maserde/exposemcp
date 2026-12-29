@@ -1,6 +1,7 @@
 import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Action } from './actions.ts';
 import { FRESH_LOGIN_MS } from './http-constants.ts';
 import { httpErrors } from './http-errors.ts';
 
@@ -9,6 +10,8 @@ export type SessionRole = z.infer<typeof sessionRoleSchema>;
 
 export interface ConsoleSession {
   role: SessionRole;
+  actions: readonly Action[];
+  customRole: { id: string; name: string } | null;
   listedUserId: string | null;
   userId: string;
   email: string;
@@ -18,7 +21,7 @@ export interface ConsoleSession {
   renewedCookie: string | null;
 }
 
-/** Requires recent browser authentication for sensitive owner changes, except over the trusted local socket (BE-11, BE-43). */
+/** Requires recent browser authentication for sensitive management changes, except over the local socket (BE-11, BE-43). */
 export async function requireFreshLogin({ actor, consoleSession }: FastifyRequest): Promise<void> {
   if (actor === auditActors.localCli) {
     return;

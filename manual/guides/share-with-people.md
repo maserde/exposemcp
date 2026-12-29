@@ -34,28 +34,28 @@ The person must log in with exactly this email, and the email must be verified. 
 
 Running `users allow` again for the same person updates the access. **`--mcp` replaces all direct access** and keeps the groups. So name every MCP that the person should have.
 
-## Use access groups
+## Use MCP tool groups
 
 If several people need the same access, use a group:
 
 ```bash
-hub access-groups create family
-hub access-groups allow family --mcp time
-hub access-groups assign family --user person@example.com
+hub mcp-tool-groups create family
+hub mcp-tool-groups allow family --mcp time
+hub mcp-tool-groups assign family --user person@example.com
 ```
 
 A person can have several groups. They get the sum of all groups and their direct access. You can also add a new person directly with a group:
 
 ```bash
-hub users allow other@example.com --access-group family
+hub users allow other@example.com --mcp-tool-group family
 ```
 
 | Task | Command |
 | --- | --- |
-| Take an MCP out of a group | `hub access-groups disallow family --mcp time` |
-| Take the group away from a person | `hub access-groups unassign family --user person@example.com` |
-| See who has the group | `hub access-groups show family` |
-| Delete the group | `hub access-groups remove family` |
+| Take an MCP out of a group | `hub mcp-tool-groups disallow family --mcp time` |
+| Take the group away from a person | `hub mcp-tool-groups unassign family --user person@example.com` |
+| See who has the group | `hub mcp-tool-groups show family` |
+| Delete the group | `hub mcp-tool-groups remove family` |
 
 A change of a group counts for all its people and keys from the next request.
 
@@ -84,3 +84,15 @@ hub users remove person@example.com
 ## What a user can do alone
 
 A user can log in to the Hub and use the API for their own data: their profile, their MCPs and their apps. They can disconnect one of their own apps. The app then needs a new login. There is no web page for this yet.
+
+## Let a person help you manage the Hub
+
+First add the person to the users list. A role lets them manage part of the Hub; it does not give them more MCP tools.
+
+```bash
+hub roles actions
+hub roles create activity-reader --action activity.read
+hub users role person@example.com --role activity-reader
+```
+
+They sign in at `https://hub.example.com/auth/login` and use the [REST API](../reference/rest-api.md). There are no console management pages yet. Remove their role with `hub users role person@example.com --none`. Review what they granted to others separately; removing their role does not undo those grants.

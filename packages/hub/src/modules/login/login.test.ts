@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
 import { API_KEY } from '@exposemcp/hub/testing/fake-workos.ts';
+import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
 import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import type { HTTPMethods } from 'fastify';
 
@@ -66,6 +67,27 @@ test('the owner logs in with AuthKit, uses the API and logs out', async (t) => {
     email: 'Owner@example.com',
     authenticatedAt: new Date(workos.state.authTime * 1000).toISOString(),
     role: 'owner',
+    customRole: null,
+    actions: [
+      'activity.read',
+      'api_keys.manage',
+      'api_keys.read',
+      'clients.manage',
+      'clients.read',
+      'integrations.read',
+      'mcp_tool_groups.manage',
+      'mcp_tool_groups.read',
+      'mcps.configure',
+      'mcps.manage',
+      'mcps.read',
+      'relays.manage',
+      'relays.read',
+      'roles.assign',
+      'roles.manage',
+      'roles.read',
+      'users.manage',
+      'users.read',
+    ],
   });
   assert.equal((await visitor('GET', '/api/v1/relays', { headers })).status, 200);
   const created = await visitor('POST', '/api/v1/relays', { headers, body: { name: 'home' } });
@@ -163,11 +185,11 @@ test('changing a secret needs a login from the last minutes, and the secret neve
 
 /** Adds a user through the local owner API and returns the list entry ID. */
 async function addUser(owner: TestHub['owner'], email: string): Promise<string> {
-  const groups = await owner('GET', '/api/v1/access-groups');
+  const groups = await owner('GET', '/api/v1/mcp-tool-groups');
   assert.equal(groups.status, 200);
   const group =
-    groups.body.items[0] ?? (await owner('POST', '/api/v1/access-groups', { body: { name: 'login-fixture' } })).body;
-  const created = await owner('POST', '/api/v1/users', { body: { email, accessGroupIds: [group.id] } });
+    groups.body.items[0] ?? (await owner('POST', '/api/v1/mcp-tool-groups', { body: { name: 'login-fixture' } })).body;
+  const created = await owner('POST', '/api/v1/users', { body: { email, mcpToolGroupIds: [group.id] } });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(typeof created.body.id, 'string');
   return created.body.id;
@@ -202,6 +224,8 @@ test('simultaneous listed logins link one account and later logins update only c
       email: 'Listed@example.com',
       authenticatedAt: new Date(workos.state.authTime * 1000).toISOString(),
       role: 'user',
+      customRole: null,
+      actions: [],
     });
   }
   const saved = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
@@ -344,12 +368,96 @@ test('a removed or replaced entry refuses old console logins, including renewed 
   assert.equal((await visitor('GET', '/api/v1/session', current)).status, 401);
 });
 
-test('every registered public-server owner route denies a listed user before validation', async (t) => {
-  const routes = new Map<string, [HTTPMethods, string]>();
+test('every registered public-server management route checks its action before validation', async (t) => {
+  const routes = new Map<string, { method: HTTPMethods; pattern: string; action: string | undefined }>();
+  const expected = new Map([
+    ['GET /api/v1/relays', 'relays.read'],
+    ['POST /api/v1/relays', 'relays.manage'],
+    ['GET /api/v1/relays/:relayId', 'relays.read'],
+    ['DELETE /api/v1/relays/:relayId', 'relays.manage'],
+    ['POST /api/v1/relays/:relayId/pairing-tokens', 'relays.manage'],
+    ['POST /api/v1/hub-key-changes', 'owner_only'],
+    ['GET /api/v1/mcps', 'mcps.read'],
+    ['POST /api/v1/mcps', 'mcps.configure'],
+    ['GET /api/v1/mcps/:mcpId', 'mcps.read'],
+    ['PATCH /api/v1/mcps/:mcpId', 'mcps.manage'],
+    ['DELETE /api/v1/mcps/:mcpId', 'mcps.manage'],
+    ['GET /api/v1/mcps/:mcpId/configuration', 'mcps.configure'],
+    ['PUT /api/v1/mcps/:mcpId/configuration', 'mcps.configure'],
+    ['DELETE /api/v1/mcps/:mcpId/configuration', 'mcps.configure'],
+    ['GET /api/v1/mcps/:mcpId/tools', 'mcps.read'],
+    ['GET /api/v1/tools', 'mcps.read'],
+    ['PATCH /api/v1/tools/:toolId', 'mcps.manage'],
+    ['GET /api/v1/clients', 'clients.read'],
+    ['GET /api/v1/clients/:credentialId', 'clients.read'],
+    ['PATCH /api/v1/clients/:credentialId', 'clients.manage'],
+    ['DELETE /api/v1/clients/:credentialId', 'clients.manage'],
+    ['GET /api/v1/oauth-grants', 'clients.read'],
+    ['GET /api/v1/oauth-grants/:credentialId', 'clients.read'],
+    ['PATCH /api/v1/oauth-grants/:credentialId', 'clients.manage'],
+    ['DELETE /api/v1/oauth-grants/:credentialId', 'clients.manage'],
+    ['GET /api/v1/api-keys', 'api_keys.read'],
+    ['POST /api/v1/api-keys', 'api_keys.manage'],
+    ['GET /api/v1/api-keys/:credentialId', 'api_keys.read'],
+    ['PATCH /api/v1/api-keys/:credentialId', 'api_keys.manage'],
+    ['DELETE /api/v1/api-keys/:credentialId', 'api_keys.manage'],
+    ['GET /api/v1/users', 'users.read'],
+    ['POST /api/v1/users', 'users.manage'],
+    ['GET /api/v1/users/:userId', 'users.read'],
+    ['PATCH /api/v1/users/:userId', 'users.manage'],
+    ['DELETE /api/v1/users/:userId', 'users.manage'],
+    ['GET /api/v1/users/:userId/tools', 'users.read'],
+    ['POST /api/v1/users/:userId/invitations', 'users.manage'],
+    ['PUT /api/v1/users/:userId/role', 'roles.assign'],
+    ['GET /api/v1/roles', 'roles.read'],
+    ['GET /api/v1/roles/:roleId', 'roles.read'],
+    ['POST /api/v1/roles', 'roles.manage'],
+    ['PATCH /api/v1/roles/:roleId', 'roles.manage'],
+    ['DELETE /api/v1/roles/:roleId', 'roles.manage'],
+    ['GET /api/v1/mcp-tool-groups', 'mcp_tool_groups.read'],
+    ['POST /api/v1/mcp-tool-groups', 'mcp_tool_groups.manage'],
+    ['GET /api/v1/mcp-tool-groups/:mcpToolGroupId', 'mcp_tool_groups.read'],
+    ['PATCH /api/v1/mcp-tool-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    ['DELETE /api/v1/mcp-tool-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    // "access group" is the old name of "MCP tool group" (BE-90).
+    ['GET /api/v1/access-groups', 'mcp_tool_groups.read'],
+    ['POST /api/v1/access-groups', 'mcp_tool_groups.manage'],
+    ['GET /api/v1/access-groups/:mcpToolGroupId', 'mcp_tool_groups.read'],
+    ['PATCH /api/v1/access-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    ['DELETE /api/v1/access-groups/:mcpToolGroupId', 'mcp_tool_groups.manage'],
+    ['GET /api/v1/activity', 'activity.read'],
+    ['GET /api/v1/integrations', 'integrations.read'],
+    ['GET /api/v1/integrations/workos', 'integrations.read'],
+    ['PUT /api/v1/integrations/workos', 'owner_only'],
+    ['DELETE /api/v1/integrations/workos', 'owner_only'],
+    ['GET /api/v1/integrations/cloudflare', 'integrations.read'],
+    ['PUT /api/v1/integrations/cloudflare', 'owner_only'],
+    ['DELETE /api/v1/integrations/cloudflare', 'owner_only'],
+    ['GET /api/v1/integrations/loki', 'integrations.read'],
+    ['PUT /api/v1/integrations/loki', 'owner_only'],
+    ['DELETE /api/v1/integrations/loki', 'owner_only'],
+    ['GET /api/v1/public-addresses', 'integrations.read'],
+    ['POST /api/v1/public-addresses/repairs', 'owner_only'],
+    ['GET /api/v1/auto-approval', 'owner_only'],
+    ['PUT /api/v1/auto-approval', 'owner_only'],
+    ['DELETE /api/v1/auto-approval', 'owner_only'],
+    ['GET /api/v1/openapi.json', 'owner_only'],
+  ]);
+  for (const [key, action] of [...expected]) {
+    if (key.startsWith('GET ')) {
+      expected.set(`HEAD ${key.slice(4)}`, action);
+    }
+  }
   const { login, owner, visitor, workos, url, paths } = await setup(t, {
     onPublicRoute: (route) => {
       for (const method of [route.method].flat()) {
-        routes.set(`${method} ${route.url}`, [method, route.url]);
+        routes.set(`${method} ${route.url}`, { method, pattern: route.url, action: route.config?.action });
+      }
+      if ([route.method].flat().some((method) => expected.has(`${method} ${route.url}`))) {
+        // Stop after authorization, before parsing or invoking any management service.
+        route.onRequest = async (_request, reply) => {
+          await reply.code(418).send();
+        };
       }
     },
   });
@@ -394,6 +502,12 @@ test('every registered public-server owner route denies a listed user before val
     [],
     'missing known public or shared routes',
   );
+  const actual = new Map(
+    [...routes].filter(([key]) => !exceptions.has(key)).map(([key, route]) => [key, route.action]),
+  );
+  assert.deepEqual(actual, expected);
+  const ownerLogin = await login();
+  assert.equal(ownerLogin.finished.status, 302);
   const id = await addUser(owner, 'listed@example.com');
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
@@ -405,23 +519,67 @@ test('every registered public-server owner route denies a listed user before val
   const headers = { cookie, origin: url };
   let count = 0;
   let heads = 0;
-  for (const [key, [method, pattern]] of routes) {
+  for (const [key, { method, pattern }] of routes) {
     if (exceptions.has(key)) {
       continue;
     }
     const path = pattern.replace(/:\w+|\*/g, 'fixture');
-    const response = await visitor(method, path, { headers });
+    const action = expected.get(key);
+    const body = ['POST', 'PATCH', 'PUT'].includes(method) ? { unexpected: true } : undefined;
+    const [response, anonymous] = await Promise.all([
+      visitor(method, path, { headers, body }),
+      visitor(method, path, { headers: { origin: 'https://foreign.example.com' }, body }),
+    ]);
     assert.equal(response.status, 403, key);
+    assert.equal(anonymous.status, 401, key);
     if (method === 'HEAD') {
       assert.equal(response.body, '', key);
+      assert.equal(anonymous.body, '', key);
       heads++;
     } else {
-      assert.equal(response.body.code, 'owner_required', key);
+      assert.equal(response.body.code, action === 'owner_only' ? 'owner_required' : 'action_required', key);
+      if (action !== 'owner_only') {
+        assert.equal(response.body.detail, `This route requires the ${action} action.`, key);
+      }
+      assert.equal(anonymous.body.code, 'unauthenticated', key);
     }
     count++;
   }
+  const wrongOrigin = await visitor('POST', '/api/v1/relays', {
+    headers: { cookie, origin: 'https://foreign.example.com' },
+    body: { unexpected: true },
+  });
+  assert.deepEqual([wrongOrigin.status, wrongOrigin.body.code], [403, 'wrong_origin']);
+  for (const [key, { method, pattern }] of routes) {
+    if (!exceptions.has(key)) {
+      const response = await visitor(method, pattern.replace(/:\w+|\*/g, 'fixture'), {
+        headers: { cookie: ownerLogin.cookie, origin: url },
+      });
+      assert.equal(response.status, 418, key);
+    }
+  }
   assert.ok(count > 0);
-  t.diagnostic(`Checked ${count} owner routes (${heads} HEAD responses have no body).`);
+  t.diagnostic(`Checked ${count} management routes (${heads} HEAD responses have no body).`);
+});
+
+test('management changes record the console owner identity but not the local CLI identity', async (t) => {
+  const { login, owner, paths, url, visitor } = await setup(t);
+  const { cookie, finished } = await login();
+  assert.equal(finished.status, 302);
+  const headers = { cookie, origin: url };
+  const consoleChange = await visitor('POST', '/api/v1/relays', { headers, body: { name: 'console-relay' } });
+  const localChange = await owner('POST', '/api/v1/relays', { body: { name: 'local-relay' } });
+  assert.equal(consoleChange.status, 201);
+  assert.equal(localChange.status, 201);
+  assert.equal((await visitor('HEAD', '/api/v1/relays', { headers })).status, 200);
+  const changes = (await readTestAudit(paths.logs)).filter(({ event }) => event === 'owner_change');
+  assert.deepEqual(
+    changes.map(({ actor, actorId, actorEmail, resourceId }) => [actor, actorId, actorEmail, resourceId]),
+    [
+      ['owner', 'user_owner', 'Owner@example.com', consoleChange.body.id],
+      ['local_cli', null, null, localChange.body.id],
+    ],
+  );
 });
 
 test('the owner remains the owner when their WorkOS ID is also in the users list', async (t) => {

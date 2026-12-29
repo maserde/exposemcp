@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Database, UserTable } from '@exposemcp/hub/db/database.ts';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
+import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { UserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import {
   type McpAccess,
@@ -14,7 +15,8 @@ import {
   replaceGroups,
   unionAccess,
 } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
-import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql } from 'kysely';
+import { checkAccessWithGroups, lockGrantUsers } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
+import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 
 type ListedUserIdentity = Pick<User, 'id' | 'email'>;
 
@@ -40,8 +42,9 @@ export interface User {
   email: string;
   name: string | null;
   pictureUrl: string | null;
+  roleId: string | null;
   mcpIds: string[];
-  accessGroupIds: string[];
+  mcpToolGroupIds: string[];
   access: McpAccess[];
   createdAt: string;
   updatedAt: string;
@@ -49,8 +52,8 @@ export interface User {
 
 export interface UserChange {
   access?: McpAccess[] | undefined;
-  accessGroupIds?: string[] | undefined;
-  expectedAccessGroupIds?: string[] | undefined;
+  mcpToolGroupIds?: string[] | undefined;
+  expectedMcpToolGroupIds?: string[] | undefined;
 }
 
 type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
@@ -58,6 +61,13 @@ type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
 interface InvitationRecipient {
   email: string;
   workosUserId: string | null;
+}
+
+type CheckUserRole = (db: Transaction<Database>, roleId: string | null) => Promise<void>;
+
+interface LinkedConsoleIdentity extends LinkedUserIdentity {
+  customRole: { id: string; name: string } | null;
+  savedActions: string[];
 }
 
 interface LoginCandidate {
@@ -72,7 +82,7 @@ interface ReplacedAccess {
   toolIds: string[];
 }
 
-export type ToolSource = { type: 'direct' } | { type: 'access_group'; accessGroupId: string };
+export type ToolSource = { type: 'direct' } | { type: 'mcp_tool_group'; mcpToolGroupId: string };
 
 /** Stores the list of people whose clients follow user access (BE-60, BE-62). */
 export class UserRepository {
@@ -111,13 +121,45 @@ export class UserRepository {
     return row ? (await toUsers(this.db, [row]))[0]! : null;
   }
 
-  /** Reads the email and account link needed to send an invitation. */
-  findInvitationRecipient(id: string): Promise<InvitationRecipient | undefined> {
-    return this.db
+  /** Resolves the recipient and checks the locked assignment before any invitation is sent. */
+  findInvitationRecipient(id: string, check: CheckUserRole): Promise<InvitationRecipient | undefined> {
+    return this.db.transaction().execute(async (db) => {
+      const row = await lockUser(db, id);
+      if (!row) {
+        return undefined;
+      }
+      await check(db, row.role_id);
+      return { email: row.email, workosUserId: row.workos_user_id };
+    });
+  }
+
+  /** Loads account linkage, role metadata and saved actions in a single request snapshot. */
+  async findConsoleIdentity(workosId: string): Promise<LinkedConsoleIdentity | undefined> {
+    const rows = await this.db
       .selectFrom('users')
-      .select(['email', 'workos_user_id as workosUserId'])
-      .where('id', '=', id)
-      .executeTakeFirst();
+      .leftJoin('roles', 'roles.id', 'users.role_id')
+      .leftJoin('role_actions', 'role_actions.role_id', 'roles.id')
+      .select([
+        'users.id',
+        'users.email',
+        'users.created_at as createdAt',
+        'roles.id as roleId',
+        'roles.name as roleName',
+        'role_actions.action',
+      ])
+      .where('users.workos_user_id', '=', workosId)
+      .execute();
+    const first = rows[0];
+    if (!first) {
+      return undefined;
+    }
+    return {
+      id: first.id,
+      email: first.email,
+      createdAt: first.createdAt,
+      customRole: first.roleId !== null && first.roleName !== null ? { id: first.roleId, name: first.roleName } : null,
+      savedActions: rows.flatMap(({ action }) => (action === null ? [] : [action])),
+    };
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
@@ -211,8 +253,16 @@ export class UserRepository {
   }
 
   /** Creates the list entry and replaces existing client grants in the same transaction. */
-  create(email: string, change: UserChange, ownerId: string | null): Promise<CreatedUser | null> {
+  create(
+    email: string,
+    change: UserChange,
+    ownerId: string | null,
+    actor: ManagementActor,
+  ): Promise<CreatedUser | null> {
     return this.db.transaction().execute(async (db) => {
+      if (!actor.unlimited) {
+        await lockGrantUsers(db, actor.listedUserId);
+      }
       const now = new Date().toISOString();
       const row = await db
         .insertInto('users')
@@ -223,12 +273,13 @@ export class UserRepository {
       if (!row) {
         return null;
       }
+      const ids = await lockCredentialIds(db, row, ownerId);
+      await checkAccessWithGroups(db, actor, 'user', row.id, change.access, change.mcpToolGroupIds);
       await saveUserAccess(db, row.id, change);
       const [user] = await toUsers(db, [row]);
-      const groups = await readAccess(db, 'group', user!.accessGroupIds);
+      const groups = await readAccess(db, 'group', user!.mcpToolGroupIds);
       const effective = unionAccess([...user!.access, ...groups.values()].flat());
       const allowed = new Set(effective.flatMap(({ toolIds }) => toolIds));
-      const ids = await findCredentialIds(db, email, null, ownerId);
       const old = await readAccess(db, 'credential', ids);
       const replacedAccess = [...old].flatMap(([credentialId, access]) =>
         access.flatMap(({ mcpId, toolIds }) => {
@@ -242,8 +293,11 @@ export class UserRepository {
   }
 
   /** Updates a listed user's access transactionally and returns null if the user is absent. */
-  update(id: string, change: UserChange): Promise<User | null> {
+  update(id: string, change: UserChange, check: CheckUserRole, actor: ManagementActor): Promise<User | null> {
     return this.db.transaction().execute(async (db) => {
+      if (!actor.unlimited && (change.access !== undefined || change.mcpToolGroupIds !== undefined)) {
+        await lockGrantUsers(db, actor.listedUserId, id);
+      }
       const row = await db
         .updateTable('users')
         .set({ updated_at: new Date().toISOString() })
@@ -253,26 +307,33 @@ export class UserRepository {
       if (!row) {
         return null;
       }
-      if (change.expectedAccessGroupIds !== undefined) {
-        await checkExpectedGroups(db, 'user', id, change.expectedAccessGroupIds);
+      await check(db, row.role_id);
+      if (change.expectedMcpToolGroupIds !== undefined) {
+        await checkExpectedGroups(db, 'user', id, change.expectedMcpToolGroupIds);
       }
+      await checkAccessWithGroups(db, actor, 'user', id, change.access, change.mcpToolGroupIds);
       await saveUserAccess(db, id, change);
       return (await toUsers(db, [row]))[0]!;
     });
   }
 
   /** Removes the person and blocks their existing apps in one transaction. */
-  delete(id: string, ownerId: string | null): Promise<string[] | null> {
+  delete(id: string, ownerId: string | null, check: CheckUserRole): Promise<string[] | null> {
     return this.db.transaction().execute(async (db) => {
+      const target = await lockUser(db, id);
+      if (!target) {
+        return null;
+      }
+      await check(db, target.role_id);
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)
-        .returning(['email', 'workos_user_id'])
+        .returning(['id', 'email', 'workos_user_id'])
         .executeTakeFirst();
       if (!row) {
         return null;
       }
-      const ids = await findCredentialIds(db, row.email, row.workos_user_id, ownerId);
+      const ids = await lockCredentialIds(db, row, ownerId);
       if (ids.length) {
         await db
           .updateTable('credentials')
@@ -284,6 +345,24 @@ export class UserRepository {
     });
   }
 
+  /** Locks the target, checks its old and new roles, then writes the assignment. */
+  assignRole(id: string, roleId: string | null, check: CheckUserRole): Promise<User | null> {
+    return this.db.transaction().execute(async (db) => {
+      const row = await lockUser(db, id);
+      if (!row) {
+        return null;
+      }
+      await check(db, row.role_id);
+      const updated = await db
+        .updateTable('users')
+        .set({ role_id: roleId, updated_at: new Date().toISOString() })
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return (await toUsers(db, [updated]))[0]!;
+    });
+  }
+
   /** Reads each tool once with all of its direct and inherited sources. */
   async tools(id: string): Promise<EffectiveUserTool[]> {
     const direct = this.db
@@ -291,9 +370,9 @@ export class UserRepository {
       .select(['tool_id', sql<string | null>`null`.as('groupId')])
       .where('user_id', '=', id);
     const inherited = this.db
-      .selectFrom('user_access_groups as membership')
-      .innerJoin('access_group_tools as grants', 'grants.access_group_id', 'membership.access_group_id')
-      .select(['tool_id', 'membership.access_group_id as groupId'])
+      .selectFrom('user_mcp_tool_groups as membership')
+      .innerJoin('mcp_tool_group_tools as grants', 'grants.mcp_tool_group_id', 'membership.mcp_tool_group_id')
+      .select(['tool_id', 'membership.mcp_tool_group_id as groupId'])
       .where('user_id', '=', id);
     const rows = await this.db
       .selectFrom(direct.unionAll(inherited).as('sources'))
@@ -309,7 +388,7 @@ export class UserRepository {
       if (groupId === null) {
         item.sources.unshift({ type: 'direct' });
       } else {
-        item.sources.push({ type: 'access_group', accessGroupId: groupId });
+        item.sources.push({ type: 'mcp_tool_group', mcpToolGroupId: groupId });
       }
       tools.set(tool.id, item);
     }
@@ -334,14 +413,13 @@ export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<st
     .where((eb) => eb(eb.fn<string>('lower', ['app.user_email']), '=', email));
 }
 
-/** Finds all apps sharing the same WorkOS account as a previously saved email. */
-async function findCredentialIds(
-  db: Kysely<Database>,
-  email: string,
-  workosId: string | null,
-  ownerId: string | null = null,
+/** Locks candidate apps in ID order and rechecks links before changing any of them. */
+async function lockCredentialIds(
+  db: Transaction<Database>,
+  { id: entryId, email, workos_user_id: workosId }: Pick<Selectable<UserTable>, 'id' | 'email' | 'workos_user_id'>,
+  ownerId: string | null,
 ): Promise<string[]> {
-  const rows = await db
+  const candidates = db
     .selectFrom('credentials')
     .select('id')
     .where('type', '=', 'oauth_grant')
@@ -352,19 +430,51 @@ async function findCredentialIds(
         eb('user_id', 'in', clientsWithSavedEmail(db, eb.val(email))),
       ]),
     )
-    .orderBy('id')
-    .execute();
-  return rows.map(({ id }) => id);
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('users')
+            .select('users.id')
+            .whereRef('users.workos_user_id', '=', 'credentials.user_id')
+            .where('users.id', '!=', entryId),
+        ),
+      ),
+    )
+    .orderBy('id');
+  const ids = (await candidates.execute()).map(({ id }) => id);
+  if (ids.length === 0) {
+    return [];
+  }
+  for (const id of ids) {
+    await db
+      .updateTable('credentials')
+      .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+      .where('id', '=', id)
+      .execute();
+  }
+  // Linking a user also locks these credentials. Check again in case linking committed while we waited.
+  return (await candidates.where('credentials.id', 'in', ids).execute()).map(({ id }) => id);
 }
 
-/** Replaces supplied direct grants or access group memberships, leaving omitted fields unchanged. */
+/** Replaces supplied direct grants or MCP tool group memberships, leaving omitted fields unchanged. */
 async function saveUserAccess(db: Kysely<Database>, id: string, change: UserChange): Promise<void> {
   if (change.access !== undefined) {
     await replaceAccess(db, 'user', id, change.access);
   }
-  if (change.accessGroupIds !== undefined) {
-    await replaceGroups(db, 'user', id, change.accessGroupIds);
+  if (change.mcpToolGroupIds !== undefined) {
+    await replaceGroups(db, 'user', id, change.mcpToolGroupIds);
   }
+}
+
+/** Acquires the target user lock without changing its timestamp or assignment. */
+function lockUser(db: Transaction<Database>, id: string): Promise<Selectable<UserTable> | undefined> {
+  return db
+    .updateTable('users')
+    .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirst();
 }
 
 /** Assembles responses from batched direct grants and memberships. */
@@ -377,9 +487,10 @@ async function toUsers(db: Kysely<Database>, rows: Selectable<UserTable>[]): Pro
     email: row.email,
     name: row.name,
     pictureUrl: row.picture_url,
+    roleId: row.role_id,
     mcpIds: (access.get(row.id) ?? []).map(({ mcpId }) => mcpId),
     access: access.get(row.id) ?? [],
-    accessGroupIds: groups.get(row.id) ?? [],
+    mcpToolGroupIds: groups.get(row.id) ?? [],
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }));

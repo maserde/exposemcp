@@ -127,7 +127,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
         registerMeRoutes(listed, options.me);
       });
       hub.register(async (owner) => {
-        owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'owner'));
+        owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'management'));
         registerOwnerRoutes(owner, options);
       });
     });

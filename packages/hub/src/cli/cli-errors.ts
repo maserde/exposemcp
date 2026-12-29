@@ -58,11 +58,11 @@ export const cliErrors = {
   unexpectedArgument: (argument: string): Error => new Error(`Unexpected argument '${argument}' for this command`),
   /** The command does not accept the replace option. */
   unexpectedReplaceOption: (): Error => new Error("Unknown option '--replace'"),
-  /** The command does not accept the access group option. */
-  unexpectedAccessGroupOption: (): Error => new Error("Unknown option '--access-group' for this command"),
+  /** The command does not accept the MCP tool group option. */
+  unexpectedMcpToolGroupOption: (): Error => new Error("Unknown option '--mcp-tool-group' for this command"),
   /** The command does not accept the user or key option. */
   unexpectedUserOrKeyOption: (): Error =>
-    new Error('Use --user or --key only with access-groups assign or unassign, or with activity list.'),
+    new Error('Use --user or --key only with mcp-tool-groups assign or unassign, or with activity list.'),
   /** An activity filter was passed to another command. */
   unexpectedActivityOption: (): Error =>
     new Error('Use --client, --result, --since, --until or --limit only with activity list.'),
@@ -104,18 +104,27 @@ export const cliErrors = {
   futureToolsNeedMcp: (): Error => new Error('--future-tools needs --mcp.'),
   /** An MCP or group is required. */
   mcpOrGroupRequired: (): Error =>
-    new Error('Add at least one MCP with --mcp <mcp> or one access group with --access-group <group>.'),
+    new Error('Add at least one MCP with --mcp <mcp> or one MCP tool group with --mcp-tool-group <group>.'),
   /** Selecting tools requires exactly one MCP. */
   toolNeedsOneMcp: (): Error => new Error('--tool works only with one --mcp.'),
   /** An assignment requires exactly one user or key option. */
   userOrKeyRequired: (): Error => new Error('Use exactly one of --user <email> or --key <key>.'),
   /** Removing access from a group only accepts the MCP option. */
-  removeGroupMcpOnly: (): Error => new Error('Use only --mcp to remove access from an access group.'),
+  removeGroupMcpOnly: (): Error => new Error('Use only --mcp to remove access from an MCP tool group.'),
   /** At least one MCP option is required. */
   mcpOptionRequired: (): Error => new Error('Add at least one MCP with --mcp <mcp>.'),
-  /** The MCP is not in the selected access group. */
+  /** A new role needs at least one action. */
+  roleActionRequired: (): Error => new Error('Add at least one action with --action <action>.'),
+  /** The action does not exist in the Hub action catalog. */
+  unknownRoleAction: (action: string, valid: string): Error =>
+    new Error(`Unknown action "${action}". Valid actions: ${valid}.`),
+  /** No change was requested for this role. */
+  roleChangeRequired: (): Error => new Error('Give --name or at least one --action to change the role.'),
+  /** Assignment and removal are mutually exclusive. */
+  roleOrNoneRequired: (): Error => new Error('Use exactly one of --role <role> or --none.'),
+  /** The MCP is not in the selected MCP tool group. */
   mcpNotInGroup: (mcpName: string, groupName: string): Error =>
-    new Error(`The MCP "${mcpName}" is not in the access group "${groupName}".`),
+    new Error(`The MCP "${mcpName}" is not in the MCP tool group "${groupName}".`),
 };
 
 /** Preserves the existing messages for options that already had dedicated checks. */
@@ -123,8 +132,8 @@ export function unusedOption(action: string, name: CommandOption): Error {
   switch (name) {
     case 'replace':
       return cliErrors.unexpectedReplaceOption();
-    case 'access-group':
-      return cliErrors.unexpectedAccessGroupOption();
+    case 'mcp-tool-group':
+      return cliErrors.unexpectedMcpToolGroupOption();
     case 'user':
     case 'key':
       return cliErrors.unexpectedUserOrKeyOption();
@@ -136,7 +145,7 @@ export function unusedOption(action: string, name: CommandOption): Error {
       return cliErrors.unexpectedActivityOption();
     case 'tool':
     case 'future-tools':
-      if (action === 'access-groups disallow') {
+      if (action === 'mcp-tool-groups disallow') {
         return cliErrors.removeGroupMcpOnly();
       }
       break;

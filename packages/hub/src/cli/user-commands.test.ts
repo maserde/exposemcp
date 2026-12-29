@@ -10,9 +10,10 @@ test('users show preserves labels, missing references, repeated sources, and cat
     id: 'reader',
     email: 'reader@example.test',
     name: null,
+    roleId: null,
     mcpIds: ['missing'],
     access: [{ mcpId: 'missing', includeFutureTools: true, toolIds: [] }],
-    accessGroupIds: ['second', 'missing', 'first', 'second'],
+    mcpToolGroupIds: ['second', 'missing', 'first', 'second'],
     createdAt: '2026-12-26T12:00:00.000Z',
   };
   const first = { id: 'first', name: 'Readers', access, userCount: 1, apiKeyCount: 0 };
@@ -24,17 +25,17 @@ test('users show preserves labels, missing references, repeated sources, and cat
       name: 'read',
       mcpId: 'other',
       sources: [
-        { type: 'access_group', accessGroupId: 'first' },
+        { type: 'mcp_tool_group', mcpToolGroupId: 'first' },
         { type: 'direct' },
-        { type: 'access_group', accessGroupId: 'missing' },
-        { type: 'access_group', accessGroupId: 'first' },
+        { type: 'mcp_tool_group', mcpToolGroupId: 'missing' },
+        { type: 'mcp_tool_group', mcpToolGroupId: 'first' },
       ],
     },
   ];
   const api = new OwnerApi('unused');
   const lists = new Map<string, unknown[]>([
     ['/api/v1/users', [user]],
-    ['/api/v1/access-groups', [first, second, duplicate]],
+    ['/api/v1/mcp-tool-groups', [first, second, duplicate]],
     [
       '/api/v1/mcps',
       [
@@ -61,11 +62,12 @@ test('users show preserves labels, missing references, repeated sources, and cat
     [
       'User: reader@example.test',
       'Name: not available',
-      'Access groups: Readers, removed access group, Readers, Readers',
+      'Role: no custom role',
+      'MCP tool groups: Readers, removed MCP tool group, Readers, Readers',
       'Clients:',
       'No clients.',
       'Tools (MCP, tool, source):',
-      'Storage\tread\tgroup Readers, direct, group removed access group, group Readers',
+      'Storage\tread\tgroup Readers, direct, group removed MCP tool group, group Readers',
       'Future tools (MCP, source):',
       'removed MCP\tdirect',
       'Storage\tgroup Readers',
@@ -73,6 +75,6 @@ test('users show preserves labels, missing references, repeated sources, and cat
   );
   assert.equal(
     JSON.stringify(data),
-    JSON.stringify({ user, accessGroups: [first, second, duplicate], clients: [], tools }),
+    JSON.stringify({ user, mcpToolGroups: [first, second, duplicate], clients: [], tools }),
   );
 });

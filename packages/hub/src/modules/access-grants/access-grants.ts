@@ -75,7 +75,7 @@ export async function replaceGroups(
     const known = await readKnownGroupIds(db, ids);
     const missing = ids.find((group) => !known.has(group));
     if (missing !== undefined) {
-      throw accessGrantErrors.unknownAccessGroup(missing);
+      throw accessGrantErrors.unknownMcpToolGroup(missing);
     }
   }
   await saveGroups(db, owner, id, ids);

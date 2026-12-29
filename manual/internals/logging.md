@@ -38,6 +38,8 @@ A change has an actor, the ID of the changed resource and details:
 | `auto_approval` | The Hub approved an app of the owner automatically |
 | `relay` | A Relay, for example when it changed its key |
 
+For a management change through the console API, `actorId` is the listed user ID or the owner's WorkOS ID, and `actorEmail` is the session email. Both are `null` on local CLI changes. A role assignment also records `details.roleId`, which is `null` when the assignment is removed.
+
 **Tool results are never written to any log.**
 
 ## Hidden values

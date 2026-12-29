@@ -21,7 +21,7 @@
 
 **Risks:**
 - **Medium:** many files moved, so open branches get conflicts, and `git blame` needs `--follow` or `-C`.
-- **Medium:** users, credentials and access groups change together in one database transaction. A split must not divide it.
+- **Medium:** users, credentials and MCP tool groups change together in one database transaction. A split must not divide it.
 - **Low:** new folders alone do not stop new cycles. `npm run check` does.
 
 ## Modules
@@ -30,7 +30,7 @@
 |---|---|
 | `access-grants` | Which MCPs and tools somebody can use |
 | `users` | Listed users and their invitations |
-| `access-groups` | Access groups |
+| `mcp-tool-groups` | MCP tool groups |
 | `credentials` | API keys and clients |
 | `login` | Login and session of the console |
 | `external-resources` | Public addresses and what the Hub creates for them |

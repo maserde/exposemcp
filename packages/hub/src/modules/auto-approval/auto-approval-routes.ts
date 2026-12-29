@@ -10,10 +10,15 @@ const path = AUTO_APPROVAL_PATH;
 const tags = ['clients'];
 /** Registers owner routes for auto-approval, requiring a fresh login to enable it. */
 export function registerAutoApprovalRoutes(app: RestApp, autoApproval: AutoApproval): void {
-  app.get(path, { schema: { tags, response: { 200: autoApprovalSchema } } }, async () => autoApproval.get());
+  app.get(
+    path,
+    { config: { action: 'owner_only' }, schema: { tags, response: { 200: autoApprovalSchema } } },
+    async () => autoApproval.get(),
+  );
   app.put(
     path,
     {
+      config: { action: 'owner_only' },
       preHandler: requireFreshLogin,
       schema: {
         tags,
@@ -25,8 +30,12 @@ export function registerAutoApprovalRoutes(app: RestApp, autoApproval: AutoAppro
     },
     async ({ body }) => autoApproval.turnOn(body.mcpIds),
   );
-  app.delete(path, { schema: { tags, response: { 204: noContent } } }, async (_request, reply) => {
-    await autoApproval.turnOff();
-    return reply.code(204).send(null);
-  });
+  app.delete(
+    path,
+    { config: { action: 'owner_only' }, schema: { tags, response: { 204: noContent } } },
+    async (_request, reply) => {
+      await autoApproval.turnOff();
+      return reply.code(204).send(null);
+    },
+  );
 }

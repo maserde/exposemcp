@@ -9,7 +9,7 @@ hub keys create report --days 90 --mcp grafana --tool search_dashboards
 ```
 
 - `--days` is required. A key can be valid for 1 to 3650 days.
-- Give access with `--mcp`, with `--access-group`, or with both.
+- Give access with `--mcp`, with `--mcp-tool-group`, or with both.
 - **The key is shown only once.** Save it in the secret store of your script. The Hub keeps only its hash and its last 4 characters.
 
 ## Call an MCP
@@ -37,7 +37,7 @@ The list contains only the tools that this key may use.
 
 ```bash
 hub keys access report --mcp grafana --mcp time
-hub access-groups assign reports --key report
+hub mcp-tool-groups assign reports --key report
 ```
 
 `keys access` replaces the direct access and keeps the groups. The name and the key itself stay the same.

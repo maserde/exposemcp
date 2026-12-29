@@ -77,6 +77,8 @@ test('writes only specified tool and owner facts when inputs are not enabled', a
       event: 'mcp_hidden',
       message: 'Recorded an owner change',
       actor: 'local_cli',
+      actorId: null,
+      actorEmail: null,
       resourceId: 'mcp-1',
       details: { enabled: false, relaySecret: '[Redacted]' },
     },

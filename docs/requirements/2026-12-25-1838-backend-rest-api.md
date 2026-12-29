@@ -14,6 +14,7 @@
 
 - The OpenAPI document is generated from the route schemas with the official Fastify plugin, so docs and code cannot differ.
 - The CLI calls the same API over a local socket (BE-43).
+- Exception to "v1 does not break": the fields and error codes of MCP tool groups have only their new name (BE-90).
 
 **Why:** Conventions make the API predictable, and a generated OpenAPI document gives the frontend exact types.
 

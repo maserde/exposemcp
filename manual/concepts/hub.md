@@ -41,15 +41,16 @@ It needs no password. It talks to the running Hub through a socket file in the d
 
 The Hub has a [REST API](../reference/rest-api.md) for its console. It accepts only the login session of a browser. An API key for MCPs cannot open it.
 
-There are two roles:
+The built-in roles are `owner` and `user`. A listed person can also have one custom role:
 
 | Role | Can do |
 | --- | --- |
 | `owner` | Everything in the Hub |
 | `user` | See their own profile, MCPs and apps, and disconnect their own apps |
+| Custom role | Everything a `user` can do, plus the management actions assigned to them |
 
 > [!NOTE]
-> The web pages of the console are not available yet. Only the login and the API exist.
+> The web pages of the console are not available yet. A person with a custom role signs in and uses the API.
 
 ## Which addresses the Hub serves
 

@@ -66,10 +66,7 @@ export function markOwnerChangeSaved(request: FastifyRequest): (details?: OwnerC
   };
 }
 
-export interface OwnerChangeDetails {
-  relayId: string;
-  mcp: string;
-}
+export type OwnerChangeDetails = { relayId: string; mcp: string } | { roleId: string | null };
 
 declare module 'fastify' {
   interface FastifyRequest {

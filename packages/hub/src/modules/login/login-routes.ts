@@ -1,5 +1,6 @@
 import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
-import { type SessionRole, sessionRoleSchema } from '@exposemcp/hub/http/console-session.ts';
+import { actionSchema } from '@exposemcp/hub/http/actions.ts';
+import { sessionRoleSchema } from '@exposemcp/hub/http/console-session.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { problemSchema, timestamp } from '@exposemcp/hub/http/schemas.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -49,6 +50,8 @@ const sessionSchema = z.object({
   email: z.string(),
   authenticatedAt: timestamp,
   role: sessionRoleSchema,
+  customRole: z.object({ id: z.string(), name: z.string() }).nullable(),
+  actions: z.array(actionSchema).readonly(),
 });
 
 /** The login of the current browser. */
@@ -70,11 +73,11 @@ export function registerSessionRoutes(app: RestApp, login: ConsoleLogin): void {
   );
 }
 
-/** Builds a console hook that enforces the session, origin and optional role before route handling. */
+/** Builds a console hook that checks the session, origin and route access before validation. */
 export function consoleSessionHook(
   login: ConsoleLogin,
   hubSettings: HubSettingsStore,
-  requiredRole?: SessionRole,
+  access?: 'user' | 'management',
 ): SessionRequestHook {
   return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
     const session = await login.readSession(request.cookies[SESSION_COOKIE]);
@@ -85,8 +88,17 @@ export function consoleSessionHook(
     if (request.method !== 'GET' && request.headers.origin !== (await hubSettings.find())?.publicUrl) {
       throw loginErrors.wrongOrigin();
     }
-    if (requiredRole && session.role !== requiredRole) {
-      throw requiredRole === 'owner' ? loginErrors.ownerRequired() : loginErrors.userRequired();
+    if (access === 'user' && session.role !== 'user') {
+      throw loginErrors.userRequired();
+    }
+    if (access === 'management' && session.role !== 'owner') {
+      const { action } = request.routeOptions.config;
+      if (action === undefined || action === 'owner_only') {
+        throw loginErrors.ownerRequired();
+      }
+      if (!session.actions.includes(action)) {
+        throw loginErrors.actionRequired(action);
+      }
     }
     if (session.renewedCookie) {
       reply.setCookie(SESSION_COOKIE, session.renewedCookie, COOKIE_OPTIONS);

@@ -1,6 +1,20 @@
 import { isDeepStrictEqual } from 'node:util';
+import type { HubSettings } from '@exposemcp/hub/settings/hub-settings.ts';
 
 const LOCAL_HOSTNAMES = /^(localhost|.+\.localhost|127\..+|0\.0\.0\.0|\[.*])$/;
+
+export type OwnerIdentity = Pick<HubSettings, 'ownerUserId' | 'ownerEmail'>;
+
+/** Identifies the owner's client by WorkOS ID, or by saved email only before that ID is known. */
+export function isOwnerClient(userId: string | null, userEmail: string | null, owner: OwnerIdentity | null): boolean {
+  if (!owner) {
+    return false;
+  }
+  if (owner.ownerUserId !== null) {
+    return userId === owner.ownerUserId;
+  }
+  return userEmail?.toLowerCase() === owner.ownerEmail.toLowerCase();
+}
 
 /**
  * The login code of an app goes only to its redirect addresses, so nobody else can use a copy of them (BE-46).

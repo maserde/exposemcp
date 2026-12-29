@@ -1,5 +1,5 @@
 import { timestamp } from '@exposemcp/hub/http/schemas.ts';
-import { accessGroupIds, accessSchema } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
+import { accessSchema, mcpToolGroupIds } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
 import type { CreatedCredential } from './credential-service.ts';
 
@@ -24,7 +24,7 @@ const credentialSchema = z.object({
   lastUsedAt: timestamp.nullable(),
 });
 
-export const apiKeySchema = credentialSchema.extend({ accessGroupIds });
+export const apiKeySchema = credentialSchema.extend({ mcpToolGroupIds });
 
 export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
 

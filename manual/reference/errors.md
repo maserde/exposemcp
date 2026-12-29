@@ -37,6 +37,7 @@ These codes are in the MCP error of a tool call.
 | `login_not_allowed` | 403 | This account cannot log in. The log has the reason |
 | `login_failed` | varies | The login did not finish. The log has the reason |
 | `owner_required` | 403 | Only the owner can do this |
+| `action_required` | 403 | The session lacks the action named in the error |
 | `user_required` | 403 | Only a user on the list can do this |
 | `fresh_login_needed` | 403 | Log in again, then repeat the change |
 | `wrong_origin` | 403 | The request does not come from the address of the Hub |
@@ -85,8 +86,15 @@ These codes are in the MCP error of a tool call.
 | `client_follows_user` | 409 | This app uses the access of its user. Change the user |
 | `credential_not_found` | 404 | No credential has this ID |
 | `api_key_revoked` | 409 | A revoked key cannot become active again |
-| `access_group_exists` | 409 | A group with this name exists |
-| `access_group_not_found` | 404 | No group has this ID |
+| `mcp_tool_group_exists` | 409 | A group with this name exists |
+| `mcp_tool_group_not_found` | 404 | No group has this ID |
+| `action_not_held` | 403 | The role has actions the caller does not hold. The error names them |
+| `own_role_change` | 403 | The caller cannot edit their own role or change their own assignment |
+| `access_not_held` | 403 | The caller does not hold the required MCP or tool access. The error names the IDs |
+| `owner_client` | 403 | A delegate cannot change or delete an app of the owner |
+| `role_not_found` | 404 | No role has the ID in the path. An unknown assignment `roleId` returns `validation_failed` instead |
+| `role_exists` | 409 | A role with this name exists |
+| `role_in_use` | 409 | The role is still assigned. The error gives the number of people |
 
 ## Setup and other services
 

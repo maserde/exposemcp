@@ -1,6 +1,7 @@
+import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, timestamp, toPage } from '@exposemcp/hub/http/schemas.ts';
-import { accessGroupIds, accessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
+import { accessInput, mcpToolGroupIds } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
 import type { CredentialType } from './credential-repository.ts';
 import { apiKeySchema, clientSchema, credentialStatusSchema } from './credential-schemas.ts';
@@ -26,19 +27,20 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
   app.post(
     API_KEYS_PATH,
     {
+      config: { action: 'api_keys.manage' },
       schema: {
         tags: ['api-keys'],
         body: z.strictObject({
           name,
           expiresAt: timestamp,
           access: accessInput.optional(),
-          accessGroupIds: accessGroupIds.optional(),
+          mcpToolGroupIds: mcpToolGroupIds.optional(),
         }),
         response: { 201: apiKeySchema.extend({ key: z.string().describe('Shown only once.') }) },
       },
     },
-    async ({ body }, reply) => {
-      const apiKey = await service.createApiKey(body);
+    async (request, reply) => {
+      const apiKey = await service.createApiKey(request.body, managementActor(request));
       return reply.code(201).header('location', `${API_KEYS_PATH}/${apiKey.id}`).send(apiKey);
     },
   );
@@ -52,9 +54,12 @@ export function registerCredentialRoutes(app: RestApp, service: CredentialServic
 function registerCommonRoutes(app: RestApp, service: CredentialService, path: string, type: CredentialType): void {
   const tags = [path.split('/').at(-1)!];
   const schema = type === 'api_key' ? apiKeySchema : clientSchema;
+  const read = type === 'api_key' ? 'api_keys.read' : 'clients.read';
+  const manage = type === 'api_key' ? 'api_keys.manage' : 'clients.manage';
   app.get(
     path,
     {
+      config: { action: read },
       schema: {
         tags,
         querystring: pageQuery.extend({ status: credentialStatusSchema.optional() }),
@@ -66,32 +71,35 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       return toPage(query.status ? credentials.filter((item) => item.status === query.status) : credentials, query);
     },
   );
-  app.get(`${path}/:credentialId`, { schema: { tags, params, response: { 200: schema } } }, async (request) =>
-    service.get(type, request.params.credentialId),
+  app.get(
+    `${path}/:credentialId`,
+    { config: { action: read }, schema: { tags, params, response: { 200: schema } } },
+    async (request) => service.get(type, request.params.credentialId),
   );
   app.patch(
     `${path}/:credentialId`,
     {
+      config: { action: manage },
       schema: {
         tags,
         params,
         body:
           type === 'api_key'
             ? patch.extend({
-                accessGroupIds: accessGroupIds.optional(),
-                expectedAccessGroupIds: accessGroupIds.optional(),
+                mcpToolGroupIds: mcpToolGroupIds.optional(),
+                expectedMcpToolGroupIds: mcpToolGroupIds.optional(),
               })
             : patch,
         response: { 200: schema },
       },
     },
-    async (request) => service.update(type, request.params.credentialId, request.body),
+    async (request) => service.update(type, request.params.credentialId, request.body, managementActor(request)),
   );
   app.delete(
     `${path}/:credentialId`,
-    { schema: { tags, params, response: { 204: noContent } } },
+    { config: { action: manage }, schema: { tags, params, response: { 204: noContent } } },
     async (request, reply) => {
-      await service.delete(type, request.params.credentialId);
+      await service.delete(type, request.params.credentialId, managementActor(request));
       return reply.code(204).send(null);
     },
   );

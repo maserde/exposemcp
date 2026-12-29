@@ -131,6 +131,8 @@ docker compose exec hub hub mcps uninstall grafana
 
 ## Share MCPs with other people
 
+Use [custom roles](manual/guides/share-with-people.md#let-a-person-help-you-manage-the-hub) to let someone manage part of the Hub without giving them more MCP tools. List the actions with `hub roles actions`, create a role with `hub roles create activity-reader --action activity.read`, and assign it with `hub users role person@example.com --role activity-reader`. Delegates use the REST API; there are no console management pages yet.
+
 Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
 
 **Adding a person sends them an invitation email from WorkOS.** Check first that the two redirect addresses from the setup checklist are set, so that the link leads to your Hub. If it cannot be sent, the person stays on the list and you see the reason. `users invite` sends it again. The person must log in with exactly this email.
@@ -144,13 +146,13 @@ docker compose exec hub hub users remove person@example.com
 
 Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` for each one.
 
-If several people or API keys need the same access, use an access group. A person has the access of all their groups, plus their direct access.
+If several people or API keys need the same access, use an MCP tool group. A person has the access of all their groups, plus their direct access.
 
 ```sh
-docker compose exec hub hub access-groups create family
-docker compose exec hub hub access-groups allow family --mcp time
-docker compose exec hub hub access-groups assign family --user person@example.com
-docker compose exec hub hub access-groups show family
+docker compose exec hub hub mcp-tool-groups create family
+docker compose exec hub hub mcp-tool-groups allow family --mcp time
+docker compose exec hub hub mcp-tool-groups assign family --user person@example.com
+docker compose exec hub hub mcp-tool-groups show family
 ```
 
 To see who called which tool and if it worked, use `hub activity list`. It can filter by user, client, key, MCP, result and time. The Hub keeps this list for 30 days. To change this, set `ACTIVITY_DAYS` in a `.env` file next to `compose.yml`.
