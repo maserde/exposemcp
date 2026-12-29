@@ -14,7 +14,7 @@ import {
 import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 import pino from 'pino';
-import { consentPage } from './oauth-pages.ts';
+import { consentPage, errorPage } from './oauth-pages.ts';
 import { RegistrationLimit } from './registration-limit.ts';
 
 test('discovery advertises only code and rotating refresh grants', async (t) => {
@@ -42,18 +42,45 @@ test('consent escapes client text and blocks framing and external content', asyn
 
   assert.equal(consent.status, 200);
   assert.match(body, /&lt;b&gt;Test &amp; &quot;App&quot;&lt;\/b&gt;/);
-  assert.match(body, /owner@example.com/i);
+  assert.ok(body.includes('Signed in as <!--email_off-->Owner@example.com<!--/email_off-->'));
   assert.ok(body.includes(mcpResourceAddress) && body.includes(clientRedirectUri));
   assert.doesNotMatch(body, /<script|refresh_1/);
 
   assert.equal(consent.headers.get('x-frame-options'), 'DENY');
-  assert.equal(consent.headers.get('cache-control'), 'no-store');
+  assert.equal(consent.headers.get('cache-control'), 'no-store, no-transform');
 
   const csp = consent.headers.get('content-security-policy')!;
   assert.match(csp, /default-src 'none'/);
   assert.match(csp, /frame-ancestors 'none'/);
   assert.match(csp, /base-uri 'none'/);
   assert.doesNotMatch(csp, /form-action/);
+});
+
+test('authorization errors also prevent intermediary transformations', () => {
+  const failure = errorPage('invalid_request');
+
+  assert.equal(failure.headers['Cache-Control'], 'no-store, no-transform');
+});
+
+test('consent protects each address and escapes a closing marker in the client name', () => {
+  const details = {
+    clientId: 'client',
+    clientName: 'Support <!--/email_off-->team@example.com',
+    email: 'a&b@example.com',
+    redirect: 'https://app.example.com/callback?user=a@example.com&view=1',
+    mcp: 'files',
+    resource: 'https://files.example.com/@reader',
+  };
+
+  const { html } = consentPage(details);
+
+  assert.ok(html.includes('<!--email_off-->a&amp;b@example.com<!--/email_off-->'));
+  assert.ok(html.includes('<!--email_off-->Support &lt;!--/email_off--&gt;team@example.com<!--/email_off-->'));
+  assert.ok(
+    html.includes('<!--email_off-->https://app.example.com/callback?user=a@example.com&amp;view=1<!--/email_off-->'),
+  );
+  assert.ok(html.includes('<!--email_off-->https://files.example.com/@reader<!--/email_off-->'));
+  assert.equal(html.match(/<!--\/email_off-->/g)?.length, 4);
 });
 
 test('consent rejects another origin', async (t) => {

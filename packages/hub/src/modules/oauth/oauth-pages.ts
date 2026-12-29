@@ -25,6 +25,11 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
+/** Keeps Cloudflare from replacing escaped consent text with a script-dependent email placeholder. */
+function consentText(value: string): string {
+  return `<!--email_off-->${escapeHtml(value)}<!--/email_off-->`;
+}
+
 /** Applies the same browser protections to both authorization pages. */
 function browserPage(content: string): BrowserPage {
   const nonce = randomBytes(STYLE_NONCE_BYTES).toString('base64url');
@@ -33,7 +38,7 @@ function browserPage(content: string): BrowserPage {
   const headers = {
     'Content-Security-Policy': `default-src 'none'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`,
     'X-Frame-Options': 'DENY',
-    'Cache-Control': 'no-store',
+    'Cache-Control': 'no-store, no-transform',
     // no-referrer would replace the consent form's Origin with null.
     'Referrer-Policy': 'same-origin',
     'Content-Type': 'text/html; charset=utf-8',
@@ -80,11 +85,11 @@ export function consentPage(details: ConsentDetails): BrowserPage {
 
   return browserPage(`
     <h1>Allow access?</h1>
-    <p>Signed in as ${escapeHtml(details.email)}</p>
-    <p>App: <bdi>${escapeHtml(details.clientName)}</bdi> (chosen by the app, not verified)</p>
+    <p>Signed in as ${consentText(details.email)}</p>
+    <p>App: <bdi>${consentText(details.clientName)}</bdi> (chosen by the app, not verified)</p>
     ${clientHost}
-    <p>Redirect: <bdi>${escapeHtml(details.redirect)}</bdi></p>
-    <p>MCP: ${escapeHtml(details.mcp)}<br>${escapeHtml(details.resource)}</p>
+    <p>Redirect: <bdi>${consentText(details.redirect)}</bdi></p>
+    <p>MCP: ${escapeHtml(details.mcp)}<br>${consentText(details.resource)}</p>
     <form method="post">
       <button name="decision" value="allow">Allow</button>
       <button name="decision" value="cancel">Cancel</button>
