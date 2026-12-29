@@ -1,7 +1,7 @@
 # Result: login providers and tokens of the Hub
 
 - **Date:** 2026-12-30 00:14 WIB
-- **Status:** Built and tested, not released. The tests with real AI apps are open
+- **Status:** Built and tested, also with Gemini, WorkOS and a public Keycloak. Not released
 - **Plan:** [2026-12-29-1700-login-providers-plan.md](2026-12-29-1700-login-providers-plan.md) (BE-93 to BE-99)
 
 The Hub works with WorkOS, Keycloak or an own OpenID Connect backend. It issues the tokens for MCP clients itself, and the login provider only checks the person. An existing Hub can change its provider with `hub login-provider change`.
@@ -26,9 +26,26 @@ The Hub works with WorkOS, Keycloak or an own OpenID Connect backend. It issues 
 - 696 tests passed and 0 failed, with PostgreSQL 17 and Keycloak 26.8.4. One PostgreSQL test is always skipped. `npm run check` passed.
 - WebStorm (ENG-09): no error in the 101 changed files. Kept: older warnings about SQL without a data source, `http` addresses in tests and repeated code.
 
+## Live test
+
+Gemini used a separate test Hub behind Cloudflare Tunnel, first with a WorkOS test environment, then with Keycloak 26.8.4.
+
+| Check | WorkOS | Keycloak |
+|---|---|---|
+| Owner login in a real browser | Passed | Passed |
+| Registration, login and consent of the app | Passed | Passed |
+| A new app waits for approval, and is recognized when it registers again | Passed | Passed |
+| Tool call, and another one after a renewal | Passed | Passed |
+| The renewal is refused, and the app loses access | Deleted account | Disabled account |
+| A person that the Hub does not know gets no access | Passed | Not tested |
+
+- `hub login-provider change` from WorkOS to Keycloak refused a running Hub and a wrong hostname. Then it removed all logins and approvals, and kept the MCPs and addresses.
+- An app login survived a restart and an update of the Hub.
+- Fixed: Cloudflare hid the email on the consent page, because it rewrites emails in HTML.
+
 ## Not verified
 
-- Claude Code, Claude, Gemini and ClickUp Brain with a real Hub.
-- A login in a real browser, and invitations with a real WorkOS account.
-- The answer of WorkOS for a disabled or deleted account.
+- Claude Code, Claude and ClickUp Brain with a real Hub. Gemini is the sample for all apps. Claude Code differs most, because it uses a redirect address on the local computer.
+- The email on the consent page behind Cloudflare after the fix.
+- Invitations with a real WorkOS account.
 - The update of an existing Hub with real data.

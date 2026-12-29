@@ -157,8 +157,7 @@ The release notes must say this clearly.
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test `oidc-provider` in the Hub with Claude Code, Claude, Gemini and ClickUp Brain | BE-93, BE-98 |
-| 3 | Test that WorkOS refuses the renewal for a disabled or deleted account. Keycloak 26.8.4 refuses it for a disabled and a deleted account | BE-93 |
+| 1 | Test `oidc-provider` in the Hub with Claude Code, Claude and ClickUp Brain. Gemini passed | BE-93, BE-98 |
 
 ## References
 

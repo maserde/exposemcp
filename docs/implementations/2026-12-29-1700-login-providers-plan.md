@@ -1,7 +1,7 @@
 # Implementation plan: login providers and tokens of the Hub
 
 - **Date:** 2026-12-29 17:00 WIB
-- **Status:** Accepted (2026-12-29). All phases are built, only the tests with real AI apps are open. See the [result](2026-12-30-0014-login-providers-result.md)
+- **Status:** Accepted (2026-12-29). All phases are built, and the live test with Gemini passed. See the [result](2026-12-30-0014-login-providers-result.md)
 - **Scope:** Hub API, `hub` CLI and the consent page. Other console pages are not included
 - **Related:** BE-93 to BE-99 in [the decisions](../requirements/2026-12-29-1640-backend-login-providers.md)
 
@@ -19,7 +19,7 @@
 | A client that sends no scope | **Fails.** The Hub must add the default scopes |
 | An app link such as `cursor://` without `application_type` | **Refused.** The Hub must treat it as a native app |
 
-The renewal check is in `findAccount`, which the library calls before it issues a new token. Real AI apps were not tested.
+The renewal check is in `findAccount`, which the library calls before it issues a new token.
 
 ## Technical choices
 
