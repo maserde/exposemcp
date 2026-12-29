@@ -21,6 +21,7 @@ import { RelayService, type RelayServiceOptions } from '@exposemcp/hub/modules/r
 import { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
+import { dropTestPostgres, openTestPostgres } from '@exposemcp/hub/testing/test-postgres.ts';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import type {
@@ -30,8 +31,7 @@ import type {
   RootOperationNode,
   UnknownRow,
 } from 'kysely';
-import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
-import pg from 'pg';
+import { type Kysely, type KyselyPlugin, sql } from 'kysely';
 import pino from 'pino';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
@@ -61,34 +61,16 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     let mcps: McpRepository;
     let credentials: CredentialRepository;
     let external: ExternalResourceRepository;
-    let created = false;
 
     after(async () => {
-      try {
-        if (schema && created) {
-          await db.schema.dropSchema(schema).cascade().execute();
-        }
-      } finally {
-        await db?.destroy();
+      await db?.destroy();
+      if (schema) {
+        await dropTestPostgres(schema);
       }
     });
 
     before(async () => {
-      db = schema
-        ? new Kysely({
-            dialect: new PostgresDialect({
-              pool: new pg.Pool({
-                connectionString: postgresUrl,
-                connectionTimeoutMillis: 3_000,
-              }),
-            }),
-          })
-        : openDatabase(':memory:');
-
-      if (schema) {
-        await db.schema.createSchema(schema).execute();
-        created = true;
-      }
+      db = schema ? await openTestPostgres(schema) : openDatabase(':memory:');
       const scoped = schema ? db.withSchema(schema) : db;
       relays = new RelayRepository(scoped);
       tokens = new PairingTokenRepository(scoped);

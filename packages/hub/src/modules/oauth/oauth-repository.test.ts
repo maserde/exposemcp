@@ -9,8 +9,8 @@ import { createMigrator, migrateToLatest } from '@exposemcp/hub/db/migrate.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
-import { Kysely, PostgresDialect } from 'kysely';
-import pg from 'pg';
+import { dropTestPostgres, openTestPostgres } from '@exposemcp/hub/testing/test-postgres.ts';
+import type { Kysely } from 'kysely';
 import { OAuthRepository } from './oauth-repository.ts';
 
 const postgresUrl = process.env.TEST_POSTGRES_URL;
@@ -71,24 +71,11 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     let records: OAuthRepository;
     let encryption: Encryption;
     let directory: string;
-    let schemaCreated = false;
 
     before(async () => {
       directory = await mkdtemp(join(tmpdir(), 'oauth-test-'));
       encryption = await Encryption.create(join(directory, 'key'));
-      connection = schema
-        ? new Kysely({
-            dialect: new PostgresDialect({
-              pool: new pg.Pool({ connectionString: postgresUrl, connectionTimeoutMillis: 3000 }),
-            }),
-          })
-        : openDatabase(':memory:');
-
-      if (schema) {
-        await connection.schema.createSchema(schema).execute();
-        schemaCreated = true;
-      }
-
+      connection = schema ? await openTestPostgres(schema) : openDatabase(':memory:');
       db = schema ? connection.withSchema(schema) : connection;
       await migrateToLatest(connection, schema);
       records = new OAuthRepository(db, encryption);
@@ -104,11 +91,11 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     after(async () => {
       try {
-        if (schema && schemaCreated) {
-          await connection.schema.dropSchema(schema).cascade().execute();
+        await connection?.destroy();
+        if (schema) {
+          await dropTestPostgres(schema);
         }
       } finally {
-        await connection?.destroy();
         if (directory) {
           await rm(directory, { recursive: true });
         }

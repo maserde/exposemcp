@@ -11,40 +11,25 @@ import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
-import { Kysely, PostgresDialect } from 'kysely';
-import pg from 'pg';
+import { dropTestPostgres, openTestPostgres } from '@exposemcp/hub/testing/test-postgres.ts';
+import type { Kysely } from 'kysely';
 import { replaceProvider } from './change-login-provider.ts';
 
 const postgresUrl = process.env.TEST_POSTGRES_URL;
 const createdAt = '2026-01-01T00:00:00.000Z';
 
-/** Limits PostgreSQL tests to a new schema and SQLite tests to memory. */
+/** Limits PostgreSQL tests to a new database and SQLite tests to memory. */
 async function database(t: TestContext, dialect: 'SQLite' | 'PostgreSQL'): Promise<Kysely<Database>> {
   const schema = dialect === 'PostgreSQL' ? `hub_test_${randomUUID().replaceAll('-', '')}` : undefined;
-  const connection = schema
-    ? new Kysely<Database>({
-        dialect: new PostgresDialect({
-          pool: new pg.Pool({ connectionString: postgresUrl, connectionTimeoutMillis: 3000 }),
-        }),
-      })
-    : openDatabase(':memory:');
-
-  let created = false;
+  let connection: Kysely<Database> | undefined;
   t.after(async () => {
-    try {
-      if (schema && created) {
-        await connection.schema.dropSchema(schema).cascade().execute();
-      }
-    } finally {
-      await connection.destroy();
+    await connection?.destroy();
+    if (schema) {
+      await dropTestPostgres(schema);
     }
   });
 
-  if (schema) {
-    await connection.schema.createSchema(schema).execute();
-    created = true;
-  }
-
+  connection = schema ? await openTestPostgres(schema) : openDatabase(':memory:');
   await migrateToLatest(connection, schema);
 
   return schema ? connection.withSchema(schema) : connection;
