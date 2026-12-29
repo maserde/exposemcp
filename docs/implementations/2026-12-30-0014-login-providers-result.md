@@ -18,7 +18,6 @@ The Hub works with WorkOS, Keycloak or an own OpenID Connect backend. It issues 
 
 ## Behavior to know
 
-- A successful check of the login provider is used again for 30 seconds. BE-93 asks for a check at each renewal, so the owner must decide about this difference.
 - When the login provider cannot confirm the email of a newly added person, the app gets `503` and can try again.
 - A restored backup can bring back app logins that ended later. Console sessions always end.
 

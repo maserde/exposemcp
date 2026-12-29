@@ -26,6 +26,7 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 - At each renewal, the Hub asks the login provider if the login of the person is still valid:
   - The provider refuses: the Hub ends the grant.
   - The provider cannot be reached: the Hub refuses the renewal and keeps the grant, so the client can try again.
+  - A successful check counts for 30 seconds, because some clients send the same renewal twice. So a disabled person can keep access up to 30 seconds longer.
 - The refresh token of the login provider is stored encrypted and never leaves the Hub, except to the provider.
 - API keys do not depend on the login provider.
 - There is no device code login, because it does not use the redirect addresses that BE-46 trusts.
