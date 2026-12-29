@@ -16,6 +16,8 @@ export const cliErrors = {
   risksNotAccepted: (): Error => new Error('Nothing was changed.'),
   /** Management accepts at most one valid level. */
   invalidManagementLevel: (): Error => new Error('Use no argument or one management level: off, url or all.'),
-  /** The command does not accept the replace option. */
-  unexpectedReplaceOption: (): Error => new Error("Unknown option '--replace'"),
+  /** Refuses an empty or dash-prefixed positional value. */
+  invalidOperand: (name: string): Error => new Error(`Give a non-empty ${name} that does not start with a dash.`),
+  /** Requires a non-empty request ID. */
+  requestIdRequired: (): Error => new Error('Give a non-empty ID with --request.'),
 };

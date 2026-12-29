@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import type { SpawnSyncReturns } from 'node:child_process';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { access, copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,7 @@ import { readPairing } from '@exposemcp/relay/pairing/pairing.ts';
 import { type RelayPaths, relayPaths } from '@exposemcp/relay/paths.ts';
 import { createKeyPair, createPrivateFile, readBackup, writeBackup } from '@exposemcp/shared';
 import { exportRelay, restoreRelay } from './backup.ts';
+import { invokeRelayFixture } from './cli-fixture.ts';
 
 interface RelayBackupFixture {
   dir: string;
@@ -55,13 +56,7 @@ function backupCli(
   args: string[],
   input: string = PASSWORD,
 ): SpawnSyncReturns<string> {
-  return spawnSync(process.execPath, [program, 'backup', ...args], {
-    cwd,
-    env: { ...process.env, DATA_DIR: dataDir },
-    input: `${input}\n`,
-    encoding: 'utf8',
-    timeout: 20_000,
-  });
+  return invokeRelayFixture({ program, cwd, dir: dataDir, args: ['backup', ...args], input });
 }
 
 test('round-trips Relay config, secrets and pairing and never overwrites an export', async (t) => {

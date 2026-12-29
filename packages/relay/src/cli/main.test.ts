@@ -1,53 +1,10 @@
 import assert from 'node:assert/strict';
-import type { SpawnSyncReturns } from 'node:child_process';
-import { spawnSync } from 'node:child_process';
-import { access, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { access, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { createKeyPair, createPrivateFile } from '@exposemcp/shared';
+import { test } from 'node:test';
+import { appendLogLine, createKeyPair, createPrivateFile } from '@exposemcp/shared';
 
-interface RelayCliFixture {
-  dir: string;
-  relay: (...args: string[]) => SpawnSyncReturns<string>;
-  answer: (input: string, ...args: string[]) => SpawnSyncReturns<string>;
-}
-
-const cliPath = fileURLToPath(new URL('./main.ts', import.meta.url));
-const serviceStub = `data:text/javascript,${encodeURIComponent(`
-  import { registerHooks } from 'node:module';
-  const service = 'data:text/javascript,' + encodeURIComponent(\`
-    export const loginServiceState = async () => 'stopped';
-    export const startLoginService = async () => { throw new Error('Unexpected service start'); };
-    export const stopLoginService = async () => { throw new Error('Unexpected service stop'); };
-  \`);
-  registerHooks({
-    resolve(specifier, context, nextResolve) {
-      return nextResolve(specifier === '@exposemcp/relay/service/login-service.ts' ? service : specifier, context);
-    },
-  });
-`)}`;
-const ttyStub = `data:text/javascript,${encodeURIComponent("Object.defineProperty(process.stdin, 'isTTY', { value: true });")}`;
-
-/** Runs the CLI with its own data folder. The real Relay of this machine is never touched. */
-async function setup(t: TestContext): Promise<RelayCliFixture> {
-  const parent = await mkdtemp(join(tmpdir(), 'relay-cli-'));
-  t.after(() => rm(parent, { recursive: true, force: true }));
-  const dir = join(parent, 'data');
-  const invoke = (input: string, tty: boolean, args: string[]): SpawnSyncReturns<string> =>
-    spawnSync(process.execPath, ['--import', serviceStub, ...(tty ? ['--import', ttyStub] : []), cliPath, ...args], {
-      encoding: 'utf8',
-      env: { ...process.env, DATA_DIR: dir },
-      input,
-      timeout: 5_000,
-    });
-  return {
-    dir,
-    relay: (...args) => invoke('token\n', false, args),
-    answer: (input, ...args) => invoke(`${input}\n`, true, args),
-  };
-}
+import { setup } from './cli-fixture.ts';
 
 test('shows the help, and fails for an unknown command', async (t) => {
   const { dir, relay } = await setup(t);
@@ -92,7 +49,7 @@ test('reads a legacy management level and displays the level in status', async (
   assert.match(relay('management').stdout, /Management level: off/);
   assert.deepEqual(JSON.parse(relay('management', '--json').stdout), { managementLevel: 'off' });
   assert.equal(await readFile(file, 'utf8'), before);
-  assert.match(relay('--help').stdout, /Pairing again sets management to off/);
+  assert.match(relay('pair', '--help').stdout, /Pairing again sets management to off/);
 
   const set = relay('management', 'url', '--accept-risks');
   assert.equal(set.status, 0, set.stderr);
@@ -152,11 +109,130 @@ test('refuses invalid management arguments without changing the pairing file', a
   const { dir, relay } = await setup(t);
   const file = await pairFixture(dir);
   const before = await readFile(file, 'utf8');
-  for (const args of [['everything'], ['url', 'all'], ['']]) {
+  for (const [args, error] of [
+    [['everything'], /off, url or all/],
+    [['url', 'all'], /too many arguments/],
+    [[''], /off, url or all/],
+  ] as const) {
     const result = relay('management', ...args, '--accept-risks');
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /off, url or all/);
+    assert.match(result.stderr, error);
     assert.equal(await readFile(file, 'utf8'), before);
+  }
+});
+
+/** Reads the described command names in a Commander help listing. */
+function listedCommands(help: string): string[] {
+  const listing = help.split('\nCommands:\n')[1]?.split('\n\n')[0] ?? '';
+  return Array.from(listing.matchAll(/^ {2}(\w+)(?: [^ ]+)* {2,}\S/gm), (match) => match[1]!).filter(
+    (name) => name !== 'help',
+  );
+}
+
+test('lists all ten commands with descriptions and scopes help to the selected level', async (t) => {
+  const { dir, relay } = await setup(t);
+  const root = relay();
+  assert.equal(root.status, 0, root.stderr);
+  assert.equal(root.stdout, relay('--help').stdout);
+  assert.match(root.stdout, /^Usage: npx @exposemcp\/relay/);
+  assert.ok(root.stdout.includes(join(dir, '.env')));
+  assert.ok(root.stdout.includes('${GRAFANA_TOKEN}'));
+  const paths = listedCommands(root.stdout).flatMap((name) => {
+    if (name !== 'backup' && name !== 'identity') {
+      return [name];
+    }
+    const group = relay(name, '--help');
+    assert.equal(group.status, 0, group.stderr);
+    assert.match(group.stdout, new RegExp(`^Usage: npx @exposemcp/relay ${name} `));
+    return listedCommands(group.stdout).map((child) => `${name} ${child}`);
+  });
+  assert.deepEqual(paths.sort(), [
+    'backup export',
+    'backup restore',
+    'identity rotate',
+    'logs',
+    'management',
+    'pair',
+    'run',
+    'start',
+    'status',
+    'stop',
+  ]);
+  const pairHelp = relay('pair', '--help');
+  assert.equal(pairHelp.status, 0, pairHelp.stderr);
+  assert.match(pairHelp.stdout, /address\s+Address of the Hub/);
+  assert.match(pairHelp.stdout, /--accept-risks\s+Accept the risks/);
+  assert.match(pairHelp.stdout, /hub relays create.*hub relays pair/);
+  assert.doesNotMatch(pairHelp.stdout, /--replace/);
+  const restoreHelp = relay('backup', 'restore', '--help', '--json');
+  assert.equal(restoreHelp.status, 0, restoreHelp.stderr);
+  assert.match(restoreHelp.stdout, /file\s+Encrypted Relay export file/);
+  assert.match(restoreHelp.stdout, /--replace\s+Replace existing Relay files/);
+  assert.doesNotMatch(restoreHelp.stdout, /--accept-risks/);
+  const startHelp = relay('start', '--help');
+  assert.equal(startHelp.status, 0, startHelp.stderr);
+  assert.match(startHelp.stdout, /login on macOS.*boot on Linux/);
+  assert.match(startHelp.stdout, /updating Node\.js/);
+  assert.match(startHelp.stdout, /npx @exposemcp\/relay@latest start/);
+  await assert.rejects(access(dir), { code: 'ENOENT' });
+});
+
+test('rejects unused or malformed input before prompting or creating Relay data', async (t) => {
+  const { dir, answer } = await setup(t);
+  for (const [args, message] of [
+    [['mangement'], /Did you mean management/],
+    [['pair', 'https://hub.example.com', '--unknown'], /unknown option '--unknown'/],
+    [['pair', 'https://hub.example.com', 'extra'], /too many arguments/],
+    [['run', 'extra'], /too many arguments/],
+    [['pair', '--accept-risks'], /missing required argument 'address'/],
+    [['backup', 'restore'], /missing required argument 'file'/],
+    [['management', '--replace'], /unknown option '--replace'/],
+    [['start', '--accept-risks'], /unknown option '--accept-risks'/],
+    [['pair', 'https://hub.example.com', '--accept-risks', '--accept-risks'], /--accept-risks.*only once/],
+    [['backup', 'restore', 'fixture.age', '--replace', '--replace'], /--replace.*only once/],
+    [['logs', '--request', 'one', '--request', 'two'], /--request.*only once/],
+    [['logs', '--request', '--json'], /--request.*start with a dash/],
+    [['logs', '--request=-one'], /--request.*start with a dash/],
+    [['logs', '--request='], /non-empty ID with --request/],
+    [['logs'], /--request/],
+  ] as const) {
+    const result = answer('no', ...args);
+    assert.equal(result.status, 1, args.join(' '));
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, message);
+    assert.equal(result.stderr.trimEnd().split('\n').length, 1);
+    assert.doesNotMatch(result.stderr, /Type "yes"|Pairing token|password/i);
+    await assert.rejects(access(dir), { code: 'ENOENT' });
+  }
+});
+
+test('logs shows terminal-safe lines and keeps JSON as one array', async (t) => {
+  const { dir, relay } = await setup(t);
+  const logDir = join(dir, 'logs');
+  await mkdir(logDir, { recursive: true });
+  const entry = {
+    time: '2026-12-29T00:00:00.000Z',
+    level: 'info',
+    service: 'relay',
+    event: 'fixture',
+    message: 'one\n\u001b[31mline\u001b[0m',
+    requestId: 'request-one',
+    tool: 'a\tb',
+  };
+  appendLogLine(logDir, 'app', entry.time, JSON.stringify(entry));
+  appendLogLine(logDir, 'app', entry.time, JSON.stringify({ ...entry, requestId: 'other-request' }));
+  const text = relay('logs', '--request', 'request-one');
+  assert.equal(text.status, 0, text.stderr);
+  assert.equal(text.stderr, '');
+  assert.equal(text.stdout, '2026-12-29T00:00:00.000Z  info  relay  fixture  one line  tool=a b\n');
+  for (const args of [
+    ['--json', 'logs', '--request', 'request-one'],
+    ['logs', '--request', 'request-one', '--json', '--json'],
+  ]) {
+    const json = relay(...args);
+    assert.equal(json.status, 0, json.stderr);
+    assert.equal(json.stderr, '');
+    assert.deepEqual(JSON.parse(json.stdout), [entry]);
   }
 });
 

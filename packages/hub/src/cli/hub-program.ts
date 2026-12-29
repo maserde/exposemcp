@@ -5,6 +5,7 @@ import {
   createCliProgram,
   fileSystemModes,
   findLogsByRequestId,
+  formatLogEntry,
   type LogEntry,
   repeatedOptionValue,
   singleOptionValue,
@@ -13,7 +14,7 @@ import { type Command as CommanderCommand, Help } from 'commander';
 import { activityCommands } from './activity-commands.ts';
 import { backupCommands } from './backup-commands.ts';
 import type { CommandInput, CommandResult } from './command.ts';
-import { type Command, type CommandOption, OPTIONS, required, terminalText } from './command.ts';
+import { type Command, type CommandOption, OPTIONS, required } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
 import { mcpCommands } from './mcp-commands.ts';
 import { mcpToolGroupCommands } from './mcp-tool-group-commands.ts';
@@ -123,22 +124,6 @@ async function dispatch(command: Command, args: string[], values: CommandInput['
   } else {
     console.log([text, ...warnings].join('\n'));
   }
-}
-
-/** Formats a log line for the terminal, omitting the request ID already used to select the line. */
-function formatLogEntry({ time, level, service, event, message, requestId: _requestId, ...details }: LogEntry): string {
-  return [
-    time,
-    level,
-    service,
-    event,
-    message,
-    ...Object.entries(details).map(
-      ([name, value]) => `${name}=${typeof value === 'object' ? JSON.stringify(value) : value}`,
-    ),
-  ]
-    .map((part) => terminalText(String(part ?? '')))
-    .join('  ');
 }
 
 /** Builds the Hub command tree from the declarations used for help and parsing. */
