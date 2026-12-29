@@ -1,5 +1,6 @@
 import { rename, writeFile } from 'node:fs/promises';
 import type { ExternalResourceType } from '@exposemcp/hub/db/database.ts';
+import type { ActiveLoginProvider } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import { CloudflareApi, type Zone } from '@exposemcp/hub/integrations/cloudflare/cloudflare-api.ts';
 import type { ExternalResources } from '@exposemcp/hub/integrations/external-resource.ts';
 import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
@@ -47,6 +48,7 @@ export interface PublicAddressesOptions {
   integrations: Integrations;
   mcps: McpHostnames;
   workos: WorkOsConnection;
+  loginProvider: Pick<ActiveLoginProvider, 'managesRedirect'>;
   tunnelTokenFile: string;
   logger: Logger;
   /** Another address of the Cloudflare API. Only used in tests. */
@@ -208,11 +210,15 @@ export class PublicAddresses {
     if (!settings) {
       return [];
     }
+
     const exposed = (await this.options.mcps.list()).filter((mcp) => mcp.exposed && mcp.hostname);
     const hubHostname = new URL(settings.publicUrl).hostname;
+
     return [
       { type: 'dns_record', name: hubHostname, hostname: hubHostname },
-      { type: 'redirect_uri', name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname },
+      ...((await this.options.loginProvider.managesRedirect())
+        ? [{ type: 'redirect_uri' as const, name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname }]
+        : []),
       ...exposed.map(({ hostname }) => ({ type: 'dns_record' as const, name: hostname!, hostname: hostname! })),
     ];
   }

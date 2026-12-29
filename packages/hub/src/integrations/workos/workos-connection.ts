@@ -8,6 +8,7 @@ import type {
   LoginStart,
   StartLoginInput,
 } from '@exposemcp/hub/integrations/login-provider.ts';
+import { safeProviderError } from '@exposemcp/hub/integrations/provider-error-details.ts';
 import type { IntegrationSettings, Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { settingsLogEvents } from '@exposemcp/hub/settings/settings-constants.ts';
 import { integrationErrors, setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
@@ -17,7 +18,6 @@ import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { FRESH_LOGIN_MAX_AGE_SECONDS, INVALID_GRANT, WORKOS_TIMEOUT_MS, workosLogEvents } from './workos-constants.ts';
-import { safeProviderError } from './workos-error-details.ts';
 import { workosErrors } from './workos-errors.ts';
 
 /** The profile of a WorkOS user, as the users list stores it. */
@@ -88,27 +88,38 @@ export class WorkOsConnection implements LoginProvider {
   }
 
   /** Exchanges a code and its verifier without creating a console session. */
-  async finishLogin({ code, codeVerifier, requestId }: FinishLoginInput): Promise<LoginResult> {
+  async finishLogin({
+    code,
+    codeVerifier,
+    requestId,
+  }: Pick<FinishLoginInput, 'code' | 'codeVerifier' | 'requestId'>): Promise<LoginResult> {
     const { loginFinished, loginFailed } = workosLogEvents;
     const { userManagement } = await this.sdk();
+
     try {
       const { user, accessToken, refreshToken } = await userManagement.authenticateWithCode({ code, codeVerifier });
+
       const { id, email, emailVerified } = loginUserSchema.parse(user);
       const { auth_time: authTime, sid } = decodeJwt(accessToken);
       const authenticatedAtMs =
         typeof authTime === 'number' && Number.isSafeInteger(authTime) && authTime >= 0 ? authTime * SECOND_MS : null;
+
       const identity = { userId: id, email, emailVerified, ...workOsUserProfile(user), authenticatedAtMs };
       const logoutHint = z.string().min(1).safeParse(sid).data ?? null;
       const result = { identity, refreshToken: refreshTokenSchema.parse(refreshToken), logoutHint };
+
       this.logger.info({ event: loginFinished.event, requestId }, loginFinished.message);
+
       return result;
     } catch (cause) {
       const needsAuthentication = cause instanceof AuthenticationException && cause.status === 400;
       const error = needsAuthentication ? safeProviderError(cause) : loginDiagnostics(cause);
       this.logger.warn({ event: loginFailed.event, requestId, error }, loginFailed.message);
+
       if (isInvalidGrant(cause) || needsAuthentication) {
         throw workosErrors.loginRejected();
       }
+
       throw workosErrors.unavailable();
     }
   }
@@ -143,9 +154,10 @@ export class WorkOsConnection implements LoginProvider {
   }
 
   /** Resends an existing pending personal invitation or sends a new one without an organization. */
-  async invite(email: string, requestId: string): Promise<void> {
+  async invite(email: string, requestId: string): Promise<'sent'> {
     const { invitationStarted, invitationSent, invitationFailed } = workosLogEvents;
     this.logger.info({ event: invitationStarted.event, requestId }, invitationStarted.message);
+
     try {
       const { userManagement } = await this.sdk();
       const list = await userManagement.listInvitations({ email });
@@ -155,22 +167,29 @@ export class WorkOsConnection implements LoginProvider {
           invitation.organizationId === null &&
           invitation.email.toLowerCase() === email,
       );
+
       if (pending) {
         await userManagement.resendInvitation(pending.id);
       } else {
         await userManagement.sendInvitation({ email });
       }
+
       this.logger.info({ event: invitationSent.event, requestId, resent: Boolean(pending) }, invitationSent.message);
+
+      return 'sent';
     } catch (cause) {
       const error = safeProviderError(cause);
       this.logger.warn({ event: invitationFailed.event, requestId, error }, invitationFailed.message);
+
       if (cause instanceof HttpProblem) {
         throw cause;
       }
+
       const status = error?.status;
       if (status === undefined || status === 429 || status >= 500) {
         throw workosErrors.unavailable();
       }
+
       throw workosErrors.invitationRefused(status === 401 || status === 403 ? 502 : 422, error?.message || undefined);
     }
   }
@@ -179,12 +198,14 @@ export class WorkOsConnection implements LoginProvider {
   async test(settings: IntegrationSettings<'workos'>): Promise<void> {
     try {
       await readMetadata(settings.authkitUrl);
+
       await this.createSdk(settings).userManagement.listUsers({ limit: 1 });
     } catch (error) {
       this.logger.warn(
-        { event: settingsLogEvents.workosTestFailed.event, integration: 'workos', error },
+        { event: settingsLogEvents.workosTestFailed.event, integration: 'workos', error: loginDiagnostics(error) },
         settingsLogEvents.workosTestFailed.message,
       );
+
       throw integrationErrors.workosRejectedSettings(error);
     }
   }

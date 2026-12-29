@@ -5,9 +5,6 @@ import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 export const loginErrors = {
   /** The login attempt is no longer valid. */
   loginExpired: (): HttpProblem => new HttpProblem(400, 'login_expired', 'This login is no longer valid. Start again.'),
-  /** Preserves the public callback failure when the provider cannot exchange the code. */
-  exchangeFailed: (): HttpProblem =>
-    new HttpProblem(502, httpProblemCodes.loginFailed, 'WorkOS did not accept the login. Start again.'),
 
   /** A stale store write must never recreate a removed browser session. */
   sessionChanged: (): Error => Object.assign(new Error('The console session changed.'), { code: 'ENOENT' }),

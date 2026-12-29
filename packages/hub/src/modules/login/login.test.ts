@@ -216,6 +216,7 @@ test('simultaneous listed logins link one account and later logins update only c
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
   const ownerAccount = workos.state.user;
+
   const id = await addUser(owner, 'listed@example.com');
   workos.state.authTime = Math.floor(Date.now() / 1000);
   workos.state.user = {
@@ -226,11 +227,14 @@ test('simultaneous listed logins link one account and later logins update only c
     last_name: 'Person',
     profile_picture_url: 'https://example.com/first.png',
   };
+
   const first = await Promise.all([login(), login()]);
+
   assert.deepEqual(
     first.map(({ finished }) => finished.status),
     [302, 302],
   );
+
   for (const { cookie, finished } of first) {
     const session = finished.cookies.find(({ name }) => name === '__Host-hub_session');
     assert.ok(session?.value);
@@ -250,13 +254,16 @@ test('simultaneous listed logins link one account and later logins update only c
       actions: [],
     });
   }
+
   const saved = await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow();
   assert.deepEqual(
-    [saved.workos_user_id, saved.email, saved.name, saved.picture_url],
+    [saved.login_user_id, saved.email, saved.name, saved.picture_url],
     ['user_listed', 'listed@example.com', 'Listed Person', 'https://example.com/first.png'],
   );
+
   const settings = await db.selectFrom('settings').select('value').where('name', '=', 'hub').executeTakeFirstOrThrow();
   assert.equal(JSON.parse(settings.value).ownerUserId, null);
+
   assert.equal((await login()).finished.status, 302);
   assert.deepEqual(await db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirstOrThrow(), saved);
 
@@ -339,21 +346,25 @@ test('a removed or replaced entry refuses old console logins even after a provid
   await db.updateTable('users').set({ created_at: '2026-01-01T00:00:00.950Z' }).where('id', '=', id).execute();
   workos.state.user = { id: 'user_listed', email, email_verified: true };
   workos.state.authTime = 1767225599;
+
   const staleFirstLogin = await login();
+
   assert.deepEqual(
     [staleFirstLogin.finished.status, staleFirstLogin.finished.body.code, staleFirstLogin.cookie],
     [403, 'login_not_allowed', ''],
   );
   assert.equal(
-    (await db.selectFrom('users').select('workos_user_id').where('id', '=', id).executeTakeFirstOrThrow())
-      .workos_user_id,
+    (await db.selectFrom('users').select('login_user_id').where('id', '=', id).executeTakeFirstOrThrow()).login_user_id,
     null,
   );
+
   workos.state.authTime = 1767225600;
   const { cookie, finished } = await login();
   assert.equal(finished.status, 302);
+
   await expireLoginCheck(paths.database);
   const renewed = await visitor('GET', '/api/v1/session', { headers: { cookie } });
+
   assert.equal(renewed.body.role, 'user');
   assert.equal(renewed.body.authenticatedAt, '2026-01-01T00:00:00.000Z');
   assert.deepEqual(renewed.cookies, []);
@@ -363,28 +374,33 @@ test('a removed or replaced entry refuses old console logins even after a provid
   assert.equal((await session()).status, 200);
   assert.equal((await owner('DELETE', `/api/v1/users/${id}`)).status, 204);
   assert.equal((await session()).status, 401);
+
   const readded = await addUser(owner, email);
   assert.notEqual(readded, id);
   assert.equal((await session()).status, 401);
+
   // An MCP client may link the new row before a fresh console login.
   await db
     .updateTable('users')
-    .set({ workos_user_id: 'user_listed', created_at: '2026-01-01T00:00:01.950Z' })
+    .set({ login_user_id: 'user_listed', created_at: '2026-01-01T00:00:01.950Z' })
     .where('id', '=', readded)
     .execute();
   assert.equal((await session()).status, 401);
+
   const staleLinkedLogin = await login();
   assert.deepEqual(
     [staleLinkedLogin.finished.status, staleLinkedLogin.finished.body.code, staleLinkedLogin.cookie],
     [403, 'login_not_allowed', ''],
   );
+
   workos.state.authTime = 1767225601;
   const replacement = await login();
   assert.equal(replacement.finished.status, 302);
   assert.equal((await session()).status, 401);
   const current = { headers: { cookie: replacement.cookie } };
   assert.equal((await visitor('GET', '/api/v1/session', current)).body.role, 'user');
-  await db.updateTable('users').set({ workos_user_id: 'user_replacement' }).where('id', '=', readded).execute();
+
+  await db.updateTable('users').set({ login_user_id: 'user_replacement' }).where('id', '=', readded).execute();
   assert.equal((await visitor('GET', '/api/v1/session', current)).status, 401);
 });
 
@@ -450,6 +466,12 @@ test('every registered public-server management route checks its action before v
     ['GET /api/v1/integrations/workos', 'integrations.read'],
     ['PUT /api/v1/integrations/workos', 'owner_only'],
     ['DELETE /api/v1/integrations/workos', 'owner_only'],
+    ['GET /api/v1/integrations/keycloak', 'integrations.read'],
+    ['PUT /api/v1/integrations/keycloak', 'owner_only'],
+    ['DELETE /api/v1/integrations/keycloak', 'owner_only'],
+    ['GET /api/v1/integrations/oidc', 'integrations.read'],
+    ['PUT /api/v1/integrations/oidc', 'owner_only'],
+    ['DELETE /api/v1/integrations/oidc', 'owner_only'],
     ['GET /api/v1/integrations/cloudflare', 'integrations.read'],
     ['PUT /api/v1/integrations/cloudflare', 'owner_only'],
     ['DELETE /api/v1/integrations/cloudflare', 'owner_only'],
@@ -463,16 +485,19 @@ test('every registered public-server management route checks its action before v
     ['DELETE /api/v1/auto-approval', 'owner_only'],
     ['GET /api/v1/openapi.json', 'owner_only'],
   ]);
+
   for (const [key, action] of [...expected]) {
     if (key.startsWith('GET ')) {
       expected.set(`HEAD ${key.slice(4)}`, action);
     }
   }
+
   const { login, owner, visitor, workos, url, paths } = await setup(t, {
     onPublicRoute: (route) => {
       for (const method of [route.method].flat()) {
         routes.set(`${method} ${route.url}`, { method, pattern: route.url, action: route.config?.action });
       }
+
       if ([route.method].flat().some((method) => expected.has(`${method} ${route.url}`))) {
         // Stop after authorization, before parsing or invoking any management service.
         route.onRequest = async (_request, reply) => {
@@ -481,7 +506,9 @@ test('every registered public-server management route checks its action before v
       }
     },
   });
+
   assert.ok(routes.has('POST /api/v1/users/:userId/invitations'));
+
   // Only intentional public and shared routes (including their Fastify-generated HEAD routes).
   const exceptions = new Set([
     'GET /health',
@@ -536,20 +563,25 @@ test('every registered public-server management route checks its action before v
     [],
     'missing known public or shared routes',
   );
+
   const actual = new Map(
     [...routes].filter(([key]) => !exceptions.has(key)).map(([key, route]) => [key, route.action]),
   );
   assert.deepEqual(actual, expected);
+
   const ownerLogin = await login();
   assert.equal(ownerLogin.finished.status, 302);
+
   const id = await addUser(owner, 'listed@example.com');
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
   await db.updateTable('users').set({ created_at: '2026-01-01T00:00:00.000Z' }).where('id', '=', id).execute();
   workos.state.user = { id: 'user_listed', email: 'listed@example.com', email_verified: true };
   workos.state.authTime = 1767225600;
+
   const { cookie, finished } = await login();
   assert.equal(finished.status, 302);
+
   const headers = { cookie, origin: url };
   let count = 0;
   let heads = 0;
@@ -557,13 +589,16 @@ test('every registered public-server management route checks its action before v
     if (exceptions.has(key)) {
       continue;
     }
+
     const path = pattern.replace(/:\w+|\*/g, 'fixture');
     const action = expected.get(key);
     const body = ['POST', 'PATCH', 'PUT'].includes(method) ? { unexpected: true } : undefined;
+
     const [response, anonymous] = await Promise.all([
       visitor(method, path, { headers, body }),
       visitor(method, path, { headers: { origin: 'https://foreign.example.com' }, body }),
     ]);
+
     assert.equal(response.status, 403, key);
     assert.equal(anonymous.status, 401, key);
     if (method === 'HEAD') {
@@ -575,15 +610,19 @@ test('every registered public-server management route checks its action before v
       if (action !== 'owner_only') {
         assert.equal(response.body.detail, `This route requires the ${action} action.`, key);
       }
+
       assert.equal(anonymous.body.code, 'unauthenticated', key);
     }
+
     count++;
   }
+
   const wrongOrigin = await visitor('POST', '/api/v1/relays', {
     headers: { cookie, origin: 'https://foreign.example.com' },
     body: { unexpected: true },
   });
   assert.deepEqual([wrongOrigin.status, wrongOrigin.body.code], [403, 'wrong_origin']);
+
   for (const [key, { method, pattern }] of routes) {
     if (!exceptions.has(key)) {
       const response = await visitor(method, pattern.replace(/:\w+|\*/g, 'fixture'), {
@@ -592,6 +631,7 @@ test('every registered public-server management route checks its action before v
       assert.equal(response.status, 418, key);
     }
   }
+
   assert.ok(count > 0);
   t.diagnostic(`Checked ${count} management routes (${heads} HEAD responses have no body).`);
 });
@@ -621,8 +661,10 @@ test('the owner remains the owner when their WorkOS ID is also in the users list
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
   const id = await addUser(owner, 'old-address@example.com');
-  await db.updateTable('users').set({ workos_user_id: 'user_owner' }).where('id', '=', id).execute();
+  await db.updateTable('users').set({ login_user_id: 'user_owner' }).where('id', '=', id).execute();
+
   const { cookie, finished } = await login();
+
   assert.equal(finished.status, 302);
   const headers = { cookie };
   assert.equal((await visitor('GET', '/api/v1/session', { headers })).body.role, 'owner');

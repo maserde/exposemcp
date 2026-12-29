@@ -9,10 +9,12 @@ import type { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { roleLogEvents } from '@exposemcp/hub/modules/roles/roles-constants.ts';
 import { roleErrors } from '@exposemcp/hub/modules/roles/roles-errors.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
+import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
 import type { LogEvent } from '@exposemcp/shared';
 import type { Kysely } from 'kysely';
 import type { Logger } from 'pino';
 import type { CreatedUser, EffectiveUserTool, User, UserRepository } from './user-repository.ts';
+import type { InvitationDelivery } from './user-schemas.ts';
 import { userLogEvents } from './users-constants.ts';
 import { userErrors } from './users-errors.ts';
 
@@ -31,16 +33,11 @@ export interface UserServiceOptions {
   roles: RoleService;
   db: Kysely<Database>;
   hubSettings: HubSettingsStore;
-  workos: Pick<LoginProvider, 'invite'>;
+  loginProvider: Pick<LoginProvider, 'invite'>;
   logger: Logger;
 }
 
-export interface SentInvitation {
-  status: 'sent';
-  reason: null;
-}
-
-type InvitationResult = SentInvitation | { status: 'failed'; reason: string };
+type InvitationResult = InvitationDelivery | { status: 'failed'; reason: string };
 
 interface CreatedUserWithInvitation extends CreatedUser {
   invitation: InvitationResult;
@@ -75,7 +72,7 @@ export class UserService {
     return user;
   }
 
-  /** Saves a listed user before asking WorkOS to send their invitation. */
+  /** Saves a listed user before asking the login provider to send their invitation. */
   async create(
     { email, ...input }: CreateUserInput,
     requestId: string,
@@ -86,15 +83,19 @@ export class UserService {
     if (email === settings?.ownerEmail) {
       throw userErrors.ownerCannotBeListed();
     }
+
     const change = await this.resolve(input);
     if (!change.access?.length && !change.mcpToolGroupIds?.length) {
       throw accessGrantErrors.accessRequired();
     }
+
     const user = await this.options.users.create(email, change, settings?.ownerUserId ?? null, actor);
     if (!user) {
       throw userErrors.alreadyExists(email);
     }
+
     this.log(userLogEvents.userCreated, user, requestId);
+
     let invitation: InvitationResult;
     try {
       invitation = await this.sendInvitation(email, requestId);
@@ -102,28 +103,43 @@ export class UserService {
       if (!(error instanceof HttpProblem)) {
         throw error;
       }
+
       invitation = { status: 'failed', reason: error.message };
     }
+
     return { ...user, invitation };
   }
 
   /** Sends another invitation only to a listed user who has not yet linked an account. */
-  async invite(id: string, actor: ManagementActor, requestId: string): Promise<SentInvitation> {
+  async invite(id: string, actor: ManagementActor, requestId: string): Promise<InvitationDelivery> {
     const user = await this.options.users.findInvitationRecipient(id, (db, roleId) =>
       this.options.roles.checkUserRoles(db, actor, roleId),
     );
     if (!user) {
       throw userErrors.userNotFound(id);
     }
-    if (user.workosUserId !== null) {
+
+    if (user.loginUserId !== null) {
       throw userErrors.invitationNotNeeded();
     }
+
     return this.sendInvitation(user.email, requestId);
   }
 
-  /** Sends the invitation through WorkOS and maps success to the public response shape. */
-  private async sendInvitation(email: string, requestId: string): Promise<SentInvitation> {
-    await this.options.workos.invite(email, requestId);
+  /** Returns a public link only when the provider did not send mail. */
+  private async sendInvitation(email: string, requestId: string): Promise<InvitationDelivery> {
+    const settings = await this.options.hubSettings.find();
+    if (!settings) {
+      throw setupNeededErrors.hubNotSetUp();
+    }
+
+    const loginUrl = `${settings.publicUrl}/auth/login`;
+    const status = await this.options.loginProvider.invite(email, requestId, loginUrl);
+
+    if (status === 'link_only') {
+      return { status, loginUrl };
+    }
+
     return { status: 'sent', reason: null };
   }
 

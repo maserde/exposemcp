@@ -2,7 +2,12 @@ import { httpsUrl } from '@exposemcp/hub/http/schemas.ts';
 import { PUBLIC_ADDRESSES_PATH } from '@exposemcp/hub/modules/external-resources/external-resources-constants.ts';
 import type { PublicAddressResponse } from '@exposemcp/hub/modules/external-resources/public-address-schemas.ts';
 import type { IntegrationResponse } from '@exposemcp/hub/modules/integration-settings/integration-schemas.ts';
-import { integrationSchemas } from '@exposemcp/hub/settings/integrations.ts';
+import {
+  type IntegrationName,
+  type IntegrationSettings,
+  integrationSchemas,
+  providerNames,
+} from '@exposemcp/hub/settings/integrations.ts';
 import { replaceEncryptionKey, setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
 import { readSecret } from '@exposemcp/shared';
 import { z } from 'zod';
@@ -44,7 +49,56 @@ type Integration = IntegrationResponse;
 
 type PublicAddress = PublicAddressResponse;
 
-const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email(), workos: integrationSchemas.workos });
+const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email() });
+
+/** Validates provider-specific options before asking for credentials. */
+function setupProvider(options: CommandInput['options']): z.infer<typeof providerNames> {
+  const name = parseInput(providerNames, options.provider ?? 'workos');
+
+  const incompatible: string[] = [];
+  if (name === 'workos' && options['issuer-url'] !== undefined) {
+    incompatible.push('--issuer-url');
+  }
+
+  if (name !== 'workos' && options['authkit-url'] !== undefined) {
+    incompatible.push('--authkit-url');
+  }
+
+  if (name !== 'oidc' && options['invitation-url'] !== undefined) {
+    incompatible.push('--invitation-url');
+  }
+
+  if (incompatible.length) {
+    throw cliErrors.invalidSetupInput(`${incompatible.join(', ')} cannot be used with ${name}.`);
+  }
+
+  return name;
+}
+
+/** Requests the secret only on the hidden input channel. */
+async function readOidc(
+  name: 'oidc' | 'keycloak',
+  options: CommandInput['options'],
+): Promise<IntegrationSettings<'oidc' | 'keycloak'>> {
+  return parseInput(integrationSchemas[name], {
+    clientId: required(options['client-id'], '--client-id'),
+    issuerUrl: required(options['issuer-url'], '--issuer-url'),
+    ...(name === 'oidc' ? { invitationUrl: options['invitation-url'] ?? null } : {}),
+    clientSecret: await readSecret('Client secret (hidden): '),
+  });
+}
+
+/** Explains which redirect must be added by hand for an external issuer. */
+function oidcChecklist(name: 'oidc' | 'keycloak', hub: HubSetupResult): string {
+  const location =
+    name === 'keycloak' ? 'Keycloak realm, Clients, Valid redirect URIs' : 'your OIDC client redirect URIs';
+
+  return `Saved.
+
+  1. Add ${hub.publicUrl}/auth/callback to ${location}.
+  2. Enable code flow, PKCE S256 and refresh tokens.
+  3. Log in at ${hub.publicUrl}/auth/login as ${hub.ownerEmail}.`;
+}
 
 /** Validates CLI setup values and reports all schema issues with their field paths. */
 function parseInput<Schema extends z.ZodType>(schema: Schema, input: unknown): z.output<Schema> {
@@ -80,10 +134,13 @@ Then log in at ${publicUrl}/auth/login as ${ownerEmail}. The first login connect
 
 /** Collects settings and prompts for the credentials required by the selected integration. */
 async function readIntegration(
-  name: 'workos' | 'cloudflare' | 'loki',
+  name: IntegrationName,
   options: CommandInput['options'],
-): Promise<WorkOsCliInput | CloudflareCliInput | LokiCliInput> {
+): Promise<WorkOsCliInput | CloudflareCliInput | LokiCliInput | IntegrationSettings<'oidc' | 'keycloak'>> {
   switch (name) {
+    case 'keycloak':
+    case 'oidc':
+      return readOidc(name, options);
     case 'workos':
       return {
         clientId: options['client-id'],
@@ -112,7 +169,7 @@ const addressTable = (addresses: PublicAddress[]): string =>
 
 /** Tests and saves the integration selected by the command path. */
 async function saveIntegration(
-  name: 'workos' | 'cloudflare' | 'loki',
+  name: IntegrationName,
   { options, api }: CommandInput,
 ): Promise<CommandResult<Integration>> {
   const data = await api.call<IntegrationResponse>(
@@ -120,26 +177,39 @@ async function saveIntegration(
     `/api/v1/integrations/${name}`,
     await readIntegration(name, options),
   );
+
   return { data, text: `Tested and saved "${name}".` };
 }
 
 export const setupCommands: Record<string, Command> = {
   setup: {
-    options: ['url', 'email', 'client-id', 'authkit-url'],
+    options: ['url', 'email', 'client-id', 'authkit-url', 'provider', 'issuer-url', 'invitation-url'],
     summary: 'Set up the Hub or repair login',
-    help: 'First setup, or repair a login that does not work. It asks for the API key of WorkOS',
+    help: 'First setup, or repair a login that does not work. It asks for the API key of WorkOS or the client secret',
     run: async ({ options, paths }: CommandInput): Promise<CommandResult<HubSetupResult>> => {
-      const input = parseInput(setupSchema, {
+      const provider = setupProvider(options);
+      const data = parseInput(setupSchema, {
         publicUrl: required(options.url, '--url with the address of the Hub'),
-        ownerEmail: required(options.email, '--email with the Google account of the owner'),
-        workos: {
-          clientId: required(options['client-id'], '--client-id from WorkOS'),
-          authkitUrl: required(options['authkit-url'], '--authkit-url from WorkOS'),
-          apiKey: await readSecret('WorkOS API key (hidden): '),
-        },
+        ownerEmail: required(options.email, '--email with the account of the owner'),
       });
-      await setUpHub(paths, input);
-      const { publicUrl, ownerEmail } = input;
+
+      if (provider !== 'workos') {
+        const settings = await readOidc(provider, options);
+
+        await setUpHub(paths, { ...data, provider, settings });
+
+        return { data, text: oidcChecklist(provider, data) };
+      }
+
+      const workos = parseInput(integrationSchemas.workos, {
+        clientId: required(options['client-id'], '--client-id from WorkOS'),
+        authkitUrl: required(options['authkit-url'], '--authkit-url from WorkOS'),
+        apiKey: await readSecret('WorkOS API key (hidden): '),
+      });
+
+      await setUpHub(paths, { ...data, workos });
+
+      const { publicUrl, ownerEmail } = data;
       return { data: { publicUrl, ownerEmail }, text: checklist(publicUrl, ownerEmail) };
     },
   },
@@ -166,6 +236,16 @@ export const setupCommands: Record<string, Command> = {
       );
       return { data, text: table(['Name', 'Status', 'Settings'], rows, '') };
     },
+  },
+  'integrations set keycloak': {
+    options: ['client-id', 'issuer-url'],
+    help: 'Test and save Keycloak settings using a hidden client secret',
+    run: (input: CommandInput): Promise<CommandResult<Integration>> => saveIntegration('keycloak', input),
+  },
+  'integrations set oidc': {
+    options: ['client-id', 'issuer-url', 'invitation-url'],
+    help: 'Test and save OIDC settings using a hidden client secret',
+    run: (input: CommandInput): Promise<CommandResult<Integration>> => saveIntegration('oidc', input),
   },
   'integrations set workos': {
     options: ['client-id', 'authkit-url'],
@@ -196,7 +276,7 @@ export const setupCommands: Record<string, Command> = {
     },
   },
   'integrations remove': {
-    args: [['<integration>', 'Integration name: workos, cloudflare, or loki']],
+    args: [['<integration>', 'Integration name: workos, keycloak, oidc, cloudflare, or loki']],
     help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS addresses stay',
     run: async ({ args: [name], api }: CommandInput): Promise<CommandResult<RemovedIntegration>> => {
       await api.call('DELETE', `/api/v1/integrations/${required(name, 'the name of the integration')}`);

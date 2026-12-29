@@ -18,10 +18,13 @@ const logger = pino({ level: 'silent' });
 test('saves nothing when WorkOS does not accept the settings', async (t) => {
   const { paths, url, workos, visitor } = await startTestHub(t);
   const input = { publicUrl: 'https://new.example.com', ownerEmail: 'new@example.com' };
+
   const wrong = { ...workos.settings, apiKey: 'sk_wrong' };
   await assert.rejects(setUpHub(paths, { ...input, workos: wrong }, workos.api), /WorkOS did not accept/);
+
   const other = { ...workos.settings, authkitUrl: workos.settings.authkitUrl.replace('127.0.0.1', 'localhost') };
-  await assert.rejects(setUpHub(paths, { ...input, workos: other }, workos.api), /says that its address is/);
+  await assert.rejects(setUpHub(paths, { ...input, workos: other }, workos.api), /hub login-provider change/);
+
   const { headers } = await visitor('GET', '/auth/login');
   assert.ok(String(headers.location).includes(encodeURIComponent(url)), 'the old settings still work');
 });
@@ -50,6 +53,28 @@ test('does not start without its encryption key, until the key is replaced and t
   );
   const hub = await createHub({ paths, logger });
   await hub.close();
+});
+
+test('legacy key recovery preserves the AuthKit identity without the old encryption key', async (t) => {
+  const { paths, url, workos } = await startTestHub(t);
+  const database = new Sqlite(paths.database);
+  try {
+    database.prepare("DELETE FROM settings WHERE name = 'login_provider'").run();
+  } finally {
+    database.close();
+  }
+
+  await rm(paths.encryptionKey);
+  await replaceEncryptionKey(paths);
+
+  const address = { publicUrl: url, ownerEmail: 'owner@example.com' };
+  const settings = { issuerUrl: 'https://other.example.com', clientId: 'hub', clientSecret: 'test-only' };
+  await assert.rejects(setUpHub(paths, { ...address, provider: 'keycloak', settings }), /hub login-provider change/);
+
+  const other = { ...workos.settings, authkitUrl: 'https://other.example.com' };
+  await assert.rejects(setUpHub(paths, { ...address, workos: other }, workos.api), /hub login-provider change/);
+
+  await setUpHub(paths, { ...address, workos: workos.settings }, workos.api);
 });
 
 test('sends the audit log to Loki as soon as Loki is set up', async (t) => {

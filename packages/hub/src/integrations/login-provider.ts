@@ -8,6 +8,7 @@ export interface LoginIdentity {
 }
 
 export interface StartLoginInput {
+  requestId?: string;
   redirectUri: string;
   freshLogin: boolean;
 }
@@ -19,6 +20,9 @@ export interface LoginStart {
 }
 
 export interface FinishLoginInput {
+  callbackUrl: URL;
+  expectedState: string;
+  loginStartedAtMs: number | null;
   code: string;
   codeVerifier: string;
   requestId: string;
@@ -43,7 +47,7 @@ export interface LoginProvider {
   /** Builds a provider logout address or returns null for a local logout. */
   logoutUrl(logoutHint: string, returnTo: string): Promise<string | null>;
   /** Returns a renewed token or a definitive refusal and throws when the outcome is unknown. */
-  checkLogin(refreshToken: string, requestId: string): Promise<LoginCheck>;
+  checkLogin(refreshToken: string, requestId: string, userId: string): Promise<LoginCheck>;
   /** Sends or resends a personal invitation. */
-  invite(email: string, requestId: string): Promise<void>;
+  invite(email: string, requestId: string, loginUrl: string): Promise<'sent' | 'link_only'>;
 }

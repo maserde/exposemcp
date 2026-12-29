@@ -5,7 +5,7 @@ const LOCAL_HOSTNAMES = /^(localhost|.+\.localhost|127\..+|0\.0\.0\.0|\[.*])$/;
 
 export type OwnerIdentity = Pick<HubSettings, 'ownerUserId' | 'ownerEmail'>;
 
-/** Identifies the owner's client by WorkOS ID, or by saved email only before that ID is known. */
+/** Identifies the owner's client by login ID, or by saved email only before that ID is known. */
 export function isOwnerClient(userId: string | null, userEmail: string | null, owner: OwnerIdentity | null): boolean {
   if (!owner) {
     return false;

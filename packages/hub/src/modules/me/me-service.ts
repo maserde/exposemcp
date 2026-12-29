@@ -1,7 +1,7 @@
 import { auditActors, auditFileLogEvents } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
-import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
+import { safeProviderError } from '@exposemcp/hub/integrations/provider-error-details.ts';
 import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
 import type {
   CredentialMetadata,
@@ -37,7 +37,7 @@ export class MeService {
     this.options = options;
   }
 
-  /** Reads the user's saved profile rather than their latest WorkOS email. */
+  /** Reads the saved profile rather than the latest login provider email. */
   async profile({ listedUserId, userId }: SignedInUser): Promise<OwnProfile> {
     const profile = await this.options.users.findOwnProfile(listedUserId, userId);
     if (!profile) {

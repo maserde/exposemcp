@@ -420,6 +420,18 @@ const consoleSessions: Migration = {
   },
 };
 
+const loginUserId: Migration = {
+  /** Preserves all links and the existing unique index on both database engines. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('users').renameColumn('workos_user_id', 'login_user_id').execute();
+  },
+
+  /** Restores the previous column without rewriting identities. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('users').renameColumn('login_user_id', 'workos_user_id').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -434,6 +446,7 @@ const migrations = {
   '011_oauth': oauth,
   '012_hub_tokens': hubTokens,
   '013_console_sessions': consoleSessions,
+  '014_login_user_id': loginUserId,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

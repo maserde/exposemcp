@@ -347,10 +347,11 @@ export class OAuthService {
       }
 
       const token = await encryption.decrypt(row.refresh_token);
-      const result = await login.checkLogin(token, context.requestId).catch((error: unknown) => {
+      const result = await login.checkLogin(token, context.requestId, userId).catch((error: unknown) => {
         this.log('warn', oauthLogEvents.providerUnavailable, context, error);
         throw oauthErrors.providerUnavailable();
       });
+
       if (result.status === 'active' && result.refreshToken) {
         return records.checked(grantId, result.refreshToken);
       }
@@ -358,6 +359,7 @@ export class OAuthService {
 
     await records.revoke(grantId);
     this.log('warn', oauthLogEvents.renewalRefused, context);
+
     return false;
   }
 }

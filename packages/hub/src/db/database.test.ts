@@ -99,6 +99,44 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await migrateToLatest(db, schema);
     });
 
+    test('preserves a linked subject when renaming the login column in both directions', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = now.toISOString();
+      await scoped
+        .insertInto('users')
+        .values({
+          id: 'linked',
+          email: 'linked@example.com',
+          login_user_id: 'original-subject',
+          name: null,
+          picture_url: null,
+          created_at: stamp,
+          updated_at: stamp,
+        })
+        .execute();
+
+      assert.equal((await migrator.migrateTo('013_console_sessions')).error, undefined);
+
+      const legacy = await scoped
+        .selectFrom('users')
+        .select(sql<string>`workos_user_id`.as('subject'))
+        .where('id', '=', 'linked')
+        .executeTakeFirstOrThrow();
+      assert.equal(legacy.subject, 'original-subject');
+
+      await migrateToLatest(db, schema);
+
+      const row = await scoped
+        .selectFrom('users')
+        .select('login_user_id')
+        .where('id', '=', 'linked')
+        .executeTakeFirstOrThrow();
+      assert.equal(row.login_user_id, 'original-subject');
+
+      await scoped.deleteFrom('users').where('id', '=', 'linked').execute();
+    });
+
     test('migrates all the way up, all the way down, and up again', async () => {
       const migrator = createMigrator(db, schema);
       const up = await migrator.getMigrations();

@@ -1,7 +1,8 @@
 import { hash, timingSafeEqual } from 'node:crypto';
+import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { CALLBACK_PATH } from '@exposemcp/hub/modules/login/login-constants.ts';
-import type { LoginCallbackQuery } from '@exposemcp/hub/modules/login/login-routes.ts';
+import { type LoginCallbackQuery, loginCallbackParameters } from '@exposemcp/hub/modules/login/login-routes.ts';
 import { SECOND_MS } from '@exposemcp/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errors, type InteractionResults, type Provider } from 'oidc-provider';
@@ -133,21 +134,26 @@ export async function finishOAuth(
 
     const params = authorizationSchema.parse(interaction.params);
     context.clientId = params.client_id;
+
     if (callback.error !== undefined || !callback.code) {
       // The interaction cookie is scoped to /oauth/login/:uid, not /auth/callback.
       // Only deny here; the provider checks the matching resume cookie before redirecting to the app.
       interaction.result = { error: ACCESS_DENIED };
       await interaction.persist();
+
       service.log('info', oauthLogEvents.cancel, context);
       reply.redirect(interaction.returnTo);
     } else {
       context.mcp = await service.exposedMcpName(params.resource);
-      await savePendingLogin(service, attempt, callback.code, request.id, interaction.exp);
+      await savePendingLogin(service, attempt, callback.code, request, interaction.exp);
+
       reply.redirect(`${LOGIN_PATH}/${encodeURIComponent(attempt.uid)}/consent`);
     }
   } catch (error) {
-    handleBrowserError(service, context, reply, error, 502);
+    const status = error instanceof HttpProblem && error.status === 503 ? 503 : 502;
+    handleBrowserError(service, context, reply, error, status);
   }
+
   return true;
 }
 
@@ -156,11 +162,22 @@ async function savePendingLogin(
   service: OAuthService,
   attempt: LoginAttempt,
   code: string,
-  requestId: string,
+  request: FastifyRequest,
   expiresAtSeconds: number,
 ): Promise<void> {
   const { login, records } = service.options;
-  const { identity, refreshToken } = await login.finishLogin({ code, codeVerifier: attempt.verifier, requestId });
+  const callbackUrl = new URL(attempt.issuer + CALLBACK_PATH);
+  callbackUrl.search = loginCallbackParameters(request).toString();
+
+  const { identity, refreshToken } = await login.finishLogin({
+    code,
+    codeVerifier: attempt.verifier,
+    requestId: request.id,
+    callbackUrl,
+    expectedState: attempt.state,
+    loginStartedAtMs: null,
+  });
+
   const lifetime = Math.min(LOGIN_ATTEMPT_LIFETIME_SECONDS, expiresAtSeconds - Date.now() / SECOND_MS);
   await records.adapter(PENDING_LOGIN_MODEL).upsert(attempt.uid, { extra: { identity, refreshToken } }, lifetime);
 }

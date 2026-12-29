@@ -5,6 +5,7 @@ import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
 import type { HubIdentity } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
 import { identityErrors } from '@exposemcp/hub/identity/identity-errors.ts';
+import { ActiveLoginProvider } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { openActivity } from '@exposemcp/hub/modules/activity/activity-store.ts';
@@ -80,16 +81,21 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   if (!Number.isSafeInteger(activityDays) || activityDays < 1) {
     throw hubErrors.invalidActivityDays();
   }
+
   const db = await migrateHubDatabase(paths, logger);
   const relays = new RelayRepository(db);
   const mcps = new McpRepository(db);
   const credentials = new CredentialRepository(db);
   const settings = new SettingsRepository(db);
+
   const identity = await loadIdentity(paths, relays);
   const encryption = await loadEncryption(paths.encryptionKey, settings);
   const integrations = new Integrations(settings, encryption);
   const hubSettings = new HubSettingsStore(settings, encryption);
+
   const workos = new WorkOsConnection(integrations, logger, workosApi);
+  const loginProvider = new ActiveLoginProvider({ integrations, hubSettings, workos, logger });
+
   const audit = new AuditLog({
     dir: paths.logs,
     logger,
@@ -104,6 +110,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     onMcps: (relayId: string, summaries: McpSummary[]): void => mcpService.saveReported(relayId, summaries),
     logger,
   });
+
   const addresses = new PublicAddresses({
     saved: new ExternalResourceRepository(db),
     settings,
@@ -111,17 +118,20 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     integrations,
     mcps,
     workos,
+    loginProvider,
     tunnelTokenFile: paths.tunnelToken,
     logger,
     cloudflareUrl,
   });
   const mcpService = new McpService({ mcps, relays, connections, hubSettings, addresses, logger });
+
   const logDelivery = new LogDelivery({
     dir: paths.logs,
     checkpointFile: paths.lokiCheckpoint,
     integrations,
     encryption,
   });
+
   const users = new UserRepository(db);
   const roleService = new RoleService(db, logger);
   const autoApproval = new AutoApproval({
@@ -132,6 +142,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     audit,
     logger,
   });
+
   const activity = openActivity(paths.activity, logger);
   const services = {
     activity,
@@ -147,22 +158,23 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     autoApproval,
     roleService,
-    userService: new UserService({ users, db, hubSettings, workos, logger, roles: roleService }),
+    userService: new UserService({ users, db, hubSettings, loginProvider, logger, roles: roleService }),
     mcpToolGroupService: new McpToolGroupService(db, logger),
-    integrationService: new IntegrationService({ integrations, workos, addresses, logDelivery, logger }),
+    integrationService: new IntegrationService({ integrations, loginProvider, addresses, logDelivery, logger }),
     addresses,
     audit,
   };
 
   const oauth = new OAuthService({
     records: new OAuthRepository(db, encryption),
-    login: workos,
+    login: loginProvider,
     mcps,
     settings,
     hubSettings,
     encryption,
     logger,
   });
+
   const sessions = new ConsoleSessionRepository(db, encryption);
   const publicServer = createPublicServer({
     oauth,
@@ -171,11 +183,12 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     relays: connections,
     authorizer: new McpAuthorizer({ mcps, credentials, oauth, autoApproval, users, hubSettings, logger }),
     sessions,
-    login: new ConsoleLogin({ hubSettings, encryption, provider: workos, logger, users, sessions }),
+    login: new ConsoleLogin({ hubSettings, encryption, provider: loginProvider, logger, users, sessions }),
     onPublicRoute: options.onPublicRoute,
     hubSettings,
     logger,
   });
+
   const ownerServer = createRestApp(logger);
   registerLocalOwnerServer(ownerServer, services);
 

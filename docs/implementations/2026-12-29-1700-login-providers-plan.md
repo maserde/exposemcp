@@ -75,6 +75,12 @@ Every commit builds and passes (ENG-08). All phases are released together.
 ### L5: OIDC providers
 
 - The `oidc` provider, its settings, the CLI options, `link_only` and the invitation endpoint.
+- **Technical choices:**
+  - The first setup saves the name and the address of the login provider. Every other change of it is refused until L7.
+  - The settings test does not check `claims_supported`: the standard allows an incomplete list, and Keycloak 26.8.4 does not name `email_verified` in it. The first login names a missing claim.
+  - `auth_time` must not be earlier than the start of the login, with 60 seconds for different clocks.
+  - The Hub asks for `offline_access` when the login provider offers it.
+  - A login provider that is down gives 503 at the console login, also for WorkOS. Before, it was 502.
 - **Done when:** the settings test names each missing item of BE-94, and the full flow passes with a local OIDC server.
 
 ### L6: Keycloak

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import type { TestContext } from 'node:test';
-import { online, startTestHub } from './start-test-hub.ts';
+import { online, startTestHub, type TestHubOptions } from './start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
@@ -23,9 +23,10 @@ interface GroupCommandFixture extends CommandFixture {
 const CLI_PROGRAM = new URL('../cli/main.ts', import.meta.url).pathname;
 
 /** Starts a test Hub that the real CLI program reaches over the local socket. */
-export async function startCliHub(t: TestContext): Promise<CommandFixture> {
-  const hub = await startTestHub(t);
+export async function startCliHub(t: TestContext, options?: TestHubOptions): Promise<CommandFixture> {
+  const hub = await startTestHub(t, options);
   await hub.hub.ownerServer.listen({ path: hub.paths.ownerSocket });
+
   const cli = (command: string, input: string = ''): Promise<CliResult> =>
     new Promise<{ code: number; stdout: string; stderr: string }>((resolve) => {
       const child = execFile(
@@ -36,6 +37,7 @@ export async function startCliHub(t: TestContext): Promise<CommandFixture> {
       );
       child.stdin!.end(input);
     });
+
   return { ...hub, cli };
 }
 

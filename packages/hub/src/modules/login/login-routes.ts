@@ -26,6 +26,13 @@ const callbackSchema = z.object({
 
 export type LoginCallbackQuery = z.infer<typeof callbackSchema>;
 
+/** Returns every callback parameter without trusting the incoming host or dropping repeated values. */
+export function loginCallbackParameters(request: FastifyRequest): URLSearchParams {
+  const separator = request.url.indexOf('?');
+
+  return new URLSearchParams(separator < 0 ? '' : request.url.slice(separator + 1));
+}
+
 /** Completes matched OAuth attempts before the console session plugin runs on the shared callback. */
 export function registerClientCallback(
   app: RestApp,
@@ -55,12 +62,15 @@ export function registerLoginRoutes(app: RestApp, login: ConsoleLogin): void {
     }
 
     const session = await login.finish({
+      query: loginCallbackParameters(request),
       code,
       state,
       attemptCookie: request.cookies[ATTEMPT_COOKIE],
       requestId: request.id,
     });
+
     await saveLogin(request, session);
+
     return reply.clearCookie(ATTEMPT_COOKIE, COOKIE_OPTIONS).redirect('/');
   });
 }

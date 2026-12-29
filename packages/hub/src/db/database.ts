@@ -95,7 +95,7 @@ export interface UserTable {
   id: string;
   /** Always lowercase. WorkOS decides whether it is verified, so that is not saved here. */
   email: string;
-  workos_user_id: string | null;
+  login_user_id: string | null;
   name: string | null;
   picture_url: string | null;
   role_id: Generated<string | null>;

@@ -183,14 +183,16 @@ test('retry refuses an unknown or linked user without contacting WorkOS', async 
   assert.equal(created.status, 201);
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
-  await db.updateTable('users').set({ workos_user_id: 'user_reader' }).where('id', '=', created.body.id).execute();
+  await db.updateTable('users').set({ login_user_id: 'user_reader' }).where('id', '=', created.body.id).execute();
   const before = workos.state.requests.length;
+
   const unknown = await invite('usr_missing');
   const linked = await invite(created.body.id);
+
   assert.deepEqual([unknown.status, unknown.body.code], [404, 'user_not_found']);
   assert.deepEqual(
     [linked.status, linked.body.code, linked.body.detail],
-    [409, 'invitation_not_needed', 'This user is already linked to a WorkOS account and does not need an invitation.'],
+    [409, 'invitation_not_needed', 'This user is already linked to a login account and does not need an invitation.'],
   );
   assert.equal(workos.state.requests.length, before);
 });

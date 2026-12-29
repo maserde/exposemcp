@@ -1,8 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { actionSchema, expandSavedActions } from '@exposemcp/hub/http/actions.ts';
 import type { ConsoleSession, SessionRole } from '@exposemcp/hub/http/console-session.ts';
-import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
-import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
@@ -28,6 +26,7 @@ interface LoginStart {
 }
 
 interface LoginCallback {
+  query: URLSearchParams;
   code: string;
   state: string;
   attemptCookie: string | undefined;
@@ -61,12 +60,15 @@ export class ConsoleLogin {
     const { publicUrl } = await this.settings();
     const { url, state, codeVerifier } = await this.options.provider.startLogin({
       freshLogin: true,
+      requestId,
       redirectUri: publicUrl + CALLBACK_PATH,
     });
+
     this.options.logger.info(
       { event: loginLogEvents.loginStarted.event, requestId },
       loginLogEvents.loginStarted.message,
     );
+
     return {
       url,
       attemptCookie: await this.options.encryption.encrypt(
@@ -76,28 +78,33 @@ export class ConsoleLogin {
   }
 
   /** Returns only the fields needed for an admitted browser login. */
-  async finish({ code, state, attemptCookie, requestId }: LoginCallback): Promise<SessionPayload> {
+  async finish({ code, state, attemptCookie, requestId, query }: LoginCallback): Promise<SessionPayload> {
     const settings = await this.settings();
     const attempt = await this.readAttempt(attemptCookie, requestId);
     if (!attempt || !isEqual(attempt.state, state) || Date.now() - attempt.startedAt > LOGIN_TIME_LIMIT_MS) {
       throw loginErrors.loginExpired();
     }
 
-    const { identity, refreshToken, logoutHint } = await this.options.provider
-      .finishLogin({ code, codeVerifier: attempt.codeVerifier, requestId })
-      .catch((error: unknown) => {
-        // The provider logs exchange failures. Only the callback maps outages to the original 502.
-        if (error instanceof HttpProblem && error.status === 503 && error.code !== httpProblemCodes.setupNeeded) {
-          throw loginErrors.exchangeFailed();
-        }
-        throw error;
-      });
+    const callbackUrl = new URL(settings.publicUrl + CALLBACK_PATH);
+    callbackUrl.search = query.toString();
+
+    const { identity, refreshToken, logoutHint } = await this.options.provider.finishLogin({
+      code,
+      codeVerifier: attempt.codeVerifier,
+      requestId,
+      callbackUrl,
+      expectedState: attempt.state,
+      loginStartedAtMs: attempt.startedAt,
+    });
+
     const role = await this.admit(identity, settings, requestId);
     const { userId, email, authenticatedAtMs } = identity;
+
     this.options.logger.info(
       { event: loginLogEvents.loginFinished.event, requestId, userId, role },
       loginLogEvents.loginFinished.message,
     );
+
     return { userId, email, authenticatedAtMs, refreshToken, logoutHint };
   }
 
@@ -182,15 +189,17 @@ export class ConsoleLogin {
       if (!current) {
         return false;
       }
+
       if (Date.now() - Date.parse(current.checkedAt) < SESSION_CHECK_INTERVAL_MS) {
         return true;
       }
 
-      const result = await provider.checkLogin(current.payload.refreshToken, requestId);
+      const result = await provider.checkLogin(current.payload.refreshToken, requestId, current.payload.userId);
       if (result.status === 'refused') {
         await sessions.remove(sessionId);
         return false;
       }
+
       return sessions.checked(sessionId, current, result.refreshToken);
     });
   }

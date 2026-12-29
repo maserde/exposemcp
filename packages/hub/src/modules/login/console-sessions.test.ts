@@ -88,13 +88,15 @@ test('anonymous requests and old or invented cookies never create a session', as
   assert.deepEqual(await rows(hub), []);
 });
 
-test('an unavailable code exchange preserves the console callback error', async (t) => {
+test('an unavailable code exchange returns 503 without creating a session', async (t) => {
   const hub = await startTestHub(t);
   t.mock.method(hub.hub.oauth.options.login, 'finishLogin', async () => {
     throw new HttpProblem(503, 'integration_unavailable', 'Unavailable');
   });
+
   const response = await hub.logIn();
-  assert.deepEqual([response.status, response.body.code], [502, 'login_failed']);
+
+  assert.deepEqual([response.status, response.body.code], [503, 'integration_unavailable']);
   assert.deepEqual(await rows(hub), []);
 });
 

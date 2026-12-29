@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { MAX_PROVIDER_CAUSE_DEPTH, SENSITIVE_PROVIDER_TEXT } from './workos-constants.ts';
+import { MAX_PROVIDER_CAUSE_DEPTH, SENSITIVE_PROVIDER_TEXT } from './provider-constants.ts';
 
 const errorDetails = z.object({
   name: z.string().optional(),

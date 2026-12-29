@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { auditActors } from '@exposemcp/hub/audit/audit-constants.ts';
 import { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
 import { migrateHubDatabase } from '@exposemcp/hub/db/backup-database.ts';
+import { testProvider } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
@@ -16,11 +17,16 @@ import pino from 'pino';
 import { setupAuditEvents, setupDiagnosticMessages } from './setup-constants.ts';
 import { setupErrors } from './setup-errors.ts';
 
-export interface SetupInput {
+interface HubAddress {
   publicUrl: string;
   ownerEmail: string;
-  workos: IntegrationSettings<'workos'>;
 }
+
+export type SetupInput = HubAddress &
+  (
+    | { workos: IntegrationSettings<'workos'> }
+    | { provider: 'oidc' | 'keycloak'; settings: IntegrationSettings<'oidc' | 'keycloak'> }
+  );
 
 // These functions run in the process of the CLI and work directly on the data, also when the Hub is not running (BE-43).
 // A failure is shown by the CLI, so nothing is logged here.
@@ -31,11 +37,21 @@ export async function setUpHub(paths: HubPaths, input: SetupInput, workosApi?: W
   await withSettings(paths, async (settings) => {
     const encryption = await loadEncryption(paths.encryptionKey, settings);
     const integrations = new Integrations(settings, encryption);
-    await new WorkOsConnection(integrations, logger, workosApi).test(input.workos);
+    const workos = new WorkOsConnection(integrations, logger, workosApi);
+    const hubSettings = new HubSettingsStore(settings, encryption);
+
+    const { provider, values } = await testProvider(
+      { integrations, workos, hubSettings, logger },
+      'workos' in input ? 'workos' : input.provider,
+      'workos' in input ? input.workos : input.settings,
+      `${input.publicUrl}/auth/callback`,
+    );
+
     await settings.transaction(async (saved) => {
-      await new Integrations(saved, encryption).save('workos', input.workos);
+      await new Integrations(saved, encryption).saveProvider(provider, values);
       await new HubSettingsStore(saved, encryption).setUp(input);
     });
+
     recordChange(paths, setupAuditEvents.hubSetUp, { publicUrl: input.publicUrl, ownerEmail: input.ownerEmail });
   });
 }

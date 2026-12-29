@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import { Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { type FakeWorkOs, startFakeWorkOs } from '@exposemcp/hub/testing/fake-workos.ts';
 import { pino } from 'pino';
 import { WorkOsConnection } from './workos-connection.ts';
 
 interface LoginFixture {
-  provider: LoginProvider;
+  provider: WorkOsConnection;
   state: FakeWorkOs['state'];
   settings: FakeWorkOs['settings'];
   logs: string[];

@@ -1,7 +1,7 @@
+import type { ActiveLoginProvider } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import type { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { toLokiConfig } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { testLoki } from '@exposemcp/hub/integrations/loki/loki-sender.ts';
-import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
 import type { IntegrationDescription } from '@exposemcp/hub/settings/integrations.ts';
 import {
@@ -9,6 +9,7 @@ import {
   type IntegrationSettings,
   type Integrations,
   integrationNames,
+  providerNames,
 } from '@exposemcp/hub/settings/integrations.ts';
 import { settingsLogEvents } from '@exposemcp/hub/settings/settings-constants.ts';
 import { integrationErrors } from '@exposemcp/hub/settings/settings-errors.ts';
@@ -16,7 +17,7 @@ import type { Logger } from 'pino';
 
 export interface IntegrationServiceOptions {
   integrations: Integrations;
-  workos: WorkOsConnection;
+  loginProvider: Pick<ActiveLoginProvider, 'update'>;
   addresses: PublicAddresses;
   logDelivery: LogDelivery;
   logger: Logger;
@@ -46,24 +47,31 @@ export class IntegrationService {
     settings: IntegrationSettings<Name>,
     onSaved?: () => void,
   ): Promise<IntegrationDescription> {
-    const { integrations, workos, addresses, logger } = this.options;
-    if (name === 'workos') {
-      await workos.test(settings as IntegrationSettings<'workos'>);
-    } else if (name === 'cloudflare') {
-      await addresses.testCloudflare(settings as IntegrationSettings<'cloudflare'>);
+    const { integrations, loginProvider, addresses, logger } = this.options;
+    const provider = providerNames.safeParse(name);
+    if (provider.success) {
+      await loginProvider.update(provider.data, settings);
     } else {
-      await this.testLoki(settings as IntegrationSettings<'loki'>);
+      if (name === 'cloudflare') {
+        await addresses.testCloudflare(settings as IntegrationSettings<'cloudflare'>);
+      } else {
+        await this.testLoki(settings as IntegrationSettings<'loki'>);
+      }
+
+      await integrations.save(name, settings);
     }
-    await integrations.save(name, settings);
+
     onSaved?.();
     await this.apply(name);
     logger.info(
       { event: settingsLogEvents.integrationSaved.event, integration: name },
       settingsLogEvents.integrationSaved.message,
     );
+
     if (name === 'cloudflare') {
       await addresses.updateOrFail();
     }
+
     return this.get(name);
   }
 
@@ -81,7 +89,7 @@ export class IntegrationService {
     );
   }
 
-  /** The WorkOS connection reads its settings on every use. Only the log delivery must start again. */
+  /** Only log delivery must restart after a settings change. */
   private async apply(name: IntegrationName): Promise<void> {
     if (name === 'loki') {
       await this.options.logDelivery.start();

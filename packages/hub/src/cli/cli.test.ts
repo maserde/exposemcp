@@ -181,7 +181,7 @@ function runnableCommands(command: Command, parents: string[]): string[] {
     : [path.slice(1).join(' ')];
 }
 
-test('all 61 runnable commands have described arguments and options', () => {
+test('all runnable commands have described arguments and options', () => {
   const program = createHubProgram();
   assert.deepEqual(program.commands.flatMap((command) => runnableCommands(command, ['hub'])).sort(), [
     'activity list',
@@ -201,7 +201,9 @@ test('all 61 runnable commands have described arguments and options', () => {
     'integrations list',
     'integrations remove',
     'integrations set cloudflare',
+    'integrations set keycloak',
     'integrations set loki',
+    'integrations set oidc',
     'integrations set workos',
     'keys access',
     'keys create',

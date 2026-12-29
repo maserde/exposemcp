@@ -21,9 +21,15 @@ const replacedAccess = z.array(z.object({ clientId: z.string(), mcpId: z.string(
 
 export type ReplacedAccessResponse = z.infer<typeof replacedAccess>;
 
-export const sentInvitationSchema = z.object({ status: z.literal('sent'), reason: z.null() });
+export const deliverySchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('sent'), reason: z.null() }),
+  z.object({ status: z.literal('link_only'), loginUrl: z.url() }),
+]);
+
+export type InvitationDelivery = z.infer<typeof deliverySchema>;
+
 const invitation = z.discriminatedUnion('status', [
-  sentInvitationSchema,
+  ...deliverySchema.options,
   z.object({ status: z.literal('failed'), reason: z.string() }),
 ]);
 export const createdUserSchema = userSchema.extend({ replacedAccess, invitation });
