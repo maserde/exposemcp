@@ -21,7 +21,7 @@ make dev-relay
 
 `make dev-hub` and `make dev-relay` keep running, so use a separate terminal for each. The data is in `data/`, which Git ignores. These commands never touch a real Hub or Relay on the same machine.
 
-For a real login, configure a [login provider](../configuration/login-providers.md). Automatic tunnel and DNS setup needs Cloudflare. The usual tests use local replacements.
+For a real login and real AI apps, use `make setup` and then `make dev` instead. They also start Keycloak, the Cloudflare tunnels and PostgreSQL for the database tests, in Docker. You need a domain at Cloudflare. [CONTRIBUTING.md](../../CONTRIBUTING.md#test-with-real-apps-and-login-providers) explains the settings and the tests. The usual tests use local replacements.
 
 ## Commands
 
@@ -37,6 +37,10 @@ For a real login, configure a [login provider](../configuration/login-providers.
 | `make build-relay` | Builds the Relay into one file |
 | `make build-image` | Builds the image as `exposemcp-hub:dev` |
 | `make dev-mcp` | Runs the MCP server for tests |
+| `make setup` | Prepares login, public addresses and test MCPs |
+| `make dev` | Runs everything that `make setup` prepared |
+| `make provider PROVIDER=<name>` | Changes the login provider to `keycloak` or `workos` |
+| `make clean` | Deletes everything that `make setup` created |
 
 `make` alone shows all commands. Without `make`, use `npm run format`, `npm run check` and `npm test`.
 

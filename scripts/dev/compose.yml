@@ -1,0 +1,60 @@
+# The third-party services for development. "make setup", "make dev" and the database tests use them. The Hub and the Relay run from the source on this computer.
+name: exposemcp-dev
+
+services:
+  hub-tunnel:
+    image: &cloudflared-image cloudflare/cloudflared:2026.12.2
+    entrypoint: &tunnel-entrypoint ["cloudflared"]
+    command: &tunnel-command ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${DEV_HUB_TUNNEL_TOKEN:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # The Hub sends the traffic of its tunnel to http://hub:8080. Here, that name is this computer.
+    extra_hosts: ["hub:host-gateway"]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev"]
+    # Without a limit, Java takes its share from all memory of Docker, and Linux can then stop other containers.
+    mem_limit: 1g
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${DEV_KEYCLOAK_ADMIN_USERNAME:-}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${DEV_KEYCLOAK_ADMIN_PASSWORD:-}
+      KC_HOSTNAME: ${DEV_KEYCLOAK_URL:-}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+    networks:
+      login:
+        # The Hub code that creates tunnels always sends their traffic to http://hub:8080. In this network, that is Keycloak.
+        aliases: [hub]
+
+  keycloak-tunnel:
+    image: *cloudflared-image
+    entrypoint: *tunnel-entrypoint
+    command: *tunnel-command
+    environment:
+      TUNNEL_TOKEN: ${DEV_KEYCLOAK_TUNNEL_TOKEN:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [login]
+
+  # Only for the database tests, because the Hub uses SQLite (BE-14). The same image as in .github/workflows/check.yml.
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_USER: ${DEV_POSTGRES_USERNAME:-postgres}
+      POSTGRES_PASSWORD: ${DEV_POSTGRES_PASSWORD:-test}
+      POSTGRES_DB: postgres
+    ports: ["127.0.0.1:${POSTGRES_PORT:-55432}:5432"]
+    # The tests need no old data. In memory, they are faster, and a new password in .env works at the next start.
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -q -h 127.0.0.1 -U "$$POSTGRES_USER"']
+      interval: 1s
+      retries: 60
+
+networks:
+  login:
