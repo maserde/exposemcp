@@ -95,6 +95,10 @@ Every commit builds and passes (ENG-08). All phases are released together.
 ### L7: changing the login provider
 
 - `hub login-provider change`, with the test, the warning, the confirmation and one transaction (BE-97).
+- **Technical choices:**
+  - The Hub must be stopped, so that a login in progress cannot save an old ID.
+  - A new provider can use the same IDs as the old one. So the change deletes every saved ID of a person, also the OAuth clients with their approvals, and turns auto-approval off.
+  - The owner confirms with the hostname of the Hub. Only a backup brings the old state back.
 - **Done when:** tests cover failed settings, linking again, an old ID at the new provider, and an unverified email.
 
 ### L8: documentation and review

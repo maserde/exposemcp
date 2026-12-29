@@ -1,7 +1,7 @@
 import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { Kysely } from 'kysely';
 import { z } from 'zod';
-import { LOGIN_PROVIDER_SETTING } from './settings-constants.ts';
+import { HUB_SETTINGS_NAME, LOGIN_PROVIDER_SETTING } from './settings-constants.ts';
 
 /** Settings of the Hub, one JSON value for each name. Secrets inside are already encrypted. */
 export class SettingsRepository {
@@ -14,6 +14,27 @@ export class SettingsRepository {
   /** Commits related settings together while reusing the normal repository operations. */
   transaction(run: (settings: SettingsRepository) => Promise<void>): Promise<void> {
     return this.db.transaction().execute((db) => run(new SettingsRepository(db)));
+  }
+
+  /** Serializes offline changes before rechecking the confirmed Hub and provider in this transaction. */
+  async lockHubSettings(): Promise<void> {
+    await this.db
+      .updateTable('settings')
+      .set((expression) => ({ value: expression.ref('value') }))
+      .where('name', '=', HUB_SETTINGS_NAME)
+      .execute();
+  }
+
+  /** Drops provider-bound data; grant foreign keys cascade to remembered clients and access assignments. */
+  async clearProviderAccess(): Promise<void> {
+    await this.db.updateTable('users').set({ login_user_id: null, name: null, picture_url: null }).execute();
+
+    await this.db.deleteFrom('console_sessions').execute();
+    await this.db.deleteFrom('oauth_logins').execute();
+    await this.db.deleteFrom('oauth_records').execute();
+    await this.db.deleteFrom('credentials').where('type', '=', 'oauth_grant').execute();
+
+    await this.db.deleteFrom('external_resources').where('type', 'in', ['redirect_uri', 'oauth_resource']).execute();
   }
 
   /** Parses the stored JSON value, returning null when the setting does not exist. */

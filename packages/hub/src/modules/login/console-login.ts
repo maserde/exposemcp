@@ -119,7 +119,10 @@ export class ConsoleLogin {
     }
 
     if (settings.ownerUserId === null && user.emailVerified && email === settings.ownerEmail) {
-      await hubSettings.saveOwnerUserId(userId);
+      if (!(await hubSettings.claimOwner(userId, settings))) {
+        return this.refuse(requestId, userId, loginRefusalReasons.linkLost);
+      }
+
       return 'owner';
     }
 

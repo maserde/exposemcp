@@ -30,7 +30,7 @@ interface ProviderOptions {
   logger: Logger;
 }
 
-export interface TestedProvider {
+export interface ProviderCandidate {
   provider: ProviderIdentity;
   values: IntegrationSettings<ProviderName>;
 }
@@ -41,14 +41,29 @@ export async function testProvider(
   name: ProviderName,
   input: unknown,
   redirectUri: string,
-): Promise<TestedProvider> {
-  const { integrations, workos, logger } = options;
+): Promise<ProviderCandidate> {
+  const candidate = providerCandidate(name, input);
+
+  await options.integrations.assertProvider(candidate.provider);
+  await checkProviderConnection(options, candidate, redirectUri);
+
+  return candidate;
+}
+
+/** Derives the exact provider identity from validated settings before contacting the provider. */
+export function providerCandidate(name: ProviderName, input: unknown): ProviderCandidate {
   const values = integrationSchemas[name].parse(input);
   const identity = 'authkitUrl' in values ? values.authkitUrl : values.issuerUrl;
-  const provider = { name, identity };
 
-  await integrations.assertProvider(provider);
+  return { provider: { name, identity }, values };
+}
 
+/** Tests the connection after the caller has checked the identity for its operation. */
+export async function checkProviderConnection(
+  { workos, logger }: Pick<ProviderOptions, 'workos' | 'logger'>,
+  { provider: { name }, values }: ProviderCandidate,
+  redirectUri: string,
+): Promise<void> {
   if ('authkitUrl' in values) {
     await workos.test(values);
   } else {
@@ -69,8 +84,6 @@ export async function testProvider(
       throw error;
     }
   }
-
-  return { provider, values };
 }
 
 /** Resolves the currently selected login provider for every operation on a running Hub. */

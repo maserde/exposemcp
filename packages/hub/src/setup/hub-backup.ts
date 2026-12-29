@@ -33,20 +33,26 @@ import { OWNER_SOCKET_CHECK_TIMEOUT_MS, OWNER_SOCKET_CONNECTION_REFUSED, setupAu
 import { setupErrors } from './setup-errors.ts';
 
 /** Checks whether a local process accepts connections on the Hub owner socket. */
-function requireStopped(socketPath: string): Promise<void> {
+export function requireStopped(
+  socketPath: string,
+  runningError: () => Error = setupErrors.hubStillRunning,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketPath);
     socket.once('connect', () => {
       socket.destroy();
-      reject(setupErrors.hubStillRunning());
+      reject(runningError());
     });
+
     socket.once('error', (error: NodeJS.ErrnoException) => {
       if (error.code === fileSystemErrorCodes.notFound || error.code === OWNER_SOCKET_CONNECTION_REFUSED) {
         resolve();
         return;
       }
+
       reject(setupErrors.ownerSocketCheckFailed(error));
     });
+
     socket.setTimeout(OWNER_SOCKET_CHECK_TIMEOUT_MS, () => {
       socket.destroy();
       reject(setupErrors.ownerSocketCheckTimedOut());

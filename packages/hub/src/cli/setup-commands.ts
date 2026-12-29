@@ -1,4 +1,6 @@
+import { createInterface } from 'node:readline';
 import { httpsUrl } from '@exposemcp/hub/http/schemas.ts';
+import { providerCandidate } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import { PUBLIC_ADDRESSES_PATH } from '@exposemcp/hub/modules/external-resources/external-resources-constants.ts';
 import type { PublicAddressResponse } from '@exposemcp/hub/modules/external-resources/public-address-schemas.ts';
 import type { IntegrationResponse } from '@exposemcp/hub/modules/integration-settings/integration-schemas.ts';
@@ -6,10 +8,13 @@ import {
   type IntegrationName,
   type IntegrationSettings,
   integrationSchemas,
+  type ProviderIdentity,
+  type ProviderName,
   providerNames,
 } from '@exposemcp/hub/settings/integrations.ts';
+import { changeLoginProvider } from '@exposemcp/hub/setup/change-login-provider.ts';
 import { replaceEncryptionKey, setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
-import { readSecret } from '@exposemcp/shared';
+import { readSecret, terminalText } from '@exposemcp/shared';
 import { z } from 'zod';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult, CommandStatus } from './command.ts';
@@ -51,6 +56,14 @@ type PublicAddress = PublicAddressResponse;
 
 const setupSchema = z.object({ publicUrl: httpsUrl, ownerEmail: z.email() });
 
+const providerOptions = ['client-id', 'authkit-url', 'provider', 'issuer-url', 'invitation-url'] as const;
+
+type SecretReader = (prompt: string) => Promise<string>;
+
+type ProviderInput =
+  | { workos: IntegrationSettings<'workos'> }
+  | { provider: 'oidc' | 'keycloak'; settings: IntegrationSettings<'oidc' | 'keycloak'> };
+
 /** Validates provider-specific options before asking for credentials. */
 function setupProvider(options: CommandInput['options']): z.infer<typeof providerNames> {
   const name = parseInput(providerNames, options.provider ?? 'workos');
@@ -79,13 +92,104 @@ function setupProvider(options: CommandInput['options']): z.infer<typeof provide
 async function readOidc(
   name: 'oidc' | 'keycloak',
   options: CommandInput['options'],
+  secretReader: SecretReader = readSecret,
 ): Promise<IntegrationSettings<'oidc' | 'keycloak'>> {
   return parseInput(integrationSchemas[name], {
     clientId: required(options['client-id'], '--client-id'),
     issuerUrl: required(options['issuer-url'], '--issuer-url'),
     ...(name === 'oidc' ? { invitationUrl: options['invitation-url'] ?? null } : {}),
-    clientSecret: await readSecret('Client secret (hidden): '),
+    clientSecret: await secretReader('Client secret (hidden): '),
   });
+}
+
+/** Uses the same required options and hidden prompts for setup and replacement. */
+async function readProvider(
+  name: ProviderName,
+  options: CommandInput['options'],
+  secretReader: SecretReader,
+): Promise<ProviderInput> {
+  if (name !== 'workos') {
+    return { provider: name, settings: await readOidc(name, options, secretReader) };
+  }
+
+  const workos = parseInput(integrationSchemas.workos, {
+    clientId: required(options['client-id'], '--client-id from WorkOS'),
+    authkitUrl: required(options['authkit-url'], '--authkit-url from WorkOS'),
+    apiKey: await secretReader('WorkOS API key (hidden): '),
+  });
+
+  return { workos };
+}
+
+/** Keeps warnings off JSON stdout and names the exact change before requesting confirmation. */
+function warnAboutChange(hostname: string, previous: ProviderIdentity, next: ProviderIdentity): void {
+  process.stderr.write(
+    `Change ${previous.name} (${terminalText(previous.identity)}) to ${next.name} (${terminalText(next.identity)}).\n`,
+  );
+  process.stderr.write(`Everyone must log in again. MCP apps must register again.
+App approvals and auto-approval end. API keys keep working.
+The owner and listed people are linked once by verified email.
+If the provider confirms emails without checking them, someone else can become the owner.
+For a different email, update the users list. For the owner, use hub setup --email.
+Only a backup can undo this. Back up first with hub backup export.
+`);
+
+  if (previous.name === 'workos') {
+    process.stderr.write('The owner can delete the old WorkOS application by hand.\n');
+  }
+
+  process.stderr.write(`Type ${hostname} to confirm: `);
+}
+
+/** Holds one pipe reader across validation so a buffered second line is not lost or trimmed. */
+async function runProviderChange({ paths, options }: CommandInput): Promise<CommandResult<CommandStatus>> {
+  required(options.provider, '--provider');
+  const name = setupProvider(options);
+  const pipe = process.stdin.isTTY ? undefined : createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const lines = pipe?.[Symbol.asyncIterator]();
+
+  try {
+    const publicUrl = await changeLoginProvider(paths, {
+      readCandidate: async () => {
+        const reader = lines ? async () => (await lines.next()).value?.trim() ?? '' : readSecret;
+        const input = await readProvider(name, options, reader);
+
+        return providerCandidate(name, 'workos' in input ? input.workos : input.settings);
+      },
+      confirm: async (hostname, previous, next) => {
+        warnAboutChange(hostname, previous, next);
+        if (lines) {
+          return (await lines.next()).value ?? '';
+        }
+
+        const terminal = createInterface({ input: process.stdin, output: process.stderr });
+        try {
+          return (await terminal[Symbol.asyncIterator]().next()).value ?? '';
+        } finally {
+          terminal.close();
+        }
+      },
+    });
+
+    return { data: { status: 'changed' }, text: changeChecklist(name, publicUrl) };
+  } finally {
+    pipe?.close();
+  }
+}
+
+/** Lists only the steps still needed for an existing Hub. */
+function changeChecklist(name: ProviderName, publicUrl: string): string {
+  const instructions =
+    name === 'workos'
+      ? `In WorkOS, enable Google and set the initiate login URI to ${publicUrl}/auth/login.`
+      : 'Enable code flow, PKCE S256 and refresh tokens.';
+
+  return `Saved.
+
+  1. Start the Hub.
+  2. Add ${publicUrl}/auth/callback to the ${name} client redirect URIs.
+  3. ${instructions}
+  4. Log in at ${publicUrl}/auth/login with the verified owner email.`;
 }
 
 /** Explains which redirect must be added by hand for an external issuer. */
@@ -183,9 +287,9 @@ async function saveIntegration(
 
 export const setupCommands: Record<string, Command> = {
   setup: {
-    options: ['url', 'email', 'client-id', 'authkit-url', 'provider', 'issuer-url', 'invitation-url'],
+    options: ['url', 'email', ...providerOptions],
     summary: 'Set up the Hub or repair login',
-    help: 'First setup, or repair a login that does not work. It asks for the API key of WorkOS or the client secret',
+    help: 'Set up or repair login. To switch providers or issuers, use hub login-provider change',
     run: async ({ options, paths }: CommandInput): Promise<CommandResult<HubSetupResult>> => {
       const provider = setupProvider(options);
       const data = parseInput(setupSchema, {
@@ -193,25 +297,19 @@ export const setupCommands: Record<string, Command> = {
         ownerEmail: required(options.email, '--email with the account of the owner'),
       });
 
-      if (provider !== 'workos') {
-        const settings = await readOidc(provider, options);
+      const input = await readProvider(provider, options, readSecret);
+      await setUpHub(paths, { ...data, ...input });
 
-        await setUpHub(paths, { ...data, provider, settings });
+      const text = provider === 'workos' ? checklist(data.publicUrl, data.ownerEmail) : oidcChecklist(provider, data);
 
-        return { data, text: oidcChecklist(provider, data) };
-      }
-
-      const workos = parseInput(integrationSchemas.workos, {
-        clientId: required(options['client-id'], '--client-id from WorkOS'),
-        authkitUrl: required(options['authkit-url'], '--authkit-url from WorkOS'),
-        apiKey: await readSecret('WorkOS API key (hidden): '),
-      });
-
-      await setUpHub(paths, { ...data, workos });
-
-      const { publicUrl, ownerEmail } = data;
-      return { data: { publicUrl, ownerEmail }, text: checklist(publicUrl, ownerEmail) };
+      return { data, text };
     },
+  },
+  'login-provider change': {
+    options: providerOptions,
+    summary: 'Change the login provider or issuer',
+    help: 'Stop the Hub first. Supply --provider and client settings. Enter the secret, then the Hub hostname on the next line. This ends sessions and app approvals.',
+    run: runProviderChange,
   },
   'encryption create': {
     help: 'Create a new encryption key after the old one was lost. It removes all saved secrets, so run "hub setup" again',

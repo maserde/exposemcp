@@ -40,12 +40,26 @@ export class HubSettingsStore {
     });
   }
 
-  /** Stores the WorkOS owner ID without changing other Hub settings, or does nothing before setup. */
-  async saveOwnerUserId(ownerUserId: string): Promise<void> {
-    const current = await this.find();
-    if (current) {
-      await this.save({ ...current, ownerUserId });
-    }
+  /** Links only the first verified subject for this setup, even across concurrent callbacks. */
+  async claimOwner(ownerUserId: string, expected: HubSettings): Promise<boolean> {
+    let linked = false;
+    await this.settings.transaction(async (saved) => {
+      await saved.lockHubSettings();
+
+      const store = new HubSettingsStore(saved, this.encryption);
+      const current = await store.find();
+      if (!current || current.sessionPassword !== expected.sessionPassword) {
+        return;
+      }
+
+      if (current.ownerUserId === null) {
+        await store.save({ ...current, ownerUserId });
+      }
+
+      linked = current.ownerUserId === null || current.ownerUserId === ownerUserId;
+    });
+
+    return linked;
   }
 
   /** Persists Hub settings with the session password encrypted. */

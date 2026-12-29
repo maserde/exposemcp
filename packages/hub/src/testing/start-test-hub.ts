@@ -48,6 +48,7 @@ interface TestExposedMcp {
 }
 
 interface TestHub {
+  restartAfter: (offline: () => Promise<void>) => Promise<void>;
   readonly tokens: HubTokens;
   hub: Hub;
   paths: HubPaths;
@@ -117,13 +118,16 @@ export async function startTestHub(
         { write: (line: string): undefined => void events.push(JSON.parse(line)) },
       );
 
-  const hub = await createHub({
+  const hubOptions: HubOptions = {
     paths,
     logger,
     workosApi: workos.api,
     onPublicRoute,
     ...(cloudflareUrl && { cloudflareUrl }),
-  });
+  };
+
+  let hub = await createHub(hubOptions);
+  let stopped = false;
 
   const relays: HubConnection[] = [];
   t.after(async () => {
@@ -131,7 +135,9 @@ export async function startTestHub(
       relay.close();
     }
 
-    await hub.close();
+    if (!stopped) {
+      await hub.close();
+    }
 
     if (dir) {
       await rm(dir, { recursive: true });
@@ -173,6 +179,20 @@ export async function startTestHub(
   let tokens: HubTokens | undefined;
 
   const fixture: TestHub = {
+    /** Keeps the registered callback port and stored settings across an offline command. */
+    restartAfter: async (offline): Promise<void> => {
+      await hub.close();
+      stopped = true;
+
+      await offline();
+
+      hub = await createHub(hubOptions);
+      stopped = false;
+      fixture.hub = hub;
+      tokens = undefined;
+
+      await hub.publicServer.listen({ port, host: '127.0.0.1' });
+    },
     /** Creates one set of OAuth clients per Hub. */
     get tokens(): HubTokens {
       tokens ??= new HubTokens(fixture);

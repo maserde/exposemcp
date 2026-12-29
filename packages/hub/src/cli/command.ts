@@ -50,7 +50,7 @@ export const OPTIONS = {
   secret: { value: 'NAME', multiple: true, description: 'Name of a referenced secret to rotate (repeatable)' },
   'remove-header': { value: 'name', multiple: true, description: 'HTTP header to remove (repeatable)' },
   'client-id': { value: 'id', description: 'Login provider client ID' },
-  provider: { value: 'name', description: 'Login provider: workos (default), keycloak or oidc' },
+  provider: { value: 'name', description: 'Login provider: workos, keycloak or oidc (setup defaults to workos)' },
   'issuer-url': { value: 'address', description: 'Exact OIDC issuer URL, including the realm path' },
   'invitation-url': { value: 'address', description: 'Optional invitation endpoint for oidc' },
   'authkit-url': { value: 'address', description: 'WorkOS AuthKit URL' },

@@ -46,6 +46,7 @@ const commands: Record<string, Command> = {
 };
 
 const groupDescriptions: Readonly<Record<string, string>> = {
+  'login-provider': 'Manage the login provider while the Hub is stopped',
   encryption: 'Manage the Hub encryption key',
   integrations: 'Manage integration settings',
   'integrations set': 'Test and save settings for one integration',

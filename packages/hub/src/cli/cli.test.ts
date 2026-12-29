@@ -211,6 +211,7 @@ test('all runnable commands have described arguments and options', () => {
     'keys list',
     'keys remove',
     'keys revoke',
+    'login-provider change',
     'logs',
     'mcp-tool-groups allow',
     'mcp-tool-groups assign',
