@@ -27,6 +27,7 @@ interface FakeWorkOsApp {
 
 interface FakeWorkOsState {
   online: boolean;
+  refresh: 'offline' | { refreshToken: string } | { status: number; error: string } | null;
   user: FakeWorkOsUser;
   users: FakeWorkOsUser[];
   accessTokenSeconds: number;
@@ -64,6 +65,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
   const owner = { id: 'user_owner', email: 'Owner@example.com', email_verified: true };
   const state: FakeWorkOsState = {
     online: true,
+    refresh: null,
     /** The user that the next login returns. */
     user: owner,
     users: [owner],
@@ -102,6 +104,24 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
       return send(response, jwks);
     }
     if (pathname === '/user_management/authenticate') {
+      const refresh = body.grant_type === 'refresh_token' ? state.refresh : null;
+      if (refresh && body.client_secret !== API_KEY) {
+        return send(response, { error: 'invalid_client' }, 401);
+      }
+      if (refresh === 'offline') {
+        request.socket.destroy();
+        return;
+      }
+      if (refresh && 'status' in refresh) {
+        return send(
+          response,
+          {
+            error: refresh.error,
+            error_description: `Rejected ${body.refresh_token} for ${state.user.email}`,
+          },
+          refresh.status,
+        );
+      }
       if (body.code === 'verify-email') {
         response.setHeader('x-request-id', 'request_verify_email');
         return send(
@@ -121,7 +141,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
       return send(response, {
         user: toUser(state.user),
         access_token: await sign({ sid: 'session_1', auth_time: state.authTime }, state.accessTokenSeconds),
-        refresh_token: 'refresh_1',
+        refresh_token: refresh?.refreshToken ?? 'refresh_1',
         authentication_method: 'GoogleOAuth',
       });
     }

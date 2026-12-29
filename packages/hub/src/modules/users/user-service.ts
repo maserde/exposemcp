@@ -1,7 +1,7 @@
 import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
-import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import { type AccessInput, resolveAccess } from '@exposemcp/hub/modules/access-grants/access-grants.ts';
 import { accessGrantErrors } from '@exposemcp/hub/modules/access-grants/access-grants-errors.ts';
@@ -31,7 +31,7 @@ export interface UserServiceOptions {
   roles: RoleService;
   db: Kysely<Database>;
   hubSettings: HubSettingsStore;
-  workos: WorkOsConnection;
+  workos: Pick<LoginProvider, 'invite'>;
   logger: Logger;
 }
 

@@ -1,13 +1,23 @@
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import type {
+  FinishLoginInput,
+  LoginCheck,
+  LoginProvider,
+  LoginResult,
+  LoginStart,
+  StartLoginInput,
+} from '@exposemcp/hub/integrations/login-provider.ts';
 import type { IntegrationSettings, Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { settingsLogEvents } from '@exposemcp/hub/settings/settings-constants.ts';
 import { integrationErrors, setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
 import { type LogEvent, SECOND_MS } from '@exposemcp/shared';
-import { type User, WorkOS } from '@workos-inc/node';
-import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
+import { AuthenticationException, OauthException, type User, WorkOS } from '@workos-inc/node';
+import { createRemoteJWKSet, decodeJwt, errors, jwtVerify } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import {
+  FRESH_LOGIN_MAX_AGE_SECONDS,
+  INVALID_GRANT,
   MAX_CLIENT_PAGES,
   MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,
   WORKOS_CLIENT_PAGE_SIZE,
@@ -48,6 +58,16 @@ export interface WorkOsApi {
   https: boolean;
 }
 
+const refreshTokenSchema = z.string().min(1);
+const loginUserSchema = z.object({
+  id: z.string().min(1),
+  email: z.string().min(1),
+  emailVerified: z.boolean(),
+  firstName: z.string().nullish(),
+  lastName: z.string().nullish(),
+  profilePictureUrl: z.string().nullish(),
+});
+
 const clientAppsSchema = z.object({
   data: z.array(
     z.object({
@@ -70,7 +90,7 @@ interface Connection {
 }
 
 /** Everything that the Hub asks WorkOS. The settings can change while the Hub runs. */
-export class WorkOsConnection {
+export class WorkOsConnection implements LoginProvider {
   private readonly integrations: Integrations;
   private readonly api: WorkOsApi | undefined;
   private readonly logger: Logger;
@@ -168,6 +188,67 @@ export class WorkOsConnection {
       const user = await sdk.userManagement.getUser(userId);
       return { email: user.email, emailVerified: user.emailVerified, ...workOsUserProfile(user) };
     });
+  }
+
+  /** Creates an AuthKit PKCE challenge and optionally forces a fresh sign-in. */
+  async startLogin({ redirectUri, freshLogin }: StartLoginInput): Promise<LoginStart> {
+    const { loginStarted, loginStartFailed } = workosLogEvents;
+    const { userManagement } = await this.sdk();
+    try {
+      const result = await userManagement.getAuthorizationUrlWithPKCE({
+        provider: 'authkit',
+        redirectUri,
+        ...(freshLogin && { maxAge: FRESH_LOGIN_MAX_AGE_SECONDS }),
+      });
+      this.logger.info({ event: loginStarted.event }, loginStarted.message);
+      return result;
+    } catch (cause) {
+      throw this.unavailable(loginStartFailed, loginDiagnostics(cause));
+    }
+  }
+
+  /** Exchanges a code and its verifier without creating a console session. */
+  async finishLogin({ code, codeVerifier, requestId }: FinishLoginInput): Promise<LoginResult> {
+    const { loginFinished, loginFailed } = workosLogEvents;
+    const { userManagement } = await this.sdk();
+    try {
+      const { user, accessToken, refreshToken } = await userManagement.authenticateWithCode({ code, codeVerifier });
+      const { id, email, emailVerified } = loginUserSchema.parse(user);
+      const { auth_time: authTime } = decodeJwt(accessToken);
+      const authenticatedAtMs =
+        typeof authTime === 'number' && Number.isSafeInteger(authTime) && authTime >= 0 ? authTime * SECOND_MS : null;
+      const identity = { userId: id, email, emailVerified, ...workOsUserProfile(user), authenticatedAtMs };
+      const result = { identity, refreshToken: refreshTokenSchema.parse(refreshToken) };
+      this.logger.info({ event: loginFinished.event, requestId }, loginFinished.message);
+      return result;
+    } catch (cause) {
+      this.logger.warn({ event: loginFailed.event, requestId, error: loginDiagnostics(cause) }, loginFailed.message);
+      const needsAuthentication = cause instanceof AuthenticationException && cause.status === 400;
+      if (isInvalidGrant(cause) || needsAuthentication) {
+        throw workosErrors.loginRejected();
+      }
+      throw workosErrors.unavailable();
+    }
+  }
+
+  /** Keeps the grant retryable unless WorkOS explicitly rejects the refresh grant. */
+  async checkLogin(refreshToken: string, requestId: string): Promise<LoginCheck> {
+    const { loginActive, loginRefused, loginCheckFailed } = workosLogEvents;
+    try {
+      const { userManagement } = await this.sdk();
+      const result = await userManagement.authenticateWithRefreshToken({ refreshToken });
+      const newest = refreshTokenSchema.parse(result.refreshToken);
+      this.logger.info({ event: loginActive.event, requestId }, loginActive.message);
+      return { status: 'active', refreshToken: newest };
+    } catch (cause) {
+      const error = loginDiagnostics(cause);
+      if (isInvalidGrant(cause)) {
+        this.logger.info({ event: loginRefused.event, requestId, error }, loginRefused.message);
+        return { status: 'refused' };
+      }
+      this.logger.warn({ event: loginCheckFailed.event, requestId, error }, loginCheckFailed.message);
+      throw workosErrors.unavailable();
+    }
   }
 
   /** Resends an existing pending personal invitation or sends a new one without an organization. */
@@ -273,6 +354,21 @@ export class WorkOsConnection {
     this.logger.error({ event: logEvent.event, error }, logEvent.message);
     return workosErrors.unavailable();
   }
+}
+
+/** Only an OAuth bad request can conclusively invalidate a grant. */
+function isInvalidGrant(cause: unknown): boolean {
+  return cause instanceof OauthException && cause.status === 400 && cause.error === INVALID_GRANT;
+}
+
+/** Omits free text because a provider can echo the code or refresh token in its description. */
+function loginDiagnostics(cause: unknown): ReturnType<typeof safeProviderError> {
+  // DOMException has a numeric code, unlike SDK errors.
+  const error = safeProviderError(cause instanceof DOMException ? { name: cause.name } : cause);
+  if (error) {
+    delete error.message;
+  }
+  return error;
 }
 
 /** Maps the WorkOS SDK profile to the fields stored in the users list. */
