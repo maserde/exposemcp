@@ -37,8 +37,9 @@ The rename came after this review. It did not change the rules, and the same tes
 
 - 435 tests passed with PostgreSQL 17, and 0 failed. One PostgreSQL-only test is skipped in the SQLite group. `npm run check` passed.
 - WebStorm (ENG-09): no errors. Kept: warnings about SQL without a data source, about `await` for `reply.header` and `reply.setCookie` of Fastify, and two older ones about regular expressions in a test.
+- The migrations were tested with the Docker image on a copy of a real Hub database from 0.5.0. All existing rows stayed the same, and the API gave the same answers for Relays, MCPs, tools, users, clients, keys, groups and integrations. A group with a person and a key, created for the test, also stayed the same.
+- Going back to 0.5.0 with the saved copy worked. Without it, 0.5.0 refuses to start.
 
 ## Not verified
 
 - A real person with a custom role, with real WorkOS and Cloudflare Tunnel.
-- The Docker image, and the migrations on a copy of a real Hub database.
