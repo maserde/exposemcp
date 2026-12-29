@@ -70,6 +70,17 @@ export class LocalIssuer {
         return;
       }
 
+      if (request.url?.startsWith('/disabled-flow?')) {
+        const target = new URL(request.url, this.settings.issuerUrl);
+        const callback = new URL(`${publicUrl}/auth/callback`);
+        callback.searchParams.set('state', target.searchParams.get('state') ?? '');
+        callback.searchParams.set('error', 'unauthorized_client');
+        callback.searchParams.set('iss', this.settings.issuerUrl);
+
+        response.writeHead(302, { location: callback.href }).end();
+        return;
+      }
+
       if (request.url === '/invite') {
         let body = '';
         for await (const chunk of request) {

@@ -1,9 +1,12 @@
-import { type IntegrationSettings, providerAddress } from '@exposemcp/hub/settings/integrations.ts';
+import { type IntegrationSettings, type ProviderName, providerAddress } from '@exposemcp/hub/settings/integrations.ts';
+import { SECOND_MS } from '@exposemcp/shared';
 import * as client from 'openid-client';
 import { z } from 'zod';
 import {
   DISCOVERY_LIFETIME_MS,
   INVALID_GRANT,
+  LOGIN_REQUIRED,
+  LOGIN_SCOPE,
   PKCE_METHOD,
   REQUEST_TIMEOUT_SECONDS,
   SIGNING_ALGORITHMS,
@@ -113,8 +116,50 @@ export async function discover(settings: OidcSettings): Promise<client.Configura
   return configuration;
 }
 
+/** Checks Standard Flow without sending cookies or following a redirect to the Hub. */
+async function testStandardFlow(configuration: client.Configuration, redirectUri: string): Promise<void> {
+  const state = client.randomState();
+  const target = client.buildAuthorizationUrl(configuration, {
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: LOGIN_SCOPE,
+    prompt: 'none',
+    state,
+    code_challenge: await client.calculatePKCECodeChallenge(client.randomPKCECodeVerifier()),
+    code_challenge_method: PKCE_METHOD,
+  });
+
+  const response = await fetch(target, {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_SECONDS * SECOND_MS),
+  }).catch((cause: unknown) => {
+    throw oidcErrors.authorizationProbeFailed(cause);
+  });
+
+  await response.body?.cancel();
+  if (response.status >= 500 || response.status === 429) {
+    throw oidcErrors.authorizationProbeFailed(response);
+  }
+
+  const location = response.headers.get('location');
+  const callback = location && URL.parse(location, target);
+  const isRedirect = response.status === 302 || response.status === 303;
+  if (!isRedirect || !callback || callback.hash || callback.href.split('?')[0] !== redirectUri) {
+    throw oidcErrors.settingsIncomplete(['Standard Flow or the registered redirect URI']);
+  }
+
+  const parameters = callback.searchParams;
+  if (parameters.get('state') !== state || parameters.get('error') !== LOGIN_REQUIRED) {
+    throw oidcErrors.settingsIncomplete(['Standard Flow (authorization code flow)']);
+  }
+}
+
 /** Tests client authentication without requiring a browser login. */
-export async function testClient(settings: OidcSettings, redirectUri: string): Promise<void> {
+export async function testClient(
+  settings: OidcSettings,
+  redirectUri: string,
+  provider: ProviderName = 'oidc',
+): Promise<void> {
   const configuration = await discover(settings);
 
   // An invented code must fail after client authentication, not at the client credentials check.
@@ -126,6 +171,11 @@ export async function testClient(settings: OidcSettings, redirectUri: string): P
     });
   } catch (error) {
     if (invalidGrant(error)) {
+      // Keycloak rejects invented codes even when the client's Standard Flow is disabled.
+      if (provider === 'keycloak') {
+        await testStandardFlow(configuration, redirectUri);
+      }
+
       return;
     }
 

@@ -50,7 +50,7 @@ for (const name of ['oidc', 'keycloak'] as const) {
     assert.equal(target.searchParams.get('max_age'), '0');
     assert.equal(target.searchParams.get('code_challenge_method'), 'S256');
     assert.equal(target.searchParams.get('scope'), 'openid profile email offline_access');
-    assert.equal(target.searchParams.get('prompt'), name === 'oidc' ? 'consent' : null);
+    assert.equal(target.searchParams.get('prompt'), name === 'oidc' ? 'consent' : 'login');
 
     const response = await issuer.authorize(target.href);
 

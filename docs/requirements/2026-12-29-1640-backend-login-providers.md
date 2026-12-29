@@ -72,7 +72,7 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 
 **Status:** Accepted
 
-**Decision:** WorkOS sends invitations as before. An own backend can offer one documented endpoint for it. Without it, the Hub shows a login link, and the owner sends it to the person.
+**Decision:** WorkOS sends invitations as before. An own backend can offer one documented endpoint for it. Without it, and with Keycloak, the Hub shows a login link, and the owner sends it to the person.
 
 **Rules:**
 - The answer of the API then says `link_only`, so the owner sees that no email was sent (BE-77).
@@ -84,6 +84,7 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 **Alternatives rejected:**
 - The Hub sends emails itself: every such Hub would need SMTP settings.
 - The endpoint is required: more work for every own backend.
+- Invitations through the Admin API of Keycloak: they need the role `manage-users`, with which the Hub could also set the password of every person in the realm. `view-users` and `query-users` get 403 (tested with Keycloak 26.8.4; fine-grained admin permissions not tested).
 
 ### BE-96. Every existing Hub changes to the tokens of the Hub with the update
 
@@ -156,8 +157,7 @@ The release notes must say this clearly.
 | # | Item | Affects |
 |---|---|---|
 | 1 | Test `oidc-provider` in the Hub with Claude Code, Claude, Gemini and ClickUp Brain | BE-93, BE-98 |
-| 3 | Test that WorkOS and Keycloak refuse the renewal for a disabled or deleted account | BE-93 |
-| 4 | Test the invitation of Keycloak through its Admin API, and find the smallest rights it needs. If it does not work, Keycloak uses the login link | BE-95 |
+| 3 | Test that WorkOS refuses the renewal for a disabled or deleted account. Keycloak 26.8.4 refuses it for a disabled and a deleted account | BE-93 |
 
 ## References
 

@@ -28,6 +28,7 @@ interface ConnectionOptions {
   discovery: DiscoveryCache;
   logger: Logger;
   offlinePrompt?: 'consent';
+  freshPrompt?: 'login';
 }
 
 /** Checks when authentication happened relative to this attempt, allowing for clock skew. */
@@ -127,6 +128,11 @@ export class OidcConnection implements LoginProvider {
 
       if (freshLogin) {
         parameters.max_age = '0';
+
+        // Keycloak can reuse an SSO session created in the same second as max_age=0.
+        if (this.options.freshPrompt) {
+          parameters.prompt = this.options.freshPrompt;
+        }
       }
 
       const url = client.buildAuthorizationUrl(configuration, parameters).href;

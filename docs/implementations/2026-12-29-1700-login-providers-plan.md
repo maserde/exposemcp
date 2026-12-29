@@ -23,7 +23,7 @@ The renewal check is in `findAccount`, which the library calls before it issues 
 
 ## Technical choices
 
-- **Login provider:** one interface in `integrations/` with login, login check, optional invitation and settings test. It has three implementations: `workos` (SDK), `oidc` (`openid-client`) and `keycloak` (`oidc` plus the invitation).
+- **Login provider:** one interface in `integrations/` with login, login check, optional invitation and settings test. It has three implementations: `workos` (SDK), `oidc` (`openid-client`) and `keycloak` (the same as `oidc`, but without an invitation endpoint).
 - **Token service:** module `modules/oauth`. The issuer is the public address of the Hub, and the routes are under `/oauth`. Only the hostname of the Hub offers them.
 - **Storage:** migration `011_oauth` adds one table for the records of `oidc-provider`, with an index on the grant and on the end time. Token values are stored only as hashes. The signing key and the refresh tokens of the login provider are encrypted (BE-11).
 - **Which provider a user ID belongs to (BE-97):** the Hub settings save the identity of the login provider. A change clears every saved user ID in the same transaction, so all saved IDs always belong to the current provider. `users.workos_user_id` becomes `users.login_user_id`.
@@ -85,8 +85,12 @@ Every commit builds and passes (ENG-08). All phases are released together.
 
 ### L6: Keycloak
 
-- The invitation through the Admin API. If it does not work with small rights, use the login link and correct BE-95.
-- **Done when:** login, renewal, a disabled account and the invitation pass with a real Keycloak in Docker.
+- Tests with a real Keycloak in Docker. They run only when `TEST_KEYCLOAK_URL` is set. Invitations use the login link (BE-95).
+- **Technical choices, tested with Keycloak 26.8.4:**
+  - The console login sends `prompt=login`, because `max_age=0` alone accepts a Keycloak session that started in the same second.
+  - The settings test also asks the login address without a person (`prompt=none`). Without it, a client with "Standard flow" turned off passed the test.
+  - The client in Keycloak needs client authentication, "Standard flow", PKCE `S256`, the redirect address `<Hub>/auth/callback` and the logout address `<Hub>`. The Hub needs no admin role.
+- **Done when:** setup, login, renewal, a disabled account, logout and the login link pass with a real Keycloak in Docker.
 
 ### L7: changing the login provider
 
@@ -95,6 +99,7 @@ Every commit builds and passes (ENG-08). All phases are released together.
 
 ### L8: documentation and review
 
+- `TEST_KEYCLOAK_URL` in `CONTRIBUTING.md` and the manual for development.
 - `manual/`, `README.md`, the [credentials document](../concepts/2026-12-26-2114-credentials-and-usages.md), and "Login provider" in the glossary of `ENGINEERING.md`.
 - WebStorm inspection (ENG-09), a security review, a test with real AI apps, and the result document.
 

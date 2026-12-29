@@ -4,6 +4,7 @@ export const REQUEST_TIMEOUT_SECONDS = 10;
 export const DISCOVERY_LIFETIME_MS = 300_000;
 export const FRESH_LOGIN_TOLERANCE_SECONDS = 60;
 export const INVALID_GRANT = 'invalid_grant';
+export const LOGIN_REQUIRED = 'login_required';
 export const LOGIN_SCOPE = 'openid profile email';
 export const OFFLINE_SCOPE = 'offline_access';
 export const PKCE_METHOD = 'S256';

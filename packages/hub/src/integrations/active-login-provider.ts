@@ -53,7 +53,7 @@ export async function testProvider(
     await workos.test(values);
   } else {
     try {
-      await testClient(values, redirectUri);
+      await testClient(values, redirectUri, name);
 
       const { event, message } = oidcLogEvents.settingsChecked;
       logger.info({ event, integration: name }, message);
@@ -101,6 +101,7 @@ export class ActiveLoginProvider implements LoginProvider {
       logger,
       discovery: this.discovery,
       offlinePrompt: active.name === 'oidc' ? 'consent' : undefined,
+      freshPrompt: active.name === 'keycloak' ? 'login' : undefined,
     });
   }
 

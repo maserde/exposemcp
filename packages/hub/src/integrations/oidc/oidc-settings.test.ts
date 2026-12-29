@@ -46,6 +46,13 @@ test('issuer preserves realm path and exact final slash and excludes credentials
   }
 });
 
+test('Keycloak setup rejects disabled standard flow even when the token probe returns invalid_grant', async (t) => {
+  const issuer = await start(t);
+  issuer.metadata.authorization_endpoint = `${issuer.settings.issuerUrl}/disabled-flow`;
+
+  await assert.rejects(testClient(issuer.settings, redirect, 'keycloak'), /standard flow/i);
+});
+
 const failures = [
   ['exact issuer', { issuer: 'https://other.example.com' }],
   ['authorization code flow', { response_types_supported: ['token'] }],

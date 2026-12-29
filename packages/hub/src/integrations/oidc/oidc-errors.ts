@@ -21,6 +21,14 @@ export const oidcErrors = {
     return problem;
   },
 
+  /** Keeps transport details for logging without returning the authorization URL. */
+  authorizationProbeFailed: (cause: unknown): HttpProblem => {
+    const problem = oidcErrors.settingsIncomplete(['authorization endpoint connectivity']);
+    Object.defineProperty(problem, 'cause', { value: cause });
+
+    return problem;
+  },
+
   /** Distinguishes a failed endpoint probe from a credential rejection. */
   unexpectedTokenResponse: (code: string): HttpProblem =>
     new HttpProblem(
