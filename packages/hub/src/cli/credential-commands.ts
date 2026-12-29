@@ -74,7 +74,7 @@ async function clientTable(input: CommandInput, clients: ClientResponse[], empty
     },
   );
   return table(
-    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'Source', 'Last used'],
+    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'Access', 'Last used'],
     rows,
     empty,
   );

@@ -51,7 +51,14 @@ test('a terminal one column too narrow prints full values in separate blocks', (
 
 test('missing or zero terminal width falls back to 80 columns', () => {
   for (const output of [{ isTTY: true }, { isTTY: true, columns: 0 }]) {
-    assert.equal(table(['Name', 'Value'], [['time', null]], 'Empty', output), 'NAME  VALUE\ntime  -');
+    assert.equal(
+      table(['ID', 'Value'], [['x', '0'.repeat(76)]], 'Empty', output),
+      'ID  VALUE\nx   0000000000000000000000000000000000000000000000000000000000000000000000000000',
+    );
+    assert.equal(
+      table(['ID', 'Value'], [['x', '0'.repeat(77)]], 'Empty', output),
+      'x\n  Value: 00000000000000000000000000000000000000000000000000000000000000000000000000000',
+    );
   }
 });
 
