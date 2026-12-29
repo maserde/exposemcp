@@ -1,6 +1,6 @@
 import { hash } from 'node:crypto';
 import type { Database } from '@exposemcp/hub/db/database.ts';
-import type { LoginIdentity, LoginResult } from '@exposemcp/hub/integrations/login-provider.ts';
+import type { LoginIdentity, ProviderLogin } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { SECOND_MS } from '@exposemcp/shared';
 import type { Kysely, Transaction } from 'kysely';
@@ -204,7 +204,7 @@ export class OAuthRepository {
   }
 
   /** Saves a provider login and promotes its registration in one transaction. */
-  async addLogin(grantId: string, clientId: string, { identity, refreshToken }: LoginResult): Promise<void> {
+  async addLogin(grantId: string, clientId: string, { identity, refreshToken }: ProviderLogin): Promise<void> {
     const encrypted = refreshToken ? await this.encryption.encrypt(refreshToken) : null;
     await this.db.transaction().execute(async (db) => {
       if (!URL.canParse(clientId)) {

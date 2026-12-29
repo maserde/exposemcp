@@ -65,6 +65,11 @@ Every commit builds and passes (ENG-08). All phases are released together.
 ### L4: console sessions of the Hub
 
 - Sessions in the database through `@fastify/session` (BE-99), for every login provider. The Hub checks the login every 10 minutes.
+- **Technical choices:**
+  - A session ends 30 days after its last successful login check. Each login gets a new session ID, and the database stores only its hash.
+  - If the login provider is down, the request gets 503 and the session stays. If it refuses the login, the session is deleted.
+  - Logout deletes the session in the Hub first, so it also works while the login provider is down.
+  - Restoring a backup deletes all console sessions, so an ended session cannot come back.
 - **Done when:** the existing login tests pass with the new sessions, and tests cover a removed user, a disabled account, logout and a provider that is down.
 
 ### L5: OIDC providers

@@ -9,7 +9,7 @@ export const workosLogEvents = {
   loginStarted: { event: 'workos_login_started', message: 'Created the AuthKit login URL' },
   loginStartFailed: { event: workosFailedEvent, message: 'Could not start AuthKit login' },
   loginFinished: { event: 'workos_login_finished', message: 'Completed AuthKit login' },
-  loginFailed: { event: workosFailedEvent, message: 'Could not complete AuthKit login' },
+  loginFailed: { event: 'login_failed', message: 'Could not complete AuthKit login' },
   loginActive: { event: 'workos_login_active', message: 'WorkOS renewed the login' },
   loginRefused: { event: 'workos_login_refused', message: 'WorkOS refused login renewal' },
   loginCheckFailed: { event: workosFailedEvent, message: 'Could not check the WorkOS login' },

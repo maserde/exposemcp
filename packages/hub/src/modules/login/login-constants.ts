@@ -1,15 +1,21 @@
 import type { LogEvent } from '@exposemcp/shared';
 
 export const loginLogEvents = {
-  loginFailed: { event: 'login_failed', message: 'WorkOS did not accept the login' },
+  logoutFailed: { event: 'logout_url_failed', message: 'Could not build the provider logout address' },
+  cleanupFailed: { event: 'session_cleanup_failed', message: 'Could not delete expired console sessions' },
   loginStarted: { event: 'login_started', message: 'Started console login' },
   loginRefused: { event: 'login_refused', message: 'Refused console login' },
   loginFinished: { event: 'login_finished', message: 'Finished console login' },
-  sessionUnavailable: { event: 'login_session_unavailable', message: 'WorkOS did not return a sealed session' },
   loginCookieInvalid: { event: 'login_cookie_invalid', message: 'The login cookie could not be read' },
 } as const satisfies Record<string, LogEvent>;
 
-export const LOGIN_MAX_AGE_SECONDS = 0;
+export const SESSION_CHECK_INTERVAL_MS = 10 * 60_000;
+
+export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60_000;
+
+export const SESSION_CLEANUP_INTERVAL_MS = 60_000;
+
+export const SESSION_CLEANUP_BATCH_SIZE = 100;
 
 export const loginRefusalReasons = {
   unverifiedEmail: 'unverified_email',

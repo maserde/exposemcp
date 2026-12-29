@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
+import { LoginChecks } from '@exposemcp/hub/modules/login/login-checks.ts';
 import type { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -131,7 +132,7 @@ function errorDetails(cause: unknown): ErrorDetails {
 export class OAuthService {
   readonly options: OAuthOptions;
   private runtime?: OAuthRuntime;
-  private readonly checks = new Map<string, Promise<boolean>>();
+  private readonly checks = new LoginChecks();
   private readonly requests = new WeakMap<IncomingMessage, OAuthRequestContext>();
 
   /** Shares a repository and login provider across issuer changes. */
@@ -333,18 +334,7 @@ export class OAuthService {
 
   /** Shares one in-flight rotation per grant, including failures. */
   async renew(grantId: string, userId: string, context: OAuthRequestContext): Promise<boolean> {
-    const running = this.checks.get(grantId);
-    if (running) {
-      return running;
-    }
-
-    const check = this.checkProviderLogin(grantId, userId, context);
-    this.checks.set(grantId, check);
-    try {
-      return await check;
-    } finally {
-      this.checks.delete(grantId);
-    }
+    return this.checks.run(grantId, () => this.checkProviderLogin(grantId, userId, context));
   }
 
   /** Persists rotation before issuance and distinguishes refusals from outages. */

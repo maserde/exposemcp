@@ -396,6 +396,30 @@ const hubTokens: Migration = {
   },
 };
 
+const consoleSessions: Migration = {
+  /** Indexes browser sessions by digest, provider account and expiry. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .createTable('console_sessions')
+      .addColumn('id_hash', 'text', (column) => column.notNull().primaryKey())
+      .addColumn('user_id', 'text', (column) => column.notNull())
+      .addColumn('payload', 'text', (column) => column.notNull())
+      .addColumn('checked_at', 'text', (column) => column.notNull())
+      .addColumn('expires_at', 'text', (column) => column.notNull())
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .execute();
+
+    for (const column of ['user_id', 'expires_at']) {
+      await db.schema.createIndex(`console_sessions_${column}`).on('console_sessions').column(column).execute();
+    }
+  },
+
+  /** Removes only console sessions. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropTable('console_sessions').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -409,6 +433,7 @@ const migrations = {
   '010_mcp_tool_groups': mcpToolGroups,
   '011_oauth': oauth,
   '012_hub_tokens': hubTokens,
+  '013_console_sessions': consoleSessions,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

@@ -1,3 +1,4 @@
+import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type {
   FinishLoginInput,
@@ -93,21 +94,29 @@ export class WorkOsConnection implements LoginProvider {
     try {
       const { user, accessToken, refreshToken } = await userManagement.authenticateWithCode({ code, codeVerifier });
       const { id, email, emailVerified } = loginUserSchema.parse(user);
-      const { auth_time: authTime } = decodeJwt(accessToken);
+      const { auth_time: authTime, sid } = decodeJwt(accessToken);
       const authenticatedAtMs =
         typeof authTime === 'number' && Number.isSafeInteger(authTime) && authTime >= 0 ? authTime * SECOND_MS : null;
       const identity = { userId: id, email, emailVerified, ...workOsUserProfile(user), authenticatedAtMs };
-      const result = { identity, refreshToken: refreshTokenSchema.parse(refreshToken) };
+      const logoutHint = z.string().min(1).safeParse(sid).data ?? null;
+      const result = { identity, refreshToken: refreshTokenSchema.parse(refreshToken), logoutHint };
       this.logger.info({ event: loginFinished.event, requestId }, loginFinished.message);
       return result;
     } catch (cause) {
-      this.logger.warn({ event: loginFailed.event, requestId, error: loginDiagnostics(cause) }, loginFailed.message);
       const needsAuthentication = cause instanceof AuthenticationException && cause.status === 400;
+      const error = needsAuthentication ? safeProviderError(cause) : loginDiagnostics(cause);
+      this.logger.warn({ event: loginFailed.event, requestId, error }, loginFailed.message);
       if (isInvalidGrant(cause) || needsAuthentication) {
         throw workosErrors.loginRejected();
       }
       throw workosErrors.unavailable();
     }
+  }
+
+  /** Uses the AuthKit session identifier without retaining the access token. */
+  async logoutUrl(sessionId: string, returnTo: string): Promise<string> {
+    const { userManagement } = await this.sdk();
+    return userManagement.getLogoutUrl({ sessionId, returnTo });
   }
 
   /** Keeps the grant retryable unless WorkOS explicitly rejects the refresh grant. */
@@ -126,6 +135,9 @@ export class WorkOsConnection implements LoginProvider {
         return { status: 'refused' };
       }
       this.logger.warn({ event: loginCheckFailed.event, requestId, error }, loginCheckFailed.message);
+      if (cause instanceof HttpProblem && cause.code === httpProblemCodes.setupNeeded) {
+        throw cause;
+      }
       throw workosErrors.unavailable();
     }
   }
@@ -221,7 +233,7 @@ function loginDiagnostics(cause: unknown): ReturnType<typeof safeProviderError> 
 }
 
 /** Maps the WorkOS SDK profile to the fields stored in the users list. */
-export function workOsUserProfile({ firstName, lastName, profilePictureUrl }: User): UserProfile {
+function workOsUserProfile({ firstName, lastName, profilePictureUrl }: User): UserProfile {
   const name = [firstName, lastName].filter(Boolean).join(' ');
   return { name: name || null, pictureUrl: profilePictureUrl ?? null };
 }

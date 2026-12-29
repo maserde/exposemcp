@@ -10,7 +10,7 @@ const savedSchema = z.object({
   ownerEmail: z.string(),
   /** Known after the first login. From then on, the email is not used to recognize the owner. */
   ownerUserId: z.string().nullable(),
-  /** Encrypts the login cookie. */
+  /** Signs the browser session identifier. */
   sessionPassword: z.string(),
 });
 export type HubSettings = z.infer<typeof savedSchema>;

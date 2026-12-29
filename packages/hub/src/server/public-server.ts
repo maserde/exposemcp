@@ -1,8 +1,11 @@
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
 import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
 import type { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
+import type { ConsoleSessionRepository } from '@exposemcp/hub/modules/login/console-session-repository.ts';
+import { registerConsoleSessions } from '@exposemcp/hub/modules/login/console-session-store.ts';
 import {
   consoleSessionHook,
+  registerClientCallback,
   registerLoginRoutes,
   registerSessionRoutes,
 } from '@exposemcp/hub/modules/login/login-routes.ts';
@@ -31,6 +34,7 @@ export interface PublicServerOptions extends OwnerServices {
   relays: RelayConnections;
   authorizer: McpAuthorizer;
   login: ConsoleLogin;
+  sessions: ConsoleSessionRepository;
   oauth: OAuthService;
   me: MeService;
   onPublicRoute?: onRouteHookHandler;
@@ -90,21 +94,25 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
     registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, options.oauth);
 
     /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
-    const isHubHost = async (hostname: string): Promise<boolean> => {
-      const settings = await hubSettings.find();
-      return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
+    const isHubHost = (hostname: string, publicUrl: string | undefined): boolean => {
+      return !publicUrl || new URL(publicUrl).hostname === hostname.toLowerCase();
     };
 
     app.get(AUTHORIZATION_SERVER_METADATA_PATH, { schema: { hide: true } }, async (request, reply) => {
-      if (!(await isHubHost(request.hostname))) {
+      if (!isHubHost(request.hostname, (await hubSettings.find())?.publicUrl)) {
         await authorizer.findMcp(request);
       }
       return serveOAuth(options.oauth, request, reply);
     });
     app.register(async (hub) => {
-      hub.addHook('onRequest', async ({ hostname }) => {
-        if (!(await isHubHost(hostname))) {
+      const sessionPasswords = new WeakMap<FastifyRequest, string>();
+      hub.addHook('onRequest', async (request) => {
+        const settings = await hubSettings.find();
+        if (!isHubHost(request.hostname, settings?.publicUrl)) {
           throw httpErrors.addressNotFound();
+        }
+        if (settings) {
+          sessionPasswords.set(request, settings.sessionPassword);
         }
       });
       hub.route({
@@ -128,20 +136,25 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
       });
       registerRelayPublicRoutes(hub, options.relayService, audit);
       registerOAuthRoutes(hub, options.oauth);
-      registerLoginRoutes(hub, login, (request, reply, callback) =>
-        finishOAuth(options.oauth, request, reply, callback),
-      );
-      hub.register(async (shared) => {
-        shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
-        registerSessionRoutes(shared, login);
-      });
-      hub.register(async (listed) => {
-        listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
-        registerMeRoutes(listed, options.me);
-      });
-      hub.register(async (owner) => {
-        owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'management'));
-        registerOwnerRoutes(owner, options);
+      hub.register(async (browser) => {
+        registerClientCallback(browser, (request, reply, callback) =>
+          finishOAuth(options.oauth, request, reply, callback),
+        );
+        await registerConsoleSessions(browser, sessionPasswords, options.sessions);
+        registerLoginRoutes(browser, login);
+
+        browser.register(async (shared) => {
+          shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
+          registerSessionRoutes(shared, login);
+        });
+        browser.register(async (listed) => {
+          listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
+          registerMeRoutes(listed, options.me);
+        });
+        browser.register(async (owner) => {
+          owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'management'));
+          registerOwnerRoutes(owner, options);
+        });
       });
     });
   });

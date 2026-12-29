@@ -158,7 +158,17 @@ export interface OAuthLoginTable {
   created_at: string;
 }
 
+export interface ConsoleSessionTable {
+  id_hash: string;
+  user_id: string;
+  payload: string;
+  checked_at: string;
+  expires_at: string;
+  created_at: string;
+}
+
 export interface Database {
+  console_sessions: ConsoleSessionTable;
   oauth_records: OAuthRecordTable;
   oauth_logins: OAuthLoginTable;
   relays: RelayTable;

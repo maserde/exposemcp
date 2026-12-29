@@ -160,9 +160,9 @@ async function savePendingLogin(
   expiresAtSeconds: number,
 ): Promise<void> {
   const { login, records } = service.options;
-  const result = await login.finishLogin({ code, codeVerifier: attempt.verifier, requestId });
+  const { identity, refreshToken } = await login.finishLogin({ code, codeVerifier: attempt.verifier, requestId });
   const lifetime = Math.min(LOGIN_ATTEMPT_LIFETIME_SECONDS, expiresAtSeconds - Date.now() / SECOND_MS);
-  await records.adapter(PENDING_LOGIN_MODEL).upsert(attempt.uid, { extra: { ...result } }, lifetime);
+  await records.adapter(PENDING_LOGIN_MODEL).upsert(attempt.uid, { extra: { identity, refreshToken } }, lifetime);
 }
 
 /** Translates expected browser failures and logs unexpected errors once. */

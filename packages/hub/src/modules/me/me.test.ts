@@ -315,18 +315,54 @@ test('racing disconnects produce one cutoff and one audit, and a concurrent owne
   assert.deepEqual([current.status, current.disconnectedAt], ['revoked', stamp]);
 });
 
-test('a removed user and missing WorkOS settings cannot commit a disconnect', async (t) => {
-  const h = await setup(t);
-  const { visitor, workos, owner } = h;
-  const person = await h.addPerson('first');
-  assert.equal((await h.requestClient(person)).status, 200);
-  const id = await clientId(h, person);
+test('disconnect without WorkOS settings requires a recent login check', async (t) => {
+  const hub = await setup(t);
+  const { visitor, owner, reports } = hub;
+  const person = await hub.addPerson('first');
+  const token = await hub.tokens.issue(reports.hostname, { sub: person.userId, client_id: 'client_claude' });
+  assert.equal((await hub.mcp(reports.hostname, token, 'tools/list')).status, 200);
+  const id = await clientId(hub, person);
   const path = `/api/v1/me/clients/${id}`;
+
+  const db = openDatabase(hub.paths.database);
+  t.after(() => db.destroy());
+  await db
+    .updateTable('console_sessions')
+    .set({ checked_at: new Date(Date.now() - 600_000).toISOString() })
+    .where('user_id', '=', person.userId)
+    .execute();
+  const recent = await hub.logIn();
+  assert.equal(recent.status, 302);
+  const headers = { cookie: sessionCookie(recent), origin: hub.url };
   assert.equal((await owner('DELETE', '/api/v1/integrations/workos')).status, 204);
+
+  const sessions = db
+    .selectFrom('console_sessions')
+    .selectAll()
+    .where('user_id', '=', person.userId)
+    .orderBy('id_hash');
+  const before = await sessions.execute();
+  assert.equal(before.length, 2);
   const missing = await visitor('DELETE', path, { headers: person.headers });
   assert.deepEqual([missing.status, missing.body.code], [503, 'setup_needed']);
+  assert.deepEqual(await sessions.execute(), before);
   assert.equal((await owner('GET', `/api/v1/clients/${id}`)).body.disconnectedAt, null);
-  assert.equal((await owner('PUT', '/api/v1/integrations/workos', { body: workos.settings })).status, 200);
+  assert.ok(await hasStoredLogin(hub, person.userId, 'client_claude'));
+  assert.equal((await hub.mcp(reports.hostname, token, 'tools/list')).status, 200);
+
+  assert.equal((await visitor('DELETE', path, { headers })).status, 204);
+  assert.equal(await hasStoredLogin(hub, person.userId, 'client_claude'), false);
+  assert.equal((await hub.mcp(reports.hostname, token, 'tools/list')).status, 401);
+});
+
+test('a user removed before the write lock cannot commit a disconnect', async (t) => {
+  const hub = await setup(t);
+  const { visitor, owner } = hub;
+  const person = await hub.addPerson('first');
+  assert.equal((await hub.requestClient(person)).status, 200);
+  const id = await clientId(hub, person);
+  const path = `/api/v1/me/clients/${id}`;
+
   beforeDisconnect(t, async (): Promise<void> => {
     assert.equal((await owner('DELETE', `/api/v1/users/${person.listedId}`)).status, 204);
   });

@@ -54,7 +54,7 @@ for (const freshLogin of [true, false]) {
   });
 }
 
-test('exchanges the code and verifier for only the login identity and refresh token', async (t) => {
+test('exchanges the code and verifier for the identity, refresh token and logout hint', async (t) => {
   const { provider, state } = await setup(t);
   state.authTime = 1234;
   state.user = {
@@ -74,6 +74,7 @@ test('exchanges the code and verifier for only the login identity and refresh to
       authenticatedAtMs: 1234000,
     },
     refreshToken: 'refresh_1',
+    logoutHint: 'session_1',
   });
   assert.equal(state.requests[0]?.body.code_verifier, 'private-verifier');
   assert.equal(state.requests[0]?.body.code, 'private-code');

@@ -72,7 +72,7 @@ interface LinkedConsoleIdentity extends LinkedUserIdentity {
 
 interface LoginCandidate {
   id: string;
-  workosUserId: string | null;
+  loginUserId: string | null;
   createdAt: string;
 }
 
@@ -175,7 +175,7 @@ export class UserRepository {
   findLoginCandidate(email: string): Promise<LoginCandidate | undefined> {
     return this.db
       .selectFrom('users')
-      .select(['id', 'workos_user_id as workosUserId', 'created_at as createdAt'])
+      .select(['id', 'workos_user_id as loginUserId', 'created_at as createdAt'])
       .where('email', '=', email)
       .executeTakeFirst();
   }

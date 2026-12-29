@@ -285,7 +285,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
             return row;
           }),
         );
-        assert.equal((await migrator.migrateDown()).error, undefined);
+        assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
         assert.deepEqual(await rows.execute(), after);
       } finally {
         await scoped.deleteFrom('credentials').where('id', 'in', ids).execute();

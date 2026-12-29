@@ -147,15 +147,31 @@ test('logs WorkOS verification errors without the pending token or email', async
   assert.doesNotMatch(JSON.stringify(events), /pending_test_token|unverified@example\.com/i);
 });
 
-test('renews a session that expired, and refuses a changed cookie', async (t) => {
-  const { login, visitor, workos } = await setup(t);
-  workos.state.accessTokenSeconds = -10;
+/** Makes a newly issued session due for a provider check without changing the sign-in time. */
+async function expireLoginCheck(database: string): Promise<void> {
+  const db = openDatabase(database);
+  try {
+    await db
+      .updateTable('console_sessions')
+      .set({ checked_at: new Date(Date.now() - 600_000).toISOString() })
+      .execute();
+  } finally {
+    await db.destroy();
+  }
+}
+
+test('checks a due session once without replacing its cookie and refuses a changed cookie', async (t) => {
+  const { login, visitor, paths, workos } = await setup(t);
   const { cookie } = await login();
-  workos.state.accessTokenSeconds = 300;
+  await expireLoginCheck(paths.database);
   const renewed = await visitor('GET', '/api/v1/session', { headers: { cookie } });
   assert.equal(renewed.status, 200);
-  assert.ok(renewed.cookies.some(({ name, value }) => name === '__Host-hub_session' && value));
-  // Every changed character inside the sealed data must be noticed.
+  assert.deepEqual(renewed.cookies, []);
+  assert.equal((await visitor('GET', '/api/v1/session', { headers: { cookie } })).status, 200);
+  const checks = workos.state.requests.filter(({ body }) => body.grant_type === 'refresh_token');
+  assert.equal(checks.length, 1);
+
+  // Every changed character inside the signed value must be noticed.
   for (const position of [0.3, 0.5, 0.7].map((part) => Math.floor(cookie.length * part))) {
     const changed = cookie.slice(0, position) + (cookie[position] === 'A' ? 'B' : 'A') + cookie.slice(position + 1);
     assert.equal((await visitor('GET', '/api/v1/session', { headers: { cookie: changed } })).status, 401);
@@ -216,7 +232,13 @@ test('simultaneous listed logins link one account and later logins update only c
     [302, 302],
   );
   for (const { cookie, finished } of first) {
-    assert.match(finished.cookies.find(({ name }) => name === '__Host-hub_session')?.value ?? '', /^Fe26\.2\*/);
+    const session = finished.cookies.find(({ name }) => name === '__Host-hub_session');
+    assert.ok(session?.value);
+    assert.deepEqual([session.httpOnly, session.secure, session.sameSite, session.path], [true, true, 'Lax', '/']);
+    assert.equal(session.domain, undefined);
+    assert.equal(session.maxAge, undefined);
+    assert.equal(session.expires, undefined);
+
     const response = await visitor('GET', '/api/v1/session', { headers: { cookie } });
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, {
@@ -308,8 +330,8 @@ test('unverified, unlisted and conflicting accounts receive the same refusal', a
   );
 });
 
-test('a removed or replaced entry refuses old console logins, including renewed cookies', async (t) => {
-  const { login, owner, visitor, workos, paths, cookieHeader } = await setup(t);
+test('a removed or replaced entry refuses old console logins even after a provider check', async (t) => {
+  const { login, owner, visitor, workos, paths } = await setup(t);
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
   const email = 'listed@example.com';
@@ -328,18 +350,16 @@ test('a removed or replaced entry refuses old console logins, including renewed 
     null,
   );
   workos.state.authTime = 1767225600;
-  workos.state.accessTokenSeconds = -10;
   const { cookie, finished } = await login();
   assert.equal(finished.status, 302);
-  workos.state.accessTokenSeconds = 300;
+  await expireLoginCheck(paths.database);
   const renewed = await visitor('GET', '/api/v1/session', { headers: { cookie } });
   assert.equal(renewed.body.role, 'user');
   assert.equal(renewed.body.authenticatedAt, '2026-01-01T00:00:00.000Z');
-  const renewedCookie = cookieHeader(renewed.cookies);
-  assert.ok(renewedCookie);
-  /** Reads the same renewed session cookie before and after the list entry changes. */
-  const session = (): Promise<TestResponse> =>
-    visitor('GET', '/api/v1/session', { headers: { cookie: renewedCookie } });
+  assert.deepEqual(renewed.cookies, []);
+
+  /** Reuses the original cookie before and after the list entry changes. */
+  const session = (): Promise<TestResponse> => visitor('GET', '/api/v1/session', { headers: { cookie } });
   assert.equal((await session()).status, 200);
   assert.equal((await owner('DELETE', `/api/v1/users/${id}`)).status, 204);
   assert.equal((await session()).status, 401);

@@ -24,9 +24,13 @@ export interface FinishLoginInput {
   requestId: string;
 }
 
-export interface LoginResult {
+export interface ProviderLogin {
   identity: LoginIdentity;
   refreshToken: string;
+}
+
+export interface LoginResult extends ProviderLogin {
+  logoutHint: string | null;
 }
 
 export type LoginCheck = { status: 'active'; refreshToken: string } | { status: 'refused' };
@@ -36,6 +40,8 @@ export interface LoginProvider {
   startLogin(input: StartLoginInput): Promise<LoginStart>;
   /** Exchanges the authorization code for an identity and a refresh token. */
   finishLogin(input: FinishLoginInput): Promise<LoginResult>;
+  /** Builds a provider logout address or returns null for a local logout. */
+  logoutUrl(logoutHint: string, returnTo: string): Promise<string | null>;
   /** Returns a renewed token or a definitive refusal and throws when the outcome is unknown. */
   checkLogin(refreshToken: string, requestId: string): Promise<LoginCheck>;
   /** Sends or resends a personal invitation. */

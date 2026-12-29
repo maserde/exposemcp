@@ -24,7 +24,6 @@ interface FakeWorkOsState {
   refresh: 'offline' | { refreshToken: string } | { status: number; error: string } | null;
   user: FakeWorkOsUser;
   users: FakeWorkOsUser[];
-  accessTokenSeconds: number;
   authTime: number;
   oauthResources: FakeResource[];
   redirectUris: FakeResource[];
@@ -58,7 +57,6 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     /** The user that the next login returns. */
     user: owner,
     users: [owner],
-    accessTokenSeconds: 300,
     authTime: Math.floor(Date.now() / 1000),
     oauthResources: [],
     redirectUris: [],
@@ -85,7 +83,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     if (pathname === '/.well-known/oauth-authorization-server') {
       return send(response, { issuer: origin, jwks_uri: `${origin}/oauth2/jwks`, token_endpoint: `${origin}/token` });
     }
-    if (pathname === '/oauth2/jwks' || pathname === `/sso/jwks/${CLIENT_ID}`) {
+    if (pathname === '/oauth2/jwks') {
       return send(response, jwks);
     }
     if (pathname === '/user_management/authenticate') {
@@ -125,7 +123,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
       }
       return send(response, {
         user: toUser(state.user),
-        access_token: await sign({ sid: 'session_1', auth_time: state.authTime }, state.accessTokenSeconds),
+        access_token: await sign({ sid: 'session_1', auth_time: state.authTime }, 300),
         refresh_token: refresh?.refreshToken ?? 'refresh_1',
         authentication_method: 'GoogleOAuth',
       });

@@ -15,6 +15,7 @@ import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-reso
 import { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
 import { IntegrationService } from '@exposemcp/hub/modules/integration-settings/integration-service.ts';
 import { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
+import { ConsoleSessionRepository } from '@exposemcp/hub/modules/login/console-session-repository.ts';
 import { McpAuthorizer } from '@exposemcp/hub/modules/mcp-endpoint/mcp-authorizer.ts';
 import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
@@ -162,13 +163,15 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     encryption,
     logger,
   });
+  const sessions = new ConsoleSessionRepository(db, encryption);
   const publicServer = createPublicServer({
     oauth,
     me: new MeService({ users, credentials, mcps: mcpService, oauth, audit, logger }),
     ...services,
     relays: connections,
     authorizer: new McpAuthorizer({ mcps, credentials, oauth, autoApproval, users, hubSettings, logger }),
-    login: new ConsoleLogin({ hubSettings, encryption, workos, logger, users }),
+    sessions,
+    login: new ConsoleLogin({ hubSettings, encryption, provider: workos, logger, users, sessions }),
     onPublicRoute: options.onPublicRoute,
     hubSettings,
     logger,
