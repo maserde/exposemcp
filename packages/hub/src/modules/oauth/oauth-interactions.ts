@@ -9,6 +9,8 @@ import { z } from 'zod';
 import {
   ATTEMPT_COOKIE_OPTIONS,
   ATTEMPT_COOKIE_PREFIX,
+  CLIENT_SNAPSHOT_MODEL,
+  GRANT_LIFETIME_SECONDS,
   LOGIN_ATTEMPT_LIFETIME_SECONDS,
   LOGIN_PATH,
   MCP_SCOPE,
@@ -17,6 +19,7 @@ import {
 } from './oauth-constants.ts';
 import { ACCESS_DENIED, INVALID_LOGIN } from './oauth-errors.ts';
 import { consentPage, errorPage } from './oauth-pages.ts';
+import { digest } from './oauth-repository.ts';
 import type { OAuthRequestContext, OAuthService } from './oauth-service.ts';
 
 const attemptSchema = z.object({
@@ -242,7 +245,7 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
   if (!pending) {
     return rejectLogin(reply);
   }
-  const client = await service.findClientApp(params.client_id);
+  const client = await service.resolveConsentClient(params.client_id);
   if (!client) {
     return rejectLogin(reply);
   }
@@ -270,6 +273,16 @@ async function allowAccess(
 
   const grantId = await grant.save();
   try {
+    if (URL.canParse(params.client_id)) {
+      const client = await service.resolveConsentClient(params.client_id);
+      if (!client) {
+        throw new errors.InvalidClient();
+      }
+      await service.options.records
+        .adapter(CLIENT_SNAPSHOT_MODEL)
+        .upsert(digest(grantId), { grantId, extra: { ...client, clientId: params.client_id } }, GRANT_LIFETIME_SECONDS);
+    }
+
     await service.options.records.addLogin(grantId, params.client_id, pending);
   } catch (error) {
     await service.options.records.revoke(grantId);

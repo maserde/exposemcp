@@ -113,6 +113,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     test('rolling back 011 removes both OAuth tables', async () => {
       const migrator = createMigrator(connection, schema);
+      assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
       assert.equal((await migrator.migrateDown()).error, undefined);
       const tables = await connection.introspection.getTables();
       assert.ok(
@@ -159,16 +160,21 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await assert.rejects(codes.consume('stale'));
     });
 
-    test('the newest surviving grant supplies the saved identity', async () => {
+    test('only the exact live grant supplies identity, even when another grant survives', async () => {
       await records.adapter('Client').upsert('client', {});
       await addGrant(records, 'g1', 'person');
       await addGrant(records, 'g2', 'person');
-      assert.equal((await records.findLogin('person', 'client'))?.email, 'g2@example.com');
+      const first = hash('sha256', 'g1', 'hex');
+      const second = hash('sha256', 'g2', 'hex');
+      assert.equal((await records.findSavedGrant('person', 'client', second))?.profile.email, 'g2@example.com');
+      assert.equal(await records.findSavedGrant('other', 'client', second), null);
+      assert.equal(await records.findSavedGrant('person', 'other', second), null);
 
       await records.adapter('Grant').destroy('g2');
       assert.equal(await records.login('g2'), undefined);
       assert.equal(await records.adapter('RefreshToken').find('token-g2'), undefined);
-      assert.equal((await records.findLogin('person', 'client'))?.email, 'g1@example.com');
+      assert.equal(await records.findSavedGrant('person', 'client', second), null);
+      assert.equal((await records.findSavedGrant('person', 'client', first))?.profile.email, 'g1@example.com');
     });
 
     test('rotation saves the encrypted replacement and check timestamp', async () => {
@@ -187,7 +193,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await addGrant(records, 'g1', 'person');
       await addGrant(records, 'g3', 'other');
 
-      await records.endLogins('person', ['client']);
+      await db.transaction().execute((transaction) => records.endLogins('person', ['client'], transaction));
       assert.equal(await records.adapter('Grant').find('g1'), undefined);
       assert.ok(await records.adapter('Grant').find('g3'));
     });

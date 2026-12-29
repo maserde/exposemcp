@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
@@ -78,7 +79,7 @@ async function setup(t: TestContext): Promise<McpToolGroupFixture> {
   const addUser = (change: object = {}, email: string = person.email): Promise<TestResponse> =>
     hub.owner('POST', users, { body: { email, ...change } });
   const token = (clientId: string, sub: string = person.id): Promise<string> =>
-    hub.workos.mcpToken(files.hostname, { sub, client_id: clientId });
+    hub.tokens.issue(files.hostname, { sub, client_id: clientId });
   const list = (value: string): Promise<TestResponse> => hub.mcp(files.hostname, value, 'tools/list');
   const call = (value: string, name: string): Promise<TestResponse> =>
     hub.mcp(files.hostname, value, 'tools/call', { name, arguments: {} });
@@ -234,22 +235,37 @@ test('shared access validation preserves the BE-59 explicit-empty exception', as
   assert.equal((await h.owner('POST', keys, { body: { name: 'empty', expiresAt } })).status, 422);
 });
 
+/** Pauses after reading link candidates and before saving the verified local identity. */
+function pauseLink(t: TestContext, pause: () => Promise<void>): () => void {
+  const unlinked = UserRepository.prototype.unlinked;
+  const lookup = t.mock.method(
+    UserRepository.prototype,
+    'unlinked',
+    async function (this: UserRepository, userId?: string): ReturnType<typeof unlinked> {
+      const candidates = await unlinked.call(this, userId);
+      await pause();
+      return candidates;
+    },
+  );
+  return () => lookup.mock.restore();
+}
+
 test('links once across concurrent first requests, saves profile, and uses ID after email changes', async (t) => {
   const h = await setup(t);
   const created = await h.addUser({ mcpIds: [h.files.id] });
   const release = Promise.withResolvers<void>();
   let entered = 0;
-  h.workos.state.beforeFindUser = async () => {
+  const restore = pauseLink(t, async () => {
     if (++entered === 2) {
       release.resolve();
     }
     await release.promise;
-  };
+  });
   const values = await Promise.all([h.token('one'), h.token('two')]);
   const timeout = setTimeout(release.resolve, 2_000);
   t.after(() => clearTimeout(timeout));
   await Promise.all(values.map(async (value) => assert.deepEqual(names(await h.list(value)), ['read', 'write'])));
-  h.workos.state.beforeFindUser = null;
+  restore();
   assert.equal(entered, 2);
   const user = (await h.owner('GET', `${users}/${created.body.id}`)).body;
   assert.deepEqual([user.name, user.pictureUrl], ['Listed Person', 'https://example.com/avatar.png']);
@@ -279,10 +295,10 @@ test('removal during the first verified profile lookup fails closed', async (t) 
   const entered = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   t.after(() => resume.resolve());
-  h.workos.state.beforeFindUser = async () => {
+  pauseLink(t, async () => {
     entered.resolve();
     await resume.promise;
-  };
+  });
   const first = h.list(await h.token('first'));
   await entered.promise;
   try {
@@ -463,7 +479,9 @@ test('a new client cannot inherit group-only grants from an unverified email', a
     false,
   );
   h.person.email_verified = true;
-  assert.deepEqual(names(await h.list(value)), ['read']);
+  assert.equal((await h.list(value)).body.code, 'client_not_approved');
+  const verified = await h.token('unverified-group-client');
+  assert.deepEqual(names(await h.list(verified)), ['read']);
 });
 
 test('an unlisted client still waits, is approved, and uses only saved tools next to an unlinked user', async (t) => {

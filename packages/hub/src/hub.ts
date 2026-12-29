@@ -164,11 +164,10 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   });
   const publicServer = createPublicServer({
     oauth,
-    me: new MeService({ users, credentials, mcps: mcpService, workos, audit, logger }),
+    me: new MeService({ users, credentials, mcps: mcpService, oauth, audit, logger }),
     ...services,
     relays: connections,
-    authorizer: new McpAuthorizer({ mcps, credentials, workos, autoApproval, users, hubSettings, logger }),
-    workos,
+    authorizer: new McpAuthorizer({ mcps, credentials, oauth, autoApproval, users, hubSettings, logger }),
     login: new ConsoleLogin({ hubSettings, encryption, workos, logger, users }),
     onPublicRoute: options.onPublicRoute,
     hubSettings,

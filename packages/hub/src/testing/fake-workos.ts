@@ -19,12 +19,6 @@ interface FakeWorkOsUserResponse extends FakeWorkOsUser {
   metadata: Record<never, never>;
 }
 
-interface FakeWorkOsApp {
-  client_id: string;
-  name: string;
-  redirect_uris: { uri: string }[];
-}
-
 interface FakeWorkOsState {
   online: boolean;
   refresh: 'offline' | { refreshToken: string } | { status: number; error: string } | null;
@@ -32,18 +26,14 @@ interface FakeWorkOsState {
   users: FakeWorkOsUser[];
   accessTokenSeconds: number;
   authTime: number;
-  apps: FakeWorkOsApp[];
   oauthResources: FakeResource[];
   redirectUris: FakeResource[];
   invitations: FakeInvitation[];
-  authorizedApps: FakeAuthorizedApp[];
-  beforeAuthorizedDelete: ((id: string) => Promise<number | undefined>) | null;
   invitationRefusals: Map<string, string>;
   beforeSendInvitation: (() => Promise<void>) | null;
   dropInvitationConnection: boolean;
   pageSize: number;
   failNext: { path: string; status: number } | null;
-  beforeFindUser: ((id: string) => Promise<void>) | null;
   requests: { path: string; body: Record<string, unknown> }[];
 }
 
@@ -52,7 +42,6 @@ export interface FakeWorkOs {
   sign: (claims: JWTPayload, seconds: number) => Promise<string>;
   api: WorkOsApi & { https: false };
   settings: IntegrationSettings<'workos'>;
-  mcpToken: (hostname: string, claims?: JWTPayload, seconds?: number) => Promise<string>;
 }
 
 export const API_KEY = 'sk_test_0123456789abcdef';
@@ -71,18 +60,14 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     users: [owner],
     accessTokenSeconds: 300,
     authTime: Math.floor(Date.now() / 1000),
-    apps: [{ client_id: 'client_claude', name: 'Claude', redirect_uris: [{ uri: 'https://claude.ai/callback' }] }],
     oauthResources: [],
     redirectUris: [],
     invitations: [],
-    authorizedApps: [],
-    beforeAuthorizedDelete: null,
     invitationRefusals: new Map(),
     beforeSendInvitation: null,
     dropInvitationConnection: false,
     pageSize: 10,
     failNext: null,
-    beforeFindUser: null,
     requests: [],
   };
 
@@ -148,22 +133,8 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     if (request.headers.authorization !== `Bearer ${API_KEY}`) {
       return send(response, { message: 'Unauthorized' }, 401);
     }
-    const [, userScope, userCollection, authorizedUserId, authorizedCollection, authorizedId] = pathname.split('/');
-    if (
-      userScope === 'user_management' &&
-      userCollection === 'users' &&
-      authorizedUserId &&
-      authorizedCollection === 'authorized_applications'
-    ) {
-      return serveAuthorizedApps(response, request.method, authorizedUserId, authorizedId, searchParams, state);
-    }
     if (pathname === '/user_management/users') {
       return send(response, { object: 'list', data: [], list_metadata: {} });
-    }
-    const user = state.users.find(({ id }) => pathname === `/user_management/users/${id}`);
-    if (user) {
-      await state.beforeFindUser?.(user.id);
-      return send(response, toUser(user));
     }
     if (pathname === '/user_management/invitations' || pathname.startsWith('/user_management/invitations/')) {
       if (state.dropInvitationConnection) {
@@ -175,9 +146,6 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
       }
       return serveInvitations(response, request.method, pathname, searchParams, body, state);
     }
-    if (pathname === '/connect/applications') {
-      return send(response, { data: state.apps, list_metadata: { after: null } });
-    }
     const [, scope, collection, id, extra] = pathname.split('/');
     if (scope === 'user_management' && extra === undefined) {
       const path = `${request.method} ${pathname}`;
@@ -186,7 +154,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
         state.failNext = null;
         return send(response, { message: 'Forced failure' }, status);
       }
-      if (collection === 'authkit_oauth_resources') {
+      if (collection === 'authkit_oauth_resources' && request.method === 'DELETE' && id) {
         return serveResources(
           response,
           request.method,
@@ -236,84 +204,6 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     sign,
     api: { apiHostname: '127.0.0.1', port, https: false } satisfies WorkOsApi,
     settings: { clientId: CLIENT_ID, authkitUrl: origin, apiKey: API_KEY } satisfies IntegrationSettings<'workos'>,
-    /** Returns a fixture token for the given MCP hostname, with optional claim and lifetime overrides. */
-    mcpToken: (hostname: string, claims: JWTPayload = {}, seconds: number = 300): Promise<string> =>
-      sign({ aud: `https://${hostname}/mcp`, sub: 'user_owner', client_id: 'client_claude', ...claims }, seconds),
-  };
-}
-
-interface FakeAuthorizedApp {
-  userId: string;
-  id: string;
-  applicationId: string;
-  clientId: string;
-}
-
-/** Serves account-scoped authorized application pages and deletion by application ID. */
-async function serveAuthorizedApps(
-  response: ServerResponse,
-  method: string | undefined,
-  userId: string,
-  appId: string | undefined,
-  query: URLSearchParams,
-  state: FakeWorkOsState,
-): Promise<void> {
-  if (method === 'GET' && appId === undefined) {
-    const matches = state.authorizedApps.filter((app) => app.userId === userId);
-    const after = query.get('after');
-    const start = after === null ? 0 : matches.findIndex(({ id }) => id === after) + 1;
-    const page = matches.slice(start, start + state.pageSize);
-    send(response, {
-      object: 'list',
-      data: page.map(toAuthorizedApp),
-      list_metadata: { before: null, after: start + page.length < matches.length ? page.at(-1)?.id : null },
-    });
-    return;
-  }
-  if (method === 'DELETE' && appId !== undefined) {
-    const status = await state.beforeAuthorizedDelete?.(appId);
-    if (status !== undefined) {
-      send(response, { message: 'Forced failure' }, status);
-      return;
-    }
-    const failure = state.failNext;
-    if (failure?.path === `DELETE /user_management/users/${userId}/authorized_applications/${appId}`) {
-      state.failNext = null;
-      send(response, { message: 'Forced failure' }, failure.status);
-      return;
-    }
-    const index = state.authorizedApps.findIndex((app) => app.userId === userId && app.applicationId === appId);
-    if (index >= 0) {
-      state.authorizedApps.splice(index, 1);
-      response.writeHead(204).end();
-      return;
-    }
-  }
-  send(response, { message: 'Not found' }, 404);
-}
-
-/** Serializes distinct authorization, application, and OAuth client IDs like WorkOS. */
-function toAuthorizedApp({ id, applicationId, clientId }: FakeAuthorizedApp): object {
-  return {
-    object: 'authorized_connect_application',
-    id,
-    granted_scopes: ['openid'],
-    application: {
-      object: 'connect_application',
-      id: applicationId,
-      client_id: clientId,
-      application_type: 'oauth',
-      name: 'Fixture',
-      description: null,
-      scopes: [],
-      created_at: '2026-01-01T00:00:00.000Z',
-      updated_at: '2026-01-01T00:00:00.000Z',
-      redirect_uris: [],
-      uses_pkce: true,
-      is_first_party: false,
-      was_dynamically_registered: true,
-      organization_id: null,
-    },
   };
 }
 

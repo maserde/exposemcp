@@ -1,6 +1,5 @@
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
 import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
-import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import type { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
 import {
   consoleSessionHook,
@@ -31,7 +30,6 @@ import { serverLogEvents } from './server-constants.ts';
 export interface PublicServerOptions extends OwnerServices {
   relays: RelayConnections;
   authorizer: McpAuthorizer;
-  workos: WorkOsConnection;
   login: ConsoleLogin;
   oauth: OAuthService;
   me: MeService;
@@ -42,7 +40,7 @@ export interface PublicServerOptions extends OwnerServices {
 
 /** The part of the Hub that is reachable from the internet. */
 export function createPublicServer(options: PublicServerOptions): FastifyInstance {
-  const { relays, authorizer, workos, login, hubSettings, audit, logger } = options;
+  const { relays, authorizer, login, hubSettings, audit, logger } = options;
   const app = createRestApp(logger);
   if (options.onPublicRoute) {
     app.addHook('onRoute', options.onPublicRoute);
@@ -89,20 +87,19 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
       activity: options.activity,
       logger,
     });
-    registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, workos);
+    registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, options.oauth);
 
     /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
     const isHubHost = async (hostname: string): Promise<boolean> => {
       const settings = await hubSettings.find();
       return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
     };
-    // This path also serves legacy WorkOS discovery on an exposed MCP until L3.
+
     app.get(AUTHORIZATION_SERVER_METADATA_PATH, { schema: { hide: true } }, async (request, reply) => {
-      if (await isHubHost(request.hostname)) {
-        return serveOAuth(options.oauth, request, reply);
+      if (!(await isHubHost(request.hostname))) {
+        await authorizer.findMcp(request);
       }
-      await authorizer.findMcp(request);
-      return workos.authorizationServerMetadata();
+      return serveOAuth(options.oauth, request, reply);
     });
     app.register(async (hub) => {
       hub.addHook('onRequest', async ({ hostname }) => {

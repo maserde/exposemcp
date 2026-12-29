@@ -19,8 +19,7 @@ export const mcpAuthorizationLogEvents = {
   clientRecognized: { event: 'client_recognized', message: 'A known client app registered again' },
 } as const satisfies Record<string, LogEvent>;
 
-/** Requests offline access so clients can renew access without another login. */
-export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
+/** Points clients to the protected resource discovery document. */
 export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 /** Caps pending client registrations so unknown clients cannot fill the database. */
 export const MAX_PENDING_CLIENTS = 100;

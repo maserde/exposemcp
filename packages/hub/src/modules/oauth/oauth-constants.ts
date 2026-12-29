@@ -40,6 +40,10 @@ export const SIGNING_ALGORITHM = 'RS256';
 
 export const MCP_SCOPE = 'mcp';
 
+export const OAUTH_SCOPES = ['openid', 'profile', 'email', 'offline_access', MCP_SCOPE];
+
+export const CLIENT_SNAPSHOT_MODEL = 'ConsentClient';
+
 export const PENDING_LOGIN_MODEL = 'PendingLogin';
 
 export const LOGIN_PATH = '/oauth/login';
@@ -58,7 +62,11 @@ export const oauthRoutes = {
 
 export const AUTHORIZATION_SERVER_METADATA_PATH = '/.well-known/oauth-authorization-server';
 
+export type TokenRefusalCode =
+  'expired' | 'wrong_audience' | 'bad_signature' | 'invalid_token' | 'no_live_grant' | 'no_client';
+
 export const oauthLogEvents = {
+  tokenRefused: { event: 'token_refused', message: 'Refused an invalid MCP access token' },
   registered: { event: 'oauth.registered', message: 'Registered an OAuth client' },
   loginStarted: { event: 'oauth.login', message: 'Started OAuth login' },
   allow: { event: 'oauth.allowed', message: 'Allowed OAuth access' },

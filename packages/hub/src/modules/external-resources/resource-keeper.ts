@@ -33,6 +33,10 @@ export interface WantedResource {
   api: ExternalResources;
 }
 
+interface RemovableResource extends Omit<WantedResource, 'api'> {
+  api: Pick<ExternalResources, 'delete'> & Partial<Pick<ExternalResources, 'find'>>;
+}
+
 /**
  * Creates and deletes resources at Cloudflare and WorkOS, and only its own ones (BE-18).
  *
@@ -98,13 +102,14 @@ export class ResourceKeeper {
   }
 
   /** Removes a tracked external resource and its ownership record, leaving untracked names alone. */
-  async remove({ type, name, api }: WantedResource): Promise<void> {
+  async remove({ type, name, api }: RemovableResource): Promise<void> {
     const saved = await this.saved.find({ type, name });
     if (!saved) {
       return;
     }
     let id = saved.externalId;
-    if (!id) {
+    // For obsolete OAuth resources a name alone cannot prove the owner did not create the entry.
+    if (!id && api.find) {
       // The answer to the last request got lost, so it is not known if the resource exists.
       const found = await api.find(name);
       id = found?.matches && found.name === name ? found.id : null;

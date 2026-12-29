@@ -1,7 +1,6 @@
 import { auditActors, auditFileLogEvents } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { AuditLog } from '@exposemcp/hub/audit/audit-log.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
-import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
 import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
 import type {
@@ -12,6 +11,7 @@ import type {
 } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { loginErrors } from '@exposemcp/hub/modules/login/login-errors.ts';
 import type { McpService, OwnMcp } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
+import type { OAuthService } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
 import type { User, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { Logger } from 'pino';
 import { ownClientLogEvents } from './me-constants.ts';
@@ -23,7 +23,7 @@ interface MeOptions {
   users: UserRepository;
   credentials: CredentialRepository;
   mcps: McpService;
-  workos: WorkOsConnection;
+  oauth: OAuthService;
   audit: AuditLog;
   logger: Logger;
 }
@@ -32,7 +32,7 @@ interface MeOptions {
 export class MeService {
   private readonly options: MeOptions;
 
-  /** Shares the Hub repositories, catalog, WorkOS integration, and audit log. */
+  /** Shares the Hub repositories, catalog, issuer, and audit log. */
   constructor(options: MeOptions) {
     this.options = options;
   }
@@ -56,9 +56,9 @@ export class MeService {
     return this.options.credentials.listOwnClients(user);
   }
 
-  /** Revokes refresh capability at WorkOS before committing and auditing the local cutoff. */
+  /** Audits only after all grants and the disconnect cutoff commit together. */
   async disconnect(user: SignedInUser, id: string, requestId: string): Promise<void> {
-    const { credentials, workos, logger, audit } = this.options;
+    const { credentials, oauth, logger, audit } = this.options;
     const {
       clientDisconnectStarted: start,
       clientDisconnectFailed: failure,
@@ -68,12 +68,12 @@ export class MeService {
     logger.info({ ...context, event: start.event }, start.message);
     try {
       const client = await this.connectedClient(user, id);
-      const registrations = new Set(await credentials.registrationIds(id, user.userId));
-      if (client.clientId !== null) {
-        registrations.add(client.clientId);
-      }
-      await workos.disconnectApplications(user.userId, registrations, requestId);
-      if (!(await credentials.disconnect({ ...user, id, disconnectedAt: client.disconnectedAt }))) {
+      const disconnected = await credentials.disconnectWithGrants(
+        { ...user, id, disconnectedAt: client.disconnectedAt },
+        client.clientId,
+        (registrations, transaction) => oauth.endLogins(user.userId, registrations, transaction),
+      );
+      if (!disconnected) {
         await this.connectedClient(user, id);
         throw ownClientErrors.notFound();
       }

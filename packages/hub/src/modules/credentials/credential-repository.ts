@@ -204,6 +204,27 @@ export class CredentialRepository {
     return rows.map(({ client_id }) => client_id);
   }
 
+  /** Shares the conditional cutoff and all registration revocations in one transaction. */
+  async disconnectWithGrants(
+    candidate: DisconnectCandidate,
+    clientId: string | null,
+    endLogins: (registrations: Set<string>, transaction: Transaction<Database>) => Promise<void>,
+  ): Promise<boolean> {
+    return this.db.transaction().execute(async (transaction) => {
+      const credentials = new CredentialRepository(transaction);
+      if (!(await credentials.disconnect(candidate))) {
+        return false;
+      }
+
+      const registrations = new Set(await credentials.registrationIds(candidate.id, candidate.userId));
+      if (clientId !== null) {
+        registrations.add(clientId);
+      }
+      await endLogins(registrations, transaction);
+      return true;
+    });
+  }
+
   /** Sets the cutoff only if the same listed client is still eligible to disconnect. */
   async disconnect({ id, userId, listedUserId, disconnectedAt }: DisconnectCandidate): Promise<boolean> {
     const { numUpdatedRows } = await this.db

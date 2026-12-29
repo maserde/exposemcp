@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
@@ -9,6 +10,7 @@ import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
 import type { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { type LogEvent, SECOND_MS } from '@exposemcp/shared';
 import { exportJWK, generateKeyPair, importJWK, errors as joseErrors, jwtVerify } from 'jose';
+import type { Transaction } from 'kysely';
 import { errors, type Provider } from 'oidc-provider';
 import type { Logger } from 'pino';
 import { z } from 'zod';
@@ -19,6 +21,7 @@ import {
   OAUTH_KEYS_SETTING,
   oauthLogEvents,
   SIGNING_ALGORITHM,
+  type TokenRefusalCode,
 } from './oauth-constants.ts';
 import { oauthErrors } from './oauth-errors.ts';
 import { createProvider } from './oauth-provider.ts';
@@ -57,16 +60,34 @@ interface OAuthOptions {
   logger: Logger;
 }
 
-interface VerifiedToken {
+export interface VerifiedToken {
   userId: string;
   clientId: string;
   issuedAt: string;
+  grantHash: string;
 }
 
-interface ClientApp {
+export interface ClientApp {
   name: string;
   redirectUris: string[];
 }
+
+interface McpGrant {
+  app: ClientApp;
+  profile: LoginIdentity;
+}
+
+const clientMetadataSchema = z.object({
+  client_id: z.string().min(1),
+  client_name: z.string().optional(),
+  redirect_uris: z.array(z.string().min(1)).nonempty(),
+});
+
+const consentClientSchema = z.object({
+  clientId: z.string().min(1),
+  name: z.string(),
+  redirectUris: z.array(z.string().min(1)).nonempty(),
+});
 
 export interface OAuthRequestContext {
   requestId: string;
@@ -202,7 +223,11 @@ export class OAuthService {
   }
 
   /** Verifies only Hub-issued access JWTs against a local public key. */
-  async verifyAccessToken(token: string, audience: string): Promise<VerifiedToken | null> {
+  async verifyAccessToken(
+    token: string,
+    audience: string,
+    context: OAuthRequestContext,
+  ): Promise<VerifiedToken | null> {
     const { provider, verificationKey } = await this.current();
     try {
       const { payload } = await jwtVerify(token, verificationKey, {
@@ -210,27 +235,49 @@ export class OAuthService {
         typ: 'at+jwt',
         issuer: provider.issuer,
         audience,
-        requiredClaims: ['iat', 'exp', 'sub', 'client_id'],
+        requiredClaims: ['iat', 'exp', 'sub', 'client_id', 'grant_hash'],
       });
 
-      const { sub, client_id: clientId, iat, scope } = payload;
-      if (payload.aud !== audience || !sub || typeof clientId !== 'string' || !clientId) {
-        return null;
+      const { sub, client_id: clientId, iat, scope, grant_hash: grantHash } = payload;
+      if (payload.aud !== audience) {
+        return this.refuseToken(context, 'wrong_audience');
+      }
+      if (typeof sub !== 'string' || !sub || typeof clientId !== 'string' || !clientId) {
+        return this.refuseToken(context, 'invalid_token');
       }
       if (typeof iat !== 'number' || typeof scope !== 'string' || !scope.split(' ').includes(MCP_SCOPE)) {
-        return null;
+        return this.refuseToken(context, 'invalid_token');
       }
-      return { userId: sub, clientId, issuedAt: new Date(iat * SECOND_MS).toISOString() };
+      if (typeof grantHash !== 'string' || !grantHash) {
+        return this.refuseToken(context, 'invalid_token');
+      }
+      return { userId: sub, clientId, issuedAt: new Date(iat * SECOND_MS).toISOString(), grantHash };
     } catch (error) {
+      if (error instanceof joseErrors.JWTExpired) {
+        return this.refuseToken(context, 'expired');
+      }
+      if (error instanceof joseErrors.JWTClaimValidationFailed && error.claim === 'aud') {
+        return this.refuseToken(context, 'wrong_audience');
+      }
+      if (error instanceof joseErrors.JWSSignatureVerificationFailed) {
+        return this.refuseToken(context, 'bad_signature');
+      }
       if (error instanceof joseErrors.JOSEError) {
-        return null;
+        return this.refuseToken(context, 'invalid_token');
       }
       throw error;
     }
   }
 
-  /** Resolves a registered client or validated metadata document. */
-  async findClientApp(clientId: string): Promise<ClientApp | null> {
+  /** Logs only fixed codes because JOSE errors may contain token claims or the raw bearer value. */
+  private refuseToken({ requestId, mcp }: OAuthRequestContext, code: TokenRefusalCode): null {
+    const { event, message } = oauthLogEvents.tokenRefused;
+    this.options.logger.info({ event, requestId, mcp, code }, message);
+    return null;
+  }
+
+  /** Resolves consent metadata, including remote client documents when required. */
+  async resolveConsentClient(clientId: string): Promise<ClientApp | null> {
     const { provider } = await this.current();
     try {
       const client = await provider.Client.find(clientId);
@@ -244,14 +291,44 @@ export class OAuthService {
     }
   }
 
-  /** Returns the newest live login without the provider token. */
-  findLogin(userId: string, clientId: string): Promise<LoginIdentity | null> {
-    return this.options.records.findLogin(userId, clientId);
+  /** Requires the signed grant reference and resolves the profile and client without a network lookup. */
+  async findSavedGrant(
+    { userId, clientId, grantHash }: VerifiedToken,
+    context: OAuthRequestContext,
+  ): Promise<McpGrant | null> {
+    const saved = await this.options.records.findSavedGrant(userId, clientId, grantHash);
+    if (!saved) {
+      return this.refuseToken(context, 'no_live_grant');
+    }
+    const app = saved.clientPayload === null ? null : this.parseSavedClient(clientId, saved.clientPayload);
+    if (!app) {
+      return this.refuseToken(context, 'no_client');
+    }
+    return { app, profile: saved.profile };
+  }
+
+  /** Validates the stored registration or consent snapshot against the signed client ID. */
+  private parseSavedClient(clientId: string, payload: string): ClientApp | null {
+    const data: unknown = JSON.parse(payload);
+    if (URL.canParse(clientId)) {
+      const snapshot = z.object({ extra: consentClientSchema }).safeParse(data);
+      if (!snapshot.success || snapshot.data.extra.clientId !== clientId) {
+        return null;
+      }
+      const { name, redirectUris } = snapshot.data.extra;
+      return { name, redirectUris };
+    }
+
+    const registration = clientMetadataSchema.safeParse(data);
+    if (!registration.success || registration.data.client_id !== clientId) {
+      return null;
+    }
+    return { name: registration.data.client_name ?? clientId, redirectUris: registration.data.redirect_uris };
   }
 
   /** Ends the user's grants only for the selected apps. */
-  endLogins(userId: string, clientIds: Iterable<string>): Promise<void> {
-    return this.options.records.endLogins(userId, [...clientIds]);
+  endLogins(userId: string, clientIds: Iterable<string>, transaction: Transaction<Database>): Promise<void> {
+    return this.options.records.endLogins(userId, [...clientIds], transaction);
   }
 
   /** Shares one in-flight rotation per grant, including failures. */

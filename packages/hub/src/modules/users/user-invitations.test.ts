@@ -147,7 +147,7 @@ test('provider refusal never rolls back a user and retry returns a safe provider
 });
 
 test('transport failure preserves listed MCP access, logs its cause, and retry can recover', async (t) => {
-  const { add, invite, mcpId, workos, mcp, logIn, visitor, events } = await setup(t);
+  const { add, invite, mcpId, workos, mcp, logIn, visitor, events, tokens } = await setup(t);
   workos.state.dropInvitationConnection = true;
   const created = await add('reader@example.com');
   assert.equal(created.status, 201);
@@ -173,7 +173,7 @@ test('transport failure preserves listed MCP access, logs its cause, and retry c
     .map(({ name, value }) => `${name}=${encodeURIComponent(value)}`)
     .join('; ');
   assert.equal((await visitor('GET', '/api/v1/session', { headers: { cookie } })).body.role, 'user');
-  const token = await workos.mcpToken('mcp-reports.example.com', { sub: 'user_reader' });
+  const token = await tokens.issue('mcp-reports.example.com', { sub: 'user_reader' });
   assert.equal((await mcp('mcp-reports.example.com', token, 'tools/list')).status, 200);
 });
 

@@ -23,6 +23,7 @@ import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { startFakeWorkOs } from '@exposemcp/hub/testing/fake-workos.ts';
+import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { readBackup, writeBackup } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import { DEFAULT_MIGRATION_TABLE } from 'kysely/migration';
@@ -505,7 +506,7 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
   } finally {
     await hub.close();
   }
-  assert.equal(applied(paths.database).at(-1), '011_oauth');
+  assert.equal(applied(paths.database).at(-1), '012_hub_tokens');
 });
 
 test('restores a pre-disconnect backup with its client and migrates it on startup', async (t) => {
@@ -536,17 +537,33 @@ test('restores a pre-disconnect backup with its client and migrates it on startu
   }
   assert.ok(await restoreHub(paths, origin.database, true));
   assert.equal(applied(paths.database).at(-1), '007_credential_last_used');
-  await (await createHub({ paths, logger })).close();
+  const started = Date.now();
+  const fixture = await startTestHub(t, { restoredPaths: paths });
   const restored = openDatabase(paths.database);
   try {
     const client = await new CredentialRepository(restored).findClient('user_fixture', 'client_fixture');
-    assert.deepEqual(
-      [client?.id, client?.disconnectedAt, client?.lastUsedAt, client?.rememberApp],
-      ['crd_backup', null, stamp, true],
-    );
+    assert.ok(client?.disconnectedAt);
+    const cutoff = Date.parse(client.disconnectedAt);
+    assert.ok(cutoff >= started && cutoff <= Date.now());
+    assert.deepEqual([client.id, client.lastUsedAt, client.rememberApp], ['crd_backup', stamp, true]);
   } finally {
     await restored.destroy();
   }
+
+  await fixture.connectRelay('office', [online('files', ['read'])]);
+  const files = await fixture.expose('files');
+  const access = await fixture.owner('PATCH', '/api/v1/clients/crd_backup', {
+    body: { access: [{ mcpId: files.id }] },
+  });
+  assert.equal(access.status, 200);
+  const subject = { sub: 'user_fixture', client_id: 'client_fixture' };
+  fixture.workos.state.users.push({ id: subject.sub, email: 'fixture@example.com', email_verified: true });
+  const old = await fixture.workos.sign({ ...subject, aud: files.url, iat: Math.floor(started / 1000) - 1 }, 300);
+  assert.equal((await fixture.mcp(files.hostname, old, 'tools/list')).status, 401);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 1500 });
+  const fresh = await fixture.tokens.issue(files.hostname, subject);
+  assert.equal((await fixture.mcp(files.hostname, fresh, 'tools/list')).status, 200);
+  assert.equal((await fixture.mcp(files.hostname, old, 'tools/list')).status, 401);
 });
 
 test('the Hub CLI restores with a nonexistent TMPDIR and removes staging after a refusal', async (t) => {

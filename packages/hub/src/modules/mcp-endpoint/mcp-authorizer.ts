@@ -1,5 +1,5 @@
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
-import type { AuthKitMcpIdentity, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { LoginIdentity } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
 import { hashApiKey, isApiKey } from '@exposemcp/hub/modules/credentials/api-key.ts';
 import { isSameApp } from '@exposemcp/hub/modules/credentials/client-app.ts';
@@ -11,6 +11,7 @@ import type {
 import { credentialErrors } from '@exposemcp/hub/modules/credentials/credentials-errors.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import type { ClientApp, OAuthService, VerifiedToken } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
 import type { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import type { FastifyRequest } from 'fastify';
@@ -34,10 +35,10 @@ interface ResolvedMcpCredential {
 export interface McpAuthorizerOptions {
   mcps: McpRepository;
   credentials: CredentialRepository;
-  workos: WorkOsConnection;
+  oauth: OAuthService;
+  hubSettings: HubSettingsStore;
   autoApproval: AutoApproval;
   users: UserRepository;
-  hubSettings: HubSettingsStore;
   logger: Logger;
 }
 
@@ -159,28 +160,57 @@ export class McpAuthorizer {
         issuedAt: null,
       };
     }
-    const user = await this.options.workos.verifyMcpToken(token, mcpResourceUrl(mcp.hostname!), id);
+    return this.findOAuthCredential(token, mcp, id);
+  }
+
+  /** Requires a live Hub grant and its local registration before recognizing or linking a client. */
+  private async findOAuthCredential(token: string, mcp: Mcp, id: string): Promise<ResolvedMcpCredential> {
+    const { credentials, autoApproval, oauth, hubSettings } = this.options;
+    const context = { requestId: id, mcp: mcp.name };
+    const user = await oauth.verifyAccessToken(token, mcpResourceUrl(mcp.hostname!), context);
     if (!user) {
       throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
-    const { credentials, autoApproval, logger, users, workos, hubSettings } = this.options;
-    const settings = await hubSettings.find();
-    const isOwner = user.userId === settings?.ownerUserId;
-    const known = (await credentials.findClient(user.userId, user.clientId)) ?? (await this.recognizeApp(user, mcp));
+
+    const grant = await oauth.findSavedGrant(user, context);
+    if (!grant) {
+      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
+    }
+
+    const { profile, app } = grant;
+    const isOwner = user.userId === (await hubSettings.find())?.ownerUserId;
+    const known =
+      (await credentials.findClient(user.userId, user.clientId)) ?? (await this.recognizeApp(user, mcp, app));
     if (known?.status === 'revoked') {
       throw credentialErrors.credentialAccessDenied();
     }
     requireCurrentClientLogin(known?.disconnectedAt ?? null, user.issuedAt, mcp.hostname);
-    let listed = isOwner ? undefined : await users.findLinked(user.userId);
-    const candidates =
-      !isOwner && !listed ? await users.unlinked(known?.status === 'active' ? user.userId : undefined) : [];
-    // First registration still records the contact email for the released client API (BE-09).
-    const profile = candidates.length || (!known && !listed) ? await workos.findUser(user.userId) : undefined;
-    const candidate = profile?.emailVerified
-      ? candidates.find(({ email }) => email === profile.email.toLowerCase())
-      : undefined;
-    if (candidate && profile) {
-      const linked = await users.link(candidate.id, user.userId, profile.name, profile.pictureUrl);
+    const listed = isOwner ? undefined : await this.resolveListedUser(profile, known, id);
+    const client = known ?? (await this.requestApproval(user, mcp, app, listed?.email ?? profile.email, listed?.id));
+    const credential = { ...client, clientId: user.clientId };
+    if (listed) {
+      await autoApproval.admitListed(credential, listed, mcp, id);
+    }
+    return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null, issuedAt: user.issuedAt };
+  }
+
+  /** Links by verified email only until the provider identity has a stable user link. */
+  private async resolveListedUser(
+    profile: LoginIdentity,
+    known: CredentialMetadata | null,
+    id: string,
+  ): ReturnType<UserRepository['findLinked']> {
+    const { users, logger } = this.options;
+    const { userId } = profile;
+    let listed = await users.findLinked(userId);
+    if (listed || !profile.emailVerified) {
+      return listed;
+    }
+
+    const candidates = await users.unlinked(known?.status === 'active' ? userId : undefined);
+    const candidate = candidates.find(({ email }) => email === profile.email.toLowerCase());
+    if (candidate) {
+      const linked = await users.link(candidate.id, userId, profile.name, profile.pictureUrl);
       if (linked) {
         logger.info(
           {
@@ -192,18 +222,12 @@ export class McpAuthorizer {
           mcpAuthorizationLogEvents.userLinked.message,
         );
       }
-      listed = linked ?? (await users.findLinked(user.userId));
+      listed = linked ?? (await users.findLinked(userId));
       if (!listed) {
         throw credentialErrors.credentialAccessDenied();
       }
     }
-    const client =
-      known ?? (await this.requestApproval(user, mcp, listed?.email ?? profile?.email ?? null, listed?.id));
-    const credential = { ...client, clientId: user.clientId };
-    if (listed) {
-      await autoApproval.admitListed(credential, listed, mcp, id);
-    }
-    return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null, issuedAt: user.issuedAt };
+    return listed;
   }
 
   /** Reads API-key metadata and rejects keys without a valid future expiry. */
@@ -217,14 +241,17 @@ export class McpAuthorizer {
   }
 
   /** Some apps, such as Gemini, register again each time. The owner can let them keep their access (BE-46). */
-  private async recognizeApp({ userId, clientId }: AuthKitMcpIdentity, mcp: Mcp): Promise<CredentialMetadata | null> {
-    const { credentials, workos, logger } = this.options;
+  private async recognizeApp(
+    { userId, clientId }: VerifiedToken,
+    mcp: Mcp,
+    app: ClientApp,
+  ): Promise<CredentialMetadata | null> {
+    const { credentials, logger } = this.options;
     const remembered = await credentials.listRemembered(userId);
     if (remembered.length === 0) {
       return null;
     }
-    const app = await workos.findClientApp(clientId);
-    const client = remembered.find(({ redirectUris }) => isSameApp(redirectUris, app?.redirectUris ?? []));
+    const client = remembered.find(({ redirectUris }) => isSameApp(redirectUris, app.redirectUris));
     if (!client) {
       return null;
     }
@@ -244,22 +271,22 @@ export class McpAuthorizer {
 
   /** Registers an app once; listed users do not use the manual waiting-list quota. */
   private async requestApproval(
-    { userId, clientId }: AuthKitMcpIdentity,
+    { userId, clientId }: VerifiedToken,
     mcp: Mcp,
+    app: ClientApp,
     userEmail: string | null,
     listedUserId?: string,
   ): Promise<CredentialMetadata> {
-    const { credentials, workos } = this.options;
+    const { credentials } = this.options;
     if (listedUserId === undefined && (await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
       throw mcpAuthorizationErrors.tooManyPendingClients();
     }
-    const app = await workos.findClientApp(clientId);
     const client = {
-      name: app?.name ?? clientId,
+      name: app.name,
       userId,
       userEmail,
       clientId,
-      redirectUris: app?.redirectUris ?? [],
+      redirectUris: app.redirectUris,
       requestedMcpId: mcp.id,
       listedUserId,
     };

@@ -21,6 +21,7 @@ import type { Cookie } from 'light-my-request';
 import pino from 'pino';
 import type { FakeWorkOs } from './fake-workos.ts';
 import { startFakeWorkOs } from './fake-workos.ts';
+import { HubTokens } from './oauth-browser.ts';
 
 type TestJson = ReturnType<typeof JSON.parse>;
 
@@ -47,6 +48,7 @@ interface TestExposedMcp {
 }
 
 interface TestHub {
+  readonly tokens: HubTokens;
   hub: Hub;
   paths: HubPaths;
   url: string;
@@ -90,6 +92,7 @@ interface Inject {
 }
 
 interface TestHubOptions {
+  restoredPaths?: HubPaths;
   cloudflareUrl?: string;
   writeAppLogs?: boolean;
   onPublicRoute?: HubOptions['onPublicRoute'];
@@ -98,11 +101,11 @@ interface TestHubOptions {
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
 export async function startTestHub(
   t: TestContext,
-  { cloudflareUrl, writeAppLogs = false, onPublicRoute }: TestHubOptions = {},
+  { cloudflareUrl, writeAppLogs = false, onPublicRoute, restoredPaths }: TestHubOptions = {},
 ): Promise<TestHub> {
-  const dir = await mkdtemp(join(tmpdir(), 'hub-'));
-  const paths = hubPaths(dir);
-  await mkdir(paths.logs);
+  const dir = restoredPaths ? undefined : await mkdtemp(join(tmpdir(), 'hub-'));
+  const paths = restoredPaths ?? hubPaths(dir!);
+  await mkdir(paths.logs, { recursive: true });
   const workos = await startFakeWorkOs(t);
   const events: Record<string, TestJson>[] = [];
   const logger = writeAppLogs
@@ -124,7 +127,9 @@ export async function startTestHub(
       relay.close();
     }
     await hub.close();
-    await rm(dir, { recursive: true });
+    if (dir) {
+      await rm(dir, { recursive: true });
+    }
   });
   await hub.publicServer.listen({ port: 0, host: '127.0.0.1' });
   const { port } = hub.publicServer.server.address() as AddressInfo;
@@ -151,8 +156,14 @@ export async function startTestHub(
     };
   const owner = inject('ownerServer');
   const visitor = inject('publicServer');
+  let tokens: HubTokens | undefined;
 
-  return {
+  const fixture: TestHub = {
+    /** Creates one set of OAuth clients per Hub. */
+    get tokens(): HubTokens {
+      tokens ??= new HubTokens(fixture);
+      return tokens;
+    },
     hub,
     paths,
     url,
@@ -234,4 +245,5 @@ export async function startTestHub(
       return { ...response, body: data ? JSON.parse(data) : response.body };
     },
   };
+  return fixture;
 }

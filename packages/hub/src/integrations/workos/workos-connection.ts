@@ -12,18 +12,10 @@ import { settingsLogEvents } from '@exposemcp/hub/settings/settings-constants.ts
 import { integrationErrors, setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
 import { type LogEvent, SECOND_MS } from '@exposemcp/shared';
 import { AuthenticationException, OauthException, type User, WorkOS } from '@workos-inc/node';
-import { createRemoteJWKSet, decodeJwt, errors, jwtVerify } from 'jose';
+import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import {
-  FRESH_LOGIN_MAX_AGE_SECONDS,
-  INVALID_GRANT,
-  MAX_CLIENT_PAGES,
-  MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,
-  WORKOS_CLIENT_PAGE_SIZE,
-  WORKOS_TIMEOUT_MS,
-  workosLogEvents,
-} from './workos-constants.ts';
+import { FRESH_LOGIN_MAX_AGE_SECONDS, INVALID_GRANT, WORKOS_TIMEOUT_MS, workosLogEvents } from './workos-constants.ts';
 import { safeProviderError } from './workos-error-details.ts';
 import { workosErrors } from './workos-errors.ts';
 
@@ -31,24 +23,6 @@ import { workosErrors } from './workos-errors.ts';
 export interface UserProfile {
   name: string | null;
   pictureUrl: string | null;
-}
-
-export interface AuthKitMcpIdentity {
-  userId: string;
-  clientId: string;
-  issuedAt: string | null;
-}
-
-interface AuthKitProfile {
-  email: string;
-  emailVerified: boolean;
-  name: string | null;
-  pictureUrl: string | null;
-}
-
-interface WorkOsClientApp {
-  name: string;
-  redirectUris: string[];
 }
 
 /** Another address of the WorkOS API. Only used in tests. */
@@ -68,17 +42,6 @@ const loginUserSchema = z.object({
   profilePictureUrl: z.string().nullish(),
 });
 
-const clientAppsSchema = z.object({
-  data: z.array(
-    z.object({
-      client_id: z.string(),
-      name: z.string(),
-      redirect_uris: z.array(z.object({ uri: z.string() })).nullish(),
-    }),
-  ),
-  list_metadata: z.object({ after: z.string().nullish() }),
-});
-
 const metadataSchema = z.looseObject({ issuer: z.string(), jwks_uri: z.string() });
 
 type AuthKitMetadata = z.infer<typeof metadataSchema>;
@@ -86,7 +49,6 @@ type AuthKitMetadata = z.infer<typeof metadataSchema>;
 interface Connection {
   settings: IntegrationSettings<'workos'>;
   sdk: WorkOS;
-  keys: ReturnType<typeof createRemoteJWKSet>;
 }
 
 /** Everything that the Hub asks WorkOS. The settings can change while the Hub runs. */
@@ -105,89 +67,6 @@ export class WorkOsConnection implements LoginProvider {
   /** The official SDK, set up with the current settings. */
   async sdk(): Promise<WorkOS> {
     return (await this.connect()).sdk;
-  }
-
-  /** Returns the AuthKit URL from the current WorkOS configuration. */
-  async authkitUrl(): Promise<string> {
-    return (await this.connect()).settings.authkitUrl;
-  }
-
-  /** Checks a token that AuthKit issued for exactly one MCP. Returns null if the token is not valid. */
-  async verifyMcpToken(token: string, audience: string, requestId: string): Promise<AuthKitMcpIdentity | null> {
-    const { settings, keys } = await this.connect();
-    try {
-      const { payload } = await jwtVerify(token, keys, {
-        algorithms: ['RS256'],
-        issuer: settings.authkitUrl,
-        audience,
-        clockTolerance: MCP_TOKEN_CLOCK_TOLERANCE_SECONDS,
-        requiredClaims: ['exp', 'sub', 'client_id'],
-      });
-      // Tokens for AI agents come from the same issuer, but they do not belong to a person.
-      if (payload.sub_profile === 'ai_agent') {
-        return null;
-      }
-      const { sub: userId, client_id: clientId } = payload;
-      if (typeof userId !== 'string' || !userId || typeof clientId !== 'string' || !clientId) {
-        this.logger.info(
-          { event: workosLogEvents.tokenIdentityClaimsInvalid.event, audience, requestId },
-          workosLogEvents.tokenIdentityClaimsInvalid.message,
-        );
-        return null;
-      }
-      const issuedAt = typeof payload.iat === 'number' ? new Date(payload.iat * SECOND_MS).toJSON() : null;
-      return { userId, clientId, issuedAt };
-    } catch (error) {
-      if (!isInvalidToken(error)) {
-        throw this.unavailable(workosLogEvents.tokenCheckFailed, error);
-      }
-      this.logger.info(
-        { event: workosLogEvents.tokenRefused.event, audience, requestId, error },
-        workosLogEvents.tokenRefused.message,
-      );
-      return null;
-    }
-  }
-
-  /** Reads and validates the authorization server metadata for the configured AuthKit URL. */
-  async authorizationServerMetadata(): Promise<Record<string, unknown>> {
-    return this.ask(workosLogEvents.metadataReadFailed, async ({ settings }) => readMetadata(settings.authkitUrl));
-  }
-
-  /** Finds the name and the redirect addresses of a client app, so the owner can check them (BE-09). */
-  async findClientApp(clientId: string): Promise<WorkOsClientApp | null> {
-    return this.ask(workosLogEvents.clientAppsReadFailed, async ({ sdk }) => {
-      let after: string | undefined;
-      for (let page = 0; page < MAX_CLIENT_PAGES; page++) {
-        // The SDK has no option for `registration_types`, and leaves out these clients without it.
-        const { data: body } = await sdk.get('/connect/applications', {
-          query: {
-            registration_types: 'dynamic',
-            limit: WORKOS_CLIENT_PAGE_SIZE,
-            order: 'desc',
-            ...(after && { after }),
-          },
-        });
-        const { data, list_metadata } = clientAppsSchema.parse(body);
-        const app = data.find(({ client_id }) => client_id === clientId);
-        if (app) {
-          return { name: app.name, redirectUris: (app.redirect_uris ?? []).map(({ uri }) => uri) };
-        }
-        if (!list_metadata.after) {
-          return null;
-        }
-        after = list_metadata.after;
-      }
-      return null;
-    });
-  }
-
-  /** Reads the verified email and the public profile used for the first local link. */
-  async findUser(userId: string): Promise<AuthKitProfile> {
-    return this.ask(workosLogEvents.userReadFailed, async ({ sdk }) => {
-      const user = await sdk.userManagement.getUser(userId);
-      return { email: user.email, emailVerified: user.emailVerified, ...workOsUserProfile(user) };
-    });
   }
 
   /** Creates an AuthKit PKCE challenge and optionally forces a fresh sign-in. */
@@ -284,27 +163,6 @@ export class WorkOsConnection implements LoginProvider {
     }
   }
 
-  /** Revokes each authorized WorkOS application matching one of the client's registration IDs. */
-  async disconnectApplications(userId: string, clientIds: ReadonlySet<string>, requestId: string): Promise<void> {
-    const { userManagement } = await this.sdk();
-    try {
-      const list = await userManagement.listAuthorizedApplications(userId);
-      for (const { application } of await list.autoPagination()) {
-        if (clientIds.has(application.clientId)) {
-          await userManagement.deleteAuthorizedApplication(userId, application.id).catch((cause: unknown) => {
-            if (safeProviderError(cause)?.status !== 404) {
-              throw cause;
-            }
-          });
-        }
-      }
-    } catch (cause) {
-      const event = workosLogEvents.disconnectApplicationsFailed;
-      this.logger.warn({ event: event.event, requestId, error: safeProviderError(cause) }, event.message);
-      throw workosErrors.unavailable();
-    }
-  }
-
   /** Tests new settings before they are saved (BE-11). */
   async test(settings: IntegrationSettings<'workos'>): Promise<void> {
     try {
@@ -319,14 +177,6 @@ export class WorkOsConnection implements LoginProvider {
     }
   }
 
-  /** Runs a WorkOS operation and turns remote failures into the Hub's integration-unavailable error. */
-  private async ask<T>(failure: LogEvent, run: (connection: Connection) => Promise<T>): Promise<T> {
-    const connection = await this.connect();
-    return run(connection).catch((error: unknown) => {
-      throw this.unavailable(failure, error);
-    });
-  }
-
   /** Reuses the WorkOS connection until the saved settings change, and throws when WorkOS is not configured. */
   private async connect(): Promise<Connection> {
     const settings = await this.integrations.find('workos');
@@ -339,7 +189,6 @@ export class WorkOsConnection implements LoginProvider {
     this.current = {
       settings,
       sdk: this.createSdk(settings),
-      keys: createRemoteJWKSet(new URL('/oauth2/jwks', settings.authkitUrl), { timeoutDuration: WORKOS_TIMEOUT_MS }),
     };
     return this.current;
   }
@@ -391,17 +240,4 @@ async function readMetadata(authkitUrl: string): Promise<AuthKitMetadata> {
     throw workosErrors.authKitIssuerMismatch(metadata.issuer);
   }
   return metadata;
-}
-
-/** All other errors mean that the keys of AuthKit could not be read. */
-function isInvalidToken(error: unknown): boolean {
-  return [
-    errors.JWTClaimValidationFailed,
-    errors.JWTExpired,
-    errors.JWTInvalid,
-    errors.JWSInvalid,
-    errors.JWSSignatureVerificationFailed,
-    errors.JWKSNoMatchingKey,
-    errors.JOSEAlgNotAllowed,
-  ].some((type) => error instanceof type);
 }

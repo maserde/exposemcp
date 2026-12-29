@@ -10,43 +10,30 @@ const pageSchema = z.object({
   list_metadata: z.object({ after: z.string().min(1).nullish() }),
 });
 
-/** Manages MCP resource indicators, including leftmost hostname wildcards. */
-export function oauthResources(sdk: GetSdk): ExternalResources {
-  return workosResources(sdk, '/user_management/authkit_oauth_resources', matchesHostnameWildcard);
+/** Removes previously managed MCP resources only by saved WorkOS ID. */
+export function oauthResources(sdk: GetSdk): Pick<ExternalResources, 'delete'> {
+  return removal(sdk, '/user_management/authkit_oauth_resources');
 }
 
 /** Manages login redirect URIs using literal matches. */
 export function redirectUris(sdk: GetSdk): ExternalResources {
-  return workosResources(sdk, '/user_management/redirect_uris');
-}
-
-/** Shares the WorkOS transport and paging rules across both collections. */
-function workosResources(
-  sdk: GetSdk,
-  path: string,
-  matchesFallback?: (pattern: string, name: string) => boolean,
-): ExternalResources {
+  const path = '/user_management/redirect_uris';
   return {
-    /** Checks every page; a literal address wins over a wildcard on any page. */
+    ...removal(sdk, path),
+    /** Scans redirect pages for a literal address. */
     async find(name: string): Promise<FoundResource | null> {
       const client = await sdk();
       let after: string | null | undefined;
-      let exact: z.infer<typeof resourceSchema> | undefined;
-      let fallback: z.infer<typeof resourceSchema> | undefined;
       do {
         const { data: body } = await client.get(path, { query: { order: 'asc', ...(after && { after }) } });
         const { data, list_metadata } = pageSchema.parse(body);
-        for (const entry of data) {
-          if (entry.uri === name) {
-            exact ??= entry;
-          } else if (exact === undefined && fallback === undefined && matchesFallback?.(entry.uri, name)) {
-            fallback = entry;
-          }
+        const found = data.find((entry) => entry.uri === name);
+        if (found) {
+          return { id: found.id, name: found.uri, matches: true };
         }
         after = list_metadata.after;
       } while (after);
-      const found = exact ?? fallback;
-      return found ? { id: found.id, name: found.uri, matches: true } : null;
+      return null;
     },
     /** Creates once, even if the response is lost. */
     async create(name: string): Promise<string> {
@@ -54,6 +41,12 @@ function workosResources(
       const { data } = await client.post(path, { uri: name }, { maxRetries: 0 });
       return resourceSchema.parse(data).id;
     },
+  };
+}
+
+/** Shares idempotent deletion between active redirects and obsolete MCP entries. */
+function removal(sdk: GetSdk, path: string): Pick<ExternalResources, 'delete'> {
+  return {
     /** Missing IDs are already deleted; all other errors stay visible. */
     async delete(id: string): Promise<void> {
       const client = await sdk();
@@ -66,24 +59,4 @@ function workosResources(
       }
     },
   };
-}
-
-/** Compares the raw address so URL normalization cannot alter the literal parts. */
-function matchesHostnameWildcard(pattern: string, name: string): boolean {
-  const [prefix, suffix, extra] = pattern.split('*');
-  if (prefix === undefined || suffix === undefined || extra !== undefined) {
-    return false;
-  }
-  if (!name.startsWith(prefix) || !name.endsWith(suffix) || name.length <= prefix.length + suffix.length) {
-    return false;
-  }
-  const replacement = name.slice(prefix.length, name.length - suffix.length);
-  if (!/^[a-z\d_-]+$/i.test(replacement)) {
-    return false;
-  }
-  const hostname = URL.parse(pattern)?.hostname;
-  if (!hostname?.split('.')[0]?.includes('*')) {
-    return false;
-  }
-  return URL.parse(name)?.hostname === hostname.replace('*', replacement.toLowerCase());
 }

@@ -78,7 +78,7 @@ test('captures every tool outcome and uses the current listed email without stor
     (await h.owner('POST', '/api/v1/users', { body: { email: 'reader@example.com', mcpIds: [h.files.id] } })).status,
     201,
   );
-  const token = await h.workos.mcpToken(h.files.hostname, { sub: 'user_test' });
+  const token = await h.tokens.issue(h.files.hostname, { sub: 'user_test' });
   assert.equal((await h.mcp(h.files.hostname, token, 'tools/list')).status, 200);
   const client = (await h.owner('GET', '/api/v1/clients')).body.items[0];
   const db = openDatabase(h.paths.database);
@@ -145,7 +145,7 @@ test('last use is throttled atomically without changing updatedAt or counting re
   const h = await setup(t);
   const get = async (): Promise<any> => (await h.owner('GET', `/api/v1/api-keys/${h.key.id}`)).body;
   assert.equal((await get()).lastUsedAt, null);
-  await h.mcp(h.files.hostname, await h.workos.mcpToken(h.files.hostname), 'tools/list');
+  await h.mcp(h.files.hostname, await h.tokens.issue(h.files.hostname), 'tools/list');
   assert.equal((await h.owner('GET', '/api/v1/clients')).body.items[0].lastUsedAt, null);
   assert.equal((await h.mcp(h.files.hostname, 'invalid', 'tools/list')).status, 401);
   assert.equal((await get()).lastUsedAt, null);

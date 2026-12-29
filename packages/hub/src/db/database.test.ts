@@ -250,6 +250,49 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('012 disconnects active and pending OAuth clients only and never rolls cutoffs back', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = '2026-01-01T00:00:00.000Z';
+      const common = { name: 'Fixture', created_at: stamp, updated_at: stamp };
+      const client = { ...common, type: 'oauth_grant', user_id: 'person', remember_app: 1 } as const;
+      const ids = ['active', 'pending', 'blocked', 'script'];
+      assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
+      try {
+        await scoped
+          .insertInto('credentials')
+          .values([
+            { ...client, id: 'active', client_id: 'one', status: 'active', disconnected_at: stamp },
+            { ...client, id: 'pending', client_id: 'two', status: 'pending' },
+            { ...client, id: 'blocked', client_id: 'three', status: 'revoked', disconnected_at: stamp },
+            { ...common, id: 'script', type: 'api_key', status: 'active', key_hash: 'fixture', remember_app: 0 },
+          ])
+          .execute();
+
+        const rows = scoped.selectFrom('credentials').selectAll().where('id', 'in', ids).orderBy('id');
+        const before = await rows.execute();
+        const started = new Date().toISOString();
+        await migrateToLatest(db, schema);
+        const after = await rows.execute();
+        const cutoff = after[0]?.disconnected_at;
+        assert.ok(cutoff && cutoff >= started && cutoff <= new Date().toISOString());
+        assert.deepEqual(
+          after,
+          before.map((row) => {
+            if (row.id === 'active' || row.id === 'pending') {
+              return { ...row, disconnected_at: cutoff };
+            }
+            return row;
+          }),
+        );
+        assert.equal((await migrator.migrateDown()).error, undefined);
+        assert.deepEqual(await rows.execute(), after);
+      } finally {
+        await scoped.deleteFrom('credentials').where('id', 'in', ids).execute();
+        await migrateToLatest(db, schema);
+      }
+    });
+
     test('adds and rolls back roles without dropping users or their memberships', async () => {
       const migrator = createMigrator(db, schema);
       const scoped = schema ? db.withSchema(schema) : db;

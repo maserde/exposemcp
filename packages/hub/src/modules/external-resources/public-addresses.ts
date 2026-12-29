@@ -16,7 +16,6 @@ import type { Logger } from 'pino';
 import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
 import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
 import { externalResourceErrors } from './external-resources-errors.ts';
-import { mcpResourceUrl } from './mcp-address.ts';
 import { ResourceKeeper, type ResourceResult, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
 
 interface PublicAddressUpdate {
@@ -142,7 +141,10 @@ export class PublicAddresses {
       }
       for (const saved of await this.notNeeded(wanted)) {
         try {
-          const api = await this.api(saved, tunnel.current);
+          const api =
+            saved.type === 'oauth_resource'
+              ? oauthResources(() => this.options.workos.sdk())
+              : await this.api(saved, tunnel.current);
           if (api) {
             await this.keeper.remove({ type: saved.type, name: saved.name, api });
           } else {
@@ -211,10 +213,7 @@ export class PublicAddresses {
     return [
       { type: 'dns_record', name: hubHostname, hostname: hubHostname },
       { type: 'redirect_uri', name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname },
-      ...exposed.flatMap(({ hostname }) => [
-        { type: 'dns_record' as const, name: hostname!, hostname: hostname! },
-        { type: 'oauth_resource' as const, name: mcpResourceUrl(hostname!), hostname: hostname! },
-      ]),
+      ...exposed.map(({ hostname }) => ({ type: 'dns_record' as const, name: hostname!, hostname: hostname! })),
     ];
   }
 
@@ -230,9 +229,6 @@ export class PublicAddresses {
   private async api({ type, name }: Resource, tunnel: Tunnel | null): Promise<ExternalResources | null> {
     /** Loads the WorkOS SDK when an external resource operation needs it. */
     const sdk = (): Promise<WorkOS> => this.options.workos.sdk();
-    if (type === 'oauth_resource') {
-      return oauthResources(sdk);
-    }
     if (type === 'redirect_uri') {
       return redirectUris(sdk);
     }

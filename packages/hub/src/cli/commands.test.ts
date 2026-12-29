@@ -4,7 +4,7 @@ import { startCliHub } from '@exposemcp/hub/testing/start-cli-hub.ts';
 import { online, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 test('exposes an MCP, and gives a script and a client access to it', async (t) => {
-  const { cli, connectRelay, mcp, workos } = await startCliHub(t);
+  const { cli, connectRelay, mcp, tokens } = await startCliHub(t);
   const relay = await connectRelay('home', [online('files', ['read', 'write'])]);
   const hostname = 'mcp-files.example.com';
   assert.match((await cli('mcps list')).stdout, /^files\tonline\thidden/);
@@ -24,7 +24,7 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   await cli('keys revoke ci');
   assert.equal((await mcp(hostname, key, 'tools/list')).status, 401);
 
-  const token = await workos.mcpToken(hostname);
+  const token = await tokens.issue(hostname);
   await mcp(hostname, token, 'tools/list');
   const [name, status, wanted, user, , address, id] = (await cli('clients list')).stdout.trim().split('\t');
   assert.deepEqual(
@@ -50,10 +50,10 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
 });
 
 test('shows when a client waits for an MCP without known tools', async (t) => {
-  const { cli, connectRelay, expose, mcp, workos } = await startCliHub(t);
+  const { cli, connectRelay, expose, mcp, tokens } = await startCliHub(t);
   await connectRelay('home', [{ ...online('ide', []), status: 'offline' }]);
   const { hostname } = await expose('ide');
-  await mcp(hostname, await workos.mcpToken(hostname), 'tools/list');
+  await mcp(hostname, await tokens.issue(hostname), 'tools/list');
   const list = async (): Promise<string[]> => (await cli('clients list')).stdout.trim().split('\t');
   const id = (await list())[6];
   assert.deepEqual((await list()).slice(1, 3), ['pending', 'ide (no tools)']);
@@ -63,7 +63,7 @@ test('shows when a client waits for an MCP without known tools', async (t) => {
 });
 
 test('turns auto-approval on and off, and shows its state', async (t) => {
-  const { cli, connectRelay, expose, logIn, mcp, workos } = await startCliHub(t);
+  const { cli, connectRelay, expose, logIn, mcp, tokens } = await startCliHub(t);
   await connectRelay('home', [online('files', ['read'])]);
   const { hostname } = await expose('files');
   assert.match((await cli('clients auto-approve')).stdout, /is off/);
@@ -71,7 +71,7 @@ test('turns auto-approval on and off, and shows its state', async (t) => {
   await logIn();
   assert.match((await cli('clients auto-approve on')).stdout, /on for every exposed MCP/);
   assert.match((await cli('clients auto-approve on --mcp files')).stdout, /is on for files\./);
-  assert.equal((await mcp(hostname, await workos.mcpToken(hostname), 'tools/list')).status, 200);
+  assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).status, 200);
   assert.match((await cli('clients list')).stdout, /^Claude\tactive\tfiles\tOwner@example\.com/);
   assert.match((await cli('clients auto-approve')).stdout, /is on for files\./);
   assert.match((await cli('clients auto-approve off --mcp files')).stderr, /only with "on"/);
@@ -128,11 +128,11 @@ test('users allow reports invitations and users invite retries without changing 
 });
 
 test('lets the clients of a user on the list in, and blocks them after the removal', async (t) => {
-  const { cli, connectRelay, expose, mcp, workos } = await startCliHub(t);
+  const { cli, connectRelay, expose, mcp, workos, tokens } = await startCliHub(t);
   await connectRelay('home', [online('files', ['read'])]);
   const { hostname } = await expose('files');
   workos.state.users.push({ id: 'user_other', email: 'Other@example.com', email_verified: true });
-  const token = await workos.mcpToken(hostname, { sub: 'user_other' });
+  const token = await tokens.issue(hostname, { sub: 'user_other' });
   assert.match((await cli('users list')).stdout, /no users on the list/);
   assert.match((await cli('users allow other@example.com')).stderr, /at least one MCP/);
   assert.match(

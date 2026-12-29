@@ -20,6 +20,7 @@ import {
   LOGIN_ATTEMPT_LIFETIME_SECONDS,
   LOGIN_PATH,
   MCP_SCOPE,
+  OAUTH_SCOPES,
   oauthLogEvents,
   oauthRoutes,
   REFRESH_TOKEN_LIFETIME_SECONDS,
@@ -27,6 +28,7 @@ import {
 } from './oauth-constants.ts';
 import { oauthErrors, SERVER_ERROR } from './oauth-errors.ts';
 import { errorPage } from './oauth-pages.ts';
+import { digest } from './oauth-repository.ts';
 import type { OAuthKeys, OAuthService } from './oauth-service.ts';
 
 type ProviderFeatures = NonNullable<Configuration['features']>;
@@ -203,7 +205,14 @@ function providerFeatures(service: OAuthService): ProviderFeatures {
 /** Keeps code and refresh grants independent of library browser sessions. */
 function tokenRules(): Configuration {
   return {
-    scopes: ['openid', 'profile', 'email', 'offline_access', MCP_SCOPE],
+    scopes: [...OAUTH_SCOPES],
+    /** A late renewal cannot use another login after its original grant was removed. */
+    extraTokenClaims: (_context, token): Record<string, string> | undefined => {
+      if ('grantId' in token && token.grantId) {
+        return { grant_hash: digest(token.grantId) };
+      }
+      return undefined;
+    },
     claims: { openid: ['sub'], profile: [], email: [] },
     responseTypes: ['code'],
     pkce: {

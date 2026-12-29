@@ -379,6 +379,23 @@ const oauth: Migration = {
   },
 };
 
+const hubTokens: Migration = {
+  /** Ends legacy OAuth sessions without touching approvals, blocked clients, or API keys. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db
+      .updateTable('credentials')
+      .set({ disconnected_at: new Date().toISOString() })
+      .where('type', '=', 'oauth_grant')
+      .where('status', '!=', 'revoked')
+      .execute();
+  },
+
+  /** Previous cutoffs and WorkOS sessions cannot be restored; clearing cutoffs could revive old access. */
+  async down(): Promise<void> {
+    return;
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -391,6 +408,7 @@ const migrations = {
   '009_roles': roles,
   '010_mcp_tool_groups': mcpToolGroups,
   '011_oauth': oauth,
+  '012_hub_tokens': hubTokens,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

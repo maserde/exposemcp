@@ -58,7 +58,13 @@ export async function startGroupCliHub(t: TestContext): Promise<GroupCommandFixt
     last_name: 'Reader',
   };
   hub.workos.state.users.push(reader);
-  const token = await hub.workos.mcpToken(hostname, { sub: 'user_reader' });
-  const list = (key: string = token): Promise<TestResponse> => hub.mcp(hostname, key, 'tools/list');
+  let readerToken: string | undefined;
+  const list = async (key?: string): Promise<TestResponse> => {
+    if (key !== undefined) {
+      return hub.mcp(hostname, key, 'tools/list');
+    }
+    readerToken ??= await hub.tokens.issue(hostname, { sub: 'user_reader' });
+    return hub.mcp(hostname, readerToken, 'tools/list');
+  };
   return { ...hub, run, list };
 }

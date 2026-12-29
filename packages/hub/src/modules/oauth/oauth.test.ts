@@ -5,12 +5,13 @@ import { createHub } from '@exposemcp/hub/hub.ts';
 import {
   Browser,
   clientRedirectUri,
+  hasStoredLogin,
   locationOf,
   mcpResourceAddress,
   type OAuthResponseBody,
   startOAuthTestHub,
 } from '@exposemcp/hub/testing/oauth-browser.ts';
-import { startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
+import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { decodeJwt, decodeProtectedHeader } from 'jose';
 import pino from 'pino';
 import { consentPage } from './oauth-pages.ts';
@@ -133,14 +134,17 @@ test('local verification rejects a wrong audience, an ID token and malformed inp
 
   const claims = decodeJwt(result.access_token);
 
-  assert.deepEqual(await oauth.verifyAccessToken(result.access_token, mcpResourceAddress), {
+  const context = { requestId: 'verification' };
+  assert.match(String(claims.grant_hash), /^[a-f0-9]{64}$/);
+  assert.deepEqual(await oauth.verifyAccessToken(result.access_token, mcpResourceAddress, context), {
     userId: 'user_owner',
     clientId: browser.client,
     issuedAt: new Date(claims.iat! * 1000).toISOString(),
+    grantHash: claims.grant_hash,
   });
-  assert.equal(await oauth.verifyAccessToken(result.access_token, 'https://other.example.com/mcp'), null);
-  assert.equal(await oauth.verifyAccessToken(result.id_token, mcpResourceAddress), null);
-  assert.equal(await oauth.verifyAccessToken('broken', mcpResourceAddress), null);
+  assert.equal(await oauth.verifyAccessToken(result.access_token, 'https://other.example.com/mcp', context), null);
+  assert.equal(await oauth.verifyAccessToken(result.id_token, mcpResourceAddress, context), null);
+  assert.equal(await oauth.verifyAccessToken('broken', mcpResourceAddress, context), null);
 });
 
 test('client lookup returns registered metadata or null', async (t) => {
@@ -151,11 +155,11 @@ test('client lookup returns registered metadata or null', async (t) => {
 
   assert.equal((await browser.register(clientRedirectUri, '<b>Test & "App"</b>')).status, 201);
 
-  assert.deepEqual(await oauth.findClientApp(browser.client), {
+  assert.deepEqual(await oauth.resolveConsentClient(browser.client), {
     name: '<b>Test & "App"</b>',
     redirectUris: [clientRedirectUri],
   });
-  assert.equal(await oauth.findClientApp('unknown'), null);
+  assert.equal(await oauth.resolveConsentClient('unknown'), null);
 });
 
 test('credentials stay out of logs and plaintext database pages', async (t) => {
@@ -179,22 +183,33 @@ test('credentials stay out of logs and plaintext database pages', async (t) => {
 });
 
 test('disconnect ends only the selected user login', async (t) => {
-  const testHub = await startOAuthTestHub(t);
+  const testHub = await startTestHub(t);
+  await testHub.connectRelay('office', [online('files', ['read'])]);
+  const files = await testHub.expose('files');
+  const email = 'reader@example.com';
+  const created = await testHub.owner('POST', '/api/v1/users', { body: { email, mcpIds: [files.id] } });
+  assert.equal(created.status, 201);
+  testHub.workos.state.user = { id: 'reader', email, email_verified: true };
+  testHub.workos.state.authTime = Math.floor(Date.now() / 1000);
+  const session = await testHub.logIn();
+  const cookie = session.cookies.find(({ name }) => name === '__Host-hub_session');
+  assert.ok(cookie);
+  const headers = { cookie: `${cookie.name}=${encodeURIComponent(cookie.value)}`, origin: testHub.url };
   const browser = new Browser(testHub);
-
-  const oauth = testHub.hub.oauth;
-
   assert.equal((await browser.register(clientRedirectUri, '<b>Test & "App"</b>')).status, 201);
-  const path = await browser.login();
-
-  const result = await browser.exchange(path);
-
-  assert.equal((await oauth.findLogin('user_owner', browser.client))?.email.toLowerCase(), 'owner@example.com');
-
-  await oauth.endLogins('other', [browser.client]);
-  assert.ok(await oauth.findLogin('user_owner', browser.client));
-  await oauth.endLogins('user_owner', [browser.client]);
-  assert.equal(await oauth.findLogin('user_owner', browser.client), null);
+  const result = await browser.exchange(await browser.login());
+  assert.equal((await testHub.mcp(files.hostname, result.access_token, 'tools/list')).status, 200);
+  const clients = await testHub.visitor('GET', '/api/v1/me/clients', { headers });
+  const [client] = clients.body.items;
+  assert.equal((await testHub.owner('GET', `/api/v1/clients/${client.id}`)).body.userEmail, email);
+  testHub.workos.state.user = { id: 'user_owner', email: 'owner@example.com', email_verified: true };
+  const other = await browser.exchange(await browser.login());
+  assert.ok(await hasStoredLogin(testHub, 'reader', browser.client));
+  const disconnected = await testHub.visitor('DELETE', `/api/v1/me/clients/${client.id}`, { headers });
+  assert.equal(disconnected.status, 204);
+  assert.equal(await hasStoredLogin(testHub, 'reader', browser.client), false);
+  assert.ok(await hasStoredLogin(testHub, 'user_owner', browser.client));
+  assert.equal((await browser.refresh(other.refresh_token)).status, 200);
   assert.equal((await browser.refresh(result.refresh_token)).error, 'invalid_grant');
 });
 
@@ -221,7 +236,7 @@ test('a second app requires its own consent and can be denied', async (t) => {
   const path = await browser.login('mcp');
   assert.equal((await browser.visit(path)).status, 200);
   assert.equal((await browser.complete(path, 'cancel')).get('error'), 'access_denied');
-  assert.equal(await testHub.hub.oauth.findLogin('user_owner', browser.client), null);
+  assert.equal(await hasStoredLogin(testHub, 'user_owner', browser.client), false);
   assert.equal(testHub.events.filter((e) => e.event === 'oauth.login').length, 2);
   assert.equal(testHub.events.filter((e) => e.event === 'oauth.cancelled').length, 1);
 });
@@ -299,7 +314,7 @@ test('disabled protocol endpoints are not registered', async (t) => {
   }
 });
 
-test('MCP hosts keep WorkOS discovery but expose no Hub OAuth routes', async (t) => {
+test('MCP hosts share Hub discovery but expose no other Hub OAuth routes', async (t) => {
   const testHub = await startOAuthTestHub(t);
   const headers = { host: 'mcp-files.example.com' };
   for (const path of [
@@ -314,10 +329,15 @@ test('MCP hosts keep WorkOS discovery but expose no Hub OAuth routes', async (t)
   for (const path of ['/oauth/token', '/oauth/revoke', '/oauth/register', '/oauth/login/test/consent']) {
     assert.equal((await testHub.visitor('POST', path, { headers })).status, 404);
   }
-  assert.equal(
-    (await testHub.visitor('GET', '/.well-known/oauth-authorization-server', { headers })).body.issuer,
-    testHub.workos.settings.authkitUrl,
-  );
+  const discovery = '/.well-known/oauth-authorization-server';
+  const metadata = await testHub.visitor('GET', discovery, { headers: { host: new URL(testHub.url).host } });
+  assert.equal(metadata.status, 200);
+  assert.equal(metadata.body.issuer, testHub.url);
+  for (const path of [discovery, `${discovery}/mcp`]) {
+    const response = await testHub.visitor('GET', path, { headers });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body, metadata.body);
+  }
 });
 
 test('provider outage leaves the same refresh token retryable', async (t) => {
@@ -330,7 +350,7 @@ test('provider outage leaves the same refresh token retryable', async (t) => {
   state.refresh = { status: 400, error: 'temporarily_unavailable' };
   const down = await browser.refresh(tokens.refresh_token);
   assert.equal(down.error, 'temporarily_unavailable');
-  assert.ok(await testHub.hub.oauth.findLogin('user_owner', browser.client));
+  assert.ok(await hasStoredLogin(testHub, 'user_owner', browser.client));
   assert.ok(
     testHub.events.some(
       (event) =>
@@ -367,7 +387,7 @@ test('definitive refusal after provider rotation ends the grant', async (t) => {
   assert.equal(state.requests.at(-1)?.body.refresh_token, 'rotated-provider-secret');
   state.refresh = null;
   assert.equal((await browser.refresh(ok.refresh_token)).error, 'invalid_grant');
-  assert.equal(await testHub.hub.oauth.findLogin('user_owner', browser.client), null);
+  assert.equal(await hasStoredLogin(testHub, 'user_owner', browser.client), false);
   assert.ok(
     testHub.events.some(
       (event) =>
@@ -458,8 +478,8 @@ test('only unused registrations expire after an hour', async (t) => {
   await browser.exchange(await browser.login());
 
   t.mock.timers.tick(3601000);
-  assert.equal(await testHub.hub.oauth.findClientApp(unused), null);
-  assert.ok(await testHub.hub.oauth.findClientApp(browser.client));
+  assert.equal(await testHub.hub.oauth.resolveConsentClient(unused), null);
+  assert.ok(await testHub.hub.oauth.resolveConsentClient(browser.client));
 });
 
 test('revoking a refresh token prevents renewal', async (t) => {
@@ -514,7 +534,8 @@ test('Hub restart preserves signing keys and live grants', async (t) => {
   try {
     await restarted.publicServer.listen({ host: '127.0.0.1', port });
     assert.equal(
-      (await restarted.oauth.verifyAccessToken(tokens.access_token, mcpResourceAddress))?.userId,
+      (await restarted.oauth.verifyAccessToken(tokens.access_token, mcpResourceAddress, { requestId: 'restart' }))
+        ?.userId,
       'user_owner',
     );
     assert.equal((await browser.refresh(tokens.refresh_token)).status, 200);
@@ -595,7 +616,7 @@ test('a missing login or provider secret ends the grant', async (t) => {
     });
     assert.equal((await browser.refresh(result.refresh_token)).error, 'invalid_grant');
     stub.mock.restore();
-    assert.equal(await testHub.hub.oauth.findLogin('user_owner', browser.client), null);
+    assert.equal(await hasStoredLogin(testHub, 'user_owner', browser.client), false);
   }
 });
 
@@ -716,7 +737,7 @@ for (const file of ['redirect.json', 'big.json']) {
   test(`client lookup rejects unsafe metadata from ${file}`, async (t) => {
     const testHub = await startOAuthTestHub(t);
     mockClientMetadata(t);
-    assert.equal(await testHub.hub.oauth.findClientApp(`https://app.example.com/${file}`), null);
+    assert.equal(await testHub.hub.oauth.resolveConsentClient(`https://app.example.com/${file}`), null);
   });
 }
 
@@ -750,7 +771,10 @@ test('local verification rejects an expired access token', async (t) => {
 
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(601_000);
-  assert.equal(await testHub.hub.oauth.verifyAccessToken(tokens.access_token, mcpResourceAddress), null);
+  assert.equal(
+    await testHub.hub.oauth.verifyAccessToken(tokens.access_token, mcpResourceAddress, { requestId: 'expired' }),
+    null,
+  );
 });
 
 test('rotation renews the thirty-day idle lifetime', async (t) => {
@@ -780,10 +804,14 @@ test('an expired grant no longer identifies a user', async (t) => {
   await browser.register();
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
 
-  await browser.exchange(await browser.login());
-
+  const issued = await browser.exchange(await browser.login());
+  const context = { requestId: 'expired-grant' };
+  const { oauth } = testHub.hub;
+  const token = await oauth.verifyAccessToken(issued.access_token, mcpResourceAddress, context);
+  assert.ok(token);
+  assert.ok(await oauth.findSavedGrant(token, context));
   t.mock.timers.tick(366 * 86_400_000);
-  assert.equal(await testHub.hub.oauth.findLogin('user_owner', browser.client), null);
+  assert.equal(await oauth.findSavedGrant(token, context), null);
 });
 
 test('a failed interaction result removes the grant and logs no exception content', async (t) => {
@@ -797,7 +825,7 @@ test('a failed interaction result removes the grant and logs no exception conten
   });
   const response = await browser.decide(path);
   assert.equal(response.status, 500);
-  assert.equal(await testHub.hub.oauth.findLogin('user_owner', browser.client), null);
+  assert.equal(await hasStoredLogin(testHub, 'user_owner', browser.client), false);
   assert.ok(
     testHub.events.some(
       (e) => e.event === 'oauth.error' && e.clientId === browser.client && e.requestId && e.mcp === 'files',

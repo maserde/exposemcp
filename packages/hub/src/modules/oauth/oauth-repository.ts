@@ -3,10 +3,11 @@ import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { LoginIdentity, LoginResult } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { SECOND_MS } from '@exposemcp/shared';
-import type { Kysely } from 'kysely';
+import type { Kysely, Transaction } from 'kysely';
 import type { Adapter, AdapterPayload } from 'oidc-provider';
 import { z } from 'zod';
 import {
+  CLIENT_SNAPSHOT_MODEL,
   EXPIRED_RECORD_BATCH_SIZE,
   MAX_UNUSED_REGISTRATIONS,
   OAUTH_KEYS_SETTING,
@@ -20,8 +21,13 @@ type RecordRow = Database['oauth_records'];
 
 type LoginRow = Database['oauth_logins'];
 
+interface SavedGrant {
+  profile: LoginIdentity;
+  clientPayload: string | null;
+}
+
 /** Produces a non-reversible lookup key for a library identifier. */
-function digest(id: string): string {
+export function digest(id: string): string {
   return hash('sha256', id, 'hex');
 }
 
@@ -247,31 +253,44 @@ export class OAuthRepository {
     return result.numUpdatedRows === 1n;
   }
 
-  /** Returns only the newest identity with a live grant. */
-  async findLogin(userId: string, clientId: string): Promise<LoginIdentity | null> {
+  /** Reads the issuing grant and its client together, distinguishing a missing client from a dead grant. */
+  async findSavedGrant(userId: string, clientId: string, grantHash: string): Promise<SavedGrant | null> {
+    const isMetadataClient = URL.canParse(clientId);
+    const model = isMetadataClient ? CLIENT_SNAPSHOT_MODEL : 'Client';
+    const clientHash = digest(isMetadataClient ? grantHash : clientId);
+    const timestamp = now();
     const row = await this.db
       .selectFrom('oauth_logins as l')
       .innerJoin('oauth_records as r', 'r.grant_id', 'l.grant_id')
+      .leftJoin('oauth_records as client', (join) => {
+        const registration = join
+          .on('client.model', '=', model)
+          .on('client.id_hash', '=', clientHash)
+          .on((eb) => eb.or([eb('client.expires_at', 'is', null), eb('client.expires_at', '>', timestamp)]));
+        return isMetadataClient ? registration.onRef('client.grant_id', '=', 'l.grant_id') : registration;
+      })
       .where('r.model', '=', 'Grant')
-      .where('r.expires_at', '>', now())
+      .where('r.id_hash', '=', grantHash)
+      .where('r.expires_at', '>', timestamp)
       .where('l.user_id', '=', userId)
       .where('l.client_id', '=', clientId)
-      .select(['l.email', 'l.email_verified', 'l.name', 'l.picture_url'])
-      .orderBy('l.created_at', 'desc')
-      .orderBy('l.grant_id', 'desc')
-      .limit(1)
+      .select(['l.email', 'l.email_verified', 'l.name', 'l.picture_url', 'client.payload'])
       .executeTakeFirst();
+    if (!row) {
+      return null;
+    }
 
-    return row
-      ? {
-          userId,
-          email: row.email,
-          emailVerified: Boolean(row.email_verified),
-          name: row.name,
-          pictureUrl: row.picture_url,
-          authenticatedAtMs: null,
-        }
-      : null;
+    return {
+      clientPayload: row.payload === null ? null : await this.encryption.decrypt(row.payload),
+      profile: {
+        userId,
+        email: row.email,
+        emailVerified: Boolean(row.email_verified),
+        name: row.name,
+        pictureUrl: row.picture_url,
+        authenticatedAtMs: null,
+      },
+    };
   }
 
   /** Removes a grant and all associated records together. */
@@ -283,19 +302,22 @@ export class OAuthRepository {
   }
 
   /** Ends selected clients for one user without touching other users. */
-  async endLogins(userId: string, clientIds: readonly string[]): Promise<void> {
+  async endLogins(userId: string, clientIds: readonly string[], transaction: Transaction<Database>): Promise<void> {
     if (!clientIds.length) {
       return;
     }
-    await this.db.transaction().execute(async (db) => {
-      const grants = db
-        .selectFrom('oauth_logins')
-        .select('grant_id')
-        .where('user_id', '=', userId)
-        .where('client_id', 'in', clientIds);
-      await db.deleteFrom('oauth_records').where('grant_id', 'in', grants).execute();
-      await db.deleteFrom('oauth_logins').where('user_id', '=', userId).where('client_id', 'in', clientIds).execute();
-    });
+
+    const grants = transaction
+      .selectFrom('oauth_logins')
+      .select('grant_id')
+      .where('user_id', '=', userId)
+      .where('client_id', 'in', clientIds);
+    await transaction.deleteFrom('oauth_records').where('grant_id', 'in', grants).execute();
+    await transaction
+      .deleteFrom('oauth_logins')
+      .where('user_id', '=', userId)
+      .where('client_id', 'in', clientIds)
+      .execute();
   }
 
   /** Sweeps one bounded, indexed batch, including logins belonging to expired grants. */

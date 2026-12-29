@@ -57,6 +57,9 @@ Every commit builds and passes (ENG-08). All phases are released together.
 
 - Change the metadata documents and the check in `mcp-endpoint`. Disconnecting works only in the Hub (BE-75). Remove the token check, client list and MCP addresses of WorkOS.
 - The update marks existing OAuth clients as disconnected (BE-96). A remembered app keeps its approval through BE-46.
+- **Technical choices:**
+  - Each access token names its grant. When the grant ends, the token stops working at once, not after 10 minutes.
+  - The identity of a person is the one from their last login of this client. It is not read from the login provider at each request.
 - **Done when:** a WorkOS token gets 401, and tests cover listed users, the owner, unlisted people, remembered apps, blocked clients and API keys.
 
 ### L4: console sessions of the Hub

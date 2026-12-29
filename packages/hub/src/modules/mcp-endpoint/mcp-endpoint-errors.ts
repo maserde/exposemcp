@@ -1,8 +1,9 @@
 import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import { OAUTH_SCOPES } from '@exposemcp/hub/modules/oauth/oauth-constants.ts';
 import { CallError, type CallErrorCode, callErrorCodes } from '@exposemcp/shared';
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
-import { OAUTH_SCOPES, RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
+import { RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
 
 export const mcpEndpointErrors = {
   /** The Relay has no MCP with the requested name. */

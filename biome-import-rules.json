@@ -958,9 +958,10 @@
                       "!@exposemcp/hub/modules/credentials/**",
                       "!@exposemcp/hub/modules/login/**",
                       "!@exposemcp/hub/modules/mcps/**",
+                      "!@exposemcp/hub/modules/oauth/**",
                       "!@exposemcp/hub/modules/users/**"
                     ],
-                    "message": "The module me may import only these modules: credentials, login, mcps and users (ENG-18)."
+                    "message": "The module me may import only these modules: credentials, login, mcps, oauth and users (ENG-18)."
                   },
                   {
                     "group": [
@@ -1044,16 +1045,16 @@
                     "group": [
                       "@exposemcp/hub/modules/**",
                       "!@exposemcp/hub/modules/mcp-endpoint/**",
-                      "!@exposemcp/hub/modules/access-grants/**",
                       "!@exposemcp/hub/modules/activity/**",
                       "!@exposemcp/hub/modules/auto-approval/**",
                       "!@exposemcp/hub/modules/credentials/**",
                       "!@exposemcp/hub/modules/external-resources/**",
                       "!@exposemcp/hub/modules/mcps/**",
+                      "!@exposemcp/hub/modules/oauth/**",
                       "!@exposemcp/hub/modules/relays/**",
                       "!@exposemcp/hub/modules/users/**"
                     ],
-                    "message": "The module mcp-endpoint may import only these modules: access-grants, activity, auto-approval, credentials, external-resources, mcps, relays and users (ENG-18)."
+                    "message": "The module mcp-endpoint may import only these modules: activity, auto-approval, credentials, external-resources, mcps, oauth, relays and users (ENG-18)."
                   },
                   {
                     "group": [
