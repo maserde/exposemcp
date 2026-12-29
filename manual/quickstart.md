@@ -81,11 +81,13 @@ On the Relay host, save this file as `~/.exposemcp/mcp.json`:
   "mcpServers": {
     "time": {
       "command": "uvx",
-      "args": ["mcp-server-time==2025.8.4"]
+      "args": ["--with", "mcp<2", "mcp-server-time==2025.8.4"]
     }
   }
 }
 ```
+
+The time server needs `mcp<2` because version 2 removed `McpError`.
 
 Then start the Relay. It also starts by itself later: at login on macOS, and at boot on Linux.
 

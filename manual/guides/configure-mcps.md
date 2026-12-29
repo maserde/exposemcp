@@ -11,7 +11,7 @@ You define your MCPs in one file on the machine of the Relay: `~/.exposemcp/mcp.
   "mcpServers": {
     "time": {
       "command": "uvx",
-      "args": ["mcp-server-time==2025.8.4"]
+      "args": ["--with", "mcp<2", "mcp-server-time==2025.8.4"]
     }
   }
 }

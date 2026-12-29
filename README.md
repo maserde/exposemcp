@@ -50,7 +50,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
      "mcpServers": {
        "time": {
          "command": "uvx",
-         "args": ["mcp-server-time==2025.8.4"]
+         "args": ["--with", "mcp<2", "mcp-server-time==2025.8.4"]
        }
      }
    }
@@ -117,7 +117,8 @@ Then use these commands on the Hub host. The help of each command says if it cha
 ```sh
 docker compose exec hub hub mcps add grafana --relay home \
   --url http://127.0.0.1:3000/mcp --header 'Authorization: Bearer ${GRAFANA_TOKEN}'
-docker compose exec hub hub mcps add time --relay home --command uvx --arg mcp-server-time==2025.8.4
+docker compose exec hub hub mcps add time --relay home \
+  --command uvx --arg --with --arg 'mcp<2' --arg mcp-server-time==2025.8.4
 docker compose exec hub hub mcps config grafana
 docker compose exec hub hub mcps edit grafana --secret GRAFANA_TOKEN
 docker compose exec hub hub mcps uninstall grafana

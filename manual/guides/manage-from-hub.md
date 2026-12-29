@@ -35,7 +35,7 @@ hub mcps add grafana --relay home \
 
 ```bash
 hub mcps add time --relay home \
-  --command uvx --arg mcp-server-time==2025.8.4
+  --command uvx --arg --with --arg 'mcp<2' --arg mcp-server-time==2025.8.4
 ```
 
 The new MCP is private. Expose it when you are ready.
@@ -72,7 +72,7 @@ For an MCP that was written on the Relay, the Hub shows only the kind and the na
 
 ```bash
 hub mcps edit grafana --url http://127.0.0.1:3001/mcp
-hub mcps edit time --arg mcp-server-time==2025.8.4 --env 'TZ=UTC'
+hub mcps edit time --arg --with --arg 'mcp<2' --arg mcp-server-time==2025.8.4 --env 'TZ=UTC'
 ```
 
 | Change | What happens to an exposed MCP |
