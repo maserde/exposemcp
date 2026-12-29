@@ -21,7 +21,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
 1. **Start the Hub.** In an empty folder on the Hub host, download only `compose.yml` from the release. No clone is needed. Run later Compose commands from this folder.
 
    ```sh
-   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.5.0/compose.yml
+   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.6.0/compose.yml
    docker compose up -d --no-build
    ```
 

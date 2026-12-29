@@ -16,7 +16,7 @@ Check the [prerequisites](prerequisites.md): two machines or one, a Cloudflare d
 On the Hub host, download only `compose.yml` into an empty folder. You do not need to clone the repository.
 
 ```bash
-curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.5.0/compose.yml
+curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.6.0/compose.yml
 docker compose up -d --no-build
 ```
 

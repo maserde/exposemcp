@@ -19,7 +19,7 @@ DEV_HUB := DATA_DIR="$(CURDIR)/data/hub" TUNNEL_DIR="$(CURDIR)/data/hub"
 DEV_RELAY := DATA_DIR="$(CURDIR)/data/relay"
 
 CURRENT_VERSION = $(shell node -p "require('./packages/hub/package.json').version")
-VERSION_FILES := README.md compose.yml $(wildcard packages/*/package.json) \
+VERSION_FILES := README.md manual/README.md manual/quickstart.md compose.yml $(wildcard packages/*/package.json) \
 	packages/dummy-mcp/src/start-dummy-mcp.ts packages/relay/src/mcp/mcp-session.ts
 
 # Starts a temporary PostgreSQL for one shell command, and stops it afterwards, also after a failure.

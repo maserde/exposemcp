@@ -1,7 +1,7 @@
 # Result: help and output of both CLIs
 
 - **Date:** 2026-12-29 14:31 WIB
-- **Status:** Finished, not released
+- **Status:** Finished. Released with version 0.6.0
 - **Plan:** [2026-12-29-1340-cli-help-and-output-plan.md](2026-12-29-1340-cli-help-and-output-plan.md) (BE-91, BE-92, and BE-72 for the Relay)
 
 Each group and command of `hub` and `relay` has its own help. A typing mistake gives a suggestion, and unused input is refused in both CLIs. Lists of the Hub are tables or blocks in a terminal, and stay tab-separated in pipes.

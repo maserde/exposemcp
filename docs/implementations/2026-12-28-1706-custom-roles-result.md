@@ -1,7 +1,7 @@
 # Result: custom roles and MCP tool groups
 
 - **Date:** 2026-12-28 17:06 WIB
-- **Status:** Finished, not released
+- **Status:** Finished. Released with version 0.6.0
 - **Plan:** [2026-12-28-1545-custom-roles-plan.md](2026-12-28-1545-custom-roles-plan.md) (BE-86 to BE-89), and the new name of BE-90
 
 The owner can create roles from 18 actions, and give one to a person. People with a role use the API after login, because the console has no pages yet. Nobody can give actions or MCP tools that they do not have. "Access group" is now "MCP tool group".
