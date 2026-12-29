@@ -22,7 +22,9 @@ npx @exposemcp/relay <command>
 | `backup export [file]` | Writes an encrypted export |
 | `backup restore <file> [--replace]` | Restores an export |
 
-`--json` prints the result as JSON. `--help` shows all commands.
+`--json` prints the result as JSON. `--help` shows the commands, and `backup --help` or `pair --help` shows the help of one group or command. Unknown or extra options are refused.
+
+`logs` prints readable lines, like `hub logs`. For scripts, use `logs --request <id> --json`.
 
 ## Accepting risks
 

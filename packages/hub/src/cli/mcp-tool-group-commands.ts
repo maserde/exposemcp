@@ -3,7 +3,7 @@ import { API_KEYS_PATH } from '@exposemcp/hub/modules/credentials/credentials-co
 import { MCP_TOOL_GROUPS_PATH } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-groups-constants.ts';
 import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
-import { ACCESS_USAGE, listGroups, type McpToolGroup, resolveCliAccessInput } from './access-options.ts';
+import { listGroups, type McpToolGroup, resolveCliAccessInput } from './access-options.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult } from './command.ts';
 import { type Command, type CommandInput, findOne, required, table } from './command.ts';
@@ -79,24 +79,28 @@ async function changeMembership(input: CommandInput, assign: boolean): Promise<C
 
 export const mcpToolGroupCommands: Record<string, Command> = {
   'mcp-tool-groups list': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show the MCPs, user count and API key count for each MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup[]>> => {
       const [data, mcps] = await Promise.all([listGroups(input), listMcps(input)]);
-      const rows = data.map(({ name, access, userCount, apiKeyCount, id }) => [
-        name,
-        access.map(({ mcpId }) => mcps.find((mcp) => mcp.id === mcpId)?.name ?? 'removed MCP').join(', ') || 'no MCP',
-        `${userCount} ${userCount === 1 ? 'user' : 'users'}`,
-        `${apiKeyCount} API ${apiKeyCount === 1 ? 'key' : 'keys'}`,
-        id,
-      ]);
-      return { data, text: table(rows, 'There are no MCP tool groups yet.') };
+      const rows = data.map(
+        ({ name, access, userCount, apiKeyCount, id }) =>
+          [
+            name,
+            access.map(({ mcpId }) => mcps.find((mcp) => mcp.id === mcpId)?.name ?? 'removed MCP').join(', ') ||
+              'no MCP',
+            `${userCount} ${userCount === 1 ? 'user' : 'users'}`,
+            `${apiKeyCount} API ${apiKeyCount === 1 ? 'key' : 'keys'}`,
+            id,
+          ] as const,
+      );
+      return {
+        data,
+        text: table(['Name', 'MCPs', 'Users', 'API keys', 'ID'], rows, 'There are no MCP tool groups yet.'),
+      };
     },
   },
   'mcp-tool-groups show': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<group>',
+    args: [['<group>', 'MCP tool group name or ID']],
     help: 'Show the MCPs, tools, users and API keys of an MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroupDetails>> => {
       const group = await findGroup(input);
@@ -105,20 +109,23 @@ export const mcpToolGroupCommands: Record<string, Command> = {
         listMcps(input),
         input.api.list<Tool>(TOOLS_PATH),
       ]);
-      const rows = group.access.map(({ mcpId, toolIds, includeFutureTools }) => [
-        mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP',
-        toolIds.map((id) => tools.find((tool) => tool.id === id)?.name ?? 'removed tool').join(', ') || 'no tools',
-        `future tools: ${includeFutureTools ? 'yes' : 'no'}`,
-      ]);
+      const rows = group.access.map(
+        ({ mcpId, toolIds, includeFutureTools }) =>
+          [
+            mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP',
+            toolIds.map((id) => tools.find((tool) => tool.id === id)?.name ?? 'removed tool').join(', ') || 'no tools',
+            `future tools: ${includeFutureTools ? 'yes' : 'no'}`,
+          ] as const,
+      );
+      const mcpTable = table(['MCP', 'Tools', 'Future tools'], rows, 'No MCP.');
       return {
         data: { group, ...members },
-        text: `MCP tool group "${group.name}"\nMCPs:\n${table(rows, 'No MCP.')}\n${memberLines(members)}`,
+        text: `MCP tool group "${group.name}"\nMCPs:\n${mcpTable}\n${memberLines(members)}`,
       };
     },
   },
   'mcp-tool-groups create': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<name>',
+    args: [['<name>', 'Name of the new MCP tool group']],
     help: 'Create an empty MCP tool group',
     run: async ({ args, api }: CommandInput): Promise<CommandResult<McpToolGroup>> => {
       const data = await api.call<McpToolGroup>('POST', MCP_TOOL_GROUPS_PATH, {
@@ -128,8 +135,9 @@ export const mcpToolGroupCommands: Record<string, Command> = {
     },
   },
   'mcp-tool-groups allow': {
-    input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools'] },
-    usage: `<group> ${ACCESS_USAGE}`,
+    args: [['<group>', 'MCP tool group name or ID']],
+    options: ['mcp', 'tool', 'future-tools'],
+    details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs. Use --tool with a single MCP.',
     help: 'Set the tools of these MCPs and keep the other MCPs in the MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup>> => {
       const group = await findGroup(input);
@@ -144,14 +152,15 @@ export const mcpToolGroupCommands: Record<string, Command> = {
     },
   },
   'mcp-tool-groups disallow': {
-    input: { maxArgs: 1, options: ['mcp'] },
-    usage: '<group> --mcp <mcp>...',
+    args: [['<group>', 'MCP tool group name or ID']],
+    options: ['mcp'],
+    details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs.',
     help: 'Take these MCPs out of the MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup>> => {
-      const group = await findGroup(input);
       if (!input.options.mcp?.length) {
         throw cliErrors.mcpOptionRequired();
       }
+      const group = await findGroup(input);
       const mcps = await listMcps(input);
       const removed = input.options.mcp.map((ref) => findOne(mcps, 'MCP', ref));
       for (const mcp of removed) {
@@ -171,20 +180,21 @@ export const mcpToolGroupCommands: Record<string, Command> = {
     },
   },
   'mcp-tool-groups assign': {
-    input: { maxArgs: 1, options: ['user', 'key'] },
-    usage: '<group> (--user <email> | --key <key>)',
+    args: [['<group>', 'MCP tool group name or ID']],
+    options: ['user', 'key'],
+    details: 'Give exactly one of --user or --key.',
     help: 'Give the MCP tool group to a user or an API key',
     run: (input: CommandInput): Promise<CommandResult<User | ApiKeyResponse>> => changeMembership(input, true),
   },
   'mcp-tool-groups unassign': {
-    input: { maxArgs: 1, options: ['user', 'key'] },
-    usage: '<group> (--user <email> | --key <key>)',
+    args: [['<group>', 'MCP tool group name or ID']],
+    options: ['user', 'key'],
+    details: 'Give exactly one of --user or --key.',
     help: 'Take the MCP tool group away from a user or an API key',
     run: (input: CommandInput): Promise<CommandResult<User | ApiKeyResponse>> => changeMembership(input, false),
   },
   'mcp-tool-groups remove': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<group>',
+    args: [['<group>', 'MCP tool group name or ID']],
     help: 'Delete the MCP tool group and show who loses this access',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroupDetails>> => {
       const group = await findGroup(input);

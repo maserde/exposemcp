@@ -1,3 +1,4 @@
+export * from '@exposemcp/shared/cli/program.ts';
 export * from '@exposemcp/shared/cli/read-secret.ts';
 export {
   CLOSE_CODES,
@@ -22,6 +23,7 @@ export * from '@exposemcp/shared/identity/key-pair.ts';
 export * from '@exposemcp/shared/identity/proof.ts';
 export { appendLogLine, type LogType } from '@exposemcp/shared/logging/daily-file.ts';
 export { LogFollower, type LogFollowerEntry } from '@exposemcp/shared/logging/follower.ts';
+export { formatLogEntry } from '@exposemcp/shared/logging/format-entry.ts';
 export type { LogEvent, LogEventName } from '@exposemcp/shared/logging/log-event.ts';
 export { createLogger } from '@exposemcp/shared/logging/logger.ts';
 export { findLogsByRequestId, type LogEntry } from '@exposemcp/shared/logging/reader.ts';

@@ -86,7 +86,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
 
    Ask the app to use the `time` MCP to report the current time in UTC.
 
-For the full command lists, add `--help` to `docker compose exec hub hub` or `npx @exposemcp/relay`.
+Add `--help` to `docker compose exec hub hub` or `npx @exposemcp/relay` to see the commands. It also works for one group or one command, for example `hub clients --help` and `hub clients approve --help`.
 
 **Optional: shorter Hub commands.** In `docker compose exec hub hub`, the first `hub` is the container and the second is the command. To type only `hub`, add this alias to your shell profile, such as `~/.zshrc` or `~/.bashrc`, with the full path of your `compose.yml`. Then open a new terminal.
 

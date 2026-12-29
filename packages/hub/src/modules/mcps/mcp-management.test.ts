@@ -777,7 +777,8 @@ test('command CLI handles --arg=-y, environment edits, and switching between ent
     args: ['two words'],
     env: { TOKEN: b, NEW: 'value' },
   });
-  await assert.rejects(run('edit', 'command-cli', '--arg', '-y'), /--arg=-y/);
+  const separated = await run('edit', 'command-cli', '--arg', '-y', '--json');
+  assert.deepEqual(JSON.parse(separated.stdout).configuration.args, ['-y']);
   await assert.rejects(run('edit', 'command-cli', '--url', 'http://127.0.0.1:1/', '--env', 'A=B'), /not both/);
   const url = JSON.parse((await run('edit', 'command-cli', '--url', 'http://127.0.0.1:1/', '--json')).stdout);
   assert.deepEqual(url.configuration, { url: 'http://127.0.0.1:1/', type: 'http' });

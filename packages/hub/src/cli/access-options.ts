@@ -9,8 +9,6 @@ import { listMcps, type Tool } from './mcp-commands.ts';
 export type McpAccess = AccessResponse[number];
 export type McpToolGroup = McpToolGroupResponse;
 
-export const GROUP_USAGE = '[--mcp-tool-group <group>]...';
-
 /** Fetches all MCP tool groups through the paginated owner API. */
 export const listGroups = ({ api }: CommandInput): Promise<McpToolGroup[]> =>
   api.list<McpToolGroup>(MCP_TOOL_GROUPS_PATH);
@@ -40,8 +38,6 @@ export function requireAccessChoice({ options }: CommandInput): void {
     }
   }
 }
-
-export const ACCESS_USAGE = '--mcp <mcp>... [--tool <name>]... [--future-tools]';
 
 /** Reads `--mcp`, `--tool` and `--future-tools`. Without `--tool`, all current tools are allowed (BE-21). */
 export async function resolveCliAccessInput(

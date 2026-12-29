@@ -101,9 +101,7 @@ async function activityFilters(input: CommandInput): Promise<ActivityFilters> {
 
 export const activityCommands: Record<string, Command> = {
   'activity list': {
-    input: { maxArgs: 0, options: ['mcp', 'user', 'key', 'client', 'result', 'since', 'until', 'limit'] },
-    usage:
-      '[--user <email>] [--client <client>] [--key <key>] [--mcp <mcp>] [--result <result>] [--since <time>] [--until <time>] [--limit <number>]',
+    options: ['mcp', 'user', 'key', 'client', 'result', 'since', 'until', 'limit'],
     help: 'Show tool calls. Dates use UTC. --until is exclusive. Use a period like 30m or a date or ISO time',
     run: async (input: CommandInput): Promise<CommandResult<ActivityItem[]>> => {
       const { limit, query } = await activityFilters(input);
@@ -123,6 +121,7 @@ export const activityCommands: Record<string, Command> = {
       return {
         data,
         text: table(
+          ['Time', 'Email', 'Credential', 'MCP', 'Tool', 'Result', 'Duration', 'Request ID'],
           data.map(({ time, userEmail, credentialName, mcp, tool, result, code, durationMs, requestId }) => [
             time,
             userEmail,

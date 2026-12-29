@@ -42,13 +42,9 @@ test('labels grant sources, counts, and optional list columns consistently', asy
       assert.ok(rows.some((row) => row[groupColumn] === value));
     }
   }
-  const help = await run('help');
-  const keyHelp = help.split('\n').findIndex((line) => line.startsWith('  hub keys access '));
-  assert.equal(
-    help.split('\n')[keyHelp + 1]?.trim(),
-    'Replace direct access for this API key and keep its MCP tool groups',
-  );
-  assert.match(help, /Delete the MCP tool group and show who loses this access/);
+  const keyHelp = await run('keys access --help');
+  assert.match(keyHelp, /^Replace direct access for this API key and keep its MCP tool groups$/m);
+  assert.match(await run('mcp-tool-groups remove --help'), /Delete the MCP tool group and show who loses this access/);
   const removed = await run('mcp-tool-groups remove direct');
   assert.match(removed, /These users and API keys lose the access that came from this group:/);
   for (const [command, text] of [
@@ -56,13 +52,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
     ['users show', shown],
     ['users allow', allowed],
     ['mcp-tool-groups remove', removed],
-    [
-      'keys access help',
-      help
-        .split('\n')
-        .slice(keyHelp, keyHelp + 2)
-        .join('\n'),
-    ],
+    ['keys access help', keyHelp],
     ['users list', userList],
     ['keys list', keyList],
     ['clients list', clientList],

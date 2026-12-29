@@ -60,14 +60,13 @@ function actionChanges(before: Role, after: Role): string {
 
 export const roleCommands: Record<string, Command> = {
   'roles list': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show roles, people counts, actions and IDs',
     run: async (input): Promise<CommandResult<Role[]>> => {
       const data = await listRoles(input);
       return {
         data,
         text: table(
+          ['Name', 'Users', 'Actions', 'ID'],
           data.map(({ name, userCount, actions, id }) => [name, userCount, actions.join(', '), id]),
           'There are no custom roles yet.',
         ),
@@ -75,12 +74,11 @@ export const roleCommands: Record<string, Command> = {
     },
   },
   'roles actions': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show each action, what it does and what it includes',
     run: async (): Promise<CommandResult<typeof actionDefinitions>> => ({
       data: actionDefinitions,
       text: table(
+        ['Action', 'Description', 'Includes'],
         Object.entries(actionDefinitions).map(([action, { description, includes }]) => [
           action,
           description,
@@ -91,8 +89,9 @@ export const roleCommands: Record<string, Command> = {
     }),
   },
   'roles create': {
-    input: { maxArgs: 1, options: ['action'] },
-    usage: '<name> --action <action>...',
+    args: [['<name>', 'Name of the new role']],
+    options: ['action'],
+    details: 'Give at least one --action. Run hub roles actions for the available actions.',
     help: 'Create a custom role',
     run: async ({ api, args, options }): Promise<CommandResult<Role>> => {
       const name = required(args[0], 'a name for the role');
@@ -104,8 +103,8 @@ export const roleCommands: Record<string, Command> = {
     },
   },
   'roles change': {
-    input: { maxArgs: 1, options: ['name', 'action'] },
-    usage: '<role> [--name <name>] [--action <action>...]',
+    args: [['<role>', 'Role name or ID']],
+    options: ['name', 'action'],
     help: 'Rename a role or replace all its actions',
     run: async (input): Promise<CommandResult<Role>> => {
       const { action, name } = input.options;
@@ -127,8 +126,7 @@ export const roleCommands: Record<string, Command> = {
     },
   },
   'roles remove': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<role>',
+    args: [['<role>', 'Role name or ID']],
     help: 'Delete a custom role that no one has',
     run: async (input): Promise<CommandResult<Role>> => {
       const data = await findRole(input, required(input.args[0], 'the name of the role'));

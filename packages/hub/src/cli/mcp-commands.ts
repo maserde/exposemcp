@@ -118,7 +118,7 @@ function describeConfiguration(data: McpConfigurationResponse): string {
 const commandWarning = 'This program runs as the user of the Relay on its machine.';
 const managedOptions = ['url', 'type', 'header', 'command', 'arg', 'env'] as const;
 const commandExamples =
-  " Examples: --command npx --arg=-y; --command uvx; --command docker --arg run. Use a reference for secrets, e.g. --env 'TOKEN=" +
+  "Examples: --command npx --arg=-y; --command uvx; --command docker --arg run. Use a reference for secrets, e.g. --env 'TOKEN=" +
   '$' +
   "{API_TOKEN}'.";
 
@@ -230,10 +230,10 @@ async function encryptEntrySecrets(
 
 export const mcpCommands: Record<string, Command> = {
   'mcps add': {
-    input: { maxArgs: 1, options: ['relay', ...managedOptions] },
-    usage:
-      '<name> --relay <relay> (--url <address> [--type http|sse] [--header "Name: value"]... | --command <program> [--arg=<value>]... [--env "NAME=value"]...)',
-    help: `On the Relay: Add a private MCP. Use --arg=-y for values that start with a dash.${commandExamples}`,
+    args: [['<name>', 'Name of the new MCP']],
+    options: ['relay', ...managedOptions],
+    help: 'On the Relay: Add a private MCP',
+    details: `Give --relay and either --url (with --type or --header) or --command (with --arg or --env).\n${commandWarning}\n${commandExamples}`,
     run: async ({ api, args, options }): Promise<CommandResult<Mcp>> => {
       const name = required(args[0], 'the name of the MCP');
       const relay = required(options.relay, '--relay');
@@ -248,8 +248,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps config': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<mcp>',
+    args: [['<mcp>', 'MCP name or ID']],
     help: 'On the Relay: Show the MCP configuration',
     run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
       const { id } = await findMcp(input);
@@ -258,10 +257,10 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps edit': {
-    input: { maxArgs: 1, options: [...managedOptions, 'remove-header', 'remove-env', 'secret'] },
-    usage:
-      '<mcp> [--url <address> | --command <program>] [--type http|sse] [--header "Name: value"]... [--remove-header <name>]... [--arg=<value>]... [--env "NAME=value"]... [--remove-env <NAME>]... [--secret <NAME>]...',
-    help: `On the Relay: Edit an MCP. --arg replaces all arguments. Use --arg=-y for values that start with a dash.${commandExamples}`,
+    args: [['<mcp>', 'MCP name or ID']],
+    options: [...managedOptions, 'remove-header', 'remove-env', 'secret'],
+    help: 'On the Relay: Edit an MCP',
+    details: `Use URL or command options, not both. --arg replaces all arguments.\n${commandWarning}\n${commandExamples}`,
     run: async (input): Promise<CommandResult<McpConfigurationResponse>> => {
       const { options, api } = input;
       const changesEntry = hasUrlOptions(options) || hasCommandOptions(options);
@@ -298,8 +297,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps uninstall': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<mcp>',
+    args: [['<mcp>', 'MCP name or ID']],
     help: 'On the Relay: Uninstall an MCP without forgetting it in the Hub',
     run: async (input): Promise<CommandResult<Mcp>> => {
       const { id, name } = await findMcp(input);
@@ -314,18 +312,22 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps list': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show the MCPs of all Relays',
     run: async (input: CommandInput): Promise<CommandResult<Mcp[]>> => {
       const data = await listMcps(input);
-      const rows = data.map(({ id, name, status, exposed, url }) => [name, status, exposed ? url : 'hidden', id]);
-      return { data, text: table(rows, 'No Relay has reported an MCP yet.') };
+      return {
+        data,
+        text: table(
+          ['Name', 'Status', 'Address', 'ID'],
+          data.map(({ id, name, status, exposed, url }) => [name, status, exposed ? url : 'hidden', id]),
+          'No Relay has reported an MCP yet.',
+        ),
+      };
     },
   },
   'mcps expose': {
-    input: { maxArgs: 1, options: ['hostname'] },
-    usage: '<mcp> [--hostname <name>]',
+    args: [['<mcp>', 'MCP name or ID']],
+    options: ['hostname'],
     help: 'Make an MCP reachable for approved clients',
     run: (input: CommandInput): Promise<CommandResult<Mcp>> => {
       const { hostname } = input.options;
@@ -337,15 +339,16 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps hide': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<mcp>',
+    args: [['<mcp>', 'MCP name or ID']],
     help: 'Make an MCP unreachable. Its address and the access of clients stay saved, but clients may have to log in again',
     run: (input: CommandInput): Promise<CommandResult<Mcp>> =>
       updateMcp(input, { exposed: false }, ({ name }) => `"${name}" is no longer reachable.`),
   },
   'mcps log-inputs': {
-    input: { maxArgs: 2, options: [] },
-    usage: '<mcp> on|off',
+    args: [
+      ['<mcp>', 'MCP name or ID'],
+      ['<state>', 'Turn input logging on or off'],
+    ],
     help: 'Write the inputs of tool calls to the audit log, or stop it',
     run: (input: CommandInput): Promise<CommandResult<Mcp>> => {
       const state = input.args[1];
@@ -360,8 +363,7 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'mcps remove': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<mcp>',
+    args: [['<mcp>', 'MCP name or ID']],
     help: 'In the Hub: Forget an MCP that its Relay no longer offers, with all access to it',
     run: async (input: CommandInput): Promise<CommandResult<Mcp>> => {
       const data = await findMcp(input);
@@ -370,14 +372,14 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'tools list': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<mcp>',
+    args: [['<mcp>', 'MCP name or ID']],
     help: 'Show the tools of an MCP',
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
       const data = await input.api.list<Tool>(`${MCPS_PATH}/${(await findMcp(input)).id}/tools`);
       return {
         data,
         text: table(
+          ['Tool', 'Review'],
           data.map(({ name, review }) => [name, review]),
           'This MCP has no tools yet.',
         ),
@@ -385,19 +387,23 @@ export const mcpCommands: Record<string, Command> = {
     },
   },
   'tools pending': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show new and changed tools that nobody has looked at yet',
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
       const data = (await input.api.list<Tool>(TOOLS_PATH)).filter(({ review }) => review !== 'reviewed');
-      const rows = data.map(({ mcpId, name, review }) => [names.get(mcpId) ?? mcpId, name, review]);
-      return { data, text: table(rows, 'There is nothing to review.') };
+      return {
+        data,
+        text: table(
+          ['MCP', 'Tool', 'Review'],
+          data.map(({ mcpId, name, review }) => [names.get(mcpId) ?? mcpId, name, review]),
+          'There is nothing to review.',
+        ),
+      };
     },
   },
   'tools review': {
-    input: { maxArgs: 1, options: ['tool'] },
-    usage: '<mcp> [--tool <name>]...',
+    args: [['<mcp>', 'MCP name or ID']],
+    options: ['tool'],
     help: 'Mark new and changed tools as reviewed. It does not give access to them',
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
       const tools = await input.api.list<Tool>(`${MCPS_PATH}/${(await findMcp(input)).id}/tools`);
