@@ -505,7 +505,7 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
   } finally {
     await hub.close();
   }
-  assert.equal(applied(paths.database).at(-1), '010_mcp_tool_groups');
+  assert.equal(applied(paths.database).at(-1), '011_oauth');
 });
 
 test('restores a pre-disconnect backup with its client and migrates it on startup', async (t) => {

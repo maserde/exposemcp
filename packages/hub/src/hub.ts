@@ -20,6 +20,8 @@ import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
 import { MeService } from '@exposemcp/hub/modules/me/me-service.ts';
+import { OAuthRepository } from '@exposemcp/hub/modules/oauth/oauth-repository.ts';
+import { OAuthService } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
 import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-token-repository.ts';
 import { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
@@ -61,6 +63,8 @@ export interface HubOptions {
 }
 
 export interface Hub {
+  /** Lets local callers verify Hub tokens and manage client grants without an HTTP round trip. */
+  oauth: OAuthService;
   publicServer: FastifyInstance;
   /** Listens only on a local socket. Whoever can reach it already controls the Hub (BE-16). */
   ownerServer: FastifyInstance;
@@ -149,7 +153,17 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     audit,
   };
 
+  const oauth = new OAuthService({
+    records: new OAuthRepository(db, encryption),
+    login: workos,
+    mcps,
+    settings,
+    hubSettings,
+    encryption,
+    logger,
+  });
   const publicServer = createPublicServer({
+    oauth,
     me: new MeService({ users, credentials, mcps: mcpService, workos, audit, logger }),
     ...services,
     relays: connections,
@@ -187,6 +201,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   activity?.startCleanup(activityDays, logger);
 
   return {
+    oauth,
     publicServer,
     ownerServer: ownerServer as unknown as FastifyInstance,
     close: async (): Promise<void> => {

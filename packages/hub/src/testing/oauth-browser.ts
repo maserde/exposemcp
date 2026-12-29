@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
+import type { TestContext } from 'node:test';
+import { online, startTestHub } from './start-test-hub.ts';
+
+interface BrowserCookie {
+  pair: string;
+  path: string;
+}
+
+export type OAuthTestHub = Awaited<ReturnType<typeof startTestHub>>;
+
+export type OAuthResponseBody = ReturnType<typeof JSON.parse>;
+
+export const clientRedirectUri = 'https://app.example.com/callback';
+
+export const mcpResourceAddress = 'https://mcp-files.example.com/mcp';
+
+/** Starts a Hub with the files MCP exposed for authorization. */
+export async function startOAuthTestHub(t: TestContext): Promise<OAuthTestHub> {
+  const testHub = await startTestHub(t);
+  await testHub.connectRelay('office', [online('files', [])]);
+  await testHub.expose('files');
+  return testHub;
+}
+
+/** Models one browser tab sharing path-scoped cookies with other tabs. */
+export class Browser {
+  readonly jar: Map<string, BrowserCookie>;
+  readonly hub: OAuthTestHub;
+  client = '';
+  verifier = '';
+  uri = clientRedirectUri;
+
+  /** Creates a fresh browser or joins another tab's cookie jar. */
+  constructor(hub: OAuthTestHub, jar: Map<string, BrowserCookie> = new Map()) {
+    this.hub = hub;
+    this.jar = jar;
+  }
+
+  /** Maps the tunnel's HTTPS URLs to the HTTP test listener. */
+  async visit(path: string, options: RequestInit = {}, cookies: boolean = true): Promise<Response> {
+    const url = new URL(path, this.hub.url);
+    assert.equal(url.host, new URL(this.hub.url).host);
+
+    const cookie = [...this.jar.values()]
+      .filter(({ path }) => url.pathname === path || url.pathname.startsWith(path.endsWith('/') ? path : `${path}/`))
+      .sort((left, right) => right.path.length - left.path.length)
+      .map(({ pair }) => pair)
+      .join('; ');
+
+    const response = await fetch(this.hub.url + url.pathname + url.search, {
+      ...options,
+      redirect: 'manual',
+      headers: { ...(cookies ? { cookie } : {}), ...options.headers },
+    });
+
+    for (const line of response.headers.getSetCookie()) {
+      this.storeCookie(line, url.pathname);
+    }
+    return response;
+  }
+
+  /** Replaces or expires only the cookie with the same name and path. */
+  private storeCookie(line: string, pathname: string): void {
+    const pair = line.split(';')[0]!;
+    const name = pair.slice(0, pair.indexOf('='));
+    const defaultPath = pathname.slice(0, pathname.lastIndexOf('/')) || '/';
+    const path = /;\s*Path=([^;]+)/i.exec(line)?.[1] ?? defaultPath;
+    const cookieKey = `${path}:${name}`;
+    const expires = /;\s*Expires=([^;]+)/i.exec(line)?.[1];
+
+    if (/;\s*Max-Age=0(?:;|$)/i.test(line) || (expires && Date.parse(expires) <= Date.now())) {
+      this.jar.delete(cookieKey);
+      return;
+    }
+    this.jar.set(cookieKey, { pair, path });
+  }
+
+  /** Registers a public client, omitting grant_types when explicitly passed null. */
+  async register(
+    uri: string = clientRedirectUri,
+    name: string = 'Example',
+    ip: string = '192.0.2.1',
+    grantTypes: string[] | null = ['authorization_code', 'refresh_token'],
+  ): Promise<OAuthResponseBody> {
+    const response = await this.visit('/oauth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+      body: JSON.stringify({
+        client_name: name,
+        redirect_uris: [uri],
+        grant_types: grantTypes ?? undefined,
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      }),
+    });
+
+    const result = (await response.json()) as OAuthResponseBody;
+    if (response.status === 201) {
+      this.client = result.client_id;
+      this.uri = uri;
+    }
+    return { ...result, status: response.status };
+  }
+
+  /** Builds an S256 authorization request with optional scopes and resource. */
+  async authorize(
+    resource: string | null = mcpResourceAddress,
+    scope: string = 'openid profile email offline_access',
+    pkce: boolean = true,
+  ): Promise<Response> {
+    this.verifier = randomBytes(32).toString('base64url');
+    const query = new URLSearchParams({
+      client_id: this.client,
+      redirect_uri: this.uri,
+      response_type: 'code',
+      state: 'client-state',
+      ...(resource !== null && { resource }),
+      ...(scope && { scope }),
+      ...(pkce && {
+        code_challenge_method: 'S256',
+        code_challenge: createHash('sha256').update(this.verifier).digest('base64url'),
+      }),
+    });
+    return this.visit(`/oauth/authorize?${query}`);
+  }
+
+  /** Pauses at the provider before the callback. */
+  async startLogin(scope?: string): Promise<string> {
+    const authorization = await this.authorize(mcpResourceAddress, scope);
+    const path = locationOf(authorization);
+    assert.match(path, /\/oauth\/login\//);
+
+    const start = await this.visit(path);
+    const target = new URL(locationOf(start));
+    assert.equal(target.searchParams.get('redirect_uri'), `${this.hub.url}/auth/callback`);
+    assert.equal(target.searchParams.has('max_age'), false);
+    const state = target.searchParams.get('state');
+    assert.ok(state);
+    return state;
+  }
+
+  /** Sends the external provider response from this browser. */
+  async finishLogin(state: string): Promise<string> {
+    const callback = await this.visit(`/auth/callback?${new URLSearchParams({ state, code: 'good' })}`);
+    const consent = locationOf(callback);
+    assert.match(consent, /\/consent$/);
+    return consent;
+  }
+
+  /** Completes the provider round trip for this tab. */
+  async login(scope?: string): Promise<string> {
+    return this.finishLogin(await this.startLogin(scope));
+  }
+
+  /** Submits a decision without following the redirect. */
+  decide(
+    path: string,
+    decision: string = 'allow',
+    origin: string = this.hub.url,
+    cookies: boolean = true,
+  ): Promise<Response> {
+    return this.visit(path, { method: 'POST', headers: { origin }, body: new URLSearchParams({ decision }) }, cookies);
+  }
+
+  /** Resumes the library interaction and captures the client's query string. */
+  async complete(path: string, decision: string = 'allow'): Promise<URLSearchParams> {
+    const response = await this.decide(path, decision);
+    const resume = await this.visit(locationOf(response));
+    const url = new URL(locationOf(resume));
+    assert.equal(url.href.split('?')[0], this.uri);
+    assert.equal(url.searchParams.get('state'), 'client-state');
+    return url.searchParams;
+  }
+
+  /** Posts a token request to the real endpoint. */
+  async token(params: Record<string, string>): Promise<OAuthResponseBody> {
+    const response = await this.visit('/oauth/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: this.client, ...params }),
+    });
+    return { ...((await response.json()) as OAuthResponseBody), status: response.status };
+  }
+
+  /** Exchanges a code with the original or an intentionally wrong verifier. */
+  async exchange(path: string, verifier: string = this.verifier): Promise<OAuthResponseBody> {
+    const params = await this.complete(path);
+    assert.equal(params.get('error'), null);
+
+    return this.token({
+      grant_type: 'authorization_code',
+      code: params.get('code')!,
+      redirect_uri: this.uri,
+      code_verifier: verifier,
+      resource: mcpResourceAddress,
+    });
+  }
+
+  /** Requests rotating credentials without repeating the resource. */
+  refresh(token: string): Promise<OAuthResponseBody> {
+    return this.token({ grant_type: 'refresh_token', refresh_token: token });
+  }
+}
+
+/** Checks for a redirect without including secret query parameters in diagnostics. */
+export function locationOf(response: Response): string {
+  assert.ok([302, 303].includes(response.status), `Expected redirect, got ${response.status}`);
+  const location = response.headers.get('location');
+  assert.ok(location);
+  return location;
+}

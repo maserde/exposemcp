@@ -46,6 +46,11 @@ Every commit builds and passes (ENG-08). All phases are released together.
 ### L2: the token service
 
 - `modules/oauth` with storage, signing key, registration, login, consent page, renewal check and limits. No MCP uses it yet.
+- **Technical choices:**
+  - A used refresh token works for 30 more seconds, because one app can run twice and renew at the same time. After that, using it ends the grant.
+  - A login without the address of an MCP is refused, because its token would not belong to an MCP.
+  - The library never keeps a browser session. Each authorization needs its own login and consent.
+  - `http` redirect addresses are accepted only on the computer of the person.
 - **Done when:** tests on SQLite and PostgreSQL cover every row of the prototype table, a refused consent, a used refresh token, two renewals at the same time, private metadata addresses and a restart of the Hub.
 
 ### L3: MCPs accept only tokens of the Hub

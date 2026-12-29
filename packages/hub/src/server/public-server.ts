@@ -13,6 +13,10 @@ import { registerMcpEndpoint } from '@exposemcp/hub/modules/mcp-endpoint/mcp-end
 import { registerOAuthMetadataRoutes } from '@exposemcp/hub/modules/mcp-endpoint/oauth-metadata-routes.ts';
 import { registerMeRoutes } from '@exposemcp/hub/modules/me/me-routes.ts';
 import type { MeService } from '@exposemcp/hub/modules/me/me-service.ts';
+import { AUTHORIZATION_SERVER_METADATA_PATH } from '@exposemcp/hub/modules/oauth/oauth-constants.ts';
+import { finishOAuth } from '@exposemcp/hub/modules/oauth/oauth-interactions.ts';
+import { registerOAuthRoutes, serveOAuth } from '@exposemcp/hub/modules/oauth/oauth-routes.ts';
+import type { OAuthService } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
 import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import { registerRelayPublicRoutes } from '@exposemcp/hub/modules/relays/relay-routes.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -29,6 +33,7 @@ export interface PublicServerOptions extends OwnerServices {
   authorizer: McpAuthorizer;
   workos: WorkOsConnection;
   login: ConsoleLogin;
+  oauth: OAuthService;
   me: MeService;
   onPublicRoute?: onRouteHookHandler;
   hubSettings: HubSettingsStore;
@@ -91,6 +96,14 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
       const settings = await hubSettings.find();
       return !settings || new URL(settings.publicUrl).hostname === hostname.toLowerCase();
     };
+    // This path also serves legacy WorkOS discovery on an exposed MCP until L3.
+    app.get(AUTHORIZATION_SERVER_METADATA_PATH, { schema: { hide: true } }, async (request, reply) => {
+      if (await isHubHost(request.hostname)) {
+        return serveOAuth(options.oauth, request, reply);
+      }
+      await authorizer.findMcp(request);
+      return workos.authorizationServerMetadata();
+    });
     app.register(async (hub) => {
       hub.addHook('onRequest', async ({ hostname }) => {
         if (!(await isHubHost(hostname))) {
@@ -117,7 +130,10 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
         },
       });
       registerRelayPublicRoutes(hub, options.relayService, audit);
-      registerLoginRoutes(hub, login);
+      registerOAuthRoutes(hub, options.oauth);
+      registerLoginRoutes(hub, login, (request, reply, callback) =>
+        finishOAuth(options.oauth, request, reply, callback),
+      );
       hub.register(async (shared) => {
         shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
         registerSessionRoutes(shared, login);

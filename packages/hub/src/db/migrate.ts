@@ -329,6 +329,56 @@ const mcpToolGroups: Migration = {
   down: (db: MigrationDatabase): Promise<void> => renameMcpToolGroups(db, 1, 0),
 };
 
+const oauth: Migration = {
+  /** Creates encrypted provider storage and grant-bound logins. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .createTable('oauth_records')
+      .addColumn('model', 'text', (c) => c.notNull())
+      .addColumn('id_hash', 'text', (c) => c.notNull())
+      .addColumn('grant_id', 'text')
+      .addColumn('uid', 'text')
+      .addColumn('payload', 'text', (c) => c.notNull())
+      .addColumn('consumed_at', 'text')
+      .addColumn('expires_at', 'text')
+      .addColumn('created_at', 'text', (c) => c.notNull())
+      .addPrimaryKeyConstraint('oauth_records_primary', ['model', 'id_hash'])
+      .execute();
+    await db.schema.createIndex('oauth_records_grant_id').on('oauth_records').columns(['grant_id']).execute();
+    await db.schema.createIndex('oauth_records_uid').on('oauth_records').columns(['uid']).execute();
+    await db.schema.createIndex('oauth_records_expires_at').on('oauth_records').columns(['expires_at']).execute();
+    await db.schema
+      .createIndex('oauth_records_model_expires_at')
+      .on('oauth_records')
+      .columns(['model', 'expires_at'])
+      .execute();
+    await db.schema
+      .createTable('oauth_logins')
+      .addColumn('grant_id', 'text', (c) => c.notNull())
+      .addColumn('user_id', 'text', (c) => c.notNull())
+      .addColumn('client_id', 'text', (c) => c.notNull())
+      .addColumn('email', 'text', (c) => c.notNull())
+      .addColumn('email_verified', 'integer', (c) => c.notNull())
+      .addColumn('name', 'text')
+      .addColumn('picture_url', 'text')
+      .addColumn('refresh_token', 'text')
+      .addColumn('checked_at', 'text')
+      .addColumn('created_at', 'text', (c) => c.notNull())
+      .addPrimaryKeyConstraint('oauth_logins_primary', ['grant_id'])
+      .execute();
+    await db.schema
+      .createIndex('oauth_logins_user_id_client_id_created_at')
+      .on('oauth_logins')
+      .columns(['user_id', 'client_id', 'created_at'])
+      .execute();
+  },
+  /** Removes only OAuth storage. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropTable('oauth_logins').execute();
+    await db.schema.dropTable('oauth_records').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -340,6 +390,7 @@ const migrations = {
   '008_credential_disconnected_at': disconnected,
   '009_roles': roles,
   '010_mcp_tool_groups': mcpToolGroups,
+  '011_oauth': oauth,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

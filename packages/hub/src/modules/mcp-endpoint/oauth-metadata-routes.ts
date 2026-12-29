@@ -19,10 +19,8 @@ export function registerOAuthMetadataRoutes(
     }));
   }
   // Older clients do not know the document above, and look for the login service at the address of the MCP.
-  for (const url of ['/.well-known/oauth-authorization-server', `/.well-known/oauth-authorization-server${MCP_PATH}`]) {
-    app.get(url, { schema: { hide: true } }, async (request) => {
-      await authorizer.findMcp(request);
-      return workos.authorizationServerMetadata();
-    });
-  }
+  app.get(`/.well-known/oauth-authorization-server${MCP_PATH}`, { schema: { hide: true } }, async (request) => {
+    await authorizer.findMcp(request);
+    return workos.authorizationServerMetadata();
+  });
 }

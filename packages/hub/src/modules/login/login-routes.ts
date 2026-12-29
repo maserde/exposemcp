@@ -17,32 +17,45 @@ type SessionRequestHook = (request: FastifyRequest, reply: FastifyReply) => Prom
 /** `__Host-` makes the browser send the cookie only to the Hub, never to the hostname of an MCP. */
 const COOKIE_OPTIONS: CookieSerializeOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' };
 
+const callbackSchema = z.object({
+  code: z.string().optional(),
+  state: z.string().default(''),
+  error: z.unknown().optional(),
+});
+
+export type LoginCallbackQuery = z.infer<typeof callbackSchema>;
+
 /** The pages that the browser visits during the login. */
-export function registerLoginRoutes(app: RestApp, login: ConsoleLogin): void {
+export function registerLoginRoutes(
+  app: RestApp,
+  login: ConsoleLogin,
+  finishClient: (request: FastifyRequest, reply: FastifyReply, callback: LoginCallbackQuery) => Promise<boolean>,
+): void {
   app.get('/auth/login', { schema: { hide: true } }, async ({ id }, reply) => {
     const { url, attemptCookie } = await login.start(id);
     return reply.setCookie(ATTEMPT_COOKIE, attemptCookie, COOKIE_OPTIONS).redirect(url);
   });
-  app.get(
-    CALLBACK_PATH,
-    { schema: { hide: true, querystring: z.object({ code: z.string().optional(), state: z.string().default('') }) } },
-    async (request, reply) => {
-      const { code, state } = request.query;
-      if (!code) {
-        throw loginErrors.loginCancelledOrFailed();
-      }
-      const session = await login.finish({
-        code,
-        state,
-        attemptCookie: request.cookies[ATTEMPT_COOKIE],
-        requestId: request.id,
-      });
-      return reply
-        .clearCookie(ATTEMPT_COOKIE, COOKIE_OPTIONS)
-        .setCookie(SESSION_COOKIE, session, COOKIE_OPTIONS)
-        .redirect('/');
-    },
-  );
+  app.get(CALLBACK_PATH, { schema: { hide: true, querystring: callbackSchema } }, async (request, reply) => {
+    if (await finishClient(request, reply, request.query)) {
+      return reply;
+    }
+
+    const { code, state } = request.query;
+    if (!code) {
+      throw loginErrors.loginCancelledOrFailed();
+    }
+
+    const session = await login.finish({
+      code,
+      state,
+      attemptCookie: request.cookies[ATTEMPT_COOKIE],
+      requestId: request.id,
+    });
+    return reply
+      .clearCookie(ATTEMPT_COOKIE, COOKIE_OPTIONS)
+      .setCookie(SESSION_COOKIE, session, COOKIE_OPTIONS)
+      .redirect('/');
+  });
 }
 
 const sessionSchema = z.object({

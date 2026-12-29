@@ -886,6 +886,51 @@
       }
     },
     {
+      "includes": ["packages/hub/src/modules/oauth/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
+                    "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/hub/modules/**",
+                      "!@exposemcp/hub/modules/oauth/**",
+                      "!@exposemcp/hub/modules/external-resources/**",
+                      "!@exposemcp/hub/modules/login/**",
+                      "!@exposemcp/hub/modules/mcps/**"
+                    ],
+                    "message": "The module oauth may import only these modules: external-resources, login and mcps (ENG-18)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/hub/src/modules/me/**", "!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {
