@@ -18,10 +18,10 @@ The example MCP in the quickstart also needs [uv](https://docs.astral.sh/uv/) on
 | Account | What you need from it |
 | --- | --- |
 | Cloudflare | A domain that Cloudflare manages, and permission to create an API token |
-| WorkOS | AuthKit: its client ID, its AuthKit address and an API key |
-| Google | An account for the owner, the person who manages the Hub |
+| Login provider | WorkOS AuthKit, Keycloak or your own OpenID Connect backend, with credentials for the Hub |
+| Owner | An account at that provider with a verified and current email |
 
-See [Configure WorkOS](configuration/workos.md) and [Configure Cloudflare](configuration/cloudflare.md) for the values and permissions.
+See [Choose a login provider](configuration/login-providers.md) and [Configure Cloudflare](configuration/cloudflare.md) for the values and permissions.
 
 The Hub address must be a subdomain of your domain, such as `hub.example.com`.
 

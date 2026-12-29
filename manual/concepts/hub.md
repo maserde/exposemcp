@@ -4,12 +4,13 @@ The Hub is the public service of ExposeMCP. Every request from an AI app or a sc
 
 ## What the Hub does
 
-- Logs in the owner and the users through WorkOS AuthKit.
+- Uses one [login provider](../configuration/login-providers.md) to check who signs in.
+- Registers AI apps, asks for consent and issues tokens for one MCP at a time.
 - Gives every exposed MCP its own public address.
 - Checks the credential and the tool of every request.
 - Sends allowed calls to the Relay that offers the MCP.
 - Records tool calls and changes.
-- Creates the tunnel, the DNS records and the login settings of each public address.
+- Manages the tunnel and DNS records through Cloudflare. MCP addresses do not need registration at the login provider.
 
 ## The two containers
 
@@ -56,7 +57,7 @@ The built-in roles are `owner` and `user`. A listed person can also have one cus
 
 | Address | Serves |
 | --- | --- |
-| `https://hub.example.com` | Login, the API and the connection of the Relays |
+| `https://hub.example.com` | Console login, OAuth, the API and the connection of the Relays |
 | `https://mcp-<name>.example.com` | One MCP, at the path `/mcp`, and its login information |
 
 The two are strictly separate. The address of an MCP never answers the login or the API.

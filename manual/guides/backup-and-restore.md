@@ -51,7 +51,7 @@ docker compose up -d --no-build
 
 If the Hub already has data, the command stops. Add `--replace` after the file name to replace it. The old files are moved to a folder `before-restore-<time>` in `/data/backups`.
 
-The command checks the file, the keys and the database before it replaces anything.
+The command checks the file, the keys and the database before it replaces anything. It clears console sessions from the restored database. Everyone must sign in to the console again. Check that the login provider in the backup still accepts the saved credentials.
 
 > [!CAUTION]
 > A restore can bring back revoked clients and keys, removed roles, or old role assignments. After the restart, check `hub clients list`, `hub keys list`, `hub roles list` and `hub users list`. This also applies to daily copies.

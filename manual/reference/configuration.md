@@ -57,8 +57,9 @@ These variables are for running the Hub without the delivered `compose.yml`:
 
 | Setting | Command |
 | --- | --- |
-| Public address, owner and login | `hub setup` |
-| [WorkOS](../configuration/workos.md), [Cloudflare](../configuration/cloudflare.md) and [Loki](../guides/activity-and-logs.md#send-the-logs-to-loki) | `hub integrations set` |
+| Public address, owner and initial login provider | [`hub setup`](hub-cli.md#setup-and-integrations) |
+| [Change provider or issuer](../configuration/login-providers.md#change-the-login-provider-or-its-address) | `hub login-provider change` with the Hub stopped |
+| Current provider credentials, [Cloudflare](../configuration/cloudflare.md) or [Loki](../guides/activity-and-logs.md#send-the-logs-to-loki) | [`hub integrations set`](hub-cli.md#setup-and-integrations) |
 | Hostname of an MCP | `hub mcps expose <mcp> --hostname <name>` |
 | Recording of inputs | `hub mcps log-inputs <mcp> on` |
 | Auto-approval | `hub clients auto-approve` |

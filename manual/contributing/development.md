@@ -1,6 +1,6 @@
 # Development setup
 
-You need Node.js 24 or later to work on ExposeMCP. Docker is needed only for the image and for the tests on PostgreSQL and Linux.
+You need Node.js 24 or later to work on ExposeMCP. Use Docker for the image, Linux tests and temporary PostgreSQL or Keycloak services.
 
 ## Set up the repository
 
@@ -21,7 +21,7 @@ make dev-relay
 
 `make dev-hub` and `make dev-relay` keep running, so use a separate terminal for each. The data is in `data/`, which Git ignores. These commands never touch a real Hub or Relay on the same machine.
 
-A login and public addresses need real WorkOS and Cloudflare accounts. The tests use replacements for both.
+For a real login, configure a [login provider](../configuration/login-providers.md). Automatic tunnel and DNS setup needs Cloudflare. The usual tests use local replacements.
 
 ## Commands
 
@@ -43,6 +43,28 @@ A login and public addresses need real WorkOS and Cloudflare accounts. The tests
 ## Tests
 
 The tests use the test runner of Node.js and are next to the code, as `*.test.ts`. Database code runs on SQLite and PostgreSQL. Without `TEST_POSTGRES_URL`, the PostgreSQL tests are skipped.
+
+### Test with Keycloak
+
+1. Use a disposable Keycloak only. The tests create and remove realms. Keep port 8080 free. Start the server in a separate terminal:
+
+   ```bash
+   docker run --rm -p 127.0.0.1:8080:8080 \
+     -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+     -e KC_BOOTSTRAP_ADMIN_PASSWORD=test-only \
+     quay.io/keycloak/keycloak:26.8.4 start-dev
+   ```
+
+2. Wait for startup. Run the test from the repository root. Without `TEST_KEYCLOAK_URL` it skips. `TEST_KEYCLOAK_ADMIN` and `TEST_KEYCLOAK_PASSWORD` are for the test fixture only.
+
+   ```bash
+   TEST_KEYCLOAK_URL=http://127.0.0.1:8080 \
+     TEST_KEYCLOAK_ADMIN=admin \
+     TEST_KEYCLOAK_PASSWORD=test-only \
+     node --test packages/hub/src/integrations/oidc/keycloak.test.ts
+   ```
+
+3. Press Ctrl+C in the server terminal to stop and remove the container.
 
 ## Rules for the code
 

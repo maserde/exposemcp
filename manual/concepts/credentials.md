@@ -9,7 +9,7 @@ flowchart LR
     Browser -- "session cookie" --> Hub
     Hub <-- "Hub key and Relay key" --> Relay
     Relay -- "MCP secrets" --> MCP
-    Hub -- "integration secrets" --> Ext[WorkOS, Cloudflare, Loki]
+    Hub -- "integration secrets" --> Ext[Login provider, Cloudflare, Loki]
 ```
 
 ## Four basic ideas
@@ -19,7 +19,7 @@ flowchart LR
 | **Key pair** | The private key signs, the public key only checks | Hub key, Relay key |
 | **Bearer secret** | Whoever has the text can use it | API key, access token, pairing token |
 | **Hash** | A fingerprint that can check a secret, but not show it again | Saved API keys and pairing tokens |
-| **Encryption** | Makes data unreadable without a key | Integration secrets, cookies, logged inputs, exports |
+| **Encryption** | Makes data unreadable without a key | Integration secrets, login attempts, saved sessions, logged inputs, exports |
 
 **A signature is not encryption.** The keys of the Hub and the Relay prove who is talking. HTTPS protects the messages on their way, and Cloudflare can read them, because HTTPS ends there.
 
@@ -29,10 +29,12 @@ flowchart LR
 
 | Credential | Proves | Where it is | How long it works |
 | --- | --- | --- | --- |
-| Access token of an app | This person uses this app for this MCP | In the AI app. The Hub does not save it | Set by WorkOS |
+| Hub access token | This app can present a grant for one MCP | AI app | 10 minutes at most, only while the grant is live |
+| Hub refresh token | The app can ask for another access token | AI app | Rotates on renewal. See [limits](../reference/limits.md#login) |
+| Provider refresh token | The Hub can check the person's login | Encrypted in the Hub database, never given to the app | Until the provider refuses it or the Hub ends the login |
 | API key (`mcpk_...`) | I am this script | In the script. The Hub has its hash and last 4 characters | Until its end date, 1 to 3650 days |
-| Session cookie | I am the owner, or this user | In the browser | Until logout or the end of the WorkOS session |
-| Login cookie | The answer of WorkOS belongs to this browser | In the browser, encrypted | 10 minutes |
+| Session cookie | The browser holds a signed ID for a console session | Browser. The Hub stores a hash of the ID | Only while the [session](../internals/login-and-oauth.md#login-to-the-hub) is valid |
+| Login cookie | The provider's answer belongs to this browser | In the browser, encrypted | 10 minutes |
 
 ### Hub and Relay
 
@@ -48,15 +50,16 @@ flowchart LR
 | Credential | Used for | Where it is |
 | --- | --- | --- |
 | Encryption key | Protects the saved secrets of the Hub | `encryption-key.json`, outside the database |
-| Session password | Encrypts the session cookies | Hub database, encrypted |
-| WorkOS API key | Read users and apps, log people in | Hub database, encrypted |
+| Session password | Signs console session IDs | Hub database, encrypted |
+| OAuth signing key | Signs app tokens, not Relay messages | Hub database, encrypted |
+| WorkOS API key or OIDC client secret | Connects the Hub to its login provider | Hub database, encrypted |
 | Cloudflare API token | Manage the tunnel and DNS records | Hub database, encrypted |
 | Tunnel token | Open the tunnel | File in the tunnel volume |
 | Loki password | Send logs. Optional | Hub database, encrypted |
 | MCP secrets | Let an MCP use a service such as Grafana | On the Relay, never saved on the Hub |
 | Backup password | Opens an export | Only with you |
 
-## The two keys of the Hub
+## The two key files of the Hub
 
 They are easy to confuse:
 

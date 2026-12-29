@@ -24,7 +24,11 @@ The Hub never imports the Relay, and the Relay never imports the Hub. Both know 
 | ws, `@fastify/websocket` | The WebSocket between Hub and Relay |
 | jose | Signatures, tokens and encryption |
 | age-encryption | Encrypted exports |
-| WorkOS and Cloudflare SDKs | Login and public addresses |
+| `oidc-provider` | Hub authorization, client registration and app tokens |
+| `openid-client` | Login through Keycloak or your own OIDC backend |
+| `@fastify/session` | Console sessions in the Hub database |
+| WorkOS SDK | AuthKit login, invitations and the WorkOS callback |
+| Cloudflare SDK | Tunnel and DNS records |
 | Pino | Logs |
 
 ExposeMCP does not contain its own cryptography. Its own code only decides rules, such as which credential can use which tool.
@@ -37,7 +41,7 @@ The Hub is one program that is divided into feature modules. Each module has its
 flowchart LR
     R[Routes: HTTP only] --> S[Services: rules]
     S --> D[Repositories: SQL only]
-    S --> I[Integrations: WorkOS, Cloudflare]
+    S --> I[Integrations: login provider, Cloudflare, Loki]
 ```
 
 | Folder | May import |
@@ -56,7 +60,7 @@ The Hub looks at the hostname of each request first:
 
 | Host | Reachable routes |
 | --- | --- |
-| Hub hostname | Login, REST API, pairing and the WebSocket of the Relays |
+| Hub hostname | Login, OAuth endpoints, REST API, pairing and the WebSocket of the Relays |
 | Hostname of an exposed MCP | `/mcp` and the OAuth discovery documents |
 | Local socket file | The management routes of the REST API, unrestricted for the `hub` command |
 
@@ -73,7 +77,9 @@ The Hub uses SQLite with foreign keys and write-ahead logging (WAL). The queries
 | `users`, `user_mcps`, `user_tools` | People on the list and their direct access |
 | `mcp_tool_groups`, `mcp_tool_group_mcps`, `mcp_tool_group_tools` | Groups and what they allow |
 | `user_mcp_tool_groups`, `credential_mcp_tool_groups` | Who has which group |
-| `external_resources` | What the Hub created at Cloudflare and WorkOS |
+| `external_resources` | Cloudflare resources and the managed WorkOS callback when applicable |
+| `oauth_records`, `oauth_logins` | OAuth records and the provider login for a grant |
+| `console_sessions` | Console session ID hashes, encrypted data and expiry times |
 | `settings` | Hub settings and encrypted integration secrets |
 
 The activity list is in its own file, `activity.sqlite`. A problem with it never stops a tool call.

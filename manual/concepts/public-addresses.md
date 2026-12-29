@@ -1,6 +1,6 @@
 # Public addresses
 
-Every exposed MCP has its own public hostname. The Hub creates what this address needs at Cloudflare and WorkOS, and removes it again when the MCP is hidden. You normally run one command: `hub mcps expose`.
+Every exposed MCP has its own public hostname. With Cloudflare configured, the Hub creates its DNS record and removes the record it owns when you hide the MCP. No login provider needs the MCP address.
 
 ## The address of an MCP
 
@@ -31,8 +31,7 @@ hub mcps expose grafana --hostname graphs.example.com
 | --- | --- | --- |
 | `tunnel` | Cloudflare | One tunnel that brings all requests to the Hub |
 | `dns_record` | Cloudflare | One record for the Hub and one for each exposed MCP |
-| `oauth_resource` | WorkOS | Allows login tokens for the address of an MCP |
-| `redirect_uri` | WorkOS | Allows the login of the Hub itself |
+| `redirect_uri` | WorkOS only | Allows the Hub callback. For Keycloak or your own backend, configure it yourself |
 
 The Hub changes and deletes **only what it created**. If something else already uses a name, the Hub does not touch it and reports a conflict.
 

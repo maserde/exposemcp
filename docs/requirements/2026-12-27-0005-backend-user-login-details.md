@@ -50,7 +50,7 @@
 
 **Decision:**
 - Adding a person saves them first, and then sends the invitation. The answer has `invitation` with `sent`, with `failed` and the reason, or with `link_only` when the login provider cannot send invitations (BE-95).
-- `hub users invite <email>` sends it again. It is refused when the person has already used their account.
+- `hub users invite <email>` requests delivery again or returns the login link (BE-95). It is refused when the person has already used their account.
 - Changing the access of a person sends nothing.
 - With WorkOS, the setup checklist asks the owner to set two addresses in WorkOS: the "Initiate login URI" to `/auth/login` of the Hub, and the default redirect URI to `/auth/callback`. An invitation link does not start in the Hub. Without the first setting, WorkOS sends the person to `/auth/callback` without a login code, and the login fails.
 

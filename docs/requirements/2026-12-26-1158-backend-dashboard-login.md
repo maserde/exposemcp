@@ -12,4 +12,4 @@
 
 ### BE-64. What is prepared now for the login of users
 
-**Status:** Superseded by BE-65. The prepared parts are now rules there: `role` in `GET /api/v1/session`, the saved WorkOS ID, and separate routes under `/api/v1/me`.
+**Status:** Superseded by BE-65.

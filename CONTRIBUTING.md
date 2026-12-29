@@ -32,6 +32,26 @@ TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:5432/postgres node --test p
 
 Use a local database that contains only test data. Its user must be able to create schemas. Without `TEST_POSTGRES_URL`, the PostgreSQL tests are skipped. The variable also works with `npm test`.
 
+The Keycloak tests create and remove realms. Use only a disposable server. Without `TEST_KEYCLOAK_URL`, these tests skip. For a local test, start Keycloak in a separate terminal:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+  -e KC_BOOTSTRAP_ADMIN_PASSWORD=test-only \
+  quay.io/keycloak/keycloak:26.8.4 start-dev
+```
+
+Wait for startup. Use the server base URL, not a realm URL. The test administrator and password below are the fixture defaults, not Hub credentials.
+
+```sh
+TEST_KEYCLOAK_URL=http://127.0.0.1:8080 \
+  TEST_KEYCLOAK_ADMIN=admin \
+  TEST_KEYCLOAK_PASSWORD=test-only \
+  node --test packages/hub/src/integrations/oidc/keycloak.test.ts
+```
+
+Stop the temporary container with Ctrl+C after the test.
+
 To build the Relay package or the Hub container image, run the relevant command below. The Hub image build requires Docker with Compose. See the [README](README.md#development) for development and deployment setup.
 
 ```sh
@@ -67,7 +87,7 @@ In `packages/hub/src/`, `main.ts` starts the program and `hub.ts` connects all p
 - `cli/`: Defines Hub commands and their options.
 - `setup/`: Handles Hub setup and related setup commands.
 - `modules/`: Contains one folder per Hub feature.
-- `integrations/`: Contains clients for WorkOS, Cloudflare, and Loki.
+- `integrations/`: Contains the login providers, Cloudflare and Loki clients.
 - `http/`: Provides shared HTTP tools and imports no feature.
 - `db/`: Manages database connections, tables, migrations, and database backups.
 - `audit/`: Provides shared audit recording.

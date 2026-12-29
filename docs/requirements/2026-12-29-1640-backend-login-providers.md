@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-29 16:40 WIB
 - **Scope:** Who checks the login of a person, and who issues the tokens of MCP clients
-- **Related:** BE-09, BE-18, BE-46, BE-60, [BE-65](2026-12-26-1202-backend-user-login.md), [BE-74 to BE-78](2026-12-27-0005-backend-user-login-details.md). **Not built yet.** Version 0.6.0 works only with WorkOS, which also issues the MCP tokens
+- **Related:** BE-09, BE-18, BE-46, BE-60, [BE-65](2026-12-26-1202-backend-user-login.md), [BE-74 to BE-78](2026-12-27-0005-backend-user-login-details.md)
 
 The **login provider** checks who a person is: WorkOS, Keycloak or an own backend. The **Hub** issues the tokens for MCP clients and decides the access.
 

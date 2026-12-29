@@ -4,7 +4,7 @@ This guide sets up a Hub and a Relay, and connects an AI app to a small time ser
 
 ## Before you start
 
-Check the [prerequisites](prerequisites.md): two machines or one, a Cloudflare domain, a WorkOS account and a Google account.
+Check the [prerequisites](prerequisites.md). This example uses WorkOS. If you use [Keycloak](configuration/keycloak.md) or [your own OIDC backend](configuration/own-oidc-backend.md), use that page for step 2, then continue with the tunnel.
 
 > [!NOTE]
 > In `docker compose exec hub hub`, the first `hub` is the container and the second one is the command. Run all Compose commands from the folder that contains `compose.yml`.
@@ -30,13 +30,7 @@ docker compose exec hub hub setup --url https://hub.example.com \
   --authkit-url https://auth.example.com
 ```
 
-For the values and their tests, see [Configure WorkOS](configuration/workos.md). The command prints a checklist for the WorkOS dashboard:
-
-1. **Authentication:** turn on Google.
-2. **Connect, Configuration:** turn on "Client ID Metadata Document" and "Dynamic Client Registration".
-3. **Applications, Redirects:** set the "Initiate login URI" to `https://hub.example.com/auth/login` and the default redirect URI to `https://hub.example.com/auth/callback`. Without the first one, invitation links do not work.
-
-Also add `https://mcp-*.example.com/mcp`, with your own domain, under **Connect, Configuration, MCP resource indicators**. See [MCP resource indicator](configuration/workos.md#mcp-resource-indicator).
+Follow [Configure WorkOS](configuration/workos.md) for the sign-in method and the two redirect settings. App registration and MCP tokens belong to the Hub.
 
 ### 3. Set up the tunnel
 
@@ -60,7 +54,7 @@ The Hub creates the tunnel and the DNS records itself.
 
 Open `https://hub.example.com/auth/login` and sign in with the owner email from the setup. This first login connects your account with the Hub.
 
-After the login, the browser goes to the start page of the Hub. It shows "not found", because the web pages of the console do not exist yet. The login still worked.
+The start page can show "not found" because there are no console management pages yet. Open `https://hub.example.com/api/v1/session` in the same browser. Check that `role` is `owner`.
 
 ### 5. Pair the Relay
 
@@ -112,7 +106,7 @@ The second command prints the public address of the MCP, such as `https://mcp-ti
 
 ### 8. Connect your AI app
 
-Add this address as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in with the owner account.
+Add this address as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in with the owner account. On the Hub consent page, check the app, redirect address and MCP before you allow the connection.
 
 The app now waits for your approval. List the requests, check the app and its redirect addresses, and approve it.
 

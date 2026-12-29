@@ -49,7 +49,9 @@ A role controls what a person can manage in the Hub. An MCP tool group controls 
 
 ## Approval of apps
 
-When an unknown app calls an MCP, the Hub adds it to a waiting list and refuses the call. The owner or a delegate with `clients.read` can see the app, its person, the requested MCP and its redirect addresses.
+Consent and approval answer different questions. On the Hub consent page, the person chooses whether to connect this app to this MCP. The Hub then issues a token. The access rules above still apply.
+
+When an app needs approval, its first MCP request puts it on the waiting list. The owner or a delegate with `clients.read` can see the app, its person, the requested MCP and its redirect addresses. Listed people need a verified and current email. A blocked app stays blocked.
 
 > [!WARNING]
 > An app chooses its own name. Check the user and the redirect addresses before you approve it, not only the name.
@@ -74,7 +76,7 @@ It exists for apps that cannot wait for a manual approval. Turn it off right aft
 | Remove a client | The Hub forgets it. The app can ask again |
 | Revoke an API key | The key is blocked at once, and it can never be active again |
 | Remove a user | All apps of this person are blocked at once |
-| A user disconnects an app | The app must log in again. The person keeps their access |
+| A user disconnects an app | The Hub ends its grants locally. The app must log in again. The person keeps their access |
 
 ## Limits of tool access
 

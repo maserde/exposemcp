@@ -6,7 +6,7 @@ Cloudflare makes the Hub reachable from the internet, without an open port. With
 
 - A domain that Cloudflare manages.
 - The Hub address must be a **subdomain**, such as `hub.example.com`, not `example.com`. The default address of an MCP replaces the first part: `mcp-<name>.example.com`.
-- Run [`hub setup`](workos.md#save-the-values) first. The Hub finds the Cloudflare zone from its own address.
+- Run `hub setup` for your [login provider](login-providers.md) first. The Hub finds the Cloudflare zone from its own address.
 
 ## Create the API token
 

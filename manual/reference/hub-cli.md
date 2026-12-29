@@ -1,6 +1,6 @@
 # Hub commands
 
-The `hub` command runs inside the Hub container. Most commands talk to the running Hub. Three commands are for a stopped Hub: `encryption create`, `identity create` and `backup restore`. Start them with `docker compose run --rm hub hub <command>`.
+The `hub` command runs inside the Hub container. Most commands talk to the running Hub. Stop the Hub for `encryption create`, `identity create`, `backup restore` and `login-provider change`. Start these commands with `docker compose run --rm hub hub <command>`.
 
 ```bash
 docker compose exec hub hub <command>
@@ -27,15 +27,26 @@ For scripts, `--json` is the safest choice.
 
 ## Setup and integrations
 
+Use `hub setup --url <url> --email <email>` with one row of client options below. It defaults to WorkOS. Repeating setup invalidates console cookies and resets the owner account link.
+
+For a different provider or issuer, [back up and stop the Hub first](../configuration/login-providers.md#change-the-login-provider-or-its-address). Use `hub login-provider change` with one complete row below, including `--provider`. Do not pass `--url` or `--email`. Enter the secret and then the exact Hub hostname when asked.
+
+| Provider | Client options | Hidden input |
+| --- | --- | --- |
+| [WorkOS](../configuration/workos.md) | `--provider workos --client-id <id> --authkit-url <url>` | API key |
+| [Keycloak](../configuration/keycloak.md) | `--provider keycloak --client-id <id> --issuer-url <url>` | Client secret |
+| [Own backend](../configuration/own-oidc-backend.md) | `--provider oidc --client-id <id> --issuer-url <url> [--invitation-url <url>]` | Client secret |
+
 | Command | What it does |
 | --- | --- |
-| `hub setup --url <url> --email <email> --client-id <id> --authkit-url <url>` | Sets the public address, the owner and the login. You can run it again |
 | `hub integrations list` | Shows the integrations |
 | `hub integrations set workos --client-id <id> --authkit-url <url>` | Changes the WorkOS settings |
+| `hub integrations set keycloak --client-id <id> --issuer-url <url>` | Updates credentials for the same realm issuer |
+| `hub integrations set oidc --client-id <id> --issuer-url <url> [--invitation-url <url>]` | Updates credentials for the same issuer. Omit the invitation URL for link delivery |
 | `hub integrations set cloudflare` | Saves the Cloudflare token and creates the tunnel and DNS records |
 | `hub integrations set loki --url <url> [--username <name>] [--tenant <id>]` | Sends the logs to Loki |
-| `hub integrations remove <name>` | Removes the settings. The tunnel, DNS records and WorkOS addresses stay |
-| `hub addresses list` | Compares the public addresses with Cloudflare and WorkOS |
+| `hub integrations remove <name>` | Removes saved settings, not external resources. Removing credentials does not switch providers |
+| `hub addresses list` | Checks Cloudflare resources and the WorkOS callback when applicable |
 | `hub addresses repair` | Creates or restores what is missing or changed |
 
 ## Relays
@@ -125,7 +136,7 @@ The access of an app of a listed user cannot be changed here, because it follows
 | --- | --- |
 | `hub users list` | Shows the people on the list and their roles |
 | `hub users allow <email> [access options]` | Adds and invites a person, or updates their access |
-| `hub users invite <email>` | Sends the invitation again |
+| `hub users invite <email>` | Retries delivery or prints a login link for a listed person who has not connected an account |
 | `hub users show <email>` | Shows the role, each tool and where the access comes from |
 | `hub users role <email> --role <role>` | Assigns a custom role by name or ID |
 | `hub users role <email> --none` | Removes the custom role from a user |
