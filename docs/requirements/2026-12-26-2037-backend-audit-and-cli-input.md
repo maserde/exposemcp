@@ -1,8 +1,8 @@
 # Backend: complete audit log and strict CLI input
 
 - **Date:** 2026-12-26 20:37 WIB
-- **Scope:** Owner changes in the audit log, and the options of the Hub CLI
-- **Related:** BE-11, BE-22, BE-27. Fixes of the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md)
+- **Scope:** Owner changes in the audit log, and the options of both CLIs
+- **Related:** BE-11, BE-22, BE-27, BE-91. Fixes of the [refactoring plan](../implementations/2026-12-26-1906-code-audit-and-refactoring-plan.md)
 
 ## Decisions
 
@@ -25,7 +25,7 @@
 
 **Status:** Accepted (C-BUG-05 in the plan)
 
-**Decision:** Each command of the Hub CLI names its options and the number of its arguments. Another option, one more argument, or a second value for a single option is an error, and nothing is changed. `--json` and `--help` work everywhere.
+**Decision:** Each command of the Hub CLI and the Relay CLI (BE-91) names its options and the number of its arguments. Another option, one more argument, or a second value for a single option is an error, and nothing is changed. `--json` and `--help` work everywhere.
 
 **Why:** if the CLI ignored such input and reported success, the owner could believe that a limit is active when it is not.
 
