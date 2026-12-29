@@ -14,7 +14,7 @@
 
 | Log type | Examples |
 |---|---|
-| **Errors** | Unhandled errors, failed calls to Cloudflare or WorkOS, MCP crashes |
+| **Errors** | Unhandled errors, failed calls to Cloudflare or the login provider, MCP crashes |
 | **Connections** | Relay connected, disconnected, reconnected, failed login, MCP started or stopped |
 | **Features, end to end** | Start, result and duration of each step. Flows: tool call, expose an MCP, pair a Relay, login |
 | **Audit** | See BE-22 and BE-24 |

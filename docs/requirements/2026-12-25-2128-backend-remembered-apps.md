@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-25 21:28 WIB
 - **Scope:** Approval of client apps, MVP
-- **Related:** BE-09, BE-57, BE-60
+- **Related:** BE-09, BE-57, BE-60, BE-93
 
 ## Context
 
@@ -26,11 +26,8 @@ Checked with a real Gemini account on 2026-12-25:
 - All registrations share one grant. Blocking or changing the grant works for all of them at once.
 - The Hub logs `client_recognized` for each new registration, and the audit log shows the `client_id` that was used.
 
-**Why:** WorkOS sends the login code only to the redirect addresses of the app. Another app can copy the addresses, but it does not receive the code.
+**Why:** the Hub sends the login code only to the redirect addresses of the app. Another app can copy the addresses, but it does not receive the code.
 
 **Alternatives rejected:**
 - Remember every app automatically: weaker protection for all clients, although most of them do not need it.
 - Let waiting apps connect without tools: not known if Gemini loads the tools again after the approval.
-
-**Risk:**
-- **Low:** WorkOS also supports the device code login, which does not use redirect addresses. An attacker could copy the addresses of a remembered app and trick the user into confirming a login that the user did not start.

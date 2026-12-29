@@ -12,7 +12,7 @@
 
 | Data | Source |
 |---|---|
-| Name and picture of a user | WorkOS |
+| Name and picture of a user | The login provider (BE-94), if it has them |
 | Last used, for each client and API key | The Hub saves the time on the client or key, at most every few minutes |
 | Activity: who called which tool | BE-67 |
 | Title and description of each MCP | The owner enters them. The technical name stays the identifier. Not built yet: they come with the pages of the console (BE-69) |
