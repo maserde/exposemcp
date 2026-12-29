@@ -41,11 +41,10 @@ Gemini used a separate test Hub behind Cloudflare Tunnel, first with a WorkOS te
 
 - `hub login-provider change` from WorkOS to Keycloak refused a running Hub and a wrong hostname. Then it removed all logins and approvals, and kept the MCPs and addresses.
 - An app login survived a restart and an update of the Hub.
-- Fixed: Cloudflare hid the email on the consent page, because it rewrites emails in HTML.
+- Fixed: Cloudflare hid the email on the consent page, because it rewrites emails in HTML. The page now shows the real email there.
 
 ## Not verified
 
 - Claude Code, Claude and ClickUp Brain with a real Hub. Gemini is the sample for all apps. Claude Code differs most, because it uses a redirect address on the local computer.
-- The email on the consent page behind Cloudflare after the fix.
 - Invitations with a real WorkOS account.
 - The update of an existing Hub with real data.
