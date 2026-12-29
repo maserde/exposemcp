@@ -79,10 +79,12 @@ export class OAuthRepository {
             if (saved && !saved.consumed) {
               return;
             }
+
             if (saved?.grantId) {
               await this.revoke(saved.grantId);
             }
           }
+
           throw oauthErrors.tokenAlreadyUsed();
         }
       },
@@ -92,6 +94,7 @@ export class OAuthRepository {
         if (model === 'Grant') {
           return this.revoke(id);
         }
+
         await this.db
           .deleteFrom('oauth_records')
           .where('model', '=', model)
@@ -126,11 +129,13 @@ export class OAuthRepository {
     if (model === 'Client') {
       return this.register(row);
     }
+
     const insert = this.db.insertInto('oauth_records').values(row);
     if (model === PENDING_LOGIN_MODEL) {
       await insert.onConflict((c) => c.columns(['model', 'id_hash']).doNothing()).execute();
       return;
     }
+
     await insert
       .onConflict((c) =>
         c
@@ -158,6 +163,7 @@ export class OAuthRepository {
       if (Number(count) >= MAX_UNUSED_REGISTRATIONS) {
         throw oauthErrors.registrationQuotaReached();
       }
+
       await db.insertInto('oauth_records').values(row).execute();
     });
   }
@@ -187,6 +193,7 @@ export class OAuthRepository {
         data.consumed = Math.floor(time / SECOND_MS);
       }
     }
+
     return data;
   }
 
@@ -200,12 +207,14 @@ export class OAuthRepository {
       .where('consumed_at', 'is', null)
       .where((eb) => eb.or([eb('expires_at', 'is', null), eb('expires_at', '>', now())]))
       .executeTakeFirst();
+
     return result.numUpdatedRows === 1n;
   }
 
   /** Saves a provider login and promotes its registration in one transaction. */
   async addLogin(grantId: string, clientId: string, { identity, refreshToken }: ProviderLogin): Promise<void> {
     const encrypted = refreshToken ? await this.encryption.encrypt(refreshToken) : null;
+
     await this.db.transaction().execute(async (db) => {
       if (!URL.canParse(clientId)) {
         const promoted = await db
@@ -250,6 +259,7 @@ export class OAuthRepository {
       .set({ refresh_token: await this.encryption.encrypt(token), checked_at: now() })
       .where('grant_id', '=', grantId)
       .executeTakeFirst();
+
     return result.numUpdatedRows === 1n;
   }
 
@@ -259,6 +269,7 @@ export class OAuthRepository {
     const model = isMetadataClient ? CLIENT_SNAPSHOT_MODEL : 'Client';
     const clientHash = digest(isMetadataClient ? grantHash : clientId);
     const timestamp = now();
+
     const row = await this.db
       .selectFrom('oauth_logins as l')
       .innerJoin('oauth_records as r', 'r.grant_id', 'l.grant_id')
@@ -312,6 +323,7 @@ export class OAuthRepository {
       .select('grant_id')
       .where('user_id', '=', userId)
       .where('client_id', 'in', clientIds);
+
     await transaction.deleteFrom('oauth_records').where('grant_id', 'in', grants).execute();
     await transaction
       .deleteFrom('oauth_logins')
@@ -340,6 +352,7 @@ export class OAuthRepository {
         await db.deleteFrom('oauth_logins').where('grant_id', 'in', grants).execute();
         await db.deleteFrom('oauth_records').where('grant_id', 'in', grants).execute();
       }
+
       await db
         .deleteFrom('oauth_records')
         .where('expires_at', '<=', at)

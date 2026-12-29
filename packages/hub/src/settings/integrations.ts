@@ -93,6 +93,7 @@ export class Integrations {
     }
 
     const identity = await this.settings.legacyAuthkitUrl();
+
     return identity ? { name: 'workos', identity } : null;
   }
 

@@ -74,12 +74,14 @@ export class WorkOsConnection implements LoginProvider {
   async startLogin({ redirectUri, freshLogin }: StartLoginInput): Promise<LoginStart> {
     const { loginStarted, loginStartFailed } = workosLogEvents;
     const { userManagement } = await this.sdk();
+
     try {
       const result = await userManagement.getAuthorizationUrlWithPKCE({
         provider: 'authkit',
         redirectUri,
         ...(freshLogin && { maxAge: FRESH_LOGIN_MAX_AGE_SECONDS }),
       });
+
       this.logger.info({ event: loginStarted.event }, loginStarted.message);
       return result;
     } catch (cause) {
@@ -127,16 +129,19 @@ export class WorkOsConnection implements LoginProvider {
   /** Uses the AuthKit session identifier without retaining the access token. */
   async logoutUrl(sessionId: string, returnTo: string): Promise<string> {
     const { userManagement } = await this.sdk();
+
     return userManagement.getLogoutUrl({ sessionId, returnTo });
   }
 
   /** Keeps the grant retryable unless WorkOS explicitly rejects the refresh grant. */
   async checkLogin(refreshToken: string, requestId: string): Promise<LoginCheck> {
     const { loginActive, loginRefused, loginCheckFailed } = workosLogEvents;
+
     try {
       const { userManagement } = await this.sdk();
       const result = await userManagement.authenticateWithRefreshToken({ refreshToken });
       const newest = refreshTokenSchema.parse(result.refreshToken);
+
       this.logger.info({ event: loginActive.event, requestId }, loginActive.message);
       return { status: 'active', refreshToken: newest };
     } catch (cause) {
@@ -145,10 +150,13 @@ export class WorkOsConnection implements LoginProvider {
         this.logger.info({ event: loginRefused.event, requestId, error }, loginRefused.message);
         return { status: 'refused' };
       }
+
       this.logger.warn({ event: loginCheckFailed.event, requestId, error }, loginCheckFailed.message);
+
       if (cause instanceof HttpProblem && cause.code === httpProblemCodes.setupNeeded) {
         throw cause;
       }
+
       throw workosErrors.unavailable();
     }
   }
@@ -219,10 +227,12 @@ export class WorkOsConnection implements LoginProvider {
     if (this.current && JSON.stringify(this.current.settings) === JSON.stringify(settings)) {
       return this.current;
     }
+
     this.current = {
       settings,
       sdk: this.createSdk(settings),
     };
+
     return this.current;
   }
 
@@ -250,12 +260,14 @@ function loginDiagnostics(cause: unknown): ReturnType<typeof safeProviderError> 
   if (error) {
     delete error.message;
   }
+
   return error;
 }
 
 /** Maps the WorkOS SDK profile to the fields stored in the users list. */
 function workOsUserProfile({ firstName, lastName, profilePictureUrl }: User): UserProfile {
   const name = [firstName, lastName].filter(Boolean).join(' ');
+
   return { name: name || null, pictureUrl: profilePictureUrl ?? null };
 }
 

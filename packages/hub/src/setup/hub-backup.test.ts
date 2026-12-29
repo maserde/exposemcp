@@ -506,6 +506,7 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
   } finally {
     await hub.close();
   }
+
   assert.equal(applied(paths.database).at(-1), '014_login_user_id');
 });
 
@@ -535,10 +536,13 @@ test('restores a pre-disconnect backup with its client and migrates it on startu
   } finally {
     await db.destroy();
   }
+
   assert.ok(await restoreHub(paths, origin.database, true));
   assert.equal(applied(paths.database).at(-1), '007_credential_last_used');
+
   const started = Date.now();
   const fixture = await startTestHub(t, { restoredPaths: paths });
+
   const restored = openDatabase(paths.database);
   try {
     const client = await new CredentialRepository(restored).findClient('user_fixture', 'client_fixture');
@@ -555,11 +559,14 @@ test('restores a pre-disconnect backup with its client and migrates it on startu
   const access = await fixture.owner('PATCH', '/api/v1/clients/crd_backup', {
     body: { access: [{ mcpId: files.id }] },
   });
+
   assert.equal(access.status, 200);
+
   const subject = { sub: 'user_fixture', client_id: 'client_fixture' };
   fixture.workos.state.users.push({ id: subject.sub, email: 'fixture@example.com', email_verified: true });
   const old = await fixture.workos.sign({ ...subject, aud: files.url, iat: Math.floor(started / 1000) - 1 }, 300);
   assert.equal((await fixture.mcp(files.hostname, old, 'tools/list')).status, 401);
+
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 1500 });
   const fresh = await fixture.tokens.issue(files.hostname, subject);
   assert.equal((await fixture.mcp(files.hostname, fresh, 'tools/list')).status, 200);

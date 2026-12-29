@@ -103,6 +103,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const migrator = createMigrator(db, schema);
       const scoped = schema ? db.withSchema(schema) : db;
       const stamp = now.toISOString();
+
       await scoped
         .insertInto('users')
         .values({
@@ -295,6 +296,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const common = { name: 'Fixture', created_at: stamp, updated_at: stamp };
       const client = { ...common, type: 'oauth_grant', user_id: 'person', remember_app: 1 } as const;
       const ids = ['active', 'pending', 'blocked', 'script'];
+
       assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
       try {
         await scoped
@@ -310,7 +312,9 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         const rows = scoped.selectFrom('credentials').selectAll().where('id', 'in', ids).orderBy('id');
         const before = await rows.execute();
         const started = new Date().toISOString();
+
         await migrateToLatest(db, schema);
+
         const after = await rows.execute();
         const cutoff = after[0]?.disconnected_at;
         assert.ok(cutoff && cutoff >= started && cutoff <= new Date().toISOString());
@@ -320,9 +324,11 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
             if (row.id === 'active' || row.id === 'pending') {
               return { ...row, disconnected_at: cutoff };
             }
+
             return row;
           }),
         );
+
         assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
         assert.deepEqual(await rows.execute(), after);
       } finally {

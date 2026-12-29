@@ -53,8 +53,10 @@ export function registerClientCallback(
 export function registerLoginRoutes(app: RestApp, login: ConsoleLogin): void {
   app.get('/auth/login', { schema: { hide: true } }, async ({ id }, reply) => {
     const { url, attemptCookie } = await login.start(id);
+
     return reply.setCookie(ATTEMPT_COOKIE, attemptCookie, COOKIE_OPTIONS).redirect(url);
   });
+
   app.get(CALLBACK_PATH, { schema: { hide: true, querystring: callbackSchema } }, async (request, reply) => {
     const { code, state } = request.query;
     if (!code) {
@@ -98,7 +100,9 @@ export function registerSessionRoutes(app: RestApp, login: ConsoleLogin): void {
       const { logoutHint } = request.session.login!;
       await request.session.destroy();
       reply.clearCookie(SESSION_COOKIE, COOKIE_OPTIONS);
+
       const logoutUrl = await login.logoutUrl(logoutHint, request.id);
+
       return reply.send({ logoutUrl });
     },
   );

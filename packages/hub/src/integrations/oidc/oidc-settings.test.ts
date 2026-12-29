@@ -207,6 +207,7 @@ test('wrong client credentials never replace the encrypted secret or appear in t
 
   const path = '/api/v1/integrations/oidc';
   const response = await hub.owner('GET', path);
+
   assert.equal(response.body.settings.clientSecret, '••••cret');
 
   const body = { ...issuer.settings, clientSecret: 'wrong-test-secret' };

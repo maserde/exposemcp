@@ -28,6 +28,7 @@ export async function hasStoredLogin(hub: OAuthTestHub, userId: string, clientId
       .where('client_id', '=', clientId)
       .limit(1)
       .executeTakeFirst();
+
     return row !== undefined;
   } finally {
     await db.destroy();
@@ -39,6 +40,7 @@ export async function startOAuthTestHub(t: TestContext): Promise<OAuthTestHub> {
   const testHub = await startTestHub(t);
   await testHub.connectRelay('office', [online('files', [])]);
   await testHub.expose('files');
+
   return testHub;
 }
 
@@ -77,6 +79,7 @@ export class Browser {
     for (const line of response.headers.getSetCookie()) {
       this.storeCookie(line, url.pathname);
     }
+
     return response;
   }
 
@@ -93,6 +96,7 @@ export class Browser {
       this.jar.delete(cookieKey);
       return;
     }
+
     this.jar.set(cookieKey, { pair, path });
   }
 
@@ -120,6 +124,7 @@ export class Browser {
       this.client = result.client_id;
       this.uri = uri;
     }
+
     return { ...result, status: response.status };
   }
 
@@ -142,6 +147,7 @@ export class Browser {
         code_challenge: createHash('sha256').update(this.verifier).digest('base64url'),
       }),
     });
+
     return this.visit(`/oauth/authorize?${query}`);
   }
 
@@ -155,8 +161,10 @@ export class Browser {
     const target = new URL(locationOf(start));
     assert.equal(target.searchParams.get('redirect_uri'), `${this.hub.url}/auth/callback`);
     assert.equal(target.searchParams.has('max_age'), false);
+
     const state = target.searchParams.get('state');
     assert.ok(state);
+
     return state;
   }
 
@@ -165,6 +173,7 @@ export class Browser {
     const callback = await this.visit(`/auth/callback?${new URLSearchParams({ state, code: 'good' })}`);
     const consent = locationOf(callback);
     assert.match(consent, /\/consent$/);
+
     return consent;
   }
 
@@ -188,8 +197,10 @@ export class Browser {
     const response = await this.decide(path, decision);
     const resume = await this.visit(locationOf(response));
     const url = new URL(locationOf(resume));
+
     assert.equal(url.href.split('?')[0], this.uri);
     assert.equal(url.searchParams.get('state'), 'client-state');
+
     return url.searchParams;
   }
 
@@ -199,6 +210,7 @@ export class Browser {
       method: 'POST',
       body: new URLSearchParams({ client_id: this.client, ...params }),
     });
+
     return { ...((await response.json()) as OAuthResponseBody), status: response.status };
   }
 
@@ -247,6 +259,7 @@ export class HubTokens {
       () => undefined,
       () => undefined,
     );
+
     return result;
   }
 
@@ -259,7 +272,9 @@ export class HubTokens {
       name: browser.client,
       redirectUris: [`https://app.example.com/${encodeURIComponent(browser.client)}/callback`],
     };
+
     browser.uri = client.redirectUris[0]!;
+
     const registrations = this.hub.hub.oauth.options.records.adapter('Client');
     if (!(await registrations.find(browser.client))) {
       await registrations.upsert(
@@ -281,10 +296,13 @@ export class HubTokens {
     const subject = String(claims.sub ?? 'user_owner');
     const person = state.users.find(({ id }) => id === subject) ?? (previous.id === subject ? previous : undefined);
     assert.ok(person, `Missing login fixture for ${subject}`);
+
     state.user = person;
     try {
       const result = await browser.exchange(await browser.login());
+
       assert.equal(result.status, 200);
+
       return result.access_token;
     } finally {
       state.user = previous;
@@ -297,5 +315,6 @@ export function locationOf(response: Response): string {
   assert.ok([302, 303].includes(response.status), `Expected redirect, got ${response.status}`);
   const location = response.headers.get('location');
   assert.ok(location);
+
   return location;
 }

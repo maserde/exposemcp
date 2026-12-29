@@ -272,6 +272,7 @@ export const setupCommands: Record<string, Command> = {
     help: 'Finish failed steps, and restore what was changed or deleted outside of the Hub',
     run: async ({ api }: CommandInput): Promise<CommandResult<PublicAddress[]>> => {
       const { items } = await api.call<PublicAddressRepairResponse>('POST', `${PUBLIC_ADDRESSES_PATH}/repairs`);
+
       return { data: items, text: addressTable(items) };
     },
   },
@@ -280,6 +281,7 @@ export const setupCommands: Record<string, Command> = {
     help: 'Delete the settings of an integration. The tunnel, DNS records and WorkOS addresses stay',
     run: async ({ args: [name], api }: CommandInput): Promise<CommandResult<RemovedIntegration>> => {
       await api.call('DELETE', `/api/v1/integrations/${required(name, 'the name of the integration')}`);
+
       return { data: { name }, text: `Removed "${name}".` };
     },
   },

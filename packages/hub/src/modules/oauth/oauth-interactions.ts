@@ -76,6 +76,7 @@ function attemptCookieName(state: string): string {
 /** Returns a short browser error without exposing provider messages. */
 function rejectLogin(reply: FastifyReply, status: number = 400): FastifyReply {
   const failure = errorPage(INVALID_LOGIN);
+
   return reply.code(status).headers(failure.headers).send(failure.html);
 }
 
@@ -94,6 +95,7 @@ async function readAttempt(
     const attempt = attemptSchema.parse(JSON.parse(await service.options.encryption.decrypt(cookie)));
     const saved = Buffer.from(attempt.state);
     const received = Buffer.from(state);
+
     return saved.length === received.length && timingSafeEqual(saved, received) ? attempt : null;
   } catch {
     // A malformed cookie cannot identify a client callback; console state validation still runs.
@@ -142,6 +144,7 @@ export async function finishOAuth(
       await interaction.persist();
 
       service.log('info', oauthLogEvents.cancel, context);
+
       reply.redirect(interaction.returnTo);
     } else {
       context.mcp = await service.exposedMcpName(params.resource);
@@ -193,6 +196,7 @@ function handleBrowserError(
   if (error instanceof errors.OIDCProviderError || error instanceof z.ZodError) {
     return rejectLogin(reply);
   }
+
   service.log('error', oauthLogEvents.unexpectedError, context, error);
   return rejectLogin(reply, status);
 }
@@ -218,6 +222,7 @@ async function withInteraction(
     requestContext.clientId = params.client_id;
     const mcp = await service.exposedMcpName(params.resource);
     requestContext.mcp = mcp;
+
     return await handle({ service, provider, request, reply, uid, params, context: { ...requestContext, mcp } });
   } catch (error) {
     return handleBrowserError(service, requestContext, reply, error, 500);
@@ -239,8 +244,10 @@ async function startLogin({ service, provider, uid, reply, context }: BrowserInt
     issuer: provider.issuer,
     expires: Date.now() + LOGIN_ATTEMPT_LIFETIME_SECONDS * SECOND_MS,
   };
+
   const value = await encryption.encrypt(JSON.stringify(attempt));
   service.log('info', oauthLogEvents.loginStarted, context);
+
   return reply
     .setCookie(attemptCookieName(state), value, {
       ...ATTEMPT_COOKIE_OPTIONS,
@@ -252,6 +259,7 @@ async function startLogin({ service, provider, uid, reply, context }: BrowserInt
 /** Retrieves only the unclaimed provider result for the current interaction. */
 async function pendingLogin({ service, uid }: BrowserInteraction): Promise<PendingLogin | null> {
   const saved = await service.options.records.adapter(PENDING_LOGIN_MODEL).find(uid);
+
   return saved ? pendingLoginSchema.parse(saved.extra) : null;
 }
 
@@ -262,6 +270,7 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
   if (!pending) {
     return rejectLogin(reply);
   }
+
   const client = await service.resolveConsentClient(params.client_id);
   if (!client) {
     return rejectLogin(reply);
@@ -275,6 +284,7 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
     mcp: context.mcp,
     resource: params.resource,
   });
+
   return reply.headers(consent.headers).send(consent.html);
 }
 
@@ -295,6 +305,7 @@ async function allowAccess(
       if (!client) {
         throw new errors.InvalidClient();
       }
+
       await service.options.records
         .adapter(CLIENT_SNAPSHOT_MODEL)
         .upsert(digest(grantId), { grantId, extra: { ...client, clientId: params.client_id } }, GRANT_LIFETIME_SECONDS);
@@ -305,6 +316,7 @@ async function allowAccess(
     await service.options.records.revoke(grantId);
     throw error;
   }
+
   return { login: { accountId, remember: false }, consent: { grantId } };
 }
 
@@ -319,6 +331,7 @@ async function resumeInteraction(
     if (result.consent?.grantId) {
       await service.options.records.revoke(result.consent.grantId);
     }
+
     throw error;
   }
 }
@@ -345,6 +358,7 @@ async function submitConsent(interaction: BrowserInteraction): Promise<FastifyRe
   const result = decision.data === 'allow' ? await allowAccess(interaction, pending) : { error: ACCESS_DENIED };
   const location = await resumeInteraction(interaction, result);
   service.log('info', oauthLogEvents[decision.data], context);
+
   return reply.redirect(location, 303);
 }
 

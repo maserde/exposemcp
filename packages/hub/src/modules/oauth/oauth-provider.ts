@@ -69,12 +69,14 @@ function registrationId(context: KoaContextWithOIDC): string {
       body.application_type = 'native';
     }
   }
+
   return randomUUID();
 }
 
 /** Applies the same redirect policy to cached and newly fetched metadata. */
 function allowMetadataClient(_context: KoaContextWithOIDC, client: Client): boolean {
   validateRedirects(client.redirectUris ?? []);
+
   return true;
 }
 
@@ -98,6 +100,7 @@ function loginAndConsentPolicy(): ReturnType<typeof interactionPolicy.base> {
     );
     prompts.get(name)!.checks.add(check);
   }
+
   return prompts;
 }
 
@@ -110,6 +113,7 @@ function resourceRules(service: OAuthService): ProviderFeatures['resourceIndicat
       if (granted?.length !== 1) {
         throw oauthErrors.unknownResource();
       }
+
       return granted[0];
     },
     /** Reuses the original audience on renewal. */
@@ -123,6 +127,7 @@ function resourceRules(service: OAuthService): ProviderFeatures['resourceIndicat
       const requestContext = service.requestContext(context.req);
       requestContext.clientId = client.clientId;
       requestContext.mcp = await service.exposedMcpName(address);
+
       return {
         scope: MCP_SCOPE,
         audience: address,
@@ -146,6 +151,7 @@ function accountLookup(service: OAuthService): FindAccount {
       if (!token.grantId) {
         return undefined;
       }
+
       const requestContext = service.requestContext(context.req);
       requestContext.clientId = token.clientId;
       if (token.consumed) {
@@ -160,6 +166,7 @@ function accountLookup(service: OAuthService): FindAccount {
       if (params?.scope && typeof params.scope === 'string') {
         params.scope = withMcpScope(params.scope);
       }
+
       if (!(await service.renew(token.grantId, subject, requestContext))) {
         return undefined;
       }
@@ -178,6 +185,7 @@ async function protectedFetch(input: string | URL | Request, init?: RequestInit)
   if (!init || !('dispatcher' in init) || !init.dispatcher) {
     throw oauthErrors.missingFetchProtection();
   }
+
   return fetch(input, init);
 }
 
@@ -211,6 +219,7 @@ function tokenRules(): Configuration {
       if ('grantId' in token && token.grantId) {
         return { grant_hash: digest(token.grantId) };
       }
+
       return undefined;
     },
     claims: { openid: ['sub'], profile: [], email: [] },
@@ -272,6 +281,7 @@ export function createProvider(service: OAuthService, issuer: string, keys: OAut
     if (context.path === oauthRoutes.authorization && context.method === 'GET' && !Array.isArray(scope)) {
       context.query = { ...context.query, scope: withMcpScope(scope) };
     }
+
     await next();
   });
 
@@ -281,8 +291,10 @@ export function createProvider(service: OAuthService, issuer: string, keys: OAut
       clientId: client.clientId,
     }),
   );
+
   provider.on('server_error', (context, error) =>
     service.log('error', oauthLogEvents.unexpectedError, service.requestContext(context.req), error),
   );
+
   return provider;
 }

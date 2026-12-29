@@ -40,6 +40,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
             }),
           })
         : openDatabase(':memory:');
+
       if (schema) {
         await connection.schema.createSchema(schema).execute();
         schemaCreated = true;
@@ -68,11 +69,13 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     test('stores a digest and an encrypted login for thirty days', async () => {
       const row = await db.selectFrom('console_sessions').selectAll().executeTakeFirstOrThrow();
+
       assert.equal(row.id_hash, hash('sha256', 'private-browser-id', 'hex'));
       assert.equal(row.user_id, 'account');
       assert.equal(row.created_at, row.checked_at);
       assert.equal(Date.parse(row.expires_at) - Date.parse(row.checked_at), 2_592_000_000);
       assert.doesNotMatch(JSON.stringify(row), /private-browser-id|provider-refresh|provider-logout|listed@example/);
+
       assert.deepEqual((await records.find('private-browser-id'))?.payload, payload);
     });
 
@@ -80,8 +83,10 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await db.updateTable('console_sessions').set({ checked_at: '2020-01-01T00:00:00.000Z' }).execute();
       const previous = await records.find('private-browser-id');
       assert.ok(previous);
+
       assert.equal(await records.checked('private-browser-id', previous, 'newest'), true);
       assert.equal(await records.checked('private-browser-id', previous, 'stale'), false);
+
       const row = await db.selectFrom('console_sessions').selectAll().executeTakeFirstOrThrow();
       assert.equal(Date.parse(row.expires_at) - Date.parse(row.checked_at), 2_592_000_000);
       assert.deepEqual((await records.find('private-browser-id'))?.payload, { ...payload, refreshToken: 'newest' });
@@ -90,7 +95,9 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('logout wins over a pending provider check', async () => {
       const previous = await records.find('private-browser-id');
       assert.ok(previous);
+
       await records.remove('private-browser-id');
+
       assert.equal(await records.checked('private-browser-id', previous, 'late'), false);
       assert.equal(await records.find('private-browser-id'), null);
     });
@@ -98,16 +105,20 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('expired sessions cannot be read or renewed before bounded cleanup', async () => {
       const previous = await records.find('private-browser-id');
       assert.ok(previous);
+
       for (let index = 0; index < 100; index++) {
         await records.create(`expired-${index}`, payload);
       }
+
       await db.updateTable('console_sessions').set({ expires_at: new Date().toISOString() }).execute();
       await records.create('live', payload);
+
       assert.equal(await records.find('private-browser-id'), null);
       assert.equal(await records.checked('private-browser-id', previous, 'late'), false);
 
       await records.deleteExpired();
       assert.equal((await db.selectFrom('console_sessions').select('id_hash').execute()).length, 2);
+
       await records.deleteExpired();
       assert.equal((await db.selectFrom('console_sessions').select('id_hash').execute()).length, 1);
       assert.ok(await records.find('live'));

@@ -152,6 +152,7 @@ async function invalidateRestoredSessions(file: string): Promise<void> {
   const db = new Kysely<Database>({
     dialect: new SqliteDialect({ database: new Sqlite(file, { fileMustExist: true }) }),
   });
+
   try {
     await ConsoleSessionRepository.invalidateRestored(db);
   } finally {
@@ -215,11 +216,15 @@ export async function restoreHub(
         throw error;
       }
     }
+
     validateDatabase(database);
     await validateBackupSettings(database, encryption);
+
     await invalidateRestoredSessions(database);
+
     await requireStopped(paths.ownerSocket);
     const saved = await restoreFiles(paths.backups, destinations, staged, replace);
+
     await recordOfflineChange(paths, setupAuditEvents.backupRestored, {
       format: format.slice(1),
       replaced: saved !== null,

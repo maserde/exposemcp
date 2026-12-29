@@ -91,6 +91,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
       activity: options.activity,
       logger,
     });
+
     registerOAuthMetadataRoutes(app as unknown as FastifyInstance, authorizer, options.oauth);
 
     /** The hostnames of MCPs never offer the login or the API of the Hub. Before the setup, the hostname is not known. */
@@ -102,8 +103,10 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
       if (!isHubHost(request.hostname, (await hubSettings.find())?.publicUrl)) {
         await authorizer.findMcp(request);
       }
+
       return serveOAuth(options.oauth, request, reply);
     });
+
     app.register(async (hub) => {
       const sessionPasswords = new WeakMap<FastifyRequest, string>();
       hub.addHook('onRequest', async (request) => {
@@ -111,10 +114,12 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
         if (!isHubHost(request.hostname, settings?.publicUrl)) {
           throw httpErrors.addressNotFound();
         }
+
         if (settings) {
           sessionPasswords.set(request, settings.sessionPassword);
         }
       });
+
       hub.route({
         method: 'GET',
         url: RELAY_CONNECTION_PATH,
@@ -134,12 +139,15 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
           }
         },
       });
+
       registerRelayPublicRoutes(hub, options.relayService, audit);
       registerOAuthRoutes(hub, options.oauth);
+
       hub.register(async (browser) => {
         registerClientCallback(browser, (request, reply, callback) =>
           finishOAuth(options.oauth, request, reply, callback),
         );
+
         await registerConsoleSessions(browser, sessionPasswords, options.sessions);
         registerLoginRoutes(browser, login);
 
@@ -147,10 +155,12 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
           shared.addHook('onRequest', consoleSessionHook(login, hubSettings));
           registerSessionRoutes(shared, login);
         });
+
         browser.register(async (listed) => {
           listed.addHook('onRequest', consoleSessionHook(login, hubSettings, 'user'));
           registerMeRoutes(listed, options.me);
         });
+
         browser.register(async (owner) => {
           owner.addHook('onRequest', consoleSessionHook(login, hubSettings, 'management'));
           registerOwnerRoutes(owner, options);
@@ -158,5 +168,6 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
       });
     });
   });
+
   return app as unknown as FastifyInstance;
 }

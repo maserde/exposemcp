@@ -29,6 +29,7 @@ async function setup(t: TestContext): Promise<UserFixture> {
     claims: Record<string, unknown> = {},
   ): Promise<any> => {
     const token = await hub.tokens.issue(hostname, { sub: 'user_other', ...claims });
+
     return (await hub.mcp(hostname, token, 'tools/list')).body;
   };
   const allow = async (mcpIds: string[], email: string = 'other@example.com'): Promise<TestResponse> =>

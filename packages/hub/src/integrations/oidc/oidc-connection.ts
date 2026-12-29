@@ -130,6 +130,7 @@ export class OidcConnection implements LoginProvider {
       }
 
       const url = client.buildAuthorizationUrl(configuration, parameters).href;
+
       const { event, message } = oidcLogEvents.loginStarted;
       this.options.logger.info({ event, requestId }, message);
 
@@ -240,6 +241,7 @@ export class OidcConnection implements LoginProvider {
     }
 
     const credentials = Buffer.from(`${settings.clientId}:${settings.clientSecret}`).toString('base64');
+
     try {
       const response = await fetch(settings.invitationUrl, {
         method: 'POST',
@@ -257,6 +259,7 @@ export class OidcConnection implements LoginProvider {
       }
 
       logger.warn({ event, requestId, status: response.status }, message);
+
       if (response.status >= 400 && response.status < 500) {
         throw oidcErrors.invitationRefused();
       }

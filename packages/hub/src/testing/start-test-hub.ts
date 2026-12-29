@@ -159,6 +159,7 @@ export async function startTestHub(
       });
 
       const isJson = response.headers['content-type']?.toString().includes('json');
+
       return {
         status: response.statusCode,
         headers: response.headers,
@@ -255,8 +256,10 @@ export async function startTestHub(
         body: { jsonrpc: '2.0', id: 1, method, params },
       });
       const data = typeof response.body === 'string' && /^data: ({.*})$/m.exec(response.body)?.[1];
+
       return { ...response, body: data ? JSON.parse(data) : response.body };
     },
   };
+
   return fixture;
 }

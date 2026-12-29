@@ -164,10 +164,13 @@ test('checks a due session once without replacing its cookie and refuses a chang
   const { login, visitor, paths, workos } = await setup(t);
   const { cookie } = await login();
   await expireLoginCheck(paths.database);
+
   const renewed = await visitor('GET', '/api/v1/session', { headers: { cookie } });
+
   assert.equal(renewed.status, 200);
   assert.deepEqual(renewed.cookies, []);
   assert.equal((await visitor('GET', '/api/v1/session', { headers: { cookie } })).status, 200);
+
   const checks = workos.state.requests.filter(({ body }) => body.grant_type === 'refresh_token');
   assert.equal(checks.length, 1);
 
@@ -244,6 +247,7 @@ test('simultaneous listed logins link one account and later logins update only c
     assert.equal(session.expires, undefined);
 
     const response = await visitor('GET', '/api/v1/session', { headers: { cookie } });
+
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, {
       userId: 'user_listed',
@@ -341,6 +345,7 @@ test('a removed or replaced entry refuses old console logins even after a provid
   const { login, owner, visitor, workos, paths } = await setup(t);
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
+
   const email = 'listed@example.com';
   const id = await addUser(owner, email);
   await db.updateTable('users').set({ created_at: '2026-01-01T00:00:00.950Z' }).where('id', '=', id).execute();
@@ -372,6 +377,7 @@ test('a removed or replaced entry refuses old console logins even after a provid
   /** Reuses the original cookie before and after the list entry changes. */
   const session = (): Promise<TestResponse> => visitor('GET', '/api/v1/session', { headers: { cookie } });
   assert.equal((await session()).status, 200);
+
   assert.equal((await owner('DELETE', `/api/v1/users/${id}`)).status, 204);
   assert.equal((await session()).status, 401);
 
@@ -385,6 +391,7 @@ test('a removed or replaced entry refuses old console logins even after a provid
     .set({ login_user_id: 'user_listed', created_at: '2026-01-01T00:00:01.950Z' })
     .where('id', '=', readded)
     .execute();
+
   assert.equal((await session()).status, 401);
 
   const staleLinkedLogin = await login();
@@ -397,6 +404,7 @@ test('a removed or replaced entry refuses old console logins even after a provid
   const replacement = await login();
   assert.equal(replacement.finished.status, 302);
   assert.equal((await session()).status, 401);
+
   const current = { headers: { cookie: replacement.cookie } };
   assert.equal((await visitor('GET', '/api/v1/session', current)).body.role, 'user');
 

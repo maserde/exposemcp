@@ -19,6 +19,7 @@ export class SettingsRepository {
   /** Parses the stored JSON value, returning null when the setting does not exist. */
   async find(name: string): Promise<unknown> {
     const row = await this.db.selectFrom('settings').select('value').where('name', '=', name).executeTakeFirst();
+
     return row ? JSON.parse(row.value) : null;
   }
 
@@ -44,6 +45,7 @@ export class SettingsRepository {
   /** Inserts or replaces a named JSON setting and refreshes its update timestamp. */
   async save(name: string, value: object): Promise<void> {
     const row = { value: JSON.stringify(value), updated_at: new Date().toISOString() };
+
     await this.db
       .insertInto('settings')
       .values({ name, ...row })
@@ -54,6 +56,7 @@ export class SettingsRepository {
   /** Removes one setting and reports whether it existed. */
   async delete(name: string): Promise<boolean> {
     const { numDeletedRows } = await this.db.deleteFrom('settings').where('name', '=', name).executeTakeFirst();
+
     return numDeletedRows > 0n;
   }
 

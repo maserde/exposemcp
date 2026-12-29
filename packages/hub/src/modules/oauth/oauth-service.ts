@@ -114,6 +114,7 @@ function errorDetails(cause: unknown): ErrorDetails {
     name: cause.constructor.name,
     code: diagnosticCode || typeof code === 'number' ? code : null,
   };
+
   if (cause instanceof errors.OIDCProviderError) {
     details.code = cause.error;
     return details;
@@ -125,6 +126,7 @@ function errorDetails(cause: unknown): ErrorDetails {
   if (!(cause instanceof z.ZodError) && !sensitive.test(cause.message)) {
     details.message = cause.message;
   }
+
   return details;
 }
 
@@ -174,6 +176,7 @@ export class OAuthService {
       const pair = await generateKeyPair(SIGNING_ALGORITHM, { extractable: true });
       const jwk = { ...(await exportJWK(pair.privateKey)), use: 'sig', alg: SIGNING_ALGORITHM, kid: randomUUID() };
       const cookie = randomBytes(COOKIE_SECRET_BYTES).toString('base64url');
+
       await records.initializeKeys(await encryption.encrypt(JSON.stringify({ jwk, cookie })));
       value = await settings.find(OAUTH_KEYS_SETTING);
     }
@@ -202,6 +205,7 @@ export class OAuthService {
     }
 
     this.runtime = { sealed: ciphertext, provider: createProvider(this, issuer, keys), verificationKey };
+
     return this.runtime;
   }
 
@@ -220,6 +224,7 @@ export class OAuthService {
     if (!mcp?.exposed || mcp.hostname !== hostname) {
       throw oauthErrors.unknownResource();
     }
+
     return mcp.name;
   }
 
@@ -230,6 +235,7 @@ export class OAuthService {
     context: OAuthRequestContext,
   ): Promise<VerifiedToken | null> {
     const { provider, verificationKey } = await this.current();
+
     try {
       const { payload } = await jwtVerify(token, verificationKey, {
         algorithms: [SIGNING_ALGORITHM],
@@ -252,6 +258,7 @@ export class OAuthService {
       if (typeof grantHash !== 'string' || !grantHash) {
         return this.refuseToken(context, 'invalid_token');
       }
+
       return { userId: sub, clientId, issuedAt: new Date(iat * SECOND_MS).toISOString(), grantHash };
     } catch (error) {
       if (error instanceof joseErrors.JWTExpired) {
@@ -266,6 +273,7 @@ export class OAuthService {
       if (error instanceof joseErrors.JOSEError) {
         return this.refuseToken(context, 'invalid_token');
       }
+
       throw error;
     }
   }
@@ -274,6 +282,7 @@ export class OAuthService {
   private refuseToken({ requestId, mcp }: OAuthRequestContext, code: TokenRefusalCode): null {
     const { event, message } = oauthLogEvents.tokenRefused;
     this.options.logger.info({ event, requestId, mcp, code }, message);
+
     return null;
   }
 
@@ -282,12 +291,14 @@ export class OAuthService {
     const { provider } = await this.current();
     try {
       const client = await provider.Client.find(clientId);
+
       return client ? { name: client.clientName ?? clientId, redirectUris: [...(client.redirectUris ?? [])] } : null;
     } catch (error) {
       const invalidRedirect = error instanceof errors.OIDCProviderError && error.error === 'invalid_redirect_uri';
       if (error instanceof errors.InvalidClient || error instanceof errors.InvalidClientMetadata || invalidRedirect) {
         return null;
       }
+
       throw error;
     }
   }
@@ -301,10 +312,12 @@ export class OAuthService {
     if (!saved) {
       return this.refuseToken(context, 'no_live_grant');
     }
+
     const app = saved.clientPayload === null ? null : this.parseSavedClient(clientId, saved.clientPayload);
     if (!app) {
       return this.refuseToken(context, 'no_client');
     }
+
     return { app, profile: saved.profile };
   }
 
@@ -316,6 +329,7 @@ export class OAuthService {
       if (!snapshot.success || snapshot.data.extra.clientId !== clientId) {
         return null;
       }
+
       const { name, redirectUris } = snapshot.data.extra;
       return { name, redirectUris };
     }
@@ -324,6 +338,7 @@ export class OAuthService {
     if (!registration.success || registration.data.client_id !== clientId) {
       return null;
     }
+
     return { name: registration.data.client_name ?? clientId, redirectUris: registration.data.redirect_uris };
   }
 

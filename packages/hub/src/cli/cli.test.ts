@@ -183,6 +183,7 @@ function runnableCommands(command: Command, parents: string[]): string[] {
 
 test('all runnable commands have described arguments and options', () => {
   const program = createHubProgram();
+
   assert.deepEqual(program.commands.flatMap((command) => runnableCommands(command, ['hub'])).sort(), [
     'activity list',
     'addresses list',

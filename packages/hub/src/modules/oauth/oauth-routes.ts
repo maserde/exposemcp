@@ -20,6 +20,7 @@ export async function serveOAuth(service: OAuthService, request: FastifyRequest,
   const { provider } = await service.current();
   prepareProviderRequest(service, request, provider.issuer);
   request.raw.headers.accept = request.url.startsWith(oauthRoutes.authorization) ? 'text/html' : 'application/json';
+
   reply.hijack();
   reply.raw.setHeader('x-request-id', request.id);
 
@@ -66,6 +67,7 @@ function registrationAddress(request: FastifyRequest): string {
   const forwarded = request.headers['cf-connecting-ip'];
   const address =
     typeof forwarded === 'string' && isIP(forwarded) ? forwarded : (request.raw.socket.remoteAddress ?? '');
+
   return isIP(address) === 6 ? new URL(`https://[${address}]`).hostname : address;
 }
 
@@ -78,6 +80,7 @@ export function registerOAuthRoutes(hub: RestApp, service: OAuthService): void {
     browser.addHook('onRequest', async (request) =>
       prepareProviderRequest(service, request, (await service.current()).provider.issuer),
     );
+
     registerInteractions(browser, service);
   });
 
@@ -96,6 +99,7 @@ export function registerOAuthRoutes(hub: RestApp, service: OAuthService): void {
           service.log('warn', oauthLogEvents.registrationLimited, { requestId: request.id });
           return reply.code(429).send(oauthErrors.registrationRateLimited());
         }
+
         return serveOAuth(service, request, reply);
       });
     }

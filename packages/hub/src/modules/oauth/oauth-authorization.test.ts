@@ -7,6 +7,7 @@ import { decodeJwt } from 'jose';
 async function newTab(browser: Browser): Promise<Browser> {
   const tab = new Browser(browser.hub, browser.jar);
   assert.equal((await tab.register()).status, 201);
+
   return tab;
 }
 
@@ -14,12 +15,14 @@ async function newTab(browser: Browser): Promise<Browser> {
 async function registeredBrowser(t: TestContext): Promise<Browser> {
   const browser = new Browser(await startOAuthTestHub(t));
   assert.equal((await browser.register()).status, 201);
+
   return browser;
 }
 
 test('same-origin preserves the browser Origin on consent POST', async (t) => {
   const browser = await registeredBrowser(t);
   const path = await browser.login();
+
   const response = await browser.visit(path);
 
   // Chromium sends Origin: null for a form under no-referrer, even when posting to the same origin.
@@ -31,10 +34,12 @@ test('same-origin preserves the browser Origin on consent POST', async (t) => {
 test('a second person in one browser receives their own tokens', async (t) => {
   const browser = await registeredBrowser(t);
   const first = await browser.exchange(await browser.login());
+
   assert.equal(decodeJwt(first.access_token).sub, 'user_owner');
 
   browser.hub.workos.state.user = { id: 'user_second', email: 'second@example.com', email_verified: true };
   const second = await browser.exchange(await browser.login());
+
   assert.equal(decodeJwt(second.access_token).sub, 'user_second');
   assert.equal(decodeJwt(second.id_token).sub, 'user_second');
 });
@@ -86,6 +91,7 @@ test('provider cancellation returns access_denied to the initiating app', async 
   const browser = await registeredBrowser(t);
   const state = await browser.startLogin();
   const query = new URLSearchParams({ state, error: 'access_denied' });
+
   const callback = await browser.visit(`/auth/callback?${query}`);
   const resumed = await browser.visit(locationOf(callback));
   const destination = new URL(locationOf(resumed));
@@ -106,11 +112,13 @@ test('cancelling one provider attempt leaves the other tab signed in to its own 
   const second = await newTab(first);
   const firstState = await first.startLogin();
   const secondState = await second.startLogin();
+
   assert.equal(attemptCount(first), 2);
 
   const query = new URLSearchParams({ state: secondState, error: 'access_denied' });
   const callback = await second.visit(`/auth/callback?${query}`);
   const resumed = await second.visit(locationOf(callback));
+
   assert.equal(new URL(locationOf(resumed)).searchParams.get('error'), 'access_denied');
   assert.equal(attemptCount(first), 1);
 
@@ -157,6 +165,7 @@ for (const source of ['registration', 'metadata']) {
       }
 
       const result = await browser.exchange(await browser.login());
+
       assert.equal(result.status, 200);
       assert.equal(Boolean(result.refresh_token), !explicit);
     });
@@ -174,6 +183,7 @@ for (const source of ['registration', 'metadata']) {
 
     metadataClient(t, browser, uri);
     const response = await browser.authorize();
+
     assert.equal(response.headers.has('location'), false);
     assert.match(await response.text(), /invalid_redirect_uri/);
   });
@@ -181,6 +191,7 @@ for (const source of ['registration', 'metadata']) {
 
 test('registration permits HTTP on the full loopback range', async (t) => {
   const browser = new Browser(await startOAuthTestHub(t));
+
   for (const hostname of ['localhost', '127.0.0.1', '127.42.1.9', '[::1]']) {
     assert.equal((await browser.register(`http://${hostname}:51234/cb`)).status, 201, hostname);
   }

@@ -66,6 +66,7 @@ export class MeService {
     } = ownClientLogEvents;
     const context = { requestId, credentialId: id, listedUserId: user.listedUserId };
     logger.info({ ...context, event: start.event }, start.message);
+
     try {
       const client = await this.connectedClient(user, id);
       const disconnected = await credentials.disconnectWithGrants(

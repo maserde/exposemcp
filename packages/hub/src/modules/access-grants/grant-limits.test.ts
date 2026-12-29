@@ -380,6 +380,7 @@ test('creating and removing an old email entry leaves clients linked to another 
     client(db, 'crd_old_email', 'user_target', 'active', 'OLD@example.com'),
     client(db, 'crd_sibling', 'user_target', 'active', 'current@example.com'),
   ]);
+
   assert.equal((await local('PATCH', paths[0]!, { access: [extra] })).status, 200);
   await db.updateTable('users').set({ login_user_id: 'user_target' }).where('id', '=', target).execute();
 

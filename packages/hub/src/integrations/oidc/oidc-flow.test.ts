@@ -72,6 +72,7 @@ for (const name of ['oidc', 'keycloak'] as const) {
 test('logout deletes the session before returning the provider logout URL', async (t) => {
   const fixture = await setup(t);
   const { browser, hub, issuer } = fixture;
+
   assert.equal((await login(fixture)).status, 302);
 
   const logout = await browser.visit('/api/v1/session', { method: 'DELETE', headers: { origin: hub.url } });
@@ -130,6 +131,7 @@ test('a password entered five minutes before the callback still belongs to this 
   const fixture = await setup(t);
   const started = Date.now();
   const clock = t.mock.method(Date, 'now', () => started);
+
   const target = locationOf(await fixture.browser.visit('/auth/login'));
   fixture.issuer.authenticationTime = Math.floor(started / 1000);
 
@@ -173,6 +175,7 @@ test('failed rediscovery during a callback returns 503 and logs the upstream sta
   const response = await fixture.browser.visit(redirect.href);
 
   assert.equal(response.status, 503);
+
   const failure = fixture.hub.events.find(({ operation }) => operation === 'discovery');
   assert.equal(failure?.error?.status, 503);
   assert.doesNotMatch(JSON.stringify(failure), /private-provider-description/);
@@ -245,6 +248,7 @@ for (const rotate of [true, false]) {
 
 test('a different subject on renewal ends the console session', async (t) => {
   const fixture = await setup(t);
+
   assert.equal((await login(fixture)).status, 302);
 
   fixture.issuer.subject = 'other-person';
@@ -261,6 +265,7 @@ async function mcpLogin({ hub, browser, issuer }: Fixture): Promise<string> {
 
   const interaction = locationOf(await browser.authorize(browser.resource));
   const target = locationOf(await browser.visit(interaction));
+
   assert.equal(new URL(target).searchParams.has('max_age'), false);
 
   const response = await issuer.authorize(target);
@@ -270,6 +275,7 @@ async function mcpLogin({ hub, browser, issuer }: Fixture): Promise<string> {
   assert.equal((await browser.visit(consent)).status, 200);
 
   const tokens = await browser.exchange(consent);
+
   assert.equal(tokens.status, 200);
 
   return tokens.refresh_token;

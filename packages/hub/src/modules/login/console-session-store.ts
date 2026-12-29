@@ -28,6 +28,7 @@ function sessionStore(records: ConsoleSessionRepository): SessionStore {
         done(loginErrors.loginRequired());
         return;
       }
+
       records.create(sessionId, session.login).then(() => done(), done);
     },
 
@@ -37,11 +38,13 @@ function sessionStore(records: ConsoleSessionRepository): SessionStore {
         if (!current) {
           return done(null, null);
         }
+
         const session: Session = {
           cookie: { originalMaxAge: null },
           login: current.payload,
           checkedAt: current.checkedAt,
         };
+
         done(null, session);
       }, done);
     },
@@ -65,6 +68,7 @@ export async function registerConsoleSessions(
   records: ConsoleSessionRepository,
 ): Promise<void> {
   const signers = new AsyncLocalStorage<Signer>();
+
   app.addHook('onRequest', (request, _reply, done) => {
     const password = sessionPasswords.get(request);
     if (!password) {
@@ -72,8 +76,10 @@ export async function registerConsoleSessions(
         done(loginErrors.loginRequired());
         return;
       }
+
       return done(setupNeededErrors.hubNotSetUp());
     }
+
     signers.run(new Signer(password), done);
   });
 
@@ -95,6 +101,7 @@ export async function registerConsoleSessions(
       app.log.error({ event, error }, message);
     });
   }, SESSION_CLEANUP_INTERVAL_MS).unref();
+
   app.addHook('onClose', async () => {
     clearInterval(timer);
   });
@@ -110,6 +117,7 @@ export async function saveLogin(request: FastifyRequest, login: SessionPayload):
           reject(error);
           return;
         }
+
         resolve();
       });
     });
@@ -118,6 +126,7 @@ export async function saveLogin(request: FastifyRequest, login: SessionPayload):
   // The previous cookie must not trigger a second Set-Cookie on a TLS-terminating proxy.
   delete request.cookies[SESSION_COOKIE];
   request.session.login = login;
+
   try {
     await request.session.save();
   } catch (error) {

@@ -78,6 +78,7 @@ async function setup(t: TestContext): Promise<McpToolGroupFixture> {
     hub.owner('POST', groups, { body: { name, access } });
   const addUser = (change: object = {}, email: string = person.email): Promise<TestResponse> =>
     hub.owner('POST', users, { body: { email, ...change } });
+
   const token = (clientId: string, sub: string = person.id): Promise<string> =>
     hub.tokens.issue(files.hostname, { sub, client_id: clientId });
   const list = (value: string): Promise<TestResponse> => hub.mcp(files.hostname, value, 'tools/list');
@@ -244,9 +245,11 @@ function pauseLink(t: TestContext, pause: () => Promise<void>): () => void {
     async function (this: UserRepository, userId?: string): ReturnType<typeof unlinked> {
       const candidates = await unlinked.call(this, userId);
       await pause();
+
       return candidates;
     },
   );
+
   return () => lookup.mock.restore();
 }
 
@@ -259,13 +262,17 @@ test('links once across concurrent first requests, saves profile, and uses ID af
     if (++entered === 2) {
       release.resolve();
     }
+
     await release.promise;
   });
+
   const values = await Promise.all([h.token('one'), h.token('two')]);
   const timeout = setTimeout(release.resolve, 2_000);
   t.after(() => clearTimeout(timeout));
+
   await Promise.all(values.map(async (value) => assert.deepEqual(names(await h.list(value)), ['read', 'write'])));
   restore();
+
   assert.equal(entered, 2);
   const user = (await h.owner('GET', `${users}/${created.body.id}`)).body;
   assert.deepEqual([user.name, user.pictureUrl], ['Listed Person', 'https://example.com/avatar.png']);
@@ -299,6 +306,7 @@ test('removal during the first verified profile lookup fails closed', async (t) 
     entered.resolve();
     await resume.promise;
   });
+
   const first = h.list(await h.token('first'));
   await entered.promise;
   try {
@@ -478,8 +486,10 @@ test('a new client cannot inherit group-only grants from an unverified email', a
     h.events.some(({ event }) => event === 'user_linked'),
     false,
   );
+
   h.person.email_verified = true;
   assert.equal((await h.list(value)).body.code, 'client_not_approved');
+
   const verified = await h.token('unverified-group-client');
   assert.deepEqual(names(await h.list(verified)), ['read']);
 });

@@ -344,6 +344,7 @@ const oauth: Migration = {
       .addColumn('created_at', 'text', (c) => c.notNull())
       .addPrimaryKeyConstraint('oauth_records_primary', ['model', 'id_hash'])
       .execute();
+
     await db.schema.createIndex('oauth_records_grant_id').on('oauth_records').columns(['grant_id']).execute();
     await db.schema.createIndex('oauth_records_uid').on('oauth_records').columns(['uid']).execute();
     await db.schema.createIndex('oauth_records_expires_at').on('oauth_records').columns(['expires_at']).execute();
@@ -352,6 +353,7 @@ const oauth: Migration = {
       .on('oauth_records')
       .columns(['model', 'expires_at'])
       .execute();
+
     await db.schema
       .createTable('oauth_logins')
       .addColumn('grant_id', 'text', (c) => c.notNull())

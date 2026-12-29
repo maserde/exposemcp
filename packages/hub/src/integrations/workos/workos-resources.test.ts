@@ -63,8 +63,11 @@ test('legacy OAuth removal ignores missing IDs and surfaces other failures', asy
   const resources = oauthResources(sdk);
   const path = 'DELETE /user_management/authkit_oauth_resources/old';
   state.failNext = { path, status: 403 };
+
   await assert.rejects(resources.delete('old'), /Forced failure/);
+
   await resources.delete('old');
+
   assert.deepEqual(
     state.requests.map((request) => request.path),
     [path, path],

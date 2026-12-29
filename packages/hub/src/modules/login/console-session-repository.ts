@@ -65,6 +65,7 @@ export class ConsoleSessionRepository {
     }
 
     const payload = payloadSchema.parse(JSON.parse(await this.encryption.decrypt(row.payload)));
+
     return { payload, checkedAt: z.iso.datetime().parse(row.checked_at) };
   }
 
@@ -73,6 +74,7 @@ export class ConsoleSessionRepository {
     const payload = payloadSchema.parse({ ...session.payload, refreshToken });
     const encrypted = await this.encryption.encrypt(JSON.stringify(payload));
     const now = new Date();
+
     const result = await this.db
       .updateTable('console_sessions')
       .set({
@@ -84,6 +86,7 @@ export class ConsoleSessionRepository {
       .where('checked_at', '=', session.checkedAt)
       .where('expires_at', '>', now.toISOString())
       .executeTakeFirst();
+
     return result.numUpdatedRows === 1n;
   }
 

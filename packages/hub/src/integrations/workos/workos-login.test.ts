@@ -17,6 +17,7 @@ async function setup(t: TestContext): Promise<LoginFixture> {
   const { api, settings, state } = await startFakeWorkOs(t);
   const integrations: Integrations = Object.create(Integrations.prototype);
   t.mock.method(integrations, 'find', async (): Promise<FakeWorkOs['settings']> => settings);
+
   const logs: string[] = [];
   const logger = pino(
     { level: 'debug' },
@@ -26,6 +27,7 @@ async function setup(t: TestContext): Promise<LoginFixture> {
       },
     },
   );
+
   t.after(() => {
     assert.ok(logs.length > 0);
     assert.doesNotMatch(
@@ -33,6 +35,7 @@ async function setup(t: TestContext): Promise<LoginFixture> {
       /refresh_[12]|private-refresh|private-code|private-verifier|pending_test_token|verify-email|wrong|@|eyJ|sk_test_/i,
     );
   });
+
   return { provider: new WorkOsConnection(integrations, logger, api), settings, state, logs };
 }
 
@@ -40,14 +43,18 @@ for (const freshLogin of [true, false]) {
   test(`AuthKit PKCE with freshLogin=${freshLogin}`, async (t) => {
     const { provider, logs } = await setup(t);
     const redirectUri = 'https://hub.example.com/callback';
+
     const { url, state, codeVerifier } = await provider.startLogin({ redirectUri, freshLogin });
+
     const query = new URL(url).searchParams;
     assert.equal(query.get('provider'), 'authkit');
     assert.equal(query.get('redirect_uri'), redirectUri);
     assert.equal(query.get('max_age'), freshLogin ? '0' : null);
+
     assert.ok(state && codeVerifier && query.get('code_challenge'));
     assert.equal(query.get('state'), state);
     assert.equal(query.get('code_challenge_method'), 'S256');
+
     assert.ok(!logs.join('').includes(codeVerifier));
     assert.ok(!logs.join('').includes(state));
   });
@@ -62,7 +69,9 @@ test('exchanges the code and verifier for the identity, refresh token and logout
     last_name: 'Owner',
     profile_picture_url: 'https://example.com/photo',
   };
+
   const input = { code: 'private-code', codeVerifier: 'private-verifier', requestId: 'finish' };
+
   assert.deepEqual(await provider.finishLogin(input), {
     identity: {
       userId: 'user_owner',
@@ -75,8 +84,10 @@ test('exchanges the code and verifier for the identity, refresh token and logout
     refreshToken: 'refresh_1',
     logoutHint: 'session_1',
   });
+
   assert.equal(state.requests[0]?.body.code_verifier, 'private-verifier');
   assert.equal(state.requests[0]?.body.code, 'private-code');
+
   state.authTime = -1;
   assert.equal((await provider.finishLogin(input)).identity.authenticatedAtMs, null);
 });
@@ -84,10 +95,12 @@ test('exchanges the code and verifier for the identity, refresh token and logout
 for (const code of ['wrong', 'verify-email']) {
   test(`rejects ${code} without logging credentials`, async (t) => {
     const { provider, logs } = await setup(t);
+
     await assert.rejects(provider.finishLogin({ code, codeVerifier: 'private-verifier', requestId: 'finish' }), {
       status: 502,
       code: 'login_failed',
     });
+
     assert.match(logs.join(''), /invalid_grant|email_verification_required/);
   });
 }
@@ -95,10 +108,12 @@ for (const code of ['wrong', 'verify-email']) {
 test('returns the rotated refresh token', async (t) => {
   const { provider, state } = await setup(t);
   state.refresh = { refreshToken: 'refresh_2' };
+
   assert.deepEqual(await provider.checkLogin('private-refresh', 'renew'), {
     status: 'active',
     refreshToken: 'refresh_2',
   });
+
   assert.equal(state.requests[0]?.body.refresh_token, 'private-refresh');
 });
 
@@ -109,16 +124,19 @@ test('a timeout keeps the grant and does not expose the refresh token', async (t
   t.mock.method(userManagement, 'authenticateWithRefreshToken', async (): Promise<never> => {
     throw new DOMException('Timed out sending private-refresh', 'TimeoutError');
   });
+
   await assert.rejects(provider.checkLogin('private-refresh', 'renew'), {
     status: 503,
     code: 'integration_unavailable',
   });
+
   assert.match(logs.join(''), /TimeoutError/);
 });
 
 test('only an explicit invalid grant refuses renewal', async (t) => {
   const { provider, state, logs } = await setup(t);
   state.refresh = { status: 400, error: 'invalid_grant' };
+
   assert.deepEqual(await provider.checkLogin('private-refresh', 'renew'), { status: 'refused' });
   assert.match(logs.join(''), /invalid_grant/);
 });
@@ -140,10 +158,12 @@ for (const failure of [
     } else {
       state.refresh = failure;
     }
+
     await assert.rejects(provider.checkLogin('private-refresh', 'renew'), {
       status: 503,
       code: 'integration_unavailable',
     });
+
     assert.match(logs.join(''), /"requestId":"renew"/);
     if (failure === 'bad key') {
       assert.match(logs.join(''), /"status":401/);

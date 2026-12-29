@@ -18,6 +18,7 @@ export function oauthResources(sdk: GetSdk): Pick<ExternalResources, 'delete'> {
 /** Manages login redirect URIs using literal matches. */
 export function redirectUris(sdk: GetSdk): ExternalResources {
   const path = '/user_management/redirect_uris';
+
   return {
     ...removal(sdk, path),
     /** Scans redirect pages for a literal address. */
@@ -27,18 +28,22 @@ export function redirectUris(sdk: GetSdk): ExternalResources {
       do {
         const { data: body } = await client.get(path, { query: { order: 'asc', ...(after && { after }) } });
         const { data, list_metadata } = pageSchema.parse(body);
+
         const found = data.find((entry) => entry.uri === name);
         if (found) {
           return { id: found.id, name: found.uri, matches: true };
         }
+
         after = list_metadata.after;
       } while (after);
+
       return null;
     },
     /** Creates once, even if the response is lost. */
     async create(name: string): Promise<string> {
       const client = await sdk();
       const { data } = await client.post(path, { uri: name }, { maxRetries: 0 });
+
       return resourceSchema.parse(data).id;
     },
   };

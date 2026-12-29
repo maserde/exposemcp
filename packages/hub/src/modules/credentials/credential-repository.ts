@@ -222,7 +222,9 @@ export class CredentialRepository {
       if (clientId !== null) {
         registrations.add(clientId);
       }
+
       await endLogins(registrations, transaction);
+
       return true;
     });
   }

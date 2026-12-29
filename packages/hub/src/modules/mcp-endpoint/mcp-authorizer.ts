@@ -184,13 +184,16 @@ export class McpAuthorizer {
     if (known?.status === 'revoked') {
       throw credentialErrors.credentialAccessDenied();
     }
+
     requireCurrentClientLogin(known?.disconnectedAt ?? null, user.issuedAt, mcp.hostname);
+
     const listed = isOwner ? undefined : await this.resolveListedUser(profile, known, id);
     const client = known ?? (await this.requestApproval(user, mcp, app, listed?.email ?? profile.email, listed?.id));
     const credential = { ...client, clientId: user.clientId };
     if (listed) {
       await autoApproval.admitListed(credential, listed, mcp, id);
     }
+
     return { credential, isOwner, listedId: listed?.id ?? null, isNew: known === null, issuedAt: user.issuedAt };
   }
 
@@ -222,11 +225,13 @@ export class McpAuthorizer {
           mcpAuthorizationLogEvents.userLinked.message,
         );
       }
+
       listed = linked ?? (await users.findLinked(userId));
       if (!listed) {
         throw credentialErrors.credentialAccessDenied();
       }
     }
+
     return listed;
   }
 
@@ -251,6 +256,7 @@ export class McpAuthorizer {
     if (remembered.length === 0) {
       return null;
     }
+
     const client = remembered.find(({ redirectUris }) => isSameApp(redirectUris, app.redirectUris));
     if (!client) {
       return null;
@@ -281,6 +287,7 @@ export class McpAuthorizer {
     if (listedUserId === undefined && (await credentials.countPending()) >= MAX_PENDING_CLIENTS) {
       throw mcpAuthorizationErrors.tooManyPendingClients();
     }
+
     const client = {
       name: app.name,
       userId,

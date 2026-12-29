@@ -22,6 +22,7 @@ export function invalidGrant(error: unknown): boolean {
 /** Rejects unsafe discovered destinations even when development permits a loopback issuer. */
 function validEndpoint(value: unknown, localIssuer: boolean): boolean {
   const parsed = providerAddress.safeParse(value);
+
   return parsed.success && (localIssuer || parsed.data.startsWith('https://'));
 }
 

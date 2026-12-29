@@ -113,9 +113,11 @@ export class ConsoleLogin {
     const { hubSettings, users } = this.options;
     const email = user.email.toLowerCase();
     const { userId, authenticatedAtMs } = user;
+
     if (userId === settings.ownerUserId) {
       return 'owner';
     }
+
     if (settings.ownerUserId === null && user.emailVerified && email === settings.ownerEmail) {
       await hubSettings.saveOwnerUserId(userId);
       return 'owner';
@@ -126,15 +128,18 @@ export class ConsoleLogin {
       if (!user.emailVerified) {
         this.refuse(requestId, userId, loginRefusalReasons.unverifiedEmail);
       }
+
       const candidate = await users.findLoginCandidate(email);
       if (candidate?.loginUserId === null) {
         if (!coversUserEntry(authenticatedAtMs, candidate.createdAt)) {
           this.refuse(requestId, userId, loginRefusalReasons.staleAuthentication);
         }
+
         if (await users.link(candidate.id, userId, user.name, user.pictureUrl)) {
           return 'user';
         }
       }
+
       // Another login or a first MCP client may have linked this account in the meantime.
       linked = await users.findLinked(userId);
       if (!linked) {
@@ -142,14 +147,18 @@ export class ConsoleLogin {
         if (!candidate) {
           return this.refuse(requestId, userId, reasons.unlistedEmail);
         }
+
         const reason = candidate.loginUserId === null ? reasons.linkLost : reasons.linkedToAnotherAccount;
         return this.refuse(requestId, userId, reason);
       }
     }
+
     if (!coversUserEntry(authenticatedAtMs, linked.createdAt)) {
       this.refuse(requestId, userId, loginRefusalReasons.staleAuthentication);
     }
+
     await users.updateProfile(linked.id, userId, user);
+
     return 'user';
   }
 
@@ -254,6 +263,7 @@ function loginDiagnostics(cause: unknown): object {
   if (!(cause instanceof Error)) {
     return { name: typeof cause };
   }
+
   const code = 'code' in cause ? cause.code : undefined;
   return { name: cause.name, code };
 }

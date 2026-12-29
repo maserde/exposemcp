@@ -118,6 +118,7 @@ export class UserRepository {
   /** Reads the owner's list entry, not a login account. */
   async findById(id: string): Promise<User | null> {
     const row = await this.db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
+
     return row ? (await toUsers(this.db, [row]))[0]! : null;
   }
 
@@ -202,6 +203,7 @@ export class UserRepository {
   /** Captures candidates before login so a removed entry cannot be linked later. */
   unlinked(loginUserId?: string): Promise<ListedUserIdentity[]> {
     const db = this.db;
+
     return db
       .selectFrom('users')
       .select(['id', 'email'])

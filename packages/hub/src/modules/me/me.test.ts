@@ -67,10 +67,13 @@ async function setup(t: TestContext): Promise<Fixture> {
         },
       });
       assert.equal(created.status, 201, JSON.stringify(created.body));
+
       workos.state.user = { id: userId, email, email_verified: true, first_name: 'Listed', last_name: 'Person' };
       workos.state.users.push(workos.state.user);
       workos.state.authTime = Math.floor(Date.now() / 1000);
+
       const signedIn = await hub.logIn();
+
       assert.equal(signedIn.status, 302);
       return {
         email,
@@ -85,6 +88,7 @@ async function setup(t: TestContext): Promise<Fixture> {
         sub: person.userId,
         client_id: clientId,
       });
+
       return hub.mcp(reports.hostname, token, 'tools/list');
     },
   };
@@ -185,6 +189,7 @@ function beforeDisconnect(t: TestContext, action: () => Promise<void>): void {
     'disconnectWithGrants',
     async function (this: CredentialRepository, ...args: Parameters<typeof disconnect>): Promise<boolean> {
       await action();
+
       return disconnect.apply(this, args);
     },
   );
@@ -196,44 +201,55 @@ test('disconnect ends every matching Hub registration and rejects old tokens aft
   const person = await h.addPerson('first');
   const issue = (clientId: string): Promise<string> =>
     h.tokens.issue(h.reports.hostname, { sub: person.userId, client_id: clientId });
+
   const old = await issue('client_claude');
   assert.equal((await h.mcp(h.reports.hostname, old, 'tools/list')).status, 200);
   const id = await clientId(h, person);
   assert.equal((await owner('PATCH', `/api/v1/clients/${id}`, { body: { rememberApp: true } })).status, 200);
+
   const claude = h.tokens.clients.get('client_claude');
   assert.ok(claude);
   h.tokens.clients.set('client_remembered', claude);
   h.tokens.clients.set('client_reissued', claude);
   const remembered = await issue('client_remembered');
   assert.equal((await h.mcp(h.reports.hostname, remembered, 'tools/list')).status, 200);
+
   await issue('client_unrelated');
   await h.tokens.issue(h.reports.hostname, { sub: 'user_owner' });
+
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   const reissued = await issue('client_reissued');
   const before = workos.state.requests.length;
   const path = `/api/v1/me/clients/${id}`;
+
   const disconnected = await visitor('DELETE', path, { headers: person.headers });
+
   assert.equal(disconnected.status, 204);
   assert.equal(workos.state.requests.length, before);
   assert.equal(await hasStoredLogin(h, person.userId, 'client_claude'), false);
   assert.equal(await hasStoredLogin(h, person.userId, 'client_remembered'), false);
   assert.ok(await hasStoredLogin(h, person.userId, 'client_unrelated'));
   assert.ok(await hasStoredLogin(h, 'user_owner', 'client_claude'));
+
   const saved = (await owner('GET', `/api/v1/clients/${id}`)).body;
   assert.deepEqual([saved.status, saved.rememberApp], ['active', true]);
   assert.equal(typeof saved.disconnectedAt, 'string');
   assert.deepEqual((await visitor('GET', '/api/v1/me/clients', { headers: person.headers })).body.items, []);
   assert.equal((await visitor('DELETE', path, { headers: person.headers })).status, 404);
+
   for (const token of [old, remembered, reissued]) {
     const denied = await h.mcp(h.reports.hostname, token, 'tools/list');
     assert.deepEqual([denied.status, denied.body.code], [401, 'unauthenticated']);
   }
+
   const missingIat = await workos.sign({ sub: person.userId, iat: undefined, client_id: 'client_claude' }, 300);
   assert.equal((await h.mcp(h.reports.hostname, missingIat, 'tools/list')).status, 401);
+
   t.mock.timers.tick(1100);
   assert.equal((await h.requestClient(person, 'client_reissued')).status, 200);
   assert.equal(await clientId(h, person), id);
   assert.equal((await h.mcp(h.reports.hostname, old, 'tools/list')).status, 401);
+
   const reconnected = (await owner('GET', `/api/v1/clients/${id}`)).body;
   assert.equal(reconnected.disconnectedAt, saved.disconnectedAt);
   assert.ok(reconnected.lastUsedAt > saved.disconnectedAt);
@@ -251,31 +267,38 @@ test('a failure after grant deletion rolls back both changes and retry works wit
   const id = await clientId(h, person);
   const { owner, visitor, workos } = h;
   const path = `/api/v1/me/clients/${id}`;
+
   const db = openDatabase(h.paths.database);
   t.after(() => db.destroy());
   await db
     .insertInto('credential_clients')
     .values({ credential_id: id, user_id: person.userId, client_id: 'client_second' })
     .execute();
+
   assert.equal((await h.requestClient(person, 'client_second')).status, 200);
+
   const { oauth } = h.hub;
   const revoke = oauth.endLogins.bind(oauth);
   const failure = t.mock.method(oauth, 'endLogins', async (...args: Parameters<typeof revoke>): Promise<void> => {
     await revoke(...args);
     throw new Error('Injected disconnect failure');
   });
+
   const failed = await visitor('DELETE', path, { headers: person.headers });
   failure.mock.restore();
+
   assert.equal(failed.status, 500);
   assert.equal((await owner('GET', `/api/v1/clients/${id}`)).body.disconnectedAt, null);
   assert.ok(await hasStoredLogin(h, person.userId, 'client_claude'));
   assert.ok(await hasStoredLogin(h, person.userId, 'client_second'));
   assert.equal((await h.requestClient(person)).status, 200);
+
   workos.state.online = false;
   assert.equal((await visitor('DELETE', path, { headers: person.headers })).status, 204);
   workos.state.online = true;
   assert.equal(await hasStoredLogin(h, person.userId, 'client_claude'), false);
   assert.equal(await hasStoredLogin(h, person.userId, 'client_second'), false);
+
   assert.equal((await owner('PATCH', `/api/v1/clients/${id}`, { body: { status: 'revoked' } })).status, 200);
   const blocked = await visitor('DELETE', path, { headers: person.headers });
   assert.deepEqual([blocked.status, blocked.body.code], [409, 'client_blocked']);
@@ -289,27 +312,34 @@ test('racing disconnects produce one cutoff and one audit, and a concurrent owne
   assert.equal((await h.requestClient(person)).status, 200);
   const id = await clientId(h, person);
   const path = `/api/v1/me/clients/${id}`;
+
   const both = Promise.withResolvers<void>();
   let attempts = 0;
   beforeDisconnect(t, async (): Promise<void> => {
     if (++attempts === 2) {
       both.resolve();
     }
+
     await both.promise;
   });
+
   const results = await Promise.all([
     visitor('DELETE', path, { headers: person.headers }),
     visitor('DELETE', path, { headers: person.headers }),
   ]);
   assert.deepEqual(results.map(({ status }) => status).sort(), [204, 404]);
   assert.equal((await readTestAudit(paths.logs)).filter(({ event }) => event === 'client_disconnected').length, 1);
+
   const stamp = (await owner('GET', `/api/v1/clients/${id}`)).body.disconnectedAt;
   await waitFor(() => Math.floor(Date.now() / 1000) > Math.floor(Date.parse(stamp) / 1000));
   assert.equal((await h.requestClient(person)).status, 200);
+
   beforeDisconnect(t, async (): Promise<void> => {
     assert.equal((await owner('PATCH', `/api/v1/clients/${id}`, { body: { status: 'revoked' } })).status, 200);
   });
+
   const blocked = await visitor('DELETE', path, { headers: person.headers });
+
   assert.deepEqual([blocked.status, blocked.body.code], [409, 'client_blocked']);
   const current = (await owner('GET', `/api/v1/clients/${id}`)).body;
   assert.deepEqual([current.status, current.disconnectedAt], ['revoked', stamp]);
@@ -319,6 +349,7 @@ test('disconnect without WorkOS settings requires a recent login check', async (
   const hub = await setup(t);
   const { visitor, owner, reports } = hub;
   const person = await hub.addPerson('first');
+
   const token = await hub.tokens.issue(reports.hostname, { sub: person.userId, client_id: 'client_claude' });
   assert.equal((await hub.mcp(reports.hostname, token, 'tools/list')).status, 200);
   const id = await clientId(hub, person);
@@ -331,6 +362,7 @@ test('disconnect without WorkOS settings requires a recent login check', async (
     .set({ checked_at: new Date(Date.now() - 600_000).toISOString() })
     .where('user_id', '=', person.userId)
     .execute();
+
   const recent = await hub.logIn();
   assert.equal(recent.status, 302);
   const headers = { cookie: sessionCookie(recent), origin: hub.url };
@@ -343,7 +375,9 @@ test('disconnect without WorkOS settings requires a recent login check', async (
     .orderBy('id_hash');
   const before = await sessions.execute();
   assert.equal(before.length, 2);
+
   const missing = await visitor('DELETE', path, { headers: person.headers });
+
   assert.deepEqual([missing.status, missing.body.code], [503, 'setup_needed']);
   assert.deepEqual(await sessions.execute(), before);
   assert.equal((await owner('GET', `/api/v1/clients/${id}`)).body.disconnectedAt, null);
@@ -366,7 +400,9 @@ test('a user removed before the write lock cannot commit a disconnect', async (t
   beforeDisconnect(t, async (): Promise<void> => {
     assert.equal((await owner('DELETE', `/api/v1/users/${person.listedId}`)).status, 204);
   });
+
   assert.equal((await visitor('DELETE', path, { headers: person.headers })).status, 404);
+
   const removed = (await owner('GET', `/api/v1/clients/${id}`)).body;
   assert.deepEqual([removed.status, removed.disconnectedAt], ['revoked', null]);
 });
@@ -376,16 +412,19 @@ test('disconnect during provider renewal cannot restore the deleted grant', { ti
   const person = await h.addPerson('first');
   const browser = new Browser(h);
   browser.resource = `https://${h.reports.hostname}/mcp`;
+
   assert.equal((await browser.register()).status, 201);
   const issued = await browser.exchange(await browser.login());
   assert.equal((await h.mcp(h.reports.hostname, issued.access_token, 'tools/list')).status, 200);
   const id = await clientId(h, person);
+
   const entered = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   const { oauth } = h.hub;
   t.mock.method(oauth.options.login, 'checkLogin', async () => {
     entered.resolve();
     await resume.promise;
+
     return { status: 'active', refreshToken: 'replacement' };
   });
 
@@ -397,6 +436,7 @@ test('disconnect during provider renewal cannot restore the deleted grant', { ti
   } finally {
     resume.resolve();
   }
+
   assert.equal((await renewal).error, 'invalid_grant');
   assert.equal(await hasStoredLogin(h, person.userId, browser.client), false);
   assert.equal((await browser.refresh(issued.refresh_token)).error, 'invalid_grant');

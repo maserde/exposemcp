@@ -24,6 +24,7 @@ export function registerOAuthMetadataRoutes(
   app.get(`${AUTHORIZATION_SERVER_METADATA_PATH}${MCP_PATH}`, { schema: { hide: true } }, async (request, reply) => {
     await authorizer.findMcp(request);
     request.raw.url = AUTHORIZATION_SERVER_METADATA_PATH;
+
     return serveOAuth(oauth, request, reply);
   });
 }

@@ -11,6 +11,7 @@ export class LoginChecks {
 
     const result = check();
     this.running.set(loginId, result);
+
     try {
       return await result;
     } finally {

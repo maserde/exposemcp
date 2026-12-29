@@ -75,26 +75,33 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
     for await (const part of request) {
       text += part;
     }
+
     const body = text.startsWith('{') ? JSON.parse(text) : {};
     state.requests.push({ path: `${request.method} ${pathname}`, body });
+
     if (!state.online) {
       return void response.writeHead(500).end();
     }
+
     if (pathname === '/.well-known/oauth-authorization-server') {
       return send(response, { issuer: origin, jwks_uri: `${origin}/oauth2/jwks`, token_endpoint: `${origin}/token` });
     }
+
     if (pathname === '/oauth2/jwks') {
       return send(response, jwks);
     }
+
     if (pathname === '/user_management/authenticate') {
       const refresh = body.grant_type === 'refresh_token' ? state.refresh : null;
       if (refresh && body.client_secret !== API_KEY) {
         return send(response, { error: 'invalid_client' }, 401);
       }
+
       if (refresh === 'offline') {
         request.socket.destroy();
         return;
       }
+
       if (refresh && 'status' in refresh) {
         return send(
           response,
@@ -105,6 +112,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
           refresh.status,
         );
       }
+
       if (body.code === 'verify-email') {
         response.setHeader('x-request-id', 'request_verify_email');
         return send(
@@ -118,9 +126,11 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
           400,
         );
       }
+
       if (body.code === 'wrong') {
         return send(response, { error: 'invalid_grant', error_description: 'The code is not valid' }, 400);
       }
+
       return send(response, {
         user: toUser(state.user),
         access_token: await sign({ sid: 'session_1', auth_time: state.authTime }, 300),
@@ -128,22 +138,28 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
         authentication_method: 'GoogleOAuth',
       });
     }
+
     if (request.headers.authorization !== `Bearer ${API_KEY}`) {
       return send(response, { message: 'Unauthorized' }, 401);
     }
+
     if (pathname === '/user_management/users') {
       return send(response, { object: 'list', data: [], list_metadata: {} });
     }
+
     if (pathname === '/user_management/invitations' || pathname.startsWith('/user_management/invitations/')) {
       if (state.dropInvitationConnection) {
         request.socket.destroy();
         return;
       }
+
       if (request.method === 'POST') {
         await state.beforeSendInvitation?.();
       }
+
       return serveInvitations(response, request.method, pathname, searchParams, body, state);
     }
+
     const [, scope, collection, id, extra] = pathname.split('/');
     if (scope === 'user_management' && extra === undefined) {
       const path = `${request.method} ${pathname}`;
@@ -152,6 +168,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
         state.failNext = null;
         return send(response, { message: 'Forced failure' }, status);
       }
+
       if (collection === 'authkit_oauth_resources' && request.method === 'DELETE' && id) {
         return serveResources(
           response,
@@ -164,6 +181,7 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
           'authkit_oauth_resource',
         );
       }
+
       if (collection === 'redirect_uris') {
         return serveResources(
           response,
@@ -177,8 +195,10 @@ export async function startFakeWorkOs(t: TestContext): Promise<FakeWorkOs> {
         );
       }
     }
+
     send(response, { message: 'Not found' }, 404);
   });
+
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const { port } = server.address() as AddressInfo;

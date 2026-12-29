@@ -123,6 +123,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     logger,
     cloudflareUrl,
   });
+
   const mcpService = new McpService({ mcps, relays, connections, hubSettings, addresses, logger });
 
   const logDelivery = new LogDelivery({
@@ -176,6 +177,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   });
 
   const sessions = new ConsoleSessionRepository(db, encryption);
+
   const publicServer = createPublicServer({
     oauth,
     me: new MeService({ users, credentials, mcps: mcpService, oauth, audit, logger }),

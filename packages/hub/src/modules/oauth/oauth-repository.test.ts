@@ -86,6 +86,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         await connection.schema.createSchema(schema).execute();
         schemaCreated = true;
       }
+
       db = schema ? connection.withSchema(schema) : connection;
       await migrateToLatest(connection, schema);
       records = new OAuthRepository(db, encryption);
@@ -95,6 +96,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await db.deleteFrom('oauth_records').execute();
       await db.deleteFrom('oauth_logins').execute();
       await new SettingsRepository(db).delete('oauth_keys');
+
       await records.initializeKeys(await encryption.encrypt('test keys'));
     });
 
@@ -113,12 +115,15 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     test('rolling back 011 removes both OAuth tables', async () => {
       const migrator = createMigrator(connection, schema);
+
       assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
       assert.equal((await migrator.migrateDown()).error, undefined);
+
       const tables = await connection.introspection.getTables();
       assert.ok(
         !tables.some((table) => table.schema === schema && ['oauth_records', 'oauth_logins'].includes(table.name)),
       );
+
       await migrateToLatest(connection, schema);
     });
 
@@ -126,6 +131,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const settings = new SettingsRepository(db);
       await settings.delete('oauth_keys');
       const candidates = await Promise.all(['first', 'second'].map((value) => encryption.encrypt(value)));
+
       await Promise.all(candidates.map((value) => records.initializeKeys(value)));
 
       const row = (await settings.find('oauth_keys')) as { ciphertext: string };
@@ -135,6 +141,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
 
     test('the adapter hashes identifiers and encrypts the full record', async () => {
       const codes = records.adapter('AuthorizationCode');
+
       await codes.upsert('private-code', { uid: 'uid', accountId: 'person', grantId: 'first' }, 60);
       const row = await db.selectFrom('oauth_records').selectAll().executeTakeFirstOrThrow();
 
@@ -146,6 +153,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('only one concurrent code claim succeeds', async () => {
       const codes = records.adapter('AuthorizationCode');
       await codes.upsert('private-code', {}, 60);
+
       const results = await Promise.allSettled([codes.consume('private-code'), codes.consume('private-code')]);
 
       assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
@@ -155,6 +163,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('expired records cannot be read or claimed', async () => {
       const codes = records.adapter('AuthorizationCode');
       await codes.upsert('stale', { uid: 'expired' }, -1);
+
       assert.equal(await codes.find('stale'), undefined);
       assert.equal(await codes.findByUid('expired'), undefined);
       await assert.rejects(codes.consume('stale'));
@@ -166,11 +175,13 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await addGrant(records, 'g2', 'person');
       const first = hash('sha256', 'g1', 'hex');
       const second = hash('sha256', 'g2', 'hex');
+
       assert.equal((await records.findSavedGrant('person', 'client', second))?.profile.email, 'g2@example.com');
       assert.equal(await records.findSavedGrant('other', 'client', second), null);
       assert.equal(await records.findSavedGrant('person', 'other', second), null);
 
       await records.adapter('Grant').destroy('g2');
+
       assert.equal(await records.login('g2'), undefined);
       assert.equal(await records.adapter('RefreshToken').find('token-g2'), undefined);
       assert.equal(await records.findSavedGrant('person', 'client', second), null);
@@ -194,13 +205,16 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await addGrant(records, 'g3', 'other');
 
       await db.transaction().execute((transaction) => records.endLogins('person', ['client'], transaction));
+
       assert.equal(await records.adapter('Grant').find('g1'), undefined);
       assert.ok(await records.adapter('Grant').find('g3'));
     });
 
     test('a cleanup batch removes at most 500 expired registrations', async () => {
       await seedRegistrations(db, encryption, 501, '2000-01-01T00:00:00.000Z');
+
       await records.cleanup();
+
       const remaining = await db.selectFrom('oauth_records').select('id_hash').execute();
       assert.equal(remaining.length, 1);
     });
@@ -208,6 +222,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('concurrent registrations cannot both claim the last free slot', async () => {
       await seedRegistrations(db, encryption, 999, '2100-01-01T00:00:00.000Z');
       const clients = records.adapter('Client');
+
       const results = await Promise.allSettled([clients.upsert('last', {}), clients.upsert('overflow', {})]);
 
       assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);

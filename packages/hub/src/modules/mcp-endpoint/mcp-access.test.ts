@@ -43,8 +43,11 @@ test('an API key works only for its MCP, and only for its tools', async (t) => {
 test('an OAuth client must be approved, and its token works for one MCP only', async (t) => {
   const { files, db, mcp, owner, tokens } = await startAccessHub(t);
   const token = await tokens.issue(files.hostname);
+
   const waiting = await mcp(files.hostname, token, 'tools/list');
+
   assert.deepEqual([waiting.status, waiting.body.code], [403, 'client_not_approved']);
+
   await Promise.all([1, 2, 3].map(() => mcp(files.hostname, token, 'tools/list')));
   const { items } = (await owner('GET', '/api/v1/clients?status=pending')).body;
   assert.equal(items.length, 1);
@@ -55,6 +58,7 @@ test('an OAuth client must be approved, and its token works for one MCP only', a
   );
   const approve = { status: 'active', access: [{ mcpId: files.id }, { mcpId: db.id }] };
   await owner('PATCH', `/api/v1/clients/${client.id}`, { body: approve });
+
   assert.deepEqual(toolNames(await mcp(files.hostname, token, 'tools/list')), ['read', 'write']);
 
   assert.equal((await mcp(db.hostname, token, 'tools/list')).status, 401, 'the token is for another MCP');
@@ -69,10 +73,13 @@ test('a remembered app keeps its access when it registers again, and other apps 
   const register = (id: string, redirectUris: string[]): void => {
     tokens.clients.set(id, { name: 'Google', redirectUris });
   };
+
   const list = async (id: string, { hostname }: ExposedMcp = files): Promise<TestResponse> =>
     mcp(hostname, await tokens.issue(hostname, { client_id: id }), 'tools/list');
+
   register('first', google);
   await list('first');
+
   const [client] = (await owner('GET', '/api/v1/clients')).body.items;
   const change = (body: object): Promise<TestResponse> => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
   await change({ status: 'active', access: [{ mcpId: files.id }] });
@@ -102,10 +109,12 @@ test('012 preserves a remembered approval and first use reconnects a fresh Hub r
   const fixture = await startAccessHub(t);
   const { files, mcp, owner, tokens, paths } = fixture;
   const previous = await tokens.issue(files.hostname);
+
   assert.equal((await mcp(files.hostname, previous, 'tools/list')).status, 403);
   const [client] = (await owner('GET', '/api/v1/clients')).body.items;
   const path = `/api/v1/clients/${client.id}`;
   const approval = { status: 'active', rememberApp: true, access: [{ mcpId: files.id }] };
+
   assert.equal((await owner('PATCH', path, { body: approval })).status, 200);
   assert.equal((await mcp(files.hostname, previous, 'tools/list')).status, 200);
 
@@ -120,12 +129,15 @@ test('012 preserves a remembered approval and first use reconnects a fresh Hub r
   const migrated = (await owner('GET', path)).body;
   assert.ok(migrated.disconnectedAt && migrated.disconnectedAt >= migrated.lastUsedAt);
   assert.equal((await mcp(files.hostname, previous, 'tools/list')).status, 401);
+
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 1500 });
   const browser = new Browser(fixture);
   assert.equal((await browser.register('https://claude.ai/callback', 'Renamed')).status, 201);
   assert.notEqual(browser.client, client.clientId);
+
   const issued = await browser.exchange(await browser.login());
   assert.deepEqual(toolNames(await mcp(files.hostname, issued.access_token, 'tools/list')), ['read', 'write']);
+
   const current = (await owner('GET', path)).body;
   assert.equal(current.disconnectedAt, migrated.disconnectedAt);
   assert.ok(current.lastUsedAt > current.disconnectedAt);
@@ -142,6 +154,7 @@ function assertRefusal(
 ): void {
   assert.equal(response.status, 401);
   assert.equal(typeof response.body.requestId, 'string');
+
   const matching = events.filter(
     ({ event, requestId }) => event === 'token_refused' && requestId === response.body.requestId,
   );
@@ -165,7 +178,9 @@ for (const missing of ['login', 'client']) {
     } else {
       await hub.oauth.options.records.adapter('Client').destroy('client_claude');
     }
+
     const response = await mcp(files.hostname, token, 'tools/list');
+
     assertRefusal(events, response, missing === 'login' ? 'no_live_grant' : 'no_client', token);
     assert.deepEqual((await owner('GET', '/api/v1/clients')).body.items, []);
   });
@@ -176,6 +191,7 @@ test('refuses every token that is not valid, and tells the client where to log i
   const { hostname } = files;
   const access = await tokens.issue(hostname);
   assertRefusal(events, await mcp(db.hostname, access, 'tools/list'), 'wrong_audience', access);
+
   const [head, , signature] = access.split('.');
   const [, otherBody] = (await tokens.issue(hostname, { client_id: 'other' })).split('.');
   const claims = { aud: `https://${hostname}/mcp`, sub: 'user_owner', client_id: 'client_claude' };
@@ -192,6 +208,7 @@ test('refuses every token that is not valid, and tells the client where to log i
     'AI agent': await workos.sign({ ...claims, sub_profile: 'ai_agent' }, 300),
     'without client': await workos.sign({ ...claims, client_id: undefined }, 300),
   };
+
   for (const [name, token] of Object.entries(bad)) {
     const response = await mcp(hostname, token, 'tools/list');
     assert.equal(response.status, 401, name);
@@ -199,6 +216,7 @@ test('refuses every token that is not valid, and tells the client where to log i
       assert.ok(token);
       assertRefusal(events, response, name === 'expired' ? 'expired' : 'bad_signature', token);
     }
+
     assert.match(
       String(response.headers['www-authenticate']),
       /resource_metadata="https:\/\/mcp-files\.example\.com\/\.well-known\/oauth-protected-resource\/mcp"/,
@@ -211,7 +229,9 @@ test('a first MCP request needs no WorkOS connection or remote profile', async (
   const token = await tokens.issue(files.hostname);
   const before = workos.state.requests.length;
   workos.state.online = false;
+
   const response = await mcp(files.hostname, token, 'tools/list');
+
   assert.deepEqual([response.status, response.body.code], [403, 'client_not_approved']);
   assert.equal(workos.state.requests.length, before);
   assert.equal(
@@ -225,18 +245,23 @@ test('each hostname offers only what belongs to it', async (t) => {
   const token = await tokens.issue(files.hostname);
   const before = workos.state.requests.length;
   const on = (host: string, path: string): Promise<TestResponse> => visitor('GET', path, { headers: { host } });
+
   const metadata = await on(files.hostname, '/.well-known/oauth-protected-resource/mcp');
+
   assert.equal(metadata.body.resource, 'https://mcp-files.example.com/mcp');
   assert.deepEqual(metadata.body.authorization_servers, [url]);
   assert.deepEqual(metadata.body.scopes_supported, ['openid', 'profile', 'email', 'offline_access', 'mcp']);
   assert.deepEqual((await on(files.hostname, '/.well-known/oauth-protected-resource')).body, metadata.body);
+
   const discovery = '/.well-known/oauth-authorization-server';
   const server = await on(new URL(url).host, discovery);
   assert.equal(server.body.issuer, url);
   for (const path of [discovery, `${discovery}/mcp`]) {
     assert.deepEqual((await on(files.hostname, path)).body, server.body);
   }
+
   assert.equal(workos.state.requests.length, before);
+
   for (const path of ['/auth/login', '/api/v1/session', '/api/v1/relays']) {
     assert.equal((await on(files.hostname, path)).status, 404, path);
   }
@@ -274,7 +299,9 @@ test('refuses malformed WorkOS identity claims without logging the token', async
   for (const claims of [{ sub: '' }, { client_id: '' }, { client_id: 42 }, { client_id: null }]) {
     const token = await workos.sign({ aud: `https://${files.hostname}/mcp`, ...claims }, 300);
     const offset = events.length;
+
     const response = await mcp(files.hostname, token, 'tools/list');
+
     assert.equal(response.status, 401);
     const entries = events.slice(offset);
     assert.ok(

@@ -30,6 +30,7 @@ export class RegistrationLimit {
     }
 
     this.addresses.set(address, [...active, now]);
+
     return true;
   }
 }

@@ -18,6 +18,7 @@ export const oauthErrors = {
     const error = new errors.OIDCProviderError(400, 'invalid_redirect_uri');
     error.allow_redirect = false;
     error.error_description = 'redirect_uris require HTTPS outside loopback';
+
     return error;
   },
 

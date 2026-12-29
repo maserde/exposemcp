@@ -10,6 +10,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const { run, list, mcp, tokens } = await startGroupCliHub(t);
   await run('mcp-tool-groups create direct');
   await run('mcp-tool-groups allow direct --mcp reports --future-tools');
+
   const allowed = await run('users allow reader@example.com --mcp files --future-tools --mcp-tool-group direct');
   assert.match(
     allowed,
@@ -19,11 +20,14 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   await run('users allow third@example.com --mcp files');
   await run('keys create grouped --days 1 --mcp-tool-group direct --json');
   await run('keys create standalone --days 1 --mcp files --json');
+
   assert.equal((await list()).status, 200);
   const hostname = 'mcp-files.example.com';
   assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).body.code, 'client_not_approved');
+
   const groupList = await run('mcp-tool-groups list');
   assert.match(groupList, /^direct\treports\t2 users\t1 API key\tagr_/m);
+
   const shown = await run('users show reader@example.com');
   assert.match(shown, /^files\tread\tdirect$/m);
   assert.match(shown, /^reports\tview\tgroup direct$/m);
@@ -65,9 +69,12 @@ test('client list reports disconnected without changing the saved status', async
   const { cli, paths, connectRelay, expose, mcp, tokens } = await startCliHub(t);
   await connectRelay('fixture', [online('files', ['read'])]);
   const { hostname } = await expose('files');
+
   await mcp(hostname, await tokens.issue(hostname), 'tools/list');
+
   const [client] = JSON.parse((await cli('clients list --json')).stdout);
   assert.equal(client.disconnectedAt, null);
+
   const db = openDatabase(paths.database);
   t.after(() => db.destroy());
   await db
@@ -92,8 +99,10 @@ test('activity CLI filters history by name or ID and keeps unsafe characters out
     name: 'DemoClient',
     redirectUris: ['https://app.example.com/callback'],
   });
+
   const token = await h.tokens.issue(mcp.hostname, { client_id: 'client_sample' });
   await h.mcp(mcp.hostname, token, 'tools/list');
+
   const {
     items: [client],
   } = (await h.owner('GET', '/api/v1/clients')).body;
@@ -181,6 +190,7 @@ test('client messages and the replacedAccess warning cannot inject terminal cont
   const reader = workos.state.users.find(({ id }) => id === 'user_reader');
   assert.ok(reader);
   Object.assign(reader, { first_name: name, last_name: null });
+
   assert.equal((await list()).body.code, 'client_not_approved');
   const [pending] = JSON.parse(await run('clients list --json'));
   assert.equal(pending.name, name);
