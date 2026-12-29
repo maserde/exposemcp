@@ -18,11 +18,11 @@ The workflow `check.yml` runs three kinds of jobs:
 make version VERSION=1.2.3
 ```
 
-This changes all packages, `compose.yml` and the README. Commit the change and push it to `main`.
+This changes all packages, `compose.yml`, the README and the manual. Commit the change on a branch, open a pull request and merge it. Nobody can push to `main` directly.
 
 ### 2. Wait for the checks
 
-They must pass on GitHub for exactly this commit.
+They must pass on GitHub for the merge commit in `main`. Then update your local `main`.
 
 ### 3. Publish
 
