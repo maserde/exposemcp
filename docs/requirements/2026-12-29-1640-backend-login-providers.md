@@ -127,11 +127,11 @@ The release notes must say this clearly.
 
 ### BE-98. Libraries for OAuth and OpenID Connect
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Decision:** `oidc-provider` for the tokens of the Hub, and `openid-client` for the login at OIDC providers.
 
-**Checked in the documents and on npm (2026-12-29), not tested:**
+**Checked in the documents and on npm (2026-12-29).** `oidc-provider` also passed a [prototype](../implementations/2026-12-29-1700-login-providers-plan.md). `openid-client` is not tested:
 - `oidc-provider` 9.16.4 (MIT) is certified for OpenID Connect. It supports client registration, PKCE, tokens for one resource with their own lifetime, server metadata, revocation, own storage and Fastify.
 - Its support for Client ID Metadata Documents is experimental, and can change in a minor version. The version must be fixed exactly.
 - `openid-client` is at version 6.9.1 (MIT). The WorkOS documents use it too.
@@ -139,15 +139,25 @@ The release notes must say this clearly.
 **Risk:**
 - **Medium:** `oidc-provider` has one maintainer.
 
+### BE-99. Console sessions are stored in the database of the Hub
+
+**Status:** Accepted
+
+**Decision:** `@fastify/session` manages the console sessions of every login provider, with a store in the Hub database. Every 10 minutes, the Hub checks the login at the provider, as in BE-93.
+
+**Why:** the sealed sessions of the WorkOS SDK work only with WorkOS. With sessions in the database, the Hub can end all of them when the login provider changes (BE-97).
+
+**Alternative rejected:** the refresh token of the login provider in an encrypted cookie. Two requests at the same time could use the same token, and the Hub could not end a session.
+
+**Consequence:** everyone must log in to the console again after the update.
+
 ## Open items
 
 | # | Item | Affects |
 |---|---|---|
 | 1 | Test `oidc-provider` in the Hub with Claude Code, Claude, Gemini and ClickUp Brain | BE-93, BE-98 |
-| 2 | Find where the check at the login provider fits into the renewal of `oidc-provider` | BE-93 |
 | 3 | Test that WorkOS and Keycloak refuse the renewal for a disabled or deleted account | BE-93 |
 | 4 | Test the invitation of Keycloak through its Admin API, and find the smallest rights it needs. If it does not work, Keycloak uses the login link | BE-95 |
-| 5 | Choose the library for console sessions of OIDC providers. The WorkOS SDK creates them today | BE-94 |
 
 ## References
 
