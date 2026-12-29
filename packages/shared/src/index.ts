@@ -1,3 +1,4 @@
+export * from '@exposemcp/shared/cli/program.ts';
 export * from '@exposemcp/shared/cli/read-secret.ts';
 export {
   CLOSE_CODES,

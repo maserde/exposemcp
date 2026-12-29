@@ -24,8 +24,8 @@ test('legacy CLI aliases preserve output and combine old and new option values',
   assert.deepEqual(legacy, canonical);
   assert.equal(legacy.code, 1);
   const help = await run('help');
-  assert.match(help, /^ {2}hub mcp-tool-groups list$/m);
-  assert.doesNotMatch(help, /^ {2}hub access-groups /m);
+  assert.match(help, /^ {2}mcp-tool-groups\s+Manage MCP tool groups/m);
+  assert.doesNotMatch(help, /^ {2}access-groups\b/m);
   assert.match(help, /^The old names access-groups and --access-group mean mcp-tool-groups and --mcp-tool-group\.$/m);
 });
 
@@ -150,22 +150,23 @@ test('warns by name about replaced access and only changes status and rememberAp
 test('lists the new commands and rejects invalid MCP tool group options', async (t) => {
   const { cli, run } = await startGroupCliHub(t);
   await run('mcp-tool-groups create readers');
-  const help = await run('help');
+  const help = await run('mcp-tool-groups --help');
   for (const command of ['list', 'show', 'create', 'allow', 'disallow', 'assign', 'unassign', 'remove']) {
-    assert.ok(help.includes(`hub mcp-tool-groups ${command}`));
+    assert.match(help, new RegExp(`^  ${command}\\b`, 'm'));
   }
-  assert.match(help, /hub users show/);
-  assert.match(help, /--mcp replaces all direct access and keeps the groups/);
-  assert.match(help, /--mcp-tool-group adds groups and keeps direct access/);
+  assert.match(await run('users --help'), /^ {2}show \[options] <email>/m);
+  const allowHelp = await run('users allow --help');
+  assert.match(allowHelp, /--mcp replaces all direct access and keeps the groups/);
+  assert.match(allowHelp, /--mcp-tool-group adds groups and keeps direct access/);
   for (const [command, error] of [
     ['mcp-tool-groups allow readers', /at least one MCP/],
     ['mcp-tool-groups allow readers --mcp files --mcp reports --tool read', /--tool works only with one --mcp/],
     ['mcp-tool-groups allow readers --mcp files --tool missing', /no tool named "missing"/],
     ['mcp-tool-groups disallow readers', /at least one MCP/],
-    ['mcp-tool-groups disallow readers --mcp files --tool read', /Use only --mcp/],
-    ['mcp-tool-groups disallow readers --mcp files --future-tools', /Use only --mcp/],
-    ['mcp-tool-groups list --mcp-tool-group readers', /Unknown option/],
-    ['mcp-tool-groups show readers --user reader@example.com', /only with mcp-tool-groups assign or unassign/],
+    ['mcp-tool-groups disallow readers --mcp files --tool read', /unknown option '--tool'/],
+    ['mcp-tool-groups disallow readers --mcp files --future-tools', /unknown option '--future-tools'/],
+    ['mcp-tool-groups list --mcp-tool-group readers', /unknown option '--mcp-tool-group'/],
+    ['mcp-tool-groups show readers --user reader@example.com', /unknown option '--user'/],
     ['mcp-tool-groups disallow readers --mcp files', /not in the MCP tool group/],
     ['mcp-tool-groups assign readers', /exactly one/],
     ['mcp-tool-groups assign readers --user reader@example.com --key script', /exactly one/],

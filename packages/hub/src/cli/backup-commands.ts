@@ -1,6 +1,5 @@
 import { composeRestoreCommands, exportHub, restoreHub } from '@exposemcp/hub/setup/hub-backup.ts';
 import { BACKUP_IDENTITY_WARNING, BACKUP_SECRET_WARNING, readBackupPassword } from '@exposemcp/shared';
-import { cliErrors } from './cli-errors.ts';
 import type { CommandInput, CommandResult } from './command.ts';
 import { type Command, required } from './command.ts';
 
@@ -22,13 +21,9 @@ const RESTORED_ACCESS_WARNING =
 
 export const backupCommands: Record<string, Command> = {
   'backup export': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Export the database and keys to one encrypted file',
-    run: async ({ args, paths }: CommandInput): Promise<CommandResult<BackupExportResult>> => {
-      if (args.length) {
-        throw cliErrors.invalidBackupExportUsage();
-      }
+    details: 'Reads the password from the terminal or stdin.',
+    run: async ({ paths }: CommandInput): Promise<CommandResult<BackupExportResult>> => {
       const file = await exportHub(paths, await readBackupPassword(true));
       const copy = `docker compose cp 'hub:${file.replaceAll("'", "'\\''")}' .`;
       const restore = composeRestoreCommands('.age');
@@ -39,13 +34,11 @@ export const backupCommands: Record<string, Command> = {
     },
   },
   'backup restore': {
-    input: { maxArgs: 1, options: ['replace'] },
-    usage: '<file> [--replace]',
+    args: [['<file>', 'Hub export or database backup file']],
+    options: ['replace'],
     help: 'Restore a Hub export or database backup while the Hub is stopped',
+    details: 'Reads the password from the terminal or stdin.',
     run: async ({ args, options, paths }: CommandInput): Promise<CommandResult<BackupRestoreResult>> => {
-      if (args.length > 1) {
-        throw cliErrors.invalidBackupRestoreUsage();
-      }
       const file = required(args[0], 'the backup file');
       const saved = await restoreHub(paths, file, options.replace ?? false);
       const warning = `${BACKUP_IDENTITY_WARNING}\n${RESTORED_ACCESS_WARNING}`;

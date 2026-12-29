@@ -124,7 +124,7 @@ test('users allow reports invitations and users invite retries without changing 
   const unknown = await cli('users invite missing@example.com');
   assert.equal(unknown.code, 1);
   assert.equal(unknown.stderr, (await cli('users show missing@example.com')).stderr);
-  assert.match((await cli('help')).stdout, /users invite/);
+  assert.match((await cli('users --help')).stdout, /^ {2}invite \[options] <email>/m);
 });
 
 test('lets the clients of a user on the list in, and blocks them after the removal', async (t) => {
@@ -157,14 +157,15 @@ test('explains wrong input, and never takes a secret as an argument', async (t) 
       'setup --url http://hub.example.com --email a@b.co --client-id client_1 --authkit-url https://a.authkit.app',
       /https/,
     ],
-    ['integrations set workos --api-key sk_1', /Unknown option '--api-key'/],
+    ['integrations set workos --api-key sk_1', /unknown option '--api-key'/],
     ['integrations set loki --url https://loki.example.com --tenant', /tenant/],
   ] as const) {
     const { code, stderr } = await cli(command, 'sk_test\n');
     assert.equal(code, 1, command);
     assert.match(stderr, message, command);
   }
-  const { stdout, code } = await cli('nonsense');
+  const { stdout, stderr, code } = await cli('nonsense');
   assert.equal(code, 1);
-  assert.match(stdout, /hub clients approve/);
+  assert.equal(stdout, '');
+  assert.match(stderr, /unknown command 'nonsense'/);
 });

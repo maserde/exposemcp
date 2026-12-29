@@ -9,15 +9,7 @@ import type {
 import { API_KEYS_PATH, CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
 import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { DAY_MS } from '@exposemcp/shared';
-import {
-  ACCESS_USAGE,
-  GROUP_USAGE,
-  groupLabels,
-  listGroups,
-  readGroupIds,
-  requireAccessChoice,
-  resolveCliAccessInput,
-} from './access-options.ts';
+import { groupLabels, listGroups, readGroupIds, requireAccessChoice, resolveCliAccessInput } from './access-options.ts';
 import { ACCESS_OPTIONS, MAX_API_KEY_DAYS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import {
@@ -101,8 +93,9 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
   });
   return {
     [`${subject} access`]: {
-      input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools'] },
-      usage: `<name> ${ACCESS_USAGE}`,
+      args: [['<name>', `Name or ID of the ${kind}`]],
+      options: ['mcp', 'tool', 'future-tools'],
+      details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs. Use --tool with a single MCP.',
       help:
         subject === 'keys'
           ? 'Replace direct access for this API key and keep its MCP tool groups'
@@ -117,8 +110,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       },
     },
     [`${subject} revoke`]: {
-      input: { maxArgs: 1, options: [] },
-      usage: '<name>',
+      args: [['<name>', `Name or ID of the ${kind}`]],
       help: `Block this ${kind} at once`,
       run: async (input: CommandInput): Promise<CommandResult<Credential>> => {
         const credential = await find(input);
@@ -126,8 +118,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       },
     },
     [`${subject} remove`]: {
-      input: { maxArgs: 1, options: [] },
-      usage: '<name>',
+      args: [['<name>', `Name or ID of the ${kind}`]],
       help: `Delete this ${kind}`,
       run: async (input: CommandInput): Promise<CommandResult<Credential>> => {
         const data = await find(input);
@@ -140,8 +131,6 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
 
 export const credentialCommands: Record<string, Command> = {
   'keys list': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show the API keys',
     run: async (input: CommandInput): Promise<CommandResult<ApiKeyResponse[]>> => {
       const data = await input.api.list<ApiKeyResponse>(API_KEYS_PATH);
@@ -159,8 +148,9 @@ export const credentialCommands: Record<string, Command> = {
     },
   },
   'keys create': {
-    input: { maxArgs: 1, options: ['days', 'mcp-tool-group', 'mcp', 'tool', 'future-tools'] },
-    usage: `<name> --days <n> ${GROUP_USAGE} [--mcp <mcp>]... [--tool <name>]... [--future-tools]`,
+    args: [['<name>', 'Name of the new API key']],
+    options: ['days', 'mcp-tool-group', 'mcp', 'tool', 'future-tools'],
+    details: 'Give --days and at least one --mcp or --mcp-tool-group. Repeat --mcp for multiple MCPs.',
     help: 'Create an API key for a script. It is shown only once',
     run: async (input: CommandInput): Promise<CommandResult<CreatedApiKeyResponse>> => {
       const name = required(input.args[0], 'a name for the API key');
@@ -182,8 +172,6 @@ export const credentialCommands: Record<string, Command> = {
   },
   ...commonCommands('keys', API_KEYS_PATH, 'API key'),
   'clients list': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
     run: async (input: CommandInput): Promise<CommandResult<ClientResponse[]>> => {
       const data = await input.api.list<ClientResponse>(CLIENTS_PATH);
@@ -191,8 +179,9 @@ export const credentialCommands: Record<string, Command> = {
     },
   },
   'clients auto-approve': {
-    input: { maxArgs: 1, options: ['mcp'] },
-    usage: '[on [--mcp <mcp>]... | off]',
+    args: [['[state]', 'Set auto-approval on or off, or omit to show the current state']],
+    options: ['mcp'],
+    details: 'When turning auto-approval on, repeat --mcp for multiple MCPs.',
     help: 'Give apps that you log in to access at once, until you turn it off. Without --mcp, this works for every exposed MCP. Without on or off, it shows the current state',
     run: async (input: CommandInput): Promise<CommandResult<AutoApprovalResponse>> => {
       const [state] = input.args;
@@ -222,8 +211,9 @@ Check the apps with "hub clients list", and block one with "hub clients revoke <
     },
   },
   'clients approve': {
-    input: { maxArgs: 1, options: ['mcp', 'tool', 'future-tools', 'remember-app'] },
-    usage: `<id> [${ACCESS_USAGE.replace(' [', '] [')} [--remember-app]`,
+    args: [['<id>', 'Client ID or name from clients list']],
+    options: ['mcp', 'tool', 'future-tools', 'remember-app'],
+    details: 'Repeat --mcp to approve access to multiple MCPs. Use --tool with a single MCP.',
     help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
     run: async (input: CommandInput): Promise<CommandResult<ClientResponse>> => {
       const clients = await input.api.list<ClientResponse>(CLIENTS_PATH);

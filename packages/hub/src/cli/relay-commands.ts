@@ -23,8 +23,6 @@ async function createToken({ api }: CommandInput, { id, name }: Relay): Promise<
 
 export const relayCommands: Record<string, Command> = {
   'relays list': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Show all Relays',
     run: async (input: CommandInput): Promise<CommandResult<Relay[]>> => {
       const data = await listRelays(input);
@@ -39,8 +37,7 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'relays create': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<name>',
+    args: [['<name>', 'Name of the new Relay']],
     help: 'Add a Relay and show its one-time pairing token',
     run: async (input: CommandInput): Promise<CommandResult<RelayPairingToken>> => {
       const name = required(input.args[0], 'the name of the Relay');
@@ -48,15 +45,13 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'relays pair': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<name>',
+    args: [['<name>', 'Relay name or ID']],
     help: 'Show a new pairing token for an existing Relay, for example after a lost key',
     run: async (input: CommandInput): Promise<CommandResult<RelayPairingToken>> =>
       createToken(input, await findRelay(input)),
   },
   'relays remove': {
-    input: { maxArgs: 1, options: [] },
-    usage: '<name>',
+    args: [['<name>', 'Relay name or ID']],
     help: 'Unpair and remove a Relay, with its MCPs and all access to them',
     run: async (input: CommandInput): Promise<CommandResult<Relay>> => {
       const data = await findRelay(input);
@@ -65,8 +60,6 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'identity rotate': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Change the key pair of the Hub. Paired Relays accept it',
     run: async ({ api }: CommandInput): Promise<CommandResult<CommandStatus>> => {
       await api.call('POST', '/api/v1/hub-key-changes');
@@ -77,8 +70,6 @@ export const relayCommands: Record<string, Command> = {
     },
   },
   'identity create': {
-    input: { maxArgs: 0, options: [] },
-    usage: '',
     help: 'Create a new key pair after the old one was lost. Every Relay must be paired again',
     run: async ({ paths }: CommandInput): Promise<CommandResult<CommandStatus>> => {
       if (await HubIdentityStore.load(paths.identity)) {

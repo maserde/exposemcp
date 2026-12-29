@@ -1,5 +1,3 @@
-import type { CommandOption } from './command.ts';
-
 interface NamedMatch {
   id: string;
 }
@@ -11,8 +9,6 @@ export const cliErrors = {
   hiddenMcpCommandRequired: (): Error => new Error('Give --command to replace a hidden or new command entry.'),
   /** Requires an assignment with a normal environment variable name. */
   invalidMcpEnvironment: (): Error => new Error('Use --env "NAME=value" with a valid variable name.'),
-  /** Points to Node’s unambiguous form for argument values that start with a dash. */
-  ambiguousMcpArgument: (): Error => new Error('Use --arg=-y for argument values that start with a dash.'),
 
   /** Requires a verified public key before any secret is requested. */
   relayEncryptionKeyRequired: (): Error =>
@@ -35,8 +31,6 @@ export const cliErrors = {
 
   /** The setup input failed schema validation. */
   invalidSetupInput: (details: string): Error => new Error(details),
-  /** The integration argument is missing or not supported. */
-  unknownIntegration: (): Error => new Error('Add "workos", "cloudflare" or "loki".'),
   /** The Hub already has an identity key. */
   hubIdentityAlreadyExists: (): Error =>
     new Error(
@@ -50,22 +44,6 @@ export const cliErrors = {
     new Error('The Hub is not running. Look at its logs with "docker compose logs hub".', { cause }),
   /** The MCP exposure action is missing or invalid. */
   mcpExposureActionRequired: (): Error => new Error('Add "on" or "off" after the name of the MCP.'),
-  /** The command does not consume this option. */
-  unexpectedOption: (name: string): Error => new Error(`Unknown option '--${name}' for this command`),
-  /** A single-value option must not silently discard an earlier value. */
-  duplicateOption: (name: string): Error => new Error(`Use '--${name}' only once.`),
-  /** The command does not consume this positional argument. */
-  unexpectedArgument: (argument: string): Error => new Error(`Unexpected argument '${argument}' for this command`),
-  /** The command does not accept the replace option. */
-  unexpectedReplaceOption: (): Error => new Error("Unknown option '--replace'"),
-  /** The command does not accept the MCP tool group option. */
-  unexpectedMcpToolGroupOption: (): Error => new Error("Unknown option '--mcp-tool-group' for this command"),
-  /** The command does not accept the user or key option. */
-  unexpectedUserOrKeyOption: (): Error =>
-    new Error('Use --user or --key only with mcp-tool-groups assign or unassign, or with activity list.'),
-  /** An activity filter was passed to another command. */
-  unexpectedActivityOption: (): Error =>
-    new Error('Use --client, --result, --since, --until or --limit only with activity list.'),
   /** The API key lifetime is outside the allowed range. */
   invalidKeyDays: (): Error => new Error('--days must be a number from 1 to 3650.'),
   /** The auto-approval action is not recognized. */
@@ -81,12 +59,6 @@ export const cliErrors = {
   /** Several resources have the requested name. */
   ambiguousItemName: (wanted: string, matches: readonly NamedMatch[]): Error =>
     new Error(`Several have the name "${wanted}". Use one of the IDs: ${matches.map(({ id }) => id).join(', ')}`),
-  /** The backup export arguments are invalid. */
-  invalidBackupExportUsage: (): Error =>
-    new Error('Run "hub backup export" without arguments. It reads the password from the terminal or stdin.'),
-  /** The backup restore arguments are invalid. */
-  invalidBackupRestoreUsage: (): Error =>
-    new Error('Run "hub backup restore <file> [--replace]". It reads the password from the terminal or stdin.'),
   /** The activity time filter has an invalid format. */
   invalidActivityTime: (option: string): Error =>
     new Error(`Use a period like 30m, a UTC date, or an ISO time with --${option}.`),
@@ -109,8 +81,6 @@ export const cliErrors = {
   toolNeedsOneMcp: (): Error => new Error('--tool works only with one --mcp.'),
   /** An assignment requires exactly one user or key option. */
   userOrKeyRequired: (): Error => new Error('Use exactly one of --user <email> or --key <key>.'),
-  /** Removing access from a group only accepts the MCP option. */
-  removeGroupMcpOnly: (): Error => new Error('Use only --mcp to remove access from an MCP tool group.'),
   /** At least one MCP option is required. */
   mcpOptionRequired: (): Error => new Error('Add at least one MCP with --mcp <mcp>.'),
   /** A new role needs at least one action. */
@@ -126,29 +96,3 @@ export const cliErrors = {
   mcpNotInGroup: (mcpName: string, groupName: string): Error =>
     new Error(`The MCP "${mcpName}" is not in the MCP tool group "${groupName}".`),
 };
-
-/** Preserves the existing messages for options that already had dedicated checks. */
-export function unusedOption(action: string, name: CommandOption): Error {
-  switch (name) {
-    case 'replace':
-      return cliErrors.unexpectedReplaceOption();
-    case 'mcp-tool-group':
-      return cliErrors.unexpectedMcpToolGroupOption();
-    case 'user':
-    case 'key':
-      return cliErrors.unexpectedUserOrKeyOption();
-    case 'client':
-    case 'result':
-    case 'since':
-    case 'until':
-    case 'limit':
-      return cliErrors.unexpectedActivityOption();
-    case 'tool':
-    case 'future-tools':
-      if (action === 'mcp-tool-groups disallow') {
-        return cliErrors.removeGroupMcpOnly();
-      }
-      break;
-  }
-  return cliErrors.unexpectedOption(name);
-}
