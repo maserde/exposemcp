@@ -1,7 +1,7 @@
 # Implementation plan: login providers and tokens of the Hub
 
 - **Date:** 2026-12-29 17:00 WIB
-- **Status:** Accepted (2026-12-29)
+- **Status:** Accepted (2026-12-29). All phases are built, only the tests with real AI apps are open. See the [result](2026-12-30-0014-login-providers-result.md)
 - **Scope:** Hub API, `hub` CLI and the consent page. Other console pages are not included
 - **Related:** BE-93 to BE-99 in [the decisions](../requirements/2026-12-29-1640-backend-login-providers.md)
 
