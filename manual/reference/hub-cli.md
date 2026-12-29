@@ -8,11 +8,22 @@ docker compose exec hub hub <command>
 
 ## General rules
 
-- `--help` or `-h` shows all commands. `--json` prints the result as JSON.
+- `--help` or `-h` works at each level: `hub --help` shows the groups, `hub clients --help` the commands of one group, and `hub clients approve --help` the options of one command.
+- `--json` prints the result as JSON.
 - You can use the name or the ID of a resource.
 - Options with `...` can be repeated. Unknown or extra options are refused.
+- A value cannot start with a dash. Only `--arg` accepts it, for example `--arg -y` or `--arg=-y`.
 - Secrets are never options. The command asks for them and does not show them.
 - An error ends with its code and request ID: `<detail> (<code>, requestId <id>)`.
+
+## Output of lists
+
+| Output goes to | Format |
+| --- | --- |
+| A terminal | A table with headers. If it is wider than the terminal, one block per item |
+| A pipe or a file | One row per item, separated by tabs, without headers |
+
+For scripts, `--json` is the safest choice.
 
 ## Setup and integrations
 
@@ -59,7 +70,7 @@ docker compose exec hub hub <command>
 | `--header "Name: value"` ... | Address | Sets a header |
 | `--remove-header <name>` ... | Address | Only for `edit` |
 | `--command <program>` | Program | The program |
-| `--arg=<value>` ... | Program | One argument. In `edit`, this replaces all arguments |
+| `--arg <value>` ... | Program | One argument. In `edit`, this replaces all arguments |
 | `--env "NAME=value"` ... | Program | Sets a variable |
 | `--remove-env <name>` ... | Program | Only for `edit` |
 | `--secret <NAME>` ... | Both | Only for `edit`. Asks for a new value of this secret |

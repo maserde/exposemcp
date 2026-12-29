@@ -1,7 +1,7 @@
 # Implementation plan: help and output of both CLIs
 
 - **Date:** 2026-12-29 13:40 WIB
-- **Status:** Accepted (2026-12-29)
+- **Status:** Accepted (2026-12-29). All phases finished, see the [result](2026-12-29-1431-cli-help-and-output-result.md)
 - **Scope:** The `hub` and `relay` commands. The API and the `--json` output do not change
 - **Related:** BE-91 and BE-92 in [the decisions](../requirements/2026-12-29-1340-backend-cli-help-and-output.md)
 
@@ -13,9 +13,7 @@ A small trial outside the repository showed:
 - Unknown options, extra arguments and missing arguments are refused with exit code 1.
 - `integrations set workos` and `integrations set cloudflare` can be separate commands with their own options.
 - A repeated option is **not** refused by default. A small parser function per option does it.
-- `--mcp --future-tools` takes `--future-tools` as the name of the MCP. `parseArgs` refuses this today, so we need our own check.
-
-Not checked yet: the old option `--access-group`, and the terminal width inside `docker compose exec`.
+- `--mcp --future-tools` takes `--future-tools` as the name of the MCP. So we need our own check.
 
 ## Technical choices
 
@@ -23,7 +21,7 @@ Not checked yet: the old option `--access-group`, and the terminal width inside 
 - **Commands:** each command keeps its `run` function. Its `usage` text and `input` list are replaced by arguments and options with descriptions, so one definition gives the help and the check.
 - **Values that start with a dash:** refused for every option except `--arg`. `--arg -y` and `--arg=-y` both work.
 - **Lists:** `table()` stays in the Hub, because the Relay has no lists. A command returns its headers and rows, and one function chooses the format of BE-92. If the terminal width is unknown, it uses 80 columns.
-- **`relay logs`:** prints the same readable lines as `hub logs`. Today it prints JSON lines also without `--json`. The formatter moves to `packages/shared`.
+- **`relay logs`:** prints the same readable lines as `hub logs`. The formatter moves to `packages/shared`.
 
 ## Phases
 
