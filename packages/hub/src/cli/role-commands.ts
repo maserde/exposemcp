@@ -66,6 +66,7 @@ export const roleCommands: Record<string, Command> = {
       return {
         data,
         text: table(
+          ['Name', 'Users', 'Actions', 'ID'],
           data.map(({ name, userCount, actions, id }) => [name, userCount, actions.join(', '), id]),
           'There are no custom roles yet.',
         ),
@@ -77,6 +78,7 @@ export const roleCommands: Record<string, Command> = {
     run: async (): Promise<CommandResult<typeof actionDefinitions>> => ({
       data: actionDefinitions,
       text: table(
+        ['Action', 'Description', 'Includes'],
         Object.entries(actionDefinitions).map(([action, { description, includes }]) => [
           action,
           description,

@@ -121,6 +121,7 @@ export const activityCommands: Record<string, Command> = {
       return {
         data,
         text: table(
+          ['Time', 'Email', 'Credential', 'MCP', 'Tool', 'Result', 'Duration', 'Request ID'],
           data.map(({ time, userEmail, credentialName, mcp, tool, result, code, durationMs, requestId }) => [
             time,
             userEmail,

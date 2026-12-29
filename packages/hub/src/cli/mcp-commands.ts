@@ -315,8 +315,14 @@ export const mcpCommands: Record<string, Command> = {
     help: 'Show the MCPs of all Relays',
     run: async (input: CommandInput): Promise<CommandResult<Mcp[]>> => {
       const data = await listMcps(input);
-      const rows = data.map(({ id, name, status, exposed, url }) => [name, status, exposed ? url : 'hidden', id]);
-      return { data, text: table(rows, 'No Relay has reported an MCP yet.') };
+      return {
+        data,
+        text: table(
+          ['Name', 'Status', 'Address', 'ID'],
+          data.map(({ id, name, status, exposed, url }) => [name, status, exposed ? url : 'hidden', id]),
+          'No Relay has reported an MCP yet.',
+        ),
+      };
     },
   },
   'mcps expose': {
@@ -373,6 +379,7 @@ export const mcpCommands: Record<string, Command> = {
       return {
         data,
         text: table(
+          ['Tool', 'Review'],
           data.map(({ name, review }) => [name, review]),
           'This MCP has no tools yet.',
         ),
@@ -384,8 +391,14 @@ export const mcpCommands: Record<string, Command> = {
     run: async (input: CommandInput): Promise<CommandResult<Tool[]>> => {
       const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
       const data = (await input.api.list<Tool>(TOOLS_PATH)).filter(({ review }) => review !== 'reviewed');
-      const rows = data.map(({ mcpId, name, review }) => [names.get(mcpId) ?? mcpId, name, review]);
-      return { data, text: table(rows, 'There is nothing to review.') };
+      return {
+        data,
+        text: table(
+          ['MCP', 'Tool', 'Review'],
+          data.map(({ mcpId, name, review }) => [names.get(mcpId) ?? mcpId, name, review]),
+          'There is nothing to review.',
+        ),
+      };
     },
   },
   'tools review': {

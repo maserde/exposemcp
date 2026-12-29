@@ -70,10 +70,14 @@ async function clientTable(input: CommandInput, clients: ClientResponse[], empty
         id,
         listedUserId ? 'follows the user' : '-',
         lastUsedAt ?? 'never used',
-      ];
+      ] as const;
     },
   );
-  return table(rows, empty);
+  return table(
+    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'Source', 'Last used'],
+    rows,
+    empty,
+  );
 }
 
 /** Both kinds of credentials have the same commands to change and remove them. */
@@ -135,16 +139,26 @@ export const credentialCommands: Record<string, Command> = {
     run: async (input: CommandInput): Promise<CommandResult<ApiKeyResponse[]>> => {
       const data = await input.api.list<ApiKeyResponse>(API_KEYS_PATH);
       const groups = data.some((key) => key.mcpToolGroupIds?.length) ? await listGroups(input) : [];
-      const rows = data.map((key) => [
-        key.name,
-        key.status,
-        `••••${key.keyHint}`,
-        `until ${key.expiresAt}`,
-        key.id,
-        groupLabels(groups, key.mcpToolGroupIds ?? []) || 'no MCP tool group',
-        key.lastUsedAt ?? 'never used',
-      ]);
-      return { data, text: table(rows, 'There are no API keys yet.') };
+      const rows = data.map(
+        (key) =>
+          [
+            key.name,
+            key.status,
+            `••••${key.keyHint}`,
+            `until ${key.expiresAt}`,
+            key.id,
+            groupLabels(groups, key.mcpToolGroupIds ?? []) || 'no MCP tool group',
+            key.lastUsedAt ?? 'never used',
+          ] as const,
+      );
+      return {
+        data,
+        text: table(
+          ['Name', 'Status', 'Key hint', 'Expires at', 'ID', 'MCP tool groups', 'Last used'],
+          rows,
+          'There are no API keys yet.',
+        ),
+      };
     },
   },
   'keys create': {

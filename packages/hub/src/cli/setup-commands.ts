@@ -105,6 +105,7 @@ async function readIntegration(
 /** Formats public address status and any errors for terminal output. */
 const addressTable = (addresses: PublicAddress[]): string =>
   table(
+    ['Type', 'Name', 'Status', 'Error'],
     addresses.map(({ type, name, status, error }) => [type, name, status, error ?? '']),
     'The Hub manages no public address yet.',
   );
@@ -153,14 +154,17 @@ export const setupCommands: Record<string, Command> = {
     help: 'Show the integration settings, without secrets',
     run: async ({ api }: CommandInput): Promise<CommandResult<Integration[]>> => {
       const data = await api.list<Integration>('/api/v1/integrations');
-      const rows = data.map(({ name, configured, settings }) => [
-        name,
-        configured ? 'set up' : 'not set up',
-        Object.entries(settings ?? {})
-          .map(([field, value]) => `${field}=${value}`)
-          .join(' '),
-      ]);
-      return { data, text: table(rows, '') };
+      const rows = data.map(
+        ({ name, configured, settings }) =>
+          [
+            name,
+            configured ? 'set up' : 'not set up',
+            Object.entries(settings ?? {})
+              .map(([field, value]) => `${field}=${value}`)
+              .join(' '),
+          ] as const,
+      );
+      return { data, text: table(['Name', 'Status', 'Settings'], rows, '') };
     },
   },
   'integrations set workos': {

@@ -1,5 +1,6 @@
 import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { terminalText } from '@exposemcp/shared';
+import { DEFAULT_TERMINAL_COLUMNS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { OwnerApi } from './owner-api.ts';
 
@@ -84,9 +85,72 @@ export interface Command {
   run: (input: CommandInput) => Promise<CommandResult<unknown>>;
 }
 
-/** Formats terminal-safe tab-separated rows, using a dash for null cells and a fallback for no rows. */
-export function table(rows: (string | number | null)[][], empty: string): string {
-  return rows.map((row) => row.map((cell) => terminalText(String(cell ?? '-'))).join('\t')).join('\n') || empty;
+type TableRow<Headers extends readonly string[]> = { readonly [Index in keyof Headers]: string | number | null };
+
+interface TableOutput {
+  isTTY?: boolean;
+  columns?: number;
+}
+
+const TABLE_COLUMN_GAP = '  ';
+
+/** Measures each column from its longest header or cell. */
+function columnWidths(headers: string[], rows: string[][]): number[] {
+  const widths = headers.map((header) => header.length);
+  for (const row of rows) {
+    for (const [index, cell] of row.entries()) {
+      widths[index] = Math.max(widths[index]!, cell.length);
+    }
+  }
+  return widths;
+}
+
+/** Aligns the heading and data columns without trailing padding. */
+function alignedTable(headers: string[], rows: string[][], widths: number[]): string {
+  return [headers, ...rows]
+    .map((row) =>
+      row
+        .map((cell, index) => cell.padEnd(widths[index]!))
+        .join(TABLE_COLUMN_GAP)
+        .trimEnd(),
+    )
+    .join('\n');
+}
+
+/** Prints each item in its own block with aligned labels after the first cell. */
+function itemBlocks(headers: readonly string[], rows: string[][]): string {
+  const labels = headers.slice(1).map((header) => `${header}:`);
+  const labelWidth = labels.reduce((width, label) => Math.max(width, label.length), 0);
+  return rows
+    .map(([first, ...rest]) =>
+      [
+        (first ?? '').trimEnd(),
+        ...rest.map((cell, index) => `${TABLE_COLUMN_GAP}${labels[index]!.padEnd(labelWidth)} ${cell}`.trimEnd()),
+      ].join('\n'),
+    )
+    .join('\n\n');
+}
+
+/** Prints tab-separated rows to pipes and selects an aligned table or item blocks for terminals. */
+export function table<const Headers extends readonly string[]>(
+  headers: Headers,
+  rows: readonly NoInfer<TableRow<Headers>>[],
+  empty: string,
+  output: TableOutput = process.stdout,
+): string {
+  if (rows.length === 0) {
+    return empty;
+  }
+  const cleanRows = rows.map((row) => row.map((cell) => terminalText(String(cell ?? '-'))));
+  if (output.isTTY !== true) {
+    return cleanRows.map((row) => row.join('\t')).join('\n') || empty;
+  }
+  const headings = headers.map((header) => header.toUpperCase());
+  const widths = columnWidths(headings, cleanRows);
+  const width = widths.reduce((total, column) => total + column, 0) + (widths.length - 1) * TABLE_COLUMN_GAP.length;
+  return width <= (output.columns || DEFAULT_TERMINAL_COLUMNS)
+    ? alignedTable(headings, cleanRows, widths)
+    : itemBlocks(headers, cleanRows);
 }
 
 /** Returns a non-empty argument or throws an error naming the missing argument. */

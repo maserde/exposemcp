@@ -82,14 +82,21 @@ export const mcpToolGroupCommands: Record<string, Command> = {
     help: 'Show the MCPs, user count and API key count for each MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup[]>> => {
       const [data, mcps] = await Promise.all([listGroups(input), listMcps(input)]);
-      const rows = data.map(({ name, access, userCount, apiKeyCount, id }) => [
-        name,
-        access.map(({ mcpId }) => mcps.find((mcp) => mcp.id === mcpId)?.name ?? 'removed MCP').join(', ') || 'no MCP',
-        `${userCount} ${userCount === 1 ? 'user' : 'users'}`,
-        `${apiKeyCount} API ${apiKeyCount === 1 ? 'key' : 'keys'}`,
-        id,
-      ]);
-      return { data, text: table(rows, 'There are no MCP tool groups yet.') };
+      const rows = data.map(
+        ({ name, access, userCount, apiKeyCount, id }) =>
+          [
+            name,
+            access.map(({ mcpId }) => mcps.find((mcp) => mcp.id === mcpId)?.name ?? 'removed MCP').join(', ') ||
+              'no MCP',
+            `${userCount} ${userCount === 1 ? 'user' : 'users'}`,
+            `${apiKeyCount} API ${apiKeyCount === 1 ? 'key' : 'keys'}`,
+            id,
+          ] as const,
+      );
+      return {
+        data,
+        text: table(['Name', 'MCPs', 'Users', 'API keys', 'ID'], rows, 'There are no MCP tool groups yet.'),
+      };
     },
   },
   'mcp-tool-groups show': {
@@ -102,14 +109,18 @@ export const mcpToolGroupCommands: Record<string, Command> = {
         listMcps(input),
         input.api.list<Tool>(TOOLS_PATH),
       ]);
-      const rows = group.access.map(({ mcpId, toolIds, includeFutureTools }) => [
-        mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP',
-        toolIds.map((id) => tools.find((tool) => tool.id === id)?.name ?? 'removed tool').join(', ') || 'no tools',
-        `future tools: ${includeFutureTools ? 'yes' : 'no'}`,
-      ]);
+      const rows = group.access.map(
+        ({ mcpId, toolIds, includeFutureTools }) =>
+          [
+            mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP',
+            toolIds.map((id) => tools.find((tool) => tool.id === id)?.name ?? 'removed tool').join(', ') || 'no tools',
+            `future tools: ${includeFutureTools ? 'yes' : 'no'}`,
+          ] as const,
+      );
+      const mcpTable = table(['MCP', 'Tools', 'Future tools'], rows, 'No MCP.');
       return {
         data: { group, ...members },
-        text: `MCP tool group "${group.name}"\nMCPs:\n${table(rows, 'No MCP.')}\n${memberLines(members)}`,
+        text: `MCP tool group "${group.name}"\nMCPs:\n${mcpTable}\n${memberLines(members)}`,
       };
     },
   },
