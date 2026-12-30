@@ -197,6 +197,7 @@ function beforeDisconnect(t: TestContext, action: () => Promise<void>): void {
 
 test('disconnect ends every matching Hub registration and rejects old tokens after reconnection', async (t) => {
   const h = await setup(t);
+  await h.logIn();
   const { visitor, owner, workos, paths } = h;
   const person = await h.addPerson('first');
   const issue = (clientId: string): Promise<string> =>

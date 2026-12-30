@@ -1,7 +1,6 @@
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
 import { checkProviderConnection, type ProviderCandidate } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
-import { AUTO_APPROVAL_SETTING } from '@exposemcp/hub/modules/auto-approval/auto-approval-constants.ts';
 import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { type HubSettings, HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -55,7 +54,6 @@ export async function replaceProvider(
     await integrations.saveProvider(candidate.provider, candidate.values);
 
     await store.setUp(hub);
-    await saved.delete(AUTO_APPROVAL_SETTING);
     await saved.clearProviderAccess();
   });
 }

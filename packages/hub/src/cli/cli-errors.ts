@@ -1,3 +1,5 @@
+import { AUTO_APPROVAL_EXPLANATION } from './cli-constants.ts';
+
 interface NamedMatch {
   id: string;
 }
@@ -47,9 +49,13 @@ export const cliErrors = {
   /** The API key lifetime is outside the allowed range. */
   invalidKeyDays: (): Error => new Error('--days must be a number from 1 to 3650.'),
   /** The auto-approval action is not recognized. */
-  invalidAutoApprovalAction: (): Error => new Error('Use "on" or "off", or nothing to show the current state.'),
-  /** Selecting MCPs requires enabling auto-approval. */
-  autoApprovalMcpNeedsOn: (): Error => new Error('--mcp works only with "on".'),
+  invalidAutoApprovalAction: (): Error =>
+    new Error('Use "on" or "off", or nothing. Auto-approval is always on, so this command only shows it.'),
+  /** The old switch cannot turn auto-approval off or limit it to some MCPs. Nothing was changed. */
+  autoApprovalCannotChange: (): Error =>
+    new Error(
+      `Auto-approval cannot be turned off or limited to some MCPs. Nothing was changed.\n${AUTO_APPROVAL_EXPLANATION}`,
+    ),
   /** A listed user controls the client's access. */
   clientFollowsUser: (): Error => new Error('This client follows a user. Change its access with "hub users allow".'),
   /** A required CLI argument is missing. */

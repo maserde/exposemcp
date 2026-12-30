@@ -331,7 +331,7 @@ test('C1 acceptance commands show only scoped help or a single diagnostic', asyn
   const clients = await hub('clients', '--help');
   assert.deepEqual([clients.code, clients.stderr], [0, '']);
   assert.match(clients.stdout, /^Usage: hub clients /);
-  assert.match(clients.stdout, /^ {2}approve \[options] <id>\s+Approve a client app/m);
+  assert.match(clients.stdout, /^ {2}approve \[options] <id>\s+Unblock a client app/m);
   assert.doesNotMatch(clients.stdout, /integrations|mcp-tool-groups|users|backup/);
   assert.deepEqual(await hub('clients'), { code: 1, stdout: '', stderr: clients.stdout });
 
@@ -340,7 +340,7 @@ test('C1 acceptance commands show only scoped help or a single diagnostic', asyn
   assert.match(approve.stdout, /^Usage: hub clients approve /);
   assert.match(approve.stdout, /^ {2}id\s+Client ID or name from clients list/m);
   assert.match(approve.stdout, /^ {2}--mcp <mcp>\s+MCP name or ID/m);
-  assert.match(approve.stdout, /^ {2}--remember-app\s+Remember apps/m);
+  assert.match(approve.stdout, /^ {2}--remember-app\s+No effect any more/m);
   assert.deepEqual(await hub('--json', 'clients', 'approve', '--help', '--json'), approve);
   assert.deepEqual(await hub('clients', 'approve', 'first', 'extra', '--unknown', '--json', '-h'), approve);
 

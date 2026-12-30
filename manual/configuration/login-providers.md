@@ -17,7 +17,7 @@ Use `hub login-provider change` on the Hub host, not `hub setup`. To replace onl
 > [!WARNING]
 > The Hub trusts a verified and current email. A provider that confirms an email without checking it can give someone else the owner's access. Check the owner and user addresses before you switch.
 
-The change ends all console sessions and OAuth grants. It removes app registrations, approvals, remembered apps and blocks. It turns off auto-approval. MCPs, listed people, roles, MCP tool groups, direct user access and API keys stay. Only a backup can restore the old state.
+The change ends all console sessions and OAuth grants. It deletes all client apps with their access, limits and blocks, also remembered apps. MCPs, listed people, roles, MCP tool groups, direct user access and API keys stay. Only a backup can restore the old state.
 
 1. [Export the Hub](../guides/backup-and-restore.md). Keep the export and password apart.
 2. Prepare the destination client as described above. Keep the same public Hub address. Stop the Hub with `docker compose stop hub`.
@@ -30,4 +30,4 @@ The change ends all console sessions and OAuth grants. It removes app registrati
    ```
 
 4. Enter the secret. The Hub tests the settings before it asks for confirmation. Check both addresses. Type the exact Hub hostname, such as `hub.example.com`, without `https://`. A failed test or a different answer leaves the settings unchanged.
-5. Run `docker compose up -d --no-build`. Sign in at `https://hub.example.com/auth/login`. Everyone must sign in again. Each AI app must register again and follow the [approval rules](../concepts/access-control.md).
+5. Run `docker compose up -d --no-build`. Sign in at `https://hub.example.com/auth/login`. Everyone must sign in again. Each AI app must connect again, and the person must click **Allow** on the [consent page](../concepts/access-control.md#connect-an-app).

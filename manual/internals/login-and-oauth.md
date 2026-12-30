@@ -17,7 +17,7 @@ sequenceDiagram
     A->>H: Start authorization for one MCP with PKCE
     H->>P: Send the browser to sign in
     P-->>H: Return the browser to /auth/callback
-    H->>H: Check the login and ask for consent
+    H->>H: Check the login and the users list, then ask for consent
     H-->>A: Authorization code if allowed
     A->>H: Exchange code with the PKCE verifier
     H-->>A: Access token and, if enabled, refresh token
@@ -27,8 +27,12 @@ sequenceDiagram
 
 1. The app discovers the [Hub OAuth endpoints](../reference/rest-api.md#routes-outside-of-apiv1). It uses Dynamic Client Registration to get an ID, or a Client ID Metadata Document, a public HTTPS address that describes the app. The Hub rejects private metadata destinations. Plain HTTP redirects are only for loopback addresses on the person's machine.
 2. The app supplies the exact exposed MCP URL as `resource`. The Hub adds the `mcp` scope even when the app omits the scope. PKCE ties the code to the app that started the request. Device code login is not available.
-3. Each authorization goes through login and consent. The provider may reuse a browser login. The Hub shows the app name, redirect address and MCP. Cancelling gives the app no grant.
-4. The Hub issues a signed access token for one MCP. An app that allows the `refresh_token` grant also gets a refresh token. Consent does not replace [approval or tool access](../concepts/access-control.md).
+3. Each authorization goes through login and consent. The provider may reuse a browser login. The Hub refuses a person who is not the owner and not on the users list, and it saves nothing. Otherwise the consent page shows the account, the redirect address and the tools. Cancelling gives the app no grant. After **Allow**, the app works at once.
+4. The Hub issues a signed access token for one MCP. An app that allows the `refresh_token` grant also gets a refresh token. The Hub still checks the [access to each tool](../concepts/access-control.md) at every request.
+
+## Consent page
+
+The consent page and the refusal page load Tailwind from `cdn.jsdelivr.net`. The address has one fixed version and an `integrity` hash, so the browser refuses a changed file. The Content Security Policy allows only this script, with a new nonce for each page. If this address is blocked, the page stays usable, and **Allow** and **Cancel** work. The CDN sees the IP address of each person who opens the page.
 
 ## Renewal
 

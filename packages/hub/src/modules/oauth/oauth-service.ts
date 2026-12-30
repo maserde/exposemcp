@@ -4,7 +4,7 @@ import type { Database } from '@exposemcp/hub/db/database.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import { coversUserEntry, LoginChecks } from '@exposemcp/hub/modules/login/login-checks.ts';
-import type { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
@@ -51,7 +51,31 @@ interface OAuthRuntime {
   verificationKey: CryptoKey;
 }
 
+interface OwnerRegistration extends ClientApp {
+  userId: string;
+  userEmail: string;
+  clientId: string;
+  requestedMcpId: string;
+}
+
+interface OAuthAdmission {
+  entryCreatedAt(userId: string, verifiedEmail: string | null): Promise<string | null>;
+  admitOwner(input: OwnerRegistration, mcp: Mcp, requestId: string): Promise<'admitted' | 'blocked' | 'noTools'>;
+  /** Read-only: the tools that the client of the owner gets with "Allow", or 'blocked'. */
+  ownerConsentTools(
+    input: Pick<OwnerRegistration, 'userId' | 'clientId' | 'redirectUris'>,
+    mcp: Mcp,
+  ): Promise<string[] | 'blocked'>;
+  /** Read-only: the tools of this MCP that the listed person has, or 'blocked'. */
+  listedConsentTools(
+    input: Pick<OwnerRegistration, 'userId' | 'clientId' | 'redirectUris'>,
+    verifiedEmail: string | null,
+    mcp: Mcp,
+  ): Promise<string[] | 'blocked'>;
+}
+
 interface OAuthOptions {
+  admission: OAuthAdmission;
   records: OAuthRepository;
   login: LoginProvider;
   mcps: McpRepository;
@@ -231,6 +255,11 @@ export class OAuthService {
 
   /** Resolves only an exact canonical address belonging to an exposed MCP. */
   async exposedMcpName(address: unknown): Promise<string> {
+    return (await this.exposedMcp(address)).name;
+  }
+
+  /** Keeps the validated MCP identity for the consent decision. */
+  async exposedMcp(address: unknown): Promise<Mcp> {
     if (typeof address !== 'string' || !URL.canParse(address)) {
       throw oauthErrors.unknownResource();
     }
@@ -245,7 +274,7 @@ export class OAuthService {
       throw oauthErrors.unknownResource();
     }
 
-    return mcp.name;
+    return mcp;
   }
 
   /** Verifies only Hub-issued access JWTs against a local public key. */

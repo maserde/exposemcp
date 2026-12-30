@@ -114,13 +114,13 @@ Secrets in `POST` and `PUT` must be [encrypted for the Relay](../internals/manag
 | `DELETE /api-keys/{id}` | Delete |
 | `GET /clients` | List, with the filter `status` |
 | `GET /clients/{id}` | Read |
-| `PATCH /clients/{id}` | Approve, block or change access |
+| `PATCH /clients/{id}` | Unblock, block or change access |
 | `DELETE /clients/{id}` | Forget |
-| `GET /auto-approval` | Read the state |
-| `PUT /auto-approval` | Turn on, with `mcpIds` as a list, or `null` for all exposed MCPs |
-| `DELETE /auto-approval` | Turn off |
+| `GET /auto-approval` | Always returns `enabled: true` and `mcpIds: null` |
+| `PUT /auto-approval` | Without a list, it changes nothing. With a list, it returns `409 auto_approval_always_on` |
+| `DELETE /auto-approval` | Returns `409 auto_approval_always_on` |
 
-The routes `/oauth-grants` do the same as `/clients`.
+The routes `/oauth-grants` do the same as `/clients`. The field `rememberApp` of a client comes from its redirect addresses, and a PATCH does not change it.
 
 ### Users and MCP tool groups
 

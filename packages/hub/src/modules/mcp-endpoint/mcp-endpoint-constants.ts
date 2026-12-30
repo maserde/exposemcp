@@ -10,17 +10,13 @@ export const mcpEndpointLogEvents = {
 export const SESSION_HEADER = 'mcp-session-id';
 
 export const mcpAuthorizationLogEvents = {
-  clientNeedsApproval: { event: 'client_needs_approval', message: 'A new client waits for approval' },
   credentialLastUsedFailed: {
     event: 'credential_last_used_failed',
     message: 'Could not save when the credential was last used',
   },
   userLinked: { event: 'user_linked', message: 'Linked a listed user' },
-  clientRecognized: { event: 'client_recognized', message: 'A known client app registered again' },
 } as const satisfies Record<string, LogEvent>;
 
 /** Points clients to the protected resource discovery document. */
 export const RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
-/** Caps pending client registrations so unknown clients cannot fill the database. */
-export const MAX_PENDING_CLIENTS = 100;
 export const CREDENTIAL_LAST_USED_INTERVAL_MS = 5 * 60_000;

@@ -63,8 +63,6 @@ export interface CredentialTable {
   client_id: string | null;
   redirect_uris: string | null;
   requested_mcp_id: string | null;
-  /** 1 when new registrations of the same app use this access too (BE-46). */
-  remember_app: Generated<number>;
   last_used_at: Generated<string | null>;
   disconnected_at: Generated<string | null>;
   created_at: string;
@@ -89,7 +87,7 @@ export interface CredentialToolTable {
   tool_id: string;
 }
 
-/** People whose apps get access without waiting (BE-60). */
+/** People on the users list. Their apps connect with the access of the person (BE-60, BE-103). */
 export interface UserTable {
   /** The ID of this entry. It is not `credentials.user_id`, which is the ID of the person at WorkOS. */
   id: string;

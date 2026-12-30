@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Browser, seedLegacyClient } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { startCliHub } from '@exposemcp/hub/testing/start-cli-hub.ts';
 import { online, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 test('exposes an MCP, and gives a script and a client access to it', async (t) => {
-  const { cli, connectRelay, mcp, tokens } = await startCliHub(t);
+  const { cli, connectRelay, mcp, tokens, logIn } = await startCliHub(t);
+  await logIn();
   const relay = await connectRelay('home', [online('files', ['read', 'write'])]);
   const hostname = 'mcp-files.example.com';
 
@@ -32,9 +34,10 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
 
   assert.deepEqual(
     [name, status, wanted, user, address],
-    ['Claude', 'pending', 'files', 'Owner@example.com', 'https://claude.ai/callback'],
+    ['Claude', 'active', 'files', 'Owner@example.com', 'https://claude.ai/callback'],
   );
-  assert.match((await cli(`clients approve ${id} --remember-app`)).stdout, /Approved "Claude"/);
+  assert.equal((await cli(`clients revoke ${id}`)).code, 0);
+  assert.match((await cli(`clients approve ${id} --remember-app`)).stdout, /Unblocked "Claude"/);
   assert.equal(JSON.parse((await cli('clients list --json')).stdout)[0].rememberApp, true);
   assert.equal((await mcp(hostname, token, 'tools/list')).status, 200);
 
@@ -52,40 +55,110 @@ test('exposes an MCP, and gives a script and a client access to it', async (t) =
   assert.match((await cli('mcps log-inputs files on')).stdout, /Warning/);
 });
 
-test('shows when a client waits for an MCP without known tools', async (t) => {
-  const { cli, connectRelay, expose, mcp, tokens } = await startCliHub(t);
+test('an empty MCP creates no waiting client and explicit future tools still allow unblocking', async (t) => {
+  const hub = await startCliHub(t);
+  const { cli, connectRelay, expose } = hub;
+  await hub.logIn();
   await connectRelay('home', [{ ...online('ide', []), status: 'offline' }]);
-  const { hostname } = await expose('ide');
+  const ide = await expose('ide');
+  const browser = new Browser(hub);
+  browser.resource = `https://${ide.hostname}/mcp`;
+  await browser.register();
 
-  await mcp(hostname, await tokens.issue(hostname), 'tools/list');
+  assert.equal((await browser.decide(await browser.login())).status, 403);
+  assert.deepEqual(JSON.parse((await cli('clients list --json')).stdout), []);
 
+  await seedLegacyClient(hub, 'user_owner', 'owner@example.com', 'Claude', ide.id);
   const list = async (): Promise<string[]> => (await cli('clients list')).stdout.trim().split('\t');
   const id = (await list())[6];
 
-  assert.deepEqual((await list()).slice(1, 3), ['pending', 'ide (no tools)']);
-  assert.match((await cli(`clients approve ${id}`)).stderr, /"ide" has no known tools yet/);
-  assert.equal((await cli(`clients approve ${id} --future-tools`)).code, 0);
+  assert.match((await cli(`clients approve ${id} --mcp ide`)).stderr, /"ide" has no known tools yet/);
+  assert.equal((await cli(`clients approve ${id} --mcp ide --future-tools`)).code, 0);
   assert.deepEqual((await list()).slice(1, 3), ['active', 'ide']);
 });
 
-test('turns auto-approval on and off, and shows its state', async (t) => {
-  const { cli, connectRelay, expose, logIn, mcp, tokens } = await startCliHub(t);
-  await connectRelay('home', [online('files', ['read'])]);
+test('clients auto-approve only explains and exits 0 for no argument and on', async (t) => {
+  const { cli } = await startCliHub(t);
+
+  for (const command of ['clients auto-approve', 'clients auto-approve on']) {
+    const result = await cli(command);
+
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /Auto-approval is always on/);
+    assert.match(result.stdout, /Other people need an entry on the users list/);
+    assert.match(result.stdout, /hub clients access .* and to block it use "hub clients revoke/);
+    assert.doesNotMatch(result.stdout, /approval is off|wait/i);
+  }
+
+  const json = await cli('clients auto-approve on --json');
+
+  assert.equal(json.code, 0);
+  assert.deepEqual(JSON.parse(json.stdout), { enabled: true, mcpIds: null });
+});
+
+test('clients auto-approve off and --mcp exit with an error and change nothing', async (t) => {
+  const { cli, connectRelay, logIn, mcp, expose, tokens } = await startCliHub(t);
+  await connectRelay('home', [online('files', ['read', 'write'])]);
   const { hostname } = await expose('files');
-
-  assert.match((await cli('clients auto-approve')).stdout, /is off/);
-  assert.match((await cli('clients auto-approve on')).stderr, /must log in to the Hub once/);
-
   await logIn();
-  assert.match((await cli('clients auto-approve on')).stdout, /on for every exposed MCP/);
-  assert.match((await cli('clients auto-approve on --mcp files')).stdout, /is on for files\./);
-  assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).status, 200);
 
-  assert.match((await cli('clients list')).stdout, /^Claude\tactive\tfiles\tOwner@example\.com/);
-  assert.match((await cli('clients auto-approve')).stdout, /is on for files\./);
-  assert.match((await cli('clients auto-approve off --mcp files')).stderr, /only with "on"/);
+  for (const command of [
+    'clients auto-approve off',
+    'clients auto-approve --mcp files',
+    'clients auto-approve on --mcp files',
+    'clients auto-approve off --mcp files',
+  ]) {
+    const result = await cli(command);
+
+    assert.notEqual(result.code, 0, command);
+    assert.equal(result.stdout, '', command);
+    assert.match(result.stderr, /cannot be turned off or limited to some MCPs\. Nothing was changed\./, command);
+    assert.match(result.stderr, /Other people need an entry on the users list/, command);
+  }
+
+  assert.deepEqual(JSON.parse((await cli('clients auto-approve --json')).stdout), { enabled: true, mcpIds: null });
+  assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).body.result.tools.length, 2);
   assert.match((await cli('clients auto-approve maybe')).stderr, /"on" or "off"/);
-  assert.match((await cli('clients auto-approve off')).stdout, /is off/);
+});
+
+test('clients approve unblocks a limited client and keeps exactly its limits', async (t) => {
+  const { cli, connectRelay, logIn, expose, tokens, mcp } = await startCliHub(t);
+  await connectRelay('home', [online('files', ['read', 'write'])]);
+  const { hostname } = await expose('files');
+  await logIn();
+  await mcp(hostname, await tokens.issue(hostname), 'tools/list');
+  const [client] = JSON.parse((await cli('clients list --json')).stdout);
+  await cli(`clients access ${client.id} --mcp files --tool read`);
+  await cli(`clients revoke ${client.id}`);
+  const limits = JSON.parse((await cli(`clients list --json`)).stdout)[0].access;
+
+  const result = await cli(`clients approve ${client.id} --remember-app`);
+
+  assert.equal(result.code, 0);
+  assert.match(result.stdout, /Unblocked "Claude"/);
+  const [unblocked] = JSON.parse((await cli('clients list --json')).stdout);
+  assert.equal(unblocked.status, 'active');
+  assert.equal(limits[0].toolIds.length, 1);
+  assert.deepEqual(unblocked.access, limits);
+  assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).body.result.tools.length, 1);
+});
+
+test('clients approve with --mcp replaces the limits of the client', async (t) => {
+  const { cli, connectRelay, logIn, expose, tokens, mcp } = await startCliHub(t);
+  await connectRelay('home', [online('files', ['read', 'write'])]);
+  const { hostname } = await expose('files');
+  await logIn();
+  await mcp(hostname, await tokens.issue(hostname), 'tools/list');
+  const [client] = JSON.parse((await cli('clients list --json')).stdout);
+  await cli(`clients access ${client.id} --mcp files --tool read`);
+  await cli(`clients revoke ${client.id}`);
+
+  const result = await cli(`clients approve ${client.id} --mcp files`);
+
+  assert.equal(result.code, 0);
+  const [replaced] = JSON.parse((await cli('clients list --json')).stdout);
+  assert.equal(replaced.status, 'active');
+  assert.equal(replaced.access[0].toolIds.length, 2);
 });
 
 test('users allow reports invitations and users invite retries without changing access', async (t) => {
@@ -142,7 +215,6 @@ test('lets the clients of a user on the list in, and blocks them after the remov
   const { hostname } = await expose('files');
 
   workos.state.users.push({ id: 'user_other', email: 'Other@example.com', email_verified: true });
-  const token = await tokens.issue(hostname, { sub: 'user_other' });
 
   assert.match((await cli('users list')).stdout, /no users on the list/);
   assert.match((await cli('users allow other@example.com')).stderr, /at least one MCP/);
@@ -152,6 +224,7 @@ test('lets the clients of a user on the list in, and blocks them after the remov
   );
   assert.match((await cli('users allow other@example.com --mcp files')).stdout, /files\./, 'twice is fine');
   assert.match((await cli('users list')).stdout, /^other@example\.com\tfiles\t/);
+  const token = await tokens.issue(hostname, { sub: 'user_other' });
   assert.equal((await mcp(hostname, token, 'tools/list')).status, 200);
   assert.match((await cli('users remove Other@example.com')).stdout, /clients are blocked/);
   assert.equal((await mcp(hostname, token, 'tools/list')).body.code, 'access_denied');

@@ -5,6 +5,7 @@ import { openDatabase } from '@exposemcp/hub/db/database.ts';
 import { LocalIssuer } from '@exposemcp/hub/testing/local-oidc.ts';
 import {
   Browser,
+  legacyGrant,
   locationOf,
   type OAuthResponseBody,
   type OAuthTestHub,
@@ -44,7 +45,7 @@ test('WorkOS: an old grant cannot claim a reassigned address before Bob connects
   const hub = await startAccessHub(t);
   const mallory = { id: 'mallory', email, email_verified: true };
   hub.workos.state.users.push(mallory);
-  const token = await hub.tokens.issue(hub.files.hostname, { sub: mallory.id });
+  const token = await legacyGrant(t, hub, () => hub.tokens.issue(hub.files.hostname, { sub: mallory.id }));
 
   mallory.email = 'mallory@example.com';
   await listBob(hub, hub.files.id);
@@ -54,7 +55,7 @@ test('WorkOS: an old grant cannot claim a reassigned address before Bob connects
   assert.deepEqual([denied.status, await linkedAccount(hub)], [403, null]);
 
   const pending = await hub.owner('GET', '/api/v1/clients?status=pending');
-  assert.equal(pending.body.items[0].userEmail, 'mallory@example.com');
+  assert.deepEqual(pending.body.items, []);
 
   hub.workos.state.users.push({ id: 'bob', email, email_verified: true });
   const current = await hub.tokens.issue(hub.files.hostname, { sub: 'bob' });
@@ -83,7 +84,7 @@ async function connect(t: TestContext): Promise<ConnectedApp> {
   browser.resource = `https://${hub.files.hostname}/mcp`;
   await browser.register();
 
-  const tokens = await browser.exchange(await browser.login());
+  const tokens = await legacyGrant(t, hub, async () => browser.exchange(await browser.login()));
   assert.equal(tokens.status, 200);
 
   return { hub, browser, tokens };
@@ -100,10 +101,11 @@ test('consent after listing cannot make a previous provider answer current', asy
   hub.workos.state.user.email = 'changed@example.com';
   await listBob(hub, hub.files.id);
 
-  const tokens = await browser.exchange(consent);
-  const denied = await hub.mcp(hub.files.hostname, tokens.access_token, 'tools/list');
+  const denied = await browser.decide(consent);
 
-  assert.deepEqual([denied.status, await linkedAccount(hub), renewals(hub)], [403, null, 1]);
+  assert.deepEqual([denied.status, await linkedAccount(hub), renewals(hub)], [403, null, 0]);
+  assert.match(await denied.text(), /users list/);
+  assert.equal((await browser.decide(consent)).status, 400);
 });
 
 test('a newly matching email becomes eligible at the next app renewal', async (t) => {
@@ -197,7 +199,7 @@ test('WorkOS no longer verifies the same email', async (t) => {
 
 test('a definitive refusal ends the exact grant', async (t) => {
   const { hub, tokens } = await connect(t);
-  const other = await hub.tokens.issue(hub.files.hostname, { sub: 'bob' });
+  const other = await legacyGrant(t, hub, () => hub.tokens.issue(hub.files.hostname, { sub: 'bob' }));
   await listBob(hub, hub.files.id);
   hub.workos.state.refresh = { status: 400, error: 'invalid_grant' };
 
@@ -242,7 +244,7 @@ async function connectIssuer(t: TestContext, provider: 'oidc' | 'keycloak' = 'oi
   issuer.email = email;
   const browser = new Browser(hub);
   browser.resource = `https://${files.hostname}/mcp`;
-  const tokens = await signIn(browser, issuer);
+  const tokens = await legacyGrant(t, hub, () => signIn(browser, issuer));
   const entryId = await listBob(hub, files.id);
 
   return { hub, issuer, browser, hostname: files.hostname, mcpId: files.id, entryId, tokens };

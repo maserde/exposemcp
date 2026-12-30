@@ -7,4 +7,4 @@
 
 ### BE-56. `hub clients approve-all` opens the approval window
 
-**Status:** Superseded by BE-57. The command is `hub clients auto-approve`.
+**Status:** Superseded by BE-103.

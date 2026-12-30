@@ -40,16 +40,15 @@ test('an API key works only for its MCP, and only for its tools', async (t) => {
   assert.deepEqual([audit[0].credentialName, audit[0].clientId, audit[0].mcp], ['script', null, 'files']);
 });
 
-test('an OAuth client must be approved, and its token works for one MCP only', async (t) => {
+test('owner consent admits the client and the token works for one MCP only', async (t) => {
   const { files, db, mcp, owner, tokens } = await startAccessHub(t);
   const token = await tokens.issue(files.hostname);
 
-  const waiting = await mcp(files.hostname, token, 'tools/list');
+  const responses = await Promise.all([1, 2, 3].map(() => mcp(files.hostname, token, 'tools/list')));
 
-  assert.deepEqual([waiting.status, waiting.body.code], [403, 'client_not_approved']);
-
-  await Promise.all([1, 2, 3].map(() => mcp(files.hostname, token, 'tools/list')));
-  const { items } = (await owner('GET', '/api/v1/clients?status=pending')).body;
+  assert.ok(responses.every(({ status }) => status === 200));
+  assert.deepEqual((await owner('GET', '/api/v1/clients?status=pending')).body.items, []);
+  const { items } = (await owner('GET', '/api/v1/clients?status=active')).body;
   assert.equal(items.length, 1);
   const [client] = items;
   assert.deepEqual(
@@ -82,27 +81,158 @@ test('a remembered app keeps its access when it registers again, and other apps 
 
   const [client] = (await owner('GET', '/api/v1/clients')).body.items;
   const change = (body: object): Promise<TestResponse> => owner('PATCH', `/api/v1/clients/${client.id}`, { body });
-  await change({ status: 'active', access: [{ mcpId: files.id }] });
+  assert.equal(client.rememberApp, true);
+  const unchanged = await change({ rememberApp: false });
+  assert.equal(unchanged.status, 200);
+  assert.deepEqual(unchanged.body, client);
+
   register('second', google);
-  assert.equal((await list('second')).body.code, 'client_not_approved', 'nothing is remembered by default');
+  assert.equal((await list('second')).status, 200);
+  const registrations = (await owner('GET', '/api/v1/clients')).body.items;
+  assert.equal(registrations.length, 1);
+  assert.equal(registrations[0].id, client.id);
+  assert.ok(events.some(({ event, clientId }) => event === 'client_recognized' && clientId === 'second'));
 
   assert.equal((await change({ rememberApp: true })).body.rememberApp, true);
   register('third', google.toReversed());
   assert.deepEqual(toolNames(await list('third')), ['read', 'write']);
   assert.deepEqual(toolNames(await list('first')), ['read', 'write'], 'both registrations work at the same time');
-  assert.equal((await list('third', db)).body.code, 'access_denied');
+  assert.deepEqual(toolNames(await list('third', db)), ['query']);
   assert.ok(events.some(({ event, clientId }) => event === 'client_recognized' && clientId === 'third'));
 
   register('more', [...google, 'https://evil.example.com/']);
   register('less', google.slice(1));
   for (const id of ['more', 'less', 'unknown']) {
-    assert.equal((await list(id)).body.code, 'client_not_approved', id);
+    assert.equal((await list(id)).status, 200, id);
+    assert.equal(
+      events.some((entry) => entry.event === 'client_recognized' && entry.clientId === id),
+      false,
+    );
   }
+
+  assert.equal((await owner('GET', '/api/v1/clients')).body.items.length, 4);
+  const originals = await Promise.all(
+    ['first', 'third'].map((client_id) => tokens.issue(files.hostname, { client_id })),
+  );
   await change({ status: 'revoked' });
-  register('fourth', google);
-  for (const id of ['first', 'third', 'fourth']) {
-    assert.equal((await list(id)).body.code, 'access_denied', id);
+  for (const token of originals) {
+    assert.equal((await mcp(files.hostname, token, 'tools/list')).body.code, 'access_denied');
   }
+});
+
+for (const unblock of [false, true]) {
+  const title = unblock
+    ? 'unblocking with rememberApp false keeps limits on the next registration'
+    : 'a limited client keeps its tools when the same app registers again';
+
+  test(title, async (t) => {
+    const hub = await startAccessHub(t);
+    const { files, tokens, owner } = hub;
+    await tokens.issue(files.hostname);
+    const [client] = (await owner('GET', '/api/v1/clients')).body.items;
+    const path = `/api/v1/clients/${client.id}`;
+    const read = await hub.toolId(files.id, 'read');
+    const access = [{ mcpId: files.id, toolIds: [read], includeFutureTools: false }];
+    assert.equal((await owner('PATCH', path, { body: { access } })).status, 200);
+
+    if (unblock) {
+      assert.equal((await owner('PATCH', path, { body: { status: 'revoked' } })).status, 200);
+      const body = { status: 'active', rememberApp: false };
+      const restored = await owner('PATCH', path, { body });
+
+      assert.equal(restored.status, 200);
+      assert.equal(restored.body.rememberApp, true);
+    }
+
+    const browser = new Browser(hub);
+    await browser.register('https://claude.ai/callback', 'Renamed');
+    const result = await browser.exchange(await browser.login());
+    const response = await hub.mcp(files.hostname, result.access_token, 'tools/list');
+
+    assert.notEqual(browser.client, client.clientId);
+    assert.deepEqual(toolNames(response), ['read']);
+    const clients = (await owner('GET', '/api/v1/clients')).body.items;
+    assert.equal(clients.length, 1);
+    assert.equal(clients[0].id, client.id);
+    assert.deepEqual(clients[0].access, access);
+  });
+}
+
+/** Seeds conflicting historical registrations for one public redirect and a newer unrelated account. */
+async function matchingClients(t: TestContext): Promise<Awaited<ReturnType<typeof startAccessHub>>> {
+  const hub = await startAccessHub(t);
+  const database = openDatabase(hub.paths.database);
+  t.after(() => database.destroy());
+  const stamp = '2025-01-01T00:00:00.000Z';
+  const common = {
+    type: 'oauth_grant',
+    name: 'Previous registration',
+    user_id: 'user_owner',
+    redirect_uris: JSON.stringify(['https://app.example.com/callback']),
+    created_at: stamp,
+    updated_at: stamp,
+  } as const;
+
+  await database
+    .insertInto('credentials')
+    .values([
+      { ...common, id: 'crd_a', client_id: 'first', status: 'active' },
+      { ...common, id: 'crd_b', client_id: 'second', status: 'revoked' },
+      {
+        ...common,
+        id: 'crd_other',
+        client_id: 'other',
+        user_id: 'other',
+        status: 'revoked',
+        updated_at: '2099-01-01T00:00:00.000Z',
+      },
+    ])
+    .execute();
+
+  return hub;
+}
+
+test('matching registrations with equal timestamps use the lowest ID within the same account', async (t) => {
+  const hub = await matchingClients(t);
+  const browser = new Browser(hub);
+  await browser.register();
+
+  const result = await browser.exchange(await browser.login());
+
+  assert.equal(result.status, 200);
+  assert.ok(hub.events.some(({ event, credentialId }) => event === 'client_recognized' && credentialId === 'crd_a'));
+});
+
+test('the newest block or unblock decides between matching clients even after a flag-only PATCH', async (t) => {
+  const hub = await matchingClients(t);
+  const first = '/api/v1/clients/crd_a';
+  const second = '/api/v1/clients/crd_b';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  assert.equal((await hub.owner('PATCH', second, { body: { status: 'active' } })).status, 200);
+  t.mock.timers.tick(1000);
+  assert.equal((await hub.owner('PATCH', second, { body: { status: 'revoked' } })).status, 200);
+  t.mock.timers.tick(1000);
+  assert.equal((await hub.owner('PATCH', first, { body: { rememberApp: false } })).status, 200);
+
+  const blocked = new Browser(hub);
+  await blocked.register();
+  const refused = await blocked.decide(await blocked.login());
+
+  assert.equal(refused.status, 403);
+  assert.match(await refused.text(), /client is blocked/);
+  assert.ok(hub.events.some(({ event, credentialId }) => event === 'client_recognized' && credentialId === 'crd_b'));
+
+  assert.equal((await hub.owner('PATCH', first, { body: { status: 'revoked' } })).status, 200);
+  t.mock.timers.tick(1000);
+  const body = { status: 'active', rememberApp: false };
+  assert.equal((await hub.owner('PATCH', first, { body })).status, 200);
+  const unblocked = new Browser(hub);
+  await unblocked.register();
+  const result = await unblocked.exchange(await unblocked.login());
+
+  assert.equal(result.status, 200);
+  assert.ok(hub.events.some(({ event, credentialId }) => event === 'client_recognized' && credentialId === 'crd_a'));
+  assert.equal((await hub.owner('GET', '/api/v1/clients')).body.items.length, 3);
 });
 
 test('012 preserves a remembered approval and first use reconnects a fresh Hub registration', async (t) => {
@@ -110,7 +240,7 @@ test('012 preserves a remembered approval and first use reconnects a fresh Hub r
   const { files, mcp, owner, tokens, paths } = fixture;
   const previous = await tokens.issue(files.hostname);
 
-  assert.equal((await mcp(files.hostname, previous, 'tools/list')).status, 403);
+  assert.equal((await mcp(files.hostname, previous, 'tools/list')).status, 200);
   const [client] = (await owner('GET', '/api/v1/clients')).body.items;
   const path = `/api/v1/clients/${client.id}`;
   const approval = { status: 'active', rememberApp: true, access: [{ mcpId: files.id }] };
@@ -165,9 +295,12 @@ function assertRefusal(
 }
 
 for (const missing of ['login', 'client']) {
-  test(`a missing ${missing} refuses a signed Hub token before creating a credential`, async (t) => {
+  test(`a missing ${missing} refuses a signed Hub token without changing the admitted credential`, async (t) => {
     const { files, mcp, tokens, owner, hub, paths, events } = await startAccessHub(t);
     const token = await tokens.issue(files.hostname);
+    const before = (await owner('GET', '/api/v1/clients')).body.items;
+    assert.equal(before.length, 1);
+
     if (missing === 'login') {
       const db = openDatabase(paths.database);
       try {
@@ -182,7 +315,7 @@ for (const missing of ['login', 'client']) {
     const response = await mcp(files.hostname, token, 'tools/list');
 
     assertRefusal(events, response, missing === 'login' ? 'no_live_grant' : 'no_client', token);
-    assert.deepEqual((await owner('GET', '/api/v1/clients')).body.items, []);
+    assert.deepEqual((await owner('GET', '/api/v1/clients')).body.items, before);
   });
 }
 
@@ -232,7 +365,8 @@ test('a first MCP request needs no WorkOS connection or remote profile', async (
 
   const response = await mcp(files.hostname, token, 'tools/list');
 
-  assert.deepEqual([response.status, response.body.code], [403, 'client_not_approved']);
+  assert.equal(response.status, 200);
+  assert.deepEqual(toolNames(response), ['read', 'write']);
   assert.equal(workos.state.requests.length, before);
   assert.equal(
     events.some(({ event }) => event === 'workos_failed'),

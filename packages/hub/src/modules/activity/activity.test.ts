@@ -148,7 +148,13 @@ test('last use is throttled atomically without changing updatedAt or counting re
   const get = async (): Promise<any> => (await h.owner('GET', `/api/v1/api-keys/${h.key.id}`)).body;
   assert.equal((await get()).lastUsedAt, null);
 
-  await h.mcp(h.files.hostname, await h.tokens.issue(h.files.hostname), 'tools/list');
+  await h.logIn();
+  const token = await h.tokens.issue(h.files.hostname);
+  const [client] = (await h.owner('GET', '/api/v1/clients')).body.items;
+  const body = { status: 'revoked' };
+  assert.equal((await h.owner('PATCH', `/api/v1/clients/${client.id}`, { body })).status, 200);
+
+  assert.equal((await h.mcp(h.files.hostname, token, 'tools/list')).status, 403);
 
   assert.equal((await h.owner('GET', '/api/v1/clients')).body.items[0].lastUsedAt, null);
   assert.equal((await h.mcp(h.files.hostname, 'invalid', 'tools/list')).status, 401);

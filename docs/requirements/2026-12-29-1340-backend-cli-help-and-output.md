@@ -49,7 +49,7 @@
 | Any, with `--json` | JSON |
 
 **Rules:**
-- No value is hidden or cut. The owner needs the full address and ID to approve a client safely (BE-09).
+- No value is hidden or cut. The owner needs the full address and ID to check a client safely (BE-09).
 - Text from outside is cleaned of control characters in every text format.
 
 **Why:** tabs do not align when names have different lengths, and columns without headers are hard to understand. Scripts that read the tab-separated output continue to work.

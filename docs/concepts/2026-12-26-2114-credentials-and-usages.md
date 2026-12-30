@@ -143,7 +143,7 @@ A listed person can disconnect their own app through the API. The Hub ends its g
 1. The Hub asks the login provider for a fresh sign-in. A short-lived **login cookie** ties the answer to this browser.
 2. The first login connects the account with the verified owner email. After that, only this account ID is accepted as owner.
 3. The browser gets a signed **session cookie** only for the Hub host. When a check is due after 10 minutes, the next session request checks the provider login. Refusal deletes the session. An outage returns `503` and keeps it.
-4. Important changes need a login from the last 10 minutes: integration secrets, users, MCP tool groups, auto-approval, and the configuration of MCPs on a Relay. The CLI is exempt.
+4. Important changes need a login from the last 10 minutes: integration secrets, users, MCP tool groups, and the configuration of MCPs on a Relay. The CLI is exempt.
 
 ### A user
 
@@ -151,7 +151,7 @@ A listed person uses the same login page. Their built-in role stays `user`. They
 
 The Hub checks the list and role at every request. Role edits and assignment changes count from the next request. After `hub users remove <email>`, the session stops at the next request. It stays stopped if the person is added again, because the sign-in must be newer than the list entry.
 
-**If the session cookie of a user leaks:** run `hub users remove <email>` to stop access. This also blocks their apps. Secure the account before adding the person again. Review each blocked app before approving it.
+**If the session cookie of a user leaks:** run `hub users remove <email>` to stop access. This also blocks their apps. Secure the account before adding the person again. Review each blocked app before unblocking it with `hub clients approve`.
 
 ### The CLI
 

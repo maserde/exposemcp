@@ -8,7 +8,7 @@ export const userErrors = {
   /** The Hub owner cannot be listed as a user. */
   ownerCannotBeListed: (): HttpProblem =>
     httpErrors.invalidFields([
-      { field: 'email', message: 'This is the owner. Use the auto-approval of the owner instead.' },
+      { field: 'email', message: 'This is the owner. The owner does not need an entry on the users list.' },
     ]),
   /** This email is already on the user list. */
   alreadyExists: (email: string): HttpProblem =>

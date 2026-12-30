@@ -233,7 +233,7 @@ export class UserRepository {
           .executeTakeFirst();
 
         if (linked) {
-          // Serialize with manual approvals before clearing old grants for every app of this account.
+          // Serialize with changes by the owner before clearing old grants for every app of this account.
           const clients = await db
             .updateTable('credentials')
             .set((eb) => ({ updated_at: eb.ref('updated_at') }))

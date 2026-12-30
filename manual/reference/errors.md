@@ -22,11 +22,9 @@ These codes are in the MCP error of a tool call.
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| `unauthenticated` | 401 | No valid token or API key. The Bearer challenge reports `invalid_token` and the metadata address |
+| `unauthenticated` | 401 | No valid token or API key, or an app of the owner that the Hub does not know. The app logs in again. The Bearer challenge reports `invalid_token` and the metadata address |
 | `integration_unavailable` | 503 | The login provider is unavailable. Retry later |
-| `client_not_approved` | 403 | The app waits for approval |
-| `too_many_pending_clients` | 403 | 100 apps already wait |
-| `access_denied` | 403 | The client is blocked or has no access to this MCP |
+| `access_denied` | 403 | The client is blocked, has no access to this MCP, or the person is not on the users list |
 | `not_found` | 404 | No exposed MCP has this hostname |
 
 ## OAuth for AI apps
@@ -62,7 +60,6 @@ Provider diagnostics can also include `unauthorized_client` (client not allowed)
 | `user_required` | 403 | Only a user on the list can do this |
 | `fresh_login_needed` | 403 | Log in again, then repeat the change |
 | `wrong_origin` | 403 | The request does not come from the address of the Hub |
-| `owner_login_needed` | 409 | The owner must log in once first |
 
 ## Requests in general
 
@@ -105,6 +102,7 @@ Provider diagnostics can also include `unauthorized_client` (client not allowed)
 | `client_not_found` | 404 | No app has this ID |
 | `client_blocked` | 409 | The owner blocked this app, so the user cannot disconnect it |
 | `client_follows_user` | 409 | This app uses the access of its user. Change the user |
+| `auto_approval_always_on` | 409 | Auto-approval cannot be changed. Apps of the owner always connect after **Allow** |
 | `credential_not_found` | 404 | No credential has this ID |
 | `api_key_revoked` | 409 | A revoked key cannot become active again |
 | `mcp_tool_group_exists` | 409 | A group with this name exists |

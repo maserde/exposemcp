@@ -4,6 +4,9 @@ import type { Database } from './database.ts';
 
 type MigrationDatabase = Parameters<Migration['up']>[0];
 
+/** The name of the setting that the removed auto-approval switch saved. Migration 016 deletes it. */
+const LEGACY_AUTO_APPROVAL_SETTING = 'auto_approval';
+
 const initial: Migration = {
   /** Creates the Hub's Relay and pairing token tables. */
   async up(db: MigrationDatabase): Promise<void> {
@@ -446,6 +449,23 @@ const loginConfirmation: Migration = {
   },
 };
 
+const clientsWithoutApproval: Migration = {
+  /** Removes waiting clients, the obsolete opt-in for redirect recognition and the old auto-approval setting. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.deleteFrom('credentials').where('status', '=', 'pending').execute();
+    await db.schema.alterTable('credentials').dropColumn('remember_app').execute();
+    await db.deleteFrom('settings').where('name', '=', LEGACY_AUTO_APPROVAL_SETTING).execute();
+  },
+
+  /** Restores the old default column. Deleted waiting clients and the old setting do not come back. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .alterTable('credentials')
+      .addColumn('remember_app', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -462,6 +482,7 @@ const migrations = {
   '013_console_sessions': consoleSessions,
   '014_login_user_id': loginUserId,
   '015_login_confirmation': loginConfirmation,
+  '016_clients_without_approval': clientsWithoutApproval,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

@@ -32,6 +32,7 @@ export const toolNames = (response: ToolListResponse): string[] => response.body
 /** Starts a Hub with one Relay and two exposed MCPs, and helpers to create keys and read logs. */
 export async function startAccessHub(t: TestContext): Promise<AccessFixture> {
   const hub = await startTestHub(t);
+  await hub.logIn();
   const relay = await hub.connectRelay('home', [online('files', ['read', 'write']), online('db', ['query'])]);
   const [files, db] = [await hub.expose('files'), await hub.expose('db')];
   const createKey = async (access: object[], expiresAt: string = inAnHour()): Promise<TestResponse> =>

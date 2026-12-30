@@ -16,7 +16,9 @@ const patch = z.strictObject({
   rememberApp: z
     .boolean()
     .optional()
-    .describe('Only for client apps. New registrations of the same app get this access.'),
+    .describe(
+      'Accepted for v1 compatibility only. This changes nothing. True requires public HTTPS redirect addresses.',
+    ),
   access: accessInput.optional(),
 });
 

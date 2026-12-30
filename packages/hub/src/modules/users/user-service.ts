@@ -50,7 +50,7 @@ interface UserInput {
   expectedMcpToolGroupIds?: string[] | undefined;
 }
 
-/** The people whose clients get access without waiting, and to which MCPs (BE-60). */
+/** The people on the users list, whose clients connect with the access of the person (BE-60, BE-103). */
 export class UserService {
   private readonly options: UserServiceOptions;
 

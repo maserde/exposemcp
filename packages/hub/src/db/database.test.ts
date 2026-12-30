@@ -120,6 +120,93 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await scoped.deleteFrom('users').where('id', '=', 'linked').execute();
     });
 
+    test('016 removes pending clients and remember_app and restores only the default column on rollback', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = new Date().toISOString();
+      const common = { name: 'Fixture', created_at: stamp, updated_at: stamp };
+      const client = { ...common, type: 'oauth_grant', user_id: 'fixture' } as const;
+      const ids = ['active16', 'pending16', 'blocked16', 'key16'];
+      const rows = scoped.selectFrom('credentials').selectAll().where('id', 'in', ids).orderBy('id');
+
+      assert.equal((await migrator.migrateTo('015_login_confirmation')).error, undefined);
+
+      try {
+        await scoped
+          .insertInto('credentials')
+          .values([
+            { ...client, id: 'active16', client_id: 'active', status: 'active' },
+            { ...client, id: 'pending16', client_id: 'waiting', status: 'pending' },
+            { ...client, id: 'blocked16', client_id: 'blocked', status: 'revoked' },
+            { ...common, id: 'key16', type: 'api_key', key_hash: 'key16', status: 'active' },
+          ])
+          .execute();
+        await scoped
+          .insertInto('credential_clients')
+          .values({ credential_id: 'pending16', user_id: 'fixture', client_id: 'alias' })
+          .execute();
+        const before = await rows.execute();
+        assert.equal(before.length, 4);
+        assert.ok(before.every((row) => 'remember_app' in row && row.remember_app === 0));
+        const survivors = before.filter(({ status }) => status !== 'pending');
+
+        await migrateToLatest(db, schema);
+
+        const after = await rows.execute();
+        assert.equal(after.length, 3);
+        assert.ok(after.every((row) => !('remember_app' in row)));
+        assert.deepEqual(
+          after.map((row) => ({ ...row, remember_app: 0 })),
+          survivors,
+        );
+        assert.deepEqual(
+          await scoped.selectFrom('credential_clients').selectAll().where('credential_id', '=', 'pending16').execute(),
+          [],
+        );
+
+        assert.equal((await migrator.migrateDown()).error, undefined);
+
+        const restored = await rows.execute();
+        assert.deepEqual(restored, survivors);
+        assert.ok(restored.every((row) => 'remember_app' in row && row.remember_app === 0));
+      } finally {
+        await scoped.deleteFrom('credentials').where('id', 'in', ids).execute();
+        await migrateToLatest(db, schema);
+      }
+    });
+
+    test('016 deletes the auto_approval setting, keeps other settings and does not restore it on rollback', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = new Date().toISOString();
+      const names = ['auto_approval', 'kept16'];
+      const rows = scoped.selectFrom('settings').select('name').where('name', 'in', names).orderBy('name');
+
+      assert.equal((await migrator.migrateTo('015_login_confirmation')).error, undefined);
+
+      try {
+        await scoped
+          .insertInto('settings')
+          .values([
+            { name: 'auto_approval', value: JSON.stringify({ ownerUserId: 'owner', mcpIds: null }), updated_at: stamp },
+            { name: 'kept16', value: JSON.stringify({ kept: true }), updated_at: stamp },
+          ])
+          .execute();
+        assert.deepEqual(await rows.execute(), [{ name: 'auto_approval' }, { name: 'kept16' }]);
+
+        await migrateToLatest(db, schema);
+
+        assert.deepEqual(await rows.execute(), [{ name: 'kept16' }]);
+
+        assert.equal((await migrator.migrateDown()).error, undefined);
+
+        assert.deepEqual(await rows.execute(), [{ name: 'kept16' }]);
+      } finally {
+        await scoped.deleteFrom('settings').where('name', 'in', names).execute();
+        await migrateToLatest(db, schema);
+      }
+    });
+
     test('migrates all the way up, all the way down, and up again', async () => {
       const migrator = createMigrator(db, schema);
       const up = await migrator.getMigrations();
@@ -244,7 +331,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
             status: 'active',
             user_id: 'user_fixture',
             client_id: 'client_fixture',
-            remember_app: 1,
+            redirect_uris: JSON.stringify(['https://app.example.com/callback']),
             created_at: stamp,
             updated_at: stamp,
             last_used_at: stamp,
@@ -276,7 +363,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const scoped = schema ? db.withSchema(schema) : db;
       const stamp = '2026-01-01T00:00:00.000Z';
       const common = { name: 'Fixture', created_at: stamp, updated_at: stamp };
-      const client = { ...common, type: 'oauth_grant', user_id: 'person', remember_app: 1 } as const;
+      const client = { ...common, type: 'oauth_grant', user_id: 'person' } as const;
       const ids = ['active', 'pending', 'blocked', 'script'];
 
       assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
@@ -287,7 +374,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
             { ...client, id: 'active', client_id: 'one', status: 'active', disconnected_at: stamp },
             { ...client, id: 'pending', client_id: 'two', status: 'pending' },
             { ...client, id: 'blocked', client_id: 'three', status: 'revoked', disconnected_at: stamp },
-            { ...common, id: 'script', type: 'api_key', status: 'active', key_hash: 'fixture', remember_app: 0 },
+            { ...common, id: 'script', type: 'api_key', status: 'active', key_hash: 'fixture' },
           ])
           .execute();
 
@@ -295,7 +382,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         const before = await rows.execute();
         const started = new Date().toISOString();
 
-        await migrateToLatest(db, schema);
+        assert.equal((await migrator.migrateTo('015_login_confirmation')).error, undefined);
 
         const after = await rows.execute();
         const cutoff = after[0]?.disconnected_at;
@@ -953,15 +1040,13 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       };
       const client = await credentials.createPendingClient(input);
       await assert.rejects(credentials.createPendingClient(input));
-      assert.equal(await credentials.countPending(), 1);
       assert.deepEqual(await credentials.findClient('user_1', 'client_1'), client);
       await credentials.update(client.id, { status: 'active' }, { unlimited: true });
-      assert.equal(await credentials.countPending(), 0);
 
       const admit = (): Promise<CredentialMetadata | null> =>
-        credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [], rememberApp: true });
+        credentials.admit(client.id, { mcpId: mcp!.id, toolIds: [] });
       await Promise.all([admit(), admit()]);
-      const [remembered] = await credentials.listRemembered('user_1');
+      const [remembered] = await credentials.listRegistrationCandidates('user_1');
       assert.deepEqual([remembered!.id, (await credentials.findById(remembered!.id))!.access.length], [client.id, 1]);
       await credentials.addRegistration(client.id, 'user_1', 'client_2');
       await credentials.addRegistration(client.id, 'user_1', 'client_2');

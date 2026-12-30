@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hubPaths } from '@exposemcp/hub/paths.ts';
+import { seedLegacyClient } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { startGroupCliHub } from '@exposemcp/hub/testing/start-cli-hub.ts';
 import { mcpToolGroupCommands } from './mcp-tool-group-commands.ts';
 import { OwnerApi } from './owner-api.ts';
@@ -120,8 +121,10 @@ test('users allow adds groups without replacing direct access and replaces direc
 });
 
 test('warns by name about replaced access and only changes status and rememberApp for listed clients', async (t) => {
-  const { cli, run, list } = await startGroupCliHub(t);
-  assert.equal((await list()).body.code, 'client_not_approved');
+  const hub = await startGroupCliHub(t);
+  const { cli, run, list } = hub;
+  const files = JSON.parse(await run('mcps list --json')).find((entry: { name: string }) => entry.name === 'files');
+  await seedLegacyClient(hub, 'user_reader', 'Reader@example.com', 'Claude', files.id);
   const [pending] = JSON.parse(await run('clients list --json'));
   await run(`clients approve ${pending.id} --mcp files`);
   const output = await run('users allow reader@example.com --mcp files --tool read');
