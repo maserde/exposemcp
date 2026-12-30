@@ -1,7 +1,7 @@
 # Implementation plan: MCP group link
 
 - **Date:** 2026-12-30 13:00 WIB
-- **Status:** Built, see the [result](2026-12-30-1600-mcp-group-link-result.md). The test with real apps remains
+- **Status:** Built, see the [result](2026-12-30-1600-mcp-group-link-result.md). The test with Gemini, Claude and ClickUp Brain remains
 - **Scope:** Hub, its API and the `hub` CLI. The console pages are not included. The Relay does not change
 - **Related:** BE-100 to BE-102 in [the decisions](../requirements/2026-12-30-1255-backend-mcp-group-link.md)
 

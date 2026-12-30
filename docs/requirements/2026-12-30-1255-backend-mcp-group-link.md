@@ -78,7 +78,7 @@ Example: the link of the group `monitoring` is `https://mcp-monitoring.example.c
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test a group link with Gemini, Claude, Claude Code and ClickUp Brain | BE-100 |
+| 1 | Test a group link with Gemini, Claude and ClickUp Brain. Claude Code works | BE-100 |
 | 2 | Check the limit for tool names in Gemini | BE-102 |
 
 ## References
