@@ -18,6 +18,7 @@
 - `style-src` must be `'unsafe-inline'`, because Tailwind adds its styles to the page without a nonce. Everything else stays blocked, also images and connections.
 - Without the CDN, the page stays readable and "Allow" and "Cancel" work. No information depends on a style or a script.
 - The redirect address and the tools stay clearly visible (BE-103).
+- The page follows the light or dark mode of the person's system by itself. There is no switch on the page.
 - The page uses the name ExposeMCP. It does not copy a logo or the branding of another company.
 
 **Why:** the owner wants a professional page without a build step for styles.
