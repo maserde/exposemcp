@@ -1,7 +1,7 @@
 # Result: MCP group link
 
 - **Date:** 2026-12-30 16:00 WIB
-- **Status:** Built and tested, also with Claude Code. Not released
+- **Status:** Built and tested, also with Claude Code. Released with version 0.8.0
 - **Plan:** [2026-12-30-1300-mcp-group-link-plan.md](2026-12-30-1300-mcp-group-link-plan.md) ([BE-100 to BE-102](../requirements/2026-12-30-1255-backend-mcp-group-link.md))
 
 One public address offers the tools of an MCP tool group. `hub mcp-tool-groups link enable <group>` turns it on and creates the DNS record, and `link disable` turns it off.
@@ -52,4 +52,8 @@ Before the owner had logged in to the new Hub once, the consent page refused the
 
 - Gemini, Claude and ClickUp Brain.
 - The limit for long tool names. The test tools have short names.
-- The update of a real Hub.
+- A group link on a real Hub.
+
+## Update of a real Hub
+
+A Hub and a Relay went from 0.7.0 to 0.8.0 on 2026-12-30. The Hub saved a copy of its database first. It was healthy after the update, the MCPs that were online before came online again, and a tool call of a connected app worked.
