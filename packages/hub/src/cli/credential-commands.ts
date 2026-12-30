@@ -32,53 +32,76 @@ export type Credential = (ApiKeyResponse & ApiKeyListMetadata) | ClientResponse;
 /** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
 async function clientTable(input: CommandInput, clients: ClientResponse[], empty: string): Promise<string> {
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
-  const rows = clients.map(
-    ({ id, name, status, userEmail, redirectUris, access, createdAt, listedUserId, lastUsedAt, disconnectedAt }) => {
-      const wanted = access.map(({ mcpId, includeFutureTools, toolIds }) => ({
-        mcpId,
-        hasTools: includeFutureTools || toolIds.length > 0,
-      }));
-      /** Formats an MCP name with a no-tools marker or a fallback for a removed MCP. */
-      const label = (mcpId: string, hasTools: boolean): string => {
-        const mcp = names.get(mcpId);
-        return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
-      };
-      const mcps = wanted.map(({ mcpId, hasTools }) => label(mcpId, hasTools)).join(',') || 'no MCP';
-      return [
-        name,
-        isClientDisconnected({ disconnectedAt, lastUsedAt }) ? `${status} (disconnected)` : status,
-        mcps,
-        userEmail,
-        createdAt,
-        redirectUris.join(' ') || 'unknown address',
-        id,
-        listedUserId ? 'follows the user' : '-',
-        lastUsedAt ?? 'never used',
-      ] as const;
-    },
-  );
+  const groups = clients.some((client) => client.mcpToolGroupIds?.length) ? await listGroups(input) : [];
+
+  const rows = clients.map((client) => {
+    const { id, name, status, userEmail, redirectUris, access, createdAt, listedUserId, lastUsedAt, disconnectedAt } =
+      client;
+
+    const labels = access.map(({ mcpId, includeFutureTools, toolIds }) => {
+      const mcp = names.get(mcpId);
+      if (!mcp) {
+        return 'removed MCP';
+      }
+
+      return includeFutureTools || toolIds.length ? mcp : `${mcp} (no tools)`;
+    });
+
+    return [
+      name,
+      isClientDisconnected({ disconnectedAt, lastUsedAt }) ? `${status} (disconnected)` : status,
+      labels.join(',') || 'no MCP',
+      userEmail,
+      createdAt,
+      redirectUris.join(' ') || 'unknown address',
+      id,
+      listedUserId ? 'follows the user' : groupLabels(groups, client.mcpToolGroupIds ?? []) || '-',
+      lastUsedAt ?? 'never used',
+    ] as const;
+  });
+
   return table(
-    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'Access', 'Last used'],
+    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'MCP tool groups', 'Last used'],
     rows,
     empty,
   );
 }
 
-/** Keeps the saved access of a client when it is unblocked, unless the owner gives new access options. */
-async function accessToUnblock(
-  input: CommandInput,
-  client: ClientResponse,
-  hasAccessOption: boolean,
-): Promise<CliAccessInput[] | undefined> {
-  if (client.listedUserId) {
-    return undefined;
+interface ClientAccessChange {
+  access?: CliAccessInput[];
+  mcpToolGroupIds?: string[];
+}
+
+const clientAccessOptions = [...ACCESS_OPTIONS, 'mcp-tool-group'] as const;
+const replacementHelp =
+  'Separate several values with commas. This replaces all access of the client. Use --tool with one MCP.';
+
+/** Sends both lists so omitted direct grants and memberships are removed together. */
+async function replacementAccess(input: CommandInput): Promise<Required<ClientAccessChange>> {
+  requireAccessChoice(input);
+
+  return {
+    access: input.options.mcp ? await resolveCliAccessInput(input) : [],
+    mcpToolGroupIds: input.options['mcp-tool-group'] ? await readGroupIds(input) : [],
+  };
+}
+
+/** Keeps saved grants on unblock unless access options explicitly replace them. */
+async function accessToUnblock(input: CommandInput, client: ClientResponse): Promise<ClientAccessChange> {
+  const hasAccessOption = clientAccessOptions.some((option) => input.options[option] !== undefined);
+  if (client.listedUserId && hasAccessOption) {
+    throw cliErrors.clientFollowsUser();
   }
 
-  if (!hasAccessOption && client.access.length > 0) {
-    return undefined;
+  if (hasAccessOption) {
+    return replacementAccess(input);
   }
 
-  return resolveCliAccessInput(input, client.requestedMcpId);
+  if (client.listedUserId || client.access.length || client.mcpToolGroupIds?.length) {
+    return {};
+  }
+
+  return { access: await resolveCliAccessInput(input, client.requestedMcpId) };
 }
 
 /** Both kinds of credentials have the same commands to change and remove them. */
@@ -99,8 +122,11 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
   return {
     [`${subject} access`]: {
       args: [['<name>', `Name or ID of the ${kind}`]],
-      options: ['mcp', 'tool', 'future-tools'],
-      details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs. Use --tool with a single MCP.',
+      options: subject === 'keys' ? ACCESS_OPTIONS : clientAccessOptions,
+      details:
+        subject === 'keys'
+          ? 'Give at least one --mcp. Separate several MCPs with commas. Use --tool with a single MCP.'
+          : `Give at least one --mcp or --mcp-tool-group. ${replacementHelp}`,
       help:
         subject === 'keys'
           ? 'Replace direct access for this API key and keep its MCP tool groups'
@@ -110,8 +136,10 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
         if (credential.listedUserId) {
           throw cliErrors.clientFollowsUser();
         }
-        const access = await resolveCliAccessInput(input);
-        return update(input, credential, { access }, `Changed the access of "${terminalText(credential.name)}".`);
+
+        const change =
+          subject === 'keys' ? { access: await resolveCliAccessInput(input) } : await replacementAccess(input);
+        return update(input, credential, change, `Changed the access of "${terminalText(credential.name)}".`);
       },
     },
     [`${subject} revoke`]: {
@@ -165,7 +193,7 @@ export const credentialCommands: Record<string, Command> = {
   'keys create': {
     args: [['<name>', 'Name of the new API key']],
     options: ['days', 'mcp-tool-group', 'mcp', 'tool', 'future-tools'],
-    details: 'Give --days and at least one --mcp or --mcp-tool-group. Repeat --mcp for multiple MCPs.',
+    details: 'Give --days and at least one --mcp or --mcp-tool-group. Separate several MCPs with commas.',
     help: 'Create an API key for a script. It is shown only once',
     run: async (input: CommandInput): Promise<CommandResult<CreatedApiKeyResponse>> => {
       const name = required(input.args[0], 'a name for the API key');
@@ -216,22 +244,17 @@ export const credentialCommands: Record<string, Command> = {
   },
   'clients approve': {
     args: [['<id>', 'Client ID or name from clients list']],
-    options: ['mcp', 'tool', 'future-tools', 'remember-app'],
-    details:
-      'Repeat --mcp to replace the access with multiple MCPs. Use --tool with a single MCP. Without --mcp, --tool and --future-tools, a client that has saved access keeps it.',
+    options: [...clientAccessOptions, 'remember-app'],
+    details: `Without access options, saved MCPs and groups are kept. ${replacementHelp}`,
     help: 'Unblock a client app. Check its user and address first, because it chose its name itself. Without access options, a client with saved access keeps it, and a client without saved access gets the MCP it asked for',
     run: async (input: CommandInput): Promise<CommandResult<ClientResponse>> => {
       const clients = await input.api.list<ClientResponse>(CLIENTS_PATH);
       const client = findOne(clients, 'client', input.args[0]);
-      const hasAccessOption = ACCESS_OPTIONS.some((option) => input.options[option] !== undefined);
-      if (client.listedUserId && hasAccessOption) {
-        throw cliErrors.clientFollowsUser();
-      }
+      const access = await accessToUnblock(input, client);
 
-      const access = await accessToUnblock(input, client, hasAccessOption);
       const data = await input.api.call<ClientResponse>('PATCH', `${CLIENTS_PATH}/${client.id}`, {
         status: 'active',
-        access,
+        ...access,
       });
 
       return {

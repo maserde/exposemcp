@@ -466,6 +466,45 @@ const clientsWithoutApproval: Migration = {
   },
 };
 
+const mcpGroupLinks: Migration = {
+  /** Keeps overrides separate because replacing grants rewrites all membership rows. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('mcp_tool_groups').addColumn('label', 'text').execute();
+    await db.schema.alterTable('mcp_tool_groups').addColumn('link_hostname', 'text').execute();
+    await db.schema
+      .alterTable('mcp_tool_groups')
+      .addColumn('link_enabled', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+
+    await db.schema
+      .createIndex('mcp_tool_groups_link_hostname')
+      .unique()
+      .on('mcp_tool_groups')
+      .column('link_hostname')
+      .execute();
+
+    await db.schema
+      .createTable('mcp_tool_group_prefixes')
+      .addColumn('mcp_tool_group_id', 'text', (column) =>
+        column.notNull().references('mcp_tool_groups.id').onDelete('cascade'),
+      )
+      .addColumn('mcp_id', 'text', (column) => column.notNull().references('mcps.id').onDelete('cascade'))
+      .addColumn('prefix', 'text', (column) => column.notNull())
+      .addPrimaryKeyConstraint('mcp_tool_group_prefixes_pk', ['mcp_tool_group_id', 'mcp_id'])
+      .execute();
+  },
+
+  /** Removes only link metadata and overrides, leaving grants intact. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropTable('mcp_tool_group_prefixes').execute();
+    await db.schema.dropIndex('mcp_tool_groups_link_hostname').execute();
+
+    for (const column of ['link_enabled', 'link_hostname', 'label']) {
+      await db.schema.alterTable('mcp_tool_groups').dropColumn(column).execute();
+    }
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -483,6 +522,7 @@ const migrations = {
   '014_login_user_id': loginUserId,
   '015_login_confirmation': loginConfirmation,
   '016_clients_without_approval': clientsWithoutApproval,
+  '017_mcp_group_links': mcpGroupLinks,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

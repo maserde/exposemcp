@@ -6,7 +6,12 @@ import type {
   CredentialRepository,
   NewClient,
 } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
-import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import {
+  type EndpointTarget,
+  type GroupLink,
+  type McpRepository,
+  targetFields,
+} from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { ListedUserIdentity, User, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { Logger } from 'pino';
 import { autoApprovalAuditEvents, autoApprovalLogEvents } from './auto-approval-constants.ts';
@@ -65,24 +70,31 @@ export class ClientAdmission {
   /** Attaches a registration to the most recently changed app with matching public redirects. */
   private async recognizeApp(
     { userId, clientId, redirectUris }: Pick<NewClient, 'userId' | 'clientId' | 'redirectUris'>,
-    mcp: Mcp,
+    mcp: EndpointTarget,
     requestId: string,
   ): Promise<CredentialMetadata | null> {
-    const { credentials, logger } = this.options;
     const client = await this.findRecognizedApp(userId, redirectUris);
     if (!client) {
       return null;
     }
 
-    await credentials.addRegistration(client.id, userId, clientId);
+    if (client.status !== 'revoked') {
+      await this.options.credentials.addRegistration(client.id, userId, clientId);
+    }
 
-    const { event, message } = autoApprovalLogEvents.clientRecognized;
-    logger.warn(
-      { event, requestId, credentialId: client.id, clientId, clientName: client.name, mcp: mcp.name },
-      message,
-    );
+    this.logRecognition(client, clientId, mcp, requestId);
 
     return client;
+  }
+
+  /** Records recognition even when a blocked app cannot save the registration. */
+  private logRecognition(client: CredentialMetadata, clientId: string, mcp: EndpointTarget, requestId: string): void {
+    const { event, message } = autoApprovalLogEvents.clientRecognized;
+
+    this.options.logger.warn(
+      { event, requestId, credentialId: client.id, clientId, clientName: client.name, ...targetFields(mcp) },
+      message,
+    );
   }
 
   /** Finds the client of this registration, or the remembered app with the same redirects, without saving anything. */
@@ -96,15 +108,29 @@ export class ClientAdmission {
     return registered ?? (await this.findRecognizedApp(userId, redirectUris));
   }
 
+  /** Shows saved exposed tools using the link prefix, including offline members. */
+  private async groupNames(group: GroupLink, allowed?: Set<string>): Promise<string[]> {
+    const tools = await this.options.credentials.groupConsentTools(group.id);
+
+    return tools
+      .filter((tool) => tool.exposed === 1 && (!allowed || allowed.has(tool.id)))
+      .map((tool) => `${tool.prefix ?? tool.mcp}_${tool.name}`)
+      .sort();
+  }
+
   /** Lists the tools that the owner's client gets with "Allow", or reports that it is blocked. Saves nothing. */
   async ownerConsentTools(
     registration: Pick<NewClient, 'userId' | 'clientId' | 'redirectUris'>,
-    mcp: Mcp,
+    mcp: EndpointTarget,
   ): Promise<string[] | 'blocked'> {
     const { credentials, mcps } = this.options;
     const known = await this.findKnownClient(registration);
     if (known?.status === 'revoked') {
       return 'blocked';
+    }
+
+    if ('label' in mcp) {
+      return this.groupNames(mcp);
     }
 
     // "Allow" keeps the limits of a client that already has access to this MCP.
@@ -120,7 +146,7 @@ export class ClientAdmission {
   async listedConsentTools(
     registration: Pick<NewClient, 'userId' | 'clientId' | 'redirectUris'>,
     verifiedEmail: string | null,
-    mcp: Mcp,
+    mcp: EndpointTarget,
   ): Promise<string[] | 'blocked'> {
     const known = await this.findKnownClient(registration);
     if (known?.status === 'revoked') {
@@ -133,6 +159,9 @@ export class ClientAdmission {
     }
 
     const tools = await this.options.users.tools(entry.id);
+    if ('label' in mcp) {
+      return this.groupNames(mcp, new Set(tools.map(({ id }) => id)));
+    }
 
     return tools.filter(({ mcpId }) => mcpId === mcp.id).map(({ name }) => name);
   }
@@ -140,7 +169,7 @@ export class ClientAdmission {
   /** Recovers the winning registration when two first connections race. */
   private async register(
     input: NewClient,
-    mcp: Mcp,
+    mcp: EndpointTarget,
     requestId: string,
     toolIds: string[],
   ): Promise<RegistrationResult> {
@@ -148,10 +177,8 @@ export class ClientAdmission {
     let created: CredentialMetadata;
 
     try {
-      created = await credentials.createAdmittedClient(input, {
-        mcpId: mcp.id,
-        toolIds,
-      });
+      const admission = input.listedUserId ? null : { mcpId: mcp.id, toolIds };
+      created = await credentials.createAdmittedClient(input, admission);
     } catch (error) {
       const existing = await credentials.findClient(input.userId, input.clientId);
       if (!existing) {
@@ -169,7 +196,7 @@ export class ClientAdmission {
   /** Resolves a listed registration only after the account link is established. */
   async listedClient(
     input: NewClient & { listedUserId: string },
-    mcp: Mcp,
+    mcp: EndpointTarget,
     requestId: string,
   ): Promise<CredentialMetadata> {
     const recognized = await this.recognizeApp(input, mcp, requestId);
@@ -180,8 +207,60 @@ export class ClientAdmission {
     return (await this.register(input, mcp, requestId, [])).client;
   }
 
-  /** Adds only a missing MCP and never replaces an existing selection of tools. */
-  async admitOwner(input: NewClient, mcp: Mcp, requestId: string): Promise<'admitted' | 'blocked' | 'noTools'> {
+  /** Adds a group only on Allow and reuses a concurrent first registration if it won. */
+  private async admitOwnerGroup(
+    input: NewClient,
+    group: GroupLink,
+    requestId: string,
+  ): Promise<'admitted' | 'blocked' | 'noTools'> {
+    const { credentials, logger } = this.options;
+    const registered = await credentials.findClient(input.userId, input.clientId);
+    const known = registered ?? (await this.findRecognizedApp(input.userId, input.redirectUris));
+    if (!registered && known) {
+      this.logRecognition(known, input.clientId, group, requestId);
+    }
+
+    if (known?.status === 'revoked') {
+      return 'blocked';
+    }
+
+    const link = { groupId: group.id, hostname: group.hostname };
+    let result: Awaited<ReturnType<CredentialRepository['admitGroup']>>;
+    try {
+      result = await credentials.admitGroup(input, known?.id ?? null, link);
+    } catch (error) {
+      const winner = !known && (await credentials.findClient(input.userId, input.clientId));
+      if (!winner) {
+        throw error;
+      }
+
+      result = await credentials.admitGroup(input, winner.id, link);
+    }
+
+    if (result === 'noTools') {
+      const { event, message } = autoApprovalLogEvents.emptyGroup;
+      logger.warn({ event, requestId, clientId: input.clientId, ...targetFields(group) }, message);
+    }
+
+    if (typeof result === 'string') {
+      return result === 'unchanged' ? 'admitted' : result;
+    }
+
+    this.record({ ...result, clientId: input.clientId }, group, requestId);
+
+    return 'admitted';
+  }
+
+  /** Adds only a missing target and never replaces an existing selection of tools. */
+  async admitOwner(
+    input: NewClient,
+    mcp: EndpointTarget,
+    requestId: string,
+  ): Promise<'admitted' | 'blocked' | 'noTools'> {
+    if ('label' in mcp) {
+      return this.admitOwnerGroup(input, mcp, requestId);
+    }
+
     const { credentials, mcps, logger } = this.options;
     const { userId, clientId } = input;
     const known = (await credentials.findClient(userId, clientId)) ?? (await this.recognizeApp(input, mcp, requestId));
@@ -223,7 +302,7 @@ export class ClientAdmission {
   async admitListed(
     client: CredentialMetadata,
     user: Pick<User, 'id' | 'email'>,
-    mcp: Mcp,
+    mcp: EndpointTarget,
     requestId: string,
   ): Promise<void> {
     if (client.status !== 'pending') {
@@ -240,7 +319,7 @@ export class ClientAdmission {
   /** Records the actual registration and redirects used for admission. */
   private record(
     { id, name, clientId, redirectUris, userEmail }: CredentialMetadata,
-    mcp: Mcp,
+    mcp: EndpointTarget,
     requestId: string,
   ): void {
     const { audit, logger } = this.options;
@@ -249,7 +328,7 @@ export class ClientAdmission {
       requestId,
       actor: auditActors.autoApproval,
       resourceId: id,
-      details: { name, clientId, redirectUris, mcp: mcp.name, userEmail },
+      details: { name, clientId, redirectUris, ...targetFields(mcp), userEmail },
     });
 
     logger.warn(
@@ -260,7 +339,7 @@ export class ClientAdmission {
         clientId,
         clientName: name,
         redirectUris,
-        mcp: mcp.name,
+        ...targetFields(mcp),
       },
       autoApprovalLogEvents.clientAdmitted.message,
     );

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30 12:55 WIB
 - **Scope:** One public address for the tools of an MCP tool group
-- **Related:** BE-02, [BE-09](2026-12-25-1804-backend.md), BE-19, BE-21, [BE-39](2026-12-25-1903-backend-gemini-support.md), [BE-62](2026-12-26-1156-backend-access-groups.md), BE-84, BE-87, BE-93. Not built yet, see the [plan](../implementations/2026-12-30-1300-mcp-group-link-plan.md)
+- **Related:** BE-02, [BE-09](2026-12-25-1804-backend.md), BE-19, BE-21, [BE-39](2026-12-25-1903-backend-gemini-support.md), [BE-62](2026-12-26-1156-backend-access-groups.md), BE-84, BE-87, BE-93. Built, see the [result](../implementations/2026-12-30-1600-mcp-group-link-result.md)
 
 ## Decisions
 
@@ -65,18 +65,20 @@ Example: the link of the group `monitoring` is `https://mcp-monitoring.example.c
 
 ### BE-102. Details of the group link
 
-**Status:** Proposed
+**Status:** Accepted
 
 - **Who can change it:** the action `mcp_tool_groups.manage` (BE-88) covers the link, slug, label and prefixes. It needs no new action, because the link shows only MCPs that are already exposed and tools that are already allowed.
 - **Offline MCPs:** the list leaves out the tools of an offline MCP and still shows the others. A call to an offline MCP gets the normal error.
 - **Long names:** the Hub warns when a full tool name has more than 64 characters. It never shortens a name.
 - **Logs:** the audit log and the activity save the real MCP and tool, and also the group.
+- **Other addresses:** a client that has the group can also use its tools at the addresses of the single MCPs, because access adds up (BE-62).
+- **Removed group:** when the owner removes the group from a client, it comes back only with a new "Allow" ([BE-103](2026-12-30-1300-backend-no-client-approval.md)).
 
 ## Open items
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test a group link with Gemini, Claude, Claude Code and ClickUp Brain | BE-100 |
+| 1 | Test a group link with Gemini, Claude and ClickUp Brain. Claude Code works | BE-100 |
 | 2 | Check the limit for tool names in Gemini | BE-102 |
 
 ## References

@@ -77,3 +77,14 @@ export function repeatedOptionValue(
   }
   return [...(previous ?? []), value];
 }
+
+/** Appends the parts of one comma-separated value in input order, after the values of earlier repeats. */
+export function commaSeparatedOptionValue(flag: string, value: string, previous: string[] | undefined): string[] {
+  const parts = value.split(',').map((part) => part.trim());
+
+  if (parts.some((part) => part === '')) {
+    throw cliInputErrors.emptyValuePart(flag);
+  }
+
+  return parts.reduce((values, part) => repeatedOptionValue(flag, part, values, false), previous ?? []);
+}

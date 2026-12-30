@@ -8,4 +8,6 @@ export const mcpToolGroupLogEvents = {
   mcpToolGroupRemoved: { event: 'mcp_tool_group_removed', message: mcpToolGroupChangeMessage },
 } as const satisfies Record<string, LogEvent>;
 
+export const MAX_GROUP_LABEL_CHARS = 100;
+
 export const MCP_TOOL_GROUPS_PATH = '/api/v1/mcp-tool-groups';

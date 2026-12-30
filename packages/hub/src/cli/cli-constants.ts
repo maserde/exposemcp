@@ -1,5 +1,8 @@
 export const ACCESS_OPTIONS = ['mcp', 'tool', 'future-tools'] as const;
 
+/** Some AI apps refuse a longer tool name (BE-102). */
+export const MAX_LINK_TOOL_NAME_CHARS = 64;
+
 /** What every form of "hub clients auto-approve" says (BE-103). */
 export const AUTO_APPROVAL_EXPLANATION = `Clients that the owner logs in to get access at once. This cannot be turned off.
 Other people need an entry on the users list: "hub users allow <email> --mcp <mcp>".

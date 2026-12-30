@@ -46,9 +46,9 @@ test('manages an MCP tool group from the CLI and enforces it on the next client 
     ['read'],
   );
   const listing = await run('mcp-tool-groups list');
-  assert.match(listing, /^readers\tfiles\t1 user\t0 API keys\tagr_/m);
+  assert.match(listing, /^readers\tfiles\t1 user\t0 API keys\t0 clients\t-\tagr_/m);
   const group = await run('mcp-tool-groups show readers');
-  assert.match(group, /^files\tread\tfuture tools: no$/m);
+  assert.match(group, /^files\tfiles\tread\tfuture tools: no$/m);
   assert.match(group, /^Users: reader@example\.com$/m);
   const user = await run('users show reader@example.com');
   assert.match(user, /^Name: Test Reader$/m);
@@ -83,8 +83,8 @@ test('group changes preserve other MCPs and assignments, including group-only AP
   await run('mcp-tool-groups allow alpha --mcp files --mcp reports');
   await run('mcp-tool-groups allow alpha --mcp files --tool read --future-tools');
   const group = await run('mcp-tool-groups show alpha');
-  assert.match(group, /^files\tread\tfuture tools: yes$/m);
-  assert.match(group, /^reports\tview\tfuture tools: no$/m);
+  assert.match(group, /^files\tfiles\tread\tfuture tools: yes$/m);
+  assert.match(group, /^reports\treports\tview\tfuture tools: no$/m);
   await run('users allow reader@example.com --mcp-tool-group beta');
   await run('mcp-tool-groups assign alpha --user reader@example.com');
   const repeated = JSON.parse(await run('mcp-tool-groups assign alpha --user reader@example.com --json'));
@@ -191,7 +191,15 @@ test('lists the new commands and rejects invalid MCP tool group options', async 
 test('MCP tool group commands send the snapshot they read and do not retry conflicts', async (t) => {
   const api = new OwnerApi('unused');
   const access = [{ mcpId: 'mcp_files', toolIds: ['tool_read'], includeFutureTools: false }];
-  const group = { id: 'agr_editing', name: 'editing', access };
+  const group = {
+    id: 'agr_editing',
+    name: 'editing',
+    access,
+    userCount: 0,
+    apiKeyCount: 0,
+    clientCount: 0,
+    link: { enabled: false, hostname: null, url: null },
+  };
   const user = { id: 'usr_editing', email: 'reader@example.com', mcpToolGroupIds: ['agr_first'] };
   const key = { id: 'crd_editing', name: 'script', mcpToolGroupIds: ['agr_first', group.id] };
   const lists: Record<string, object[]> = {

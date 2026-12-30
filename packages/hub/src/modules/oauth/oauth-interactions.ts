@@ -4,7 +4,7 @@ import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { coversUserEntry } from '@exposemcp/hub/modules/login/login-checks.ts';
 import { CALLBACK_PATH } from '@exposemcp/hub/modules/login/login-constants.ts';
 import { type LoginCallbackQuery, loginCallbackParameters } from '@exposemcp/hub/modules/login/login-routes.ts';
-import type { Mcp } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import type { EndpointTarget } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { SECOND_MS } from '@exposemcp/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errors, type InteractionResults, type Provider } from 'oidc-provider';
@@ -20,7 +20,14 @@ import {
   oauthLogEvents,
   PENDING_LOGIN_MODEL,
 } from './oauth-constants.ts';
-import { ACCESS_DENIED, connectionRefusals, consentEmptyTools, INVALID_LOGIN } from './oauth-errors.ts';
+import {
+  ACCESS_DENIED,
+  connectionRefusals,
+  consentEmptyTools,
+  GROUP_NO_TOOLS,
+  GROUP_NO_VISIBLE_TOOLS,
+  INVALID_LOGIN,
+} from './oauth-errors.ts';
 import { type ConsentTools, consentPage, errorPage } from './oauth-pages.ts';
 import { digest } from './oauth-repository.ts';
 import type { ClientApp, OAuthRequestContext, OAuthService } from './oauth-service.ts';
@@ -66,14 +73,14 @@ type ConnectionIdentity = 'owner' | 'listed' | 'ownerLogin' | 'notListed';
 type ConnectedPerson = Extract<ConnectionIdentity, 'owner' | 'listed'>;
 
 interface BrowserInteraction {
-  mcp: Mcp;
+  mcp: EndpointTarget;
   service: OAuthService;
   provider: Provider;
   request: FastifyRequest;
   reply: FastifyReply;
   uid: string;
   params: z.infer<typeof authorizationSchema>;
-  context: OAuthRequestContext & { mcp: string };
+  context: OAuthRequestContext;
 }
 
 type InteractionHandler = (interaction: BrowserInteraction) => Promise<FastifyReply>;
@@ -157,7 +164,7 @@ export async function finishOAuth(
 
       reply.redirect(interaction.returnTo);
     } else {
-      context.mcp = await service.exposedMcpName(params.resource);
+      await service.exposedTarget(params.resource, context);
       await savePendingLogin(service, attempt, callback.code, request, interaction.exp);
 
       reply.redirect(`${LOGIN_PATH}/${encodeURIComponent(attempt.uid)}/consent`);
@@ -233,8 +240,7 @@ async function withInteraction(
 
     const params = authorizationSchema.parse(interaction.params);
     requestContext.clientId = params.client_id;
-    const mcp = await service.exposedMcp(params.resource);
-    requestContext.mcp = mcp.name;
+    const mcp = await service.exposedTarget(params.resource, requestContext);
 
     return await handle({
       service,
@@ -244,7 +250,7 @@ async function withInteraction(
       uid,
       params,
       mcp,
-      context: { ...requestContext, mcp: mcp.name },
+      context: requestContext,
     });
   } catch (error) {
     return handleBrowserError(service, requestContext, reply, error, 500);
@@ -328,7 +334,8 @@ async function refuseConnection(
     service.log('warn', oauthLogEvents.connectionRefused, context);
   }
 
-  const failure = errorPage(connectionRefusals[reason], email);
+  const emptyGroup = reason === 'noTools' && 'label' in interaction.mcp;
+  const failure = errorPage(emptyGroup ? GROUP_NO_TOOLS : connectionRefusals[reason], email);
 
   return reply.code(403).headers(failure.headers).send(failure.html);
 }
@@ -351,14 +358,15 @@ async function consentTools(
     return { names: [], emptyMessage: consentEmptyTools.blocked };
   }
 
-  const emptyMessage = person === 'listed' ? consentEmptyTools.listed : consentEmptyTools.owner;
+  const ownerMessage = 'label' in mcp ? GROUP_NO_VISIBLE_TOOLS : consentEmptyTools.owner;
+  const emptyMessage = person === 'listed' ? consentEmptyTools.listed : ownerMessage;
 
-  return { names: tools, emptyMessage };
+  return { names: tools, emptyMessage, followsGroup: 'label' in mcp && person === 'owner' };
 }
 
 /** Displays the exact redirect, the resource and the tools selected by this client. */
 async function showConsent(interaction: BrowserInteraction): Promise<FastifyReply> {
-  const { service, reply, params, context } = interaction;
+  const { service, reply, params, mcp } = interaction;
   const pending = await pendingLogin(interaction);
   if (!pending) {
     return rejectLogin(reply);
@@ -384,7 +392,8 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
     clientName: client.name,
     clientId: params.client_id,
     redirect: params.redirect_uri,
-    mcp: context.mcp,
+    mcp: 'label' in mcp ? (mcp.label ?? mcp.name) : mcp.name,
+    isGroup: 'label' in mcp,
     resource: params.resource,
     tools,
   });
@@ -439,7 +448,7 @@ async function allowAccess(
         userId: accountId,
         userEmail: pending.identity.email,
         clientId: params.client_id,
-        requestedMcpId: mcp.id,
+        requestedMcpId: 'label' in mcp ? null : mcp.id,
       };
       const outcome = await service.options.admission.admitOwner(registration, mcp, context.requestId);
       if (outcome !== 'admitted') {

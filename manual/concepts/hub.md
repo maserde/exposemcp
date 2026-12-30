@@ -5,8 +5,8 @@ The Hub is the public service of ExposeMCP. Every request from an AI app or a sc
 ## What the Hub does
 
 - Uses one [login provider](../configuration/login-providers.md) to check who signs in.
-- Registers AI apps, asks for consent and issues tokens for one MCP at a time.
-- Gives every exposed MCP its own public address.
+- Registers AI apps, asks for consent and issues tokens for one address at a time.
+- Gives every exposed MCP and every enabled MCP group link its own public address.
 - Checks the credential and the tool of every request.
 - Sends allowed calls to the Relay that offers the MCP.
 - Records tool calls and changes.

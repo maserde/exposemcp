@@ -18,6 +18,10 @@ export const consentEmptyTools = {
 
 export const ACCESS_DENIED = 'access_denied';
 
+export const GROUP_NO_TOOLS = 'This group has no saved tools. Ask the owner to add tools to the group.';
+
+export const GROUP_NO_VISIBLE_TOOLS = 'This group has no tools from exposed MCPs.';
+
 export const SERVER_ERROR = 'server_error';
 
 const REGISTRATION_LIMIT_ERROR = 'temporarily_unavailable';

@@ -114,7 +114,7 @@ Secrets in `POST` and `PUT` must be [encrypted for the Relay](../internals/manag
 | `DELETE /api-keys/{id}` | Delete |
 | `GET /clients` | List, with the filter `status` |
 | `GET /clients/{id}` | Read |
-| `PATCH /clients/{id}` | Unblock, block or change access |
+| `PATCH /clients/{id}` | Unblock, block or change `access` and `mcpToolGroupIds` |
 | `DELETE /clients/{id}` | Forget |
 | `GET /auto-approval` | Always returns `enabled: true` and `mcpIds: null` |
 | `PUT /auto-approval` | Without a list, it changes nothing. With a list, it returns `409 auto_approval_always_on` |
@@ -139,10 +139,20 @@ The old `/api/v1/access-groups` collection and item paths remain aliases. Both p
 | `GET /mcp-tool-groups` | List |
 | `POST /mcp-tool-groups` | Create, with `name` and `access` |
 | `GET /mcp-tool-groups/{id}` | Read |
-| `PATCH /mcp-tool-groups/{id}` | Change the name or access |
+| `PATCH /mcp-tool-groups/{id}` | Change the name, the access, the `label`, the `link` or the `prefixes` |
 | `DELETE /mcp-tool-groups/{id}` | Delete |
 
 To avoid lost changes, send the value that you read before: `expectedMcpToolGroupIds` for users and keys, or `expectedAccess` for groups. If it changed in between, the answer is `409` with `resource_changed`.
+
+A group has these fields for its [group link](../concepts/access-control.md#mcp-group-link):
+
+| Field | Meaning |
+| --- | --- |
+| `label` | A readable text, or `null`. Send `null` to remove it |
+| `link` | In a response: `enabled`, `hostname` and `url`. `hostname` and `url` are `null` until the link has an address, and stay while the link is off. In a PATCH: `enabled` and `slug` |
+| `prefixes` | In a response: `mcpId` and `prefix` for each MCP. In a PATCH: send `prefix: null` to use the MCP name again |
+| `hiddenMcpIds` | The hidden MCPs of the group. The link leaves them out |
+| `userCount`, `apiKeyCount`, `clientCount` | Who has the group |
 
 User responses include `roleId`, which is `null` when unassigned. User POST and PATCH do not accept it.
 
@@ -211,7 +221,7 @@ Relays use these routes themselves. The pairing token or a signature protects th
 | `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp` | MCP | The MCP resource address, Hub issuer and scopes |
 | `GET /.well-known/oauth-authorization-server` | Hub or exposed MCP | Hub authorization server metadata |
 | `GET /.well-known/oauth-authorization-server/mcp` | MCP | Hub metadata for older apps |
-| `GET /oauth/authorize` | Hub | Start authorization for one MCP |
+| `GET /oauth/authorize` | Hub | Start authorization for one address (an MCP or a group link) |
 | `GET /oauth/login/{uid}`, `GET` and `POST /oauth/login/{uid}/consent` | Hub | Browser login and consent |
 | `POST /oauth/register` | Hub | Register an app |
 | `POST /oauth/token` | Hub | Exchange a code or renew tokens |

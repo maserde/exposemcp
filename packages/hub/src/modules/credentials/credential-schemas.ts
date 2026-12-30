@@ -21,12 +21,13 @@ const credentialSchema = z.object({
   requestedMcpId: z.string().nullable(),
   rememberApp: z.boolean().describe('Derived from redirect addresses. A PATCH cannot change this value.'),
   access: accessSchema,
+  mcpToolGroupIds,
   createdAt: timestamp,
   updatedAt: timestamp,
   lastUsedAt: timestamp.nullable(),
 });
 
-export const apiKeySchema = credentialSchema.extend({ mcpToolGroupIds });
+export const apiKeySchema = credentialSchema;
 
 export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
 

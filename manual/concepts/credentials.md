@@ -29,7 +29,7 @@ flowchart LR
 
 | Credential | Proves | Where it is | How long it works |
 | --- | --- | --- | --- |
-| Hub access token | This app can present a grant for one MCP | AI app | 10 minutes at most, only while the grant is live |
+| Hub access token | This app can present a grant for one address (an MCP or a group link) | AI app | 10 minutes at most, only while the grant is live |
 | Hub refresh token | The app can ask for another access token | AI app | Rotates on renewal. See [limits](../reference/limits.md#login) |
 | Provider refresh token | The Hub can check the person's login | Encrypted in the Hub database, never given to the app | Until the provider refuses it or the Hub ends the login |
 | API key (`mcpk_...`) | I am this script | In the script. The Hub has its hash and last 4 characters | Until its end date, 1 to 3650 days |

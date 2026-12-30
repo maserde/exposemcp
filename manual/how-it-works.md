@@ -38,7 +38,7 @@ sequenceDiagram
 ```
 
 1. The Relay connects **out** to the Hub. Your private network needs no open port.
-2. Every exposed MCP has its own hostname, such as `mcp-time.example.com`. The Hub finds the MCP by this name.
+2. Every exposed MCP has its own hostname, such as `mcp-time.example.com`. The Hub finds the MCP by this name. A group link has its own hostname too.
 3. The Hub checks the credential and the access rules at every request. A change of access counts from the next request.
 4. The Hub sends the call to the right Relay. The Relay calls the MCP and sends back the result.
 5. The Hub records the call. It never saves the result.

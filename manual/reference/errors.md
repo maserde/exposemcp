@@ -106,6 +106,8 @@ Provider diagnostics can also include `unauthorized_client` (client not allowed)
 | `credential_not_found` | 404 | No credential has this ID |
 | `api_key_revoked` | 409 | A revoked key cannot become active again |
 | `mcp_tool_group_exists` | 409 | A group with this name exists |
+| `link_enabled` | 409 | The slug cannot change while the link is on. Turn the link off first |
+| `prefix_not_unique` | 409 | Two MCPs of the group have the same prefix. Choose another prefix |
 | `mcp_tool_group_not_found` | 404 | No group has this ID |
 | `action_not_held` | 403 | The role has actions the caller does not hold. The error names them |
 | `own_role_change` | 403 | The caller cannot edit their own role or change their own assignment |

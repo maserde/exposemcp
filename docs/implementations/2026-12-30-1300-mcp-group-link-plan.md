@@ -1,11 +1,9 @@
 # Implementation plan: MCP group link
 
 - **Date:** 2026-12-30 13:00 WIB
-- **Status:** Proposed
+- **Status:** Built, see the [result](2026-12-30-1600-mcp-group-link-result.md). The test with Gemini, Claude and ClickUp Brain remains
 - **Scope:** Hub, its API and the `hub` CLI. The console pages are not included. The Relay does not change
 - **Related:** BE-100 to BE-102 in [the decisions](../requirements/2026-12-30-1255-backend-mcp-group-link.md)
-
-BE-102 is still Proposed. It must be accepted together with this plan. The [plan for clients without approval](2026-12-30-1300-no-client-approval-plan.md) is built first.
 
 ## Technical choices
 
@@ -15,7 +13,7 @@ BE-102 is still Proposed. It must be accepted together with this plan. The [plan
 - **One target for each request:** the authorizer finds an MCP or a group by hostname. The token audience, the metadata documents and the consent page use the same target.
 - **Access:** the allowed tools for a group link are read with one query for all its MCPs, not one query for each MCP. The existing rules for one MCP stay in one place.
 - **Calls:** the Hub splits the name at the first `_`, finds the MCP by its prefix, and then uses the existing call path. The check uses the exact tool name.
-- **Clients:** clients of the owner can get MCP tool groups. The tables already allow it, but the API accepts groups only for API keys now.
+- **Clients:** clients of the owner can get MCP tool groups through the API, as API keys can.
 
 ## Phases
 

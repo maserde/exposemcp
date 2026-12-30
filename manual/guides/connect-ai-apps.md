@@ -1,6 +1,6 @@
 # Connect AI apps
 
-An AI app connects to one MCP address at a time. The login provider checks the person. The Hub issues the token and decides which tools the app may use. This guide is for apps of the owner. For other people, see [Share with people](share-with-people.md).
+An AI app connects to one address at a time: the address of one MCP, or a group link. The login provider checks the person. The Hub issues the token and decides which tools the app may use. This guide is for apps of the owner. For other people, see [Share with people](share-with-people.md).
 
 ## Requirements of the app
 
@@ -42,20 +42,45 @@ The list shows the app, its person and its redirect addresses.
 
 An app that already has access to this MCP keeps its limits when it connects again. If you removed an MCP from an app, only a new **Allow** gives it back. Limit the apps of terminal or database MCPs.
 
-Use `hub clients access` to change the access. It replaces the complete access of this app.
+Use `hub clients access` to change the access. It replaces the complete access of this app: its MCPs and its MCP tool groups. Every MCP and group that you leave out is removed.
 
 ```bash
 # Only one tool
 hub clients access CLIENT_ID --mcp grafana --tool search_dashboards
 
 # Two MCPs with all their current tools
-hub clients access CLIENT_ID --mcp grafana --mcp time
+hub clients access CLIENT_ID --mcp grafana,time
 
 # Also tools that appear later
 hub clients access CLIENT_ID --mcp grafana --future-tools
+
+# An MCP tool group and one more MCP
+hub clients access CLIENT_ID --mcp-tool-group monitoring --mcp time
 ```
 
-`--tool` works with exactly one `--mcp`. The access of an app of a listed person follows the person, so you cannot change it here.
+`--tool` works with exactly one `--mcp`. Separate several values of one option with commas, as in `--mcp grafana,time`. The access of an app of a listed person follows the person, so you cannot change it here.
+
+## Use one address for several MCPs
+
+Use an [MCP group link](../concepts/access-control.md#mcp-group-link) when an app needs several MCPs. It is one address for the tools of one MCP tool group. Keep the group small.
+
+```bash
+hub mcp-tool-groups create monitoring
+hub mcp-tool-groups allow monitoring --mcp grafana,datagrip
+hub mcp-tool-groups link enable monitoring --label "Monitoring tools"
+```
+
+The last command prints the address, such as `https://mcp-monitoring.example.com/mcp`. The address uses the group name. To use another name, add `--slug <name>` the first time that you turn the link on.
+
+Add the address to the app and log in, as in [Connect an app](#connect-an-app). The consent page shows the group and its tools. An app that is connected to the address of a single MCP must log in again here, because a login works [only at its own address](../concepts/public-addresses.md#why-each-mcp-has-its-own-hostname).
+
+The tool names have the form `<prefix>_<tool name>`, for example `grafana_see-logs`. To choose shorter prefixes, separate them with commas:
+
+```bash
+hub mcp-tool-groups link enable monitoring --prefix grafana=gf,datagrip=db
+```
+
+To check the result, run `hub mcp-tool-groups show monitoring`. To stop the link, run `hub mcp-tool-groups link disable monitoring`. The group and the access stay.
 
 ## Apps that register again
 

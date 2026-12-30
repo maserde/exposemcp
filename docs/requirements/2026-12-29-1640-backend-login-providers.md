@@ -32,12 +32,12 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 - There is no device code login, because it does not use the redirect addresses that BE-46 trusts.
 - A trusted library implements the protocol (ENG-03).
 
-**Why:** login works in a standard way at almost every provider. Client registration, tokens for one MCP and revocation do not. With these in the Hub, every provider gets the same features and the same security rules.
+**Why:** login works in a standard way at almost every provider. Client registration, tokens for one address and revocation do not. With these in the Hub, every provider gets the same features and the same security rules.
 
 **The consent page is needed:** the login provider sees only one app, the Hub. Without this page, an unknown client could use an existing login of the person to get a token unnoticed.
 
 **Alternatives rejected:**
-- Each login provider issues the tokens: every own backend would have to build registration, tokens for one MCP, renewal and revocation.
+- Each login provider issues the tokens: every own backend would have to build registration, tokens for one address, renewal and revocation.
 - Ask the login provider at every tool call: a remote call each time, and all calls stop when the provider is down.
 
 **Risks:**

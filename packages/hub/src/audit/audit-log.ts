@@ -20,7 +20,10 @@ export interface AuditToolCall extends Pick<LogEntry, 'time' | 'message'> {
   credentialId: string;
   credentialName: string;
   clientId: string | null;
-  relayId: string;
+  relayId: string | null;
+  mcpId: string;
+  mcpToolGroupId: string | null;
+  mcpToolGroup: string | null;
   mcp: string;
   tool: string;
   result: 'success' | 'failed' | 'denied' | 'cancelled';
@@ -83,6 +86,9 @@ export class AuditLog {
         credentialName,
         clientId: clientId ?? null,
         relayId,
+        mcpId: entry.mcpId,
+        mcpToolGroupId: entry.mcpToolGroupId,
+        mcpToolGroup: entry.mcpToolGroup,
         mcp,
         tool,
         result,

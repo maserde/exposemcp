@@ -101,4 +101,9 @@ export const cliErrors = {
   /** The MCP is not in the selected MCP tool group. */
   mcpNotInGroup: (mcpName: string, groupName: string): Error =>
     new Error(`The MCP "${mcpName}" is not in the MCP tool group "${groupName}".`),
+  /** A prefix option does not name an MCP and a prefix. */
+  invalidGroupPrefix: (): Error =>
+    new Error(
+      'Use --prefix "<mcp>=<prefix>", for example --prefix grafana=gf. Leave the prefix empty to use the MCP name.',
+    ),
 };

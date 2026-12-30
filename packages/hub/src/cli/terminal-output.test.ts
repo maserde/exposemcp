@@ -28,7 +28,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).status, 200);
 
   const groupList = await run('mcp-tool-groups list');
-  assert.match(groupList, /^direct\treports\t2 users\t1 API key\tagr_/m);
+  assert.match(groupList, /^direct\treports\t2 users\t1 API key\t0 clients\t-\tagr_/m);
 
   const shown = await run('users show reader@example.com');
   assert.match(shown, /^files\tread\tdirect$/m);

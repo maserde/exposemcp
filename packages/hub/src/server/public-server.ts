@@ -101,7 +101,7 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
 
     app.get(AUTHORIZATION_SERVER_METADATA_PATH, { schema: { hide: true } }, async (request, reply) => {
       if (!isHubHost(request.hostname, (await hubSettings.find())?.publicUrl)) {
-        await authorizer.findMcp(request);
+        await authorizer.findTarget(request);
       }
 
       return serveOAuth(options.oauth, request, reply);

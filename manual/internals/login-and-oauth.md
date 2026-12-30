@@ -14,7 +14,7 @@ sequenceDiagram
     M-->>A: 401 and resource metadata address
     A->>M: GET /.well-known/oauth-protected-resource/mcp
     M-->>A: MCP address and Hub issuer
-    A->>H: Start authorization for one MCP with PKCE
+    A->>H: Start authorization for one address (an MCP or a group link) with PKCE
     H->>P: Send the browser to sign in
     P-->>H: Return the browser to /auth/callback
     H->>H: Check the login and the users list, then ask for consent
@@ -26,9 +26,9 @@ sequenceDiagram
 ```
 
 1. The app discovers the [Hub OAuth endpoints](../reference/rest-api.md#routes-outside-of-apiv1). It uses Dynamic Client Registration to get an ID, or a Client ID Metadata Document, a public HTTPS address that describes the app. The Hub rejects private metadata destinations. Plain HTTP redirects are only for loopback addresses on the person's machine.
-2. The app supplies the exact exposed MCP URL as `resource`. The Hub adds the `mcp` scope even when the app omits the scope. PKCE ties the code to the app that started the request. Device code login is not available.
+2. The app supplies the exact exposed MCP URL, or the URL of a group link, as `resource`. The Hub adds the `mcp` scope even when the app omits the scope. PKCE ties the code to the app that started the request. Device code login is not available.
 3. Each authorization goes through login and consent. The provider may reuse a browser login. The Hub refuses a person who is not the owner and not on the users list, and it saves nothing. Otherwise the consent page shows the account, the redirect address and the tools. Cancelling gives the app no grant. After **Allow**, the app works at once.
-4. The Hub issues a signed access token for one MCP. An app that allows the `refresh_token` grant also gets a refresh token. The Hub still checks the [access to each tool](../concepts/access-control.md) at every request.
+4. The Hub issues a signed access token for one address (an MCP or a group link). An app that allows the `refresh_token` grant also gets a refresh token. The Hub still checks the [access to each tool](../concepts/access-control.md) at every request.
 
 ## Consent page
 

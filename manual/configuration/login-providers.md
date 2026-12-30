@@ -1,6 +1,6 @@
 # Choose a login provider
 
-One login provider checks who signs in to the console and AI apps. The Hub never sees the person's password. The Hub registers apps, asks for consent, issues tokens for one MCP at a time and decides which tools each app may use. Scripts with API keys do not depend on the login provider.
+One login provider checks who signs in to the console and AI apps. The Hub never sees the person's password. The Hub registers apps, asks for consent, issues tokens for one address at a time and decides which tools each app may use. Scripts with API keys do not depend on the login provider.
 
 | Provider | Who runs it | Setup work | Invitations |
 | --- | --- | --- | --- |

@@ -333,3 +333,118 @@ test('owner audit records every committed change once even when public addresses
   assert.equal(audits.filter(({ resourceId }) => resourceId === relay.id).length, 1);
   assert.ok(!JSON.stringify(audits).includes(API_TOKEN) && !JSON.stringify(audits).includes(TUNNEL_TOKEN));
 });
+
+const GROUPS_PATH = '/api/v1/mcp-tool-groups';
+const LINK_HOSTNAME = 'mcp-team.example.com';
+const enableLink = { link: { enabled: true } };
+const disableLink = { link: { enabled: false } };
+
+/** Creates the group "team" with the MCP "files" and returns the path of the group. */
+async function createTeamGroup({ owner }: PublicAddressFixture): Promise<string> {
+  const { items } = (await owner('GET', '/api/v1/mcps')).body;
+  const files = items.find((mcp: { name: string }) => mcp.name === 'files');
+  const created = await owner('POST', GROUPS_PATH, { body: { name: 'team', access: [{ mcpId: files.id }] } });
+  assert.equal(created.status, 201);
+
+  return `${GROUPS_PATH}/${created.body.id}`;
+}
+
+/** Returns the status that the address list shows for one name, or undefined when the name is not listed. */
+async function addressStatus({ owner }: PublicAddressFixture, name: string): Promise<string | undefined> {
+  const { items } = (await owner('GET', PATH)).body as { items: { name: string; status: string }[] };
+
+  return items.find((item) => item.name === name)?.status;
+}
+
+test('enabling a group link creates its DNS record and the address list shows it as ok', async (t) => {
+  const fixture = await setup(t);
+  await fixture.connect();
+  const path = await createTeamGroup(fixture);
+
+  const enabled = await fixture.owner('PATCH', path, { body: enableLink });
+
+  assert.equal(enabled.status, 200);
+  assert.deepEqual(fixture.records(), ['hub.example.com', LINK_HOSTNAME]);
+  assert.equal(await addressStatus(fixture, LINK_HOSTNAME), 'ok');
+});
+
+test('disabling a group link removes its DNS record and keeps the saved address', async (t) => {
+  const fixture = await setup(t);
+  await fixture.connect();
+  const path = await createTeamGroup(fixture);
+  await fixture.owner('PATCH', path, { body: enableLink });
+
+  const disabled = await fixture.owner('PATCH', path, { body: disableLink });
+
+  assert.equal(disabled.status, 200);
+  assert.deepEqual(fixture.records(), ['hub.example.com']);
+  assert.equal(await addressStatus(fixture, LINK_HOSTNAME), undefined);
+  assert.equal((await fixture.owner('GET', path)).body.link.hostname, LINK_HOSTNAME);
+});
+
+test('deleting a group with an enabled link removes its DNS record', async (t) => {
+  const fixture = await setup(t);
+  await fixture.connect();
+  const path = await createTeamGroup(fixture);
+  await fixture.owner('PATCH', path, { body: enableLink });
+
+  const removed = await fixture.owner('DELETE', path);
+
+  assert.equal(removed.status, 204);
+  assert.deepEqual(fixture.records(), ['hub.example.com']);
+  assert.equal(await addressStatus(fixture, LINK_HOSTNAME), undefined);
+});
+
+test('a change of label, prefix or access makes no request to Cloudflare or WorkOS', async (t) => {
+  const fixture = await setup(t);
+  await fixture.connect();
+  const path = await createTeamGroup(fixture);
+  await fixture.owner('PATCH', path, { body: enableLink });
+  const { items } = (await fixture.owner('GET', '/api/v1/mcps')).body;
+  const mcpIds = items.map(({ id }: { id: string }) => id);
+  const cloudflareBefore = fixture.cloudflare.requests.length;
+  const workosBefore = fixture.workos.state.requests.length;
+
+  const changed = await fixture.owner('PATCH', path, {
+    body: {
+      label: 'Team tools',
+      prefixes: [{ mcpId: mcpIds[0], prefix: 'first' }],
+      access: mcpIds.map((mcpId: string) => ({ mcpId })),
+    },
+  });
+
+  assert.equal(changed.status, 200);
+  assert.equal(fixture.cloudflare.requests.length, cloudflareBefore);
+  assert.equal(fixture.workos.state.requests.length, workosBefore);
+});
+
+test('a failing Cloudflare request keeps the link, is audited, and the same request creates the record', async (t) => {
+  const fixture = await setup(t);
+  const { cloudflare, owner, paths } = fixture;
+  await fixture.connect();
+  const path = await createTeamGroup(fixture);
+  cloudflare.failNext = { method: 'POST', path: '/client/v4/zones/zone_1/dns_records', status: 403 };
+
+  const failed = await owner('PATCH', path, { body: enableLink });
+
+  assert.deepEqual([failed.status, failed.body.code], [502, 'public_address_incomplete']);
+  assert.match(failed.body.detail, /dns_record mcp-team\.example\.com/);
+  assert.equal((await owner('GET', path)).body.link.enabled, true);
+  assert.deepEqual(fixture.records(), ['hub.example.com']);
+
+  const audited = (await readTestAudit(paths.logs)).filter(
+    ({ event, resourceId }) => event === 'owner_change' && resourceId === path.split('/').at(-1),
+  );
+  assert.deepEqual(
+    audited.map(({ details }) => details),
+    [
+      { method: 'POST', route: '/api/v1/mcp-tool-groups' },
+      { method: 'PATCH', route: '/api/v1/mcp-tool-groups/:mcpToolGroupId' },
+    ],
+  );
+
+  const again = await owner('PATCH', path, { body: enableLink });
+
+  assert.equal(again.status, 200);
+  assert.deepEqual(fixture.records(), ['hub.example.com', LINK_HOSTNAME]);
+});
