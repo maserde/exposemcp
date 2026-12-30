@@ -1,13 +1,15 @@
+import type { CliAccessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import type { ApiKeyResponse, ClientResponse } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
 import { API_KEYS_PATH, CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
 import { MCP_TOOL_GROUPS_PATH } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-groups-constants.ts';
 import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
-import { listGroups, type McpToolGroup, resolveCliAccessInput } from './access-options.ts';
+import { listGroups, type McpAccess, type McpToolGroup, resolveCliAccessInput } from './access-options.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult } from './command.ts';
 import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
+import { linkWarnings, readLinkWarnings, warnAboutAffected } from './mcp-group-link-warnings.ts';
 import type { User } from './user-commands.ts';
 
 interface GroupMembers {
@@ -21,7 +23,7 @@ interface McpToolGroupDetails extends GroupMembers {
 }
 
 /** Resolves an MCP tool group by name or ID and fetches its current details. */
-async function findGroup(input: CommandInput): Promise<McpToolGroup> {
+export async function findGroup(input: CommandInput): Promise<McpToolGroup> {
   const ref = required(input.args[0], 'the name of the MCP tool group');
   const { id } = findOne(await listGroups(input), 'MCP tool group', ref);
   return input.api.call<McpToolGroup>('GET', `${MCP_TOOL_GROUPS_PATH}/${id}`);
@@ -49,6 +51,39 @@ function memberLines({ users, apiKeys, clients }: GroupMembers): string {
     `API keys: ${apiKeys.map(({ name }) => terminalText(name)).join(', ') || 'none'}`,
     `Clients: ${clients.map(({ name, id }) => `${terminalText(name)} (${id})`).join(', ') || 'none'}`,
   ].join('\n');
+}
+
+/** Shows the address of the link, or the saved address while the link is off (BE-100). */
+function linkLine({ link }: McpToolGroup): string {
+  if (link.enabled) {
+    return `Link: ${link.url}`;
+  }
+
+  return link.url === null ? 'Link: off' : `Link: off (saved address: ${link.url})`;
+}
+
+/** Shows the readable text of the group, or a dash when there is none. */
+function labelLine({ label }: McpToolGroup): string {
+  return `Label: ${label === null ? '-' : terminalText(label)}`;
+}
+
+/** Writes the access change to the Hub and shows the link warnings that the new state needs. */
+async function saveAccess(
+  input: CommandInput,
+  group: McpToolGroup,
+  access: (McpAccess | CliAccessInput)[],
+  describe: (saved: McpToolGroup) => string,
+): Promise<CommandResult<McpToolGroup>> {
+  // The owner sees the reach of the change before it is saved. Nothing waits for an answer.
+  warnAboutAffected(group);
+
+  const data = await input.api.call<McpToolGroup>('PATCH', `${MCP_TOOL_GROUPS_PATH}/${group.id}`, {
+    access,
+    expectedAccess: group.access,
+  });
+  const warnings = await readLinkWarnings(input, data, { includeMixedGroup: false });
+
+  return { data, text: describe(data), warnings };
 }
 
 /** Changes one listed user or API key membership, checking the expected memberships only when writing. */
@@ -91,7 +126,7 @@ export const mcpToolGroupCommands: Record<string, Command> = {
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup[]>> => {
       const [data, mcps] = await Promise.all([listGroups(input), listMcps(input)]);
       const rows = data.map(
-        ({ name, access, userCount, apiKeyCount, clientCount, id }) =>
+        ({ name, access, userCount, apiKeyCount, clientCount, link, id }) =>
           [
             name,
             access.map(({ mcpId }) => mcps.find((mcp) => mcp.id === mcpId)?.name ?? 'removed MCP').join(', ') ||
@@ -99,12 +134,17 @@ export const mcpToolGroupCommands: Record<string, Command> = {
             `${userCount} ${userCount === 1 ? 'user' : 'users'}`,
             `${apiKeyCount} API ${apiKeyCount === 1 ? 'key' : 'keys'}`,
             `${clientCount} ${clientCount === 1 ? 'client' : 'clients'}`,
+            link.enabled ? link.url : null,
             id,
           ] as const,
       );
       return {
         data,
-        text: table(['Name', 'MCPs', 'Users', 'API keys', 'Clients', 'ID'], rows, 'There are no MCP tool groups yet.'),
+        text: table(
+          ['Name', 'MCPs', 'Users', 'API keys', 'Clients', 'Link', 'ID'],
+          rows,
+          'There are no MCP tool groups yet.',
+        ),
       };
     },
   },
@@ -122,14 +162,17 @@ export const mcpToolGroupCommands: Record<string, Command> = {
         ({ mcpId, toolIds, includeFutureTools }) =>
           [
             mcps.find(({ id }) => id === mcpId)?.name ?? 'removed MCP',
+            group.prefixes.find((entry) => entry.mcpId === mcpId)?.prefix ?? null,
             toolIds.map((id) => tools.find((tool) => tool.id === id)?.name ?? 'removed tool').join(', ') || 'no tools',
             `future tools: ${includeFutureTools ? 'yes' : 'no'}`,
           ] as const,
       );
-      const mcpTable = table(['MCP', 'Tools', 'Future tools'], rows, 'No MCP.');
+      const mcpTable = table(['MCP', 'Prefix', 'Tools', 'Future tools'], rows, 'No MCP.');
+      const heading = `MCP tool group "${group.name}"\n${labelLine(group)}\n${linkLine(group)}`;
       return {
         data: { group, ...members },
-        text: `MCP tool group "${group.name}"\nMCPs:\n${mcpTable}\n${memberLines(members)}`,
+        text: `${heading}\nMCPs:\n${mcpTable}\n${memberLines(members)}`,
+        warnings: linkWarnings({ group, mcps, tools }, { includeMixedGroup: false }),
       };
     },
   },
@@ -153,11 +196,8 @@ export const mcpToolGroupCommands: Record<string, Command> = {
       const next = await resolveCliAccessInput(input);
       const changed = new Set(next.map(({ mcpId }) => mcpId));
       const access = [...group.access.filter(({ mcpId }) => !changed.has(mcpId)), ...next];
-      const data = await input.api.call<McpToolGroup>('PATCH', `${MCP_TOOL_GROUPS_PATH}/${group.id}`, {
-        access,
-        expectedAccess: group.access,
-      });
-      return { data, text: `Changed the MCP tool group "${data.name}".` };
+
+      return saveAccess(input, group, access, ({ name }) => `Changed the MCP tool group "${name}".`);
     },
   },
   'mcp-tool-groups disallow': {
@@ -178,14 +218,13 @@ export const mcpToolGroupCommands: Record<string, Command> = {
         }
       }
       const access = group.access.filter(({ mcpId }) => !removed.some(({ id }) => id === mcpId));
-      const data = await input.api.call<McpToolGroup>('PATCH', `${MCP_TOOL_GROUPS_PATH}/${group.id}`, {
+
+      return saveAccess(
+        input,
+        group,
         access,
-        expectedAccess: group.access,
-      });
-      return {
-        data,
-        text: `Removed ${removed.map(({ name }) => name).join(', ')} from the MCP tool group "${data.name}".`,
-      };
+        ({ name }) => `Removed ${removed.map((mcp) => mcp.name).join(', ')} from the MCP tool group "${name}".`,
+      );
     },
   },
   'mcp-tool-groups assign': {

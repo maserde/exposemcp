@@ -12,6 +12,7 @@ import {
   type CredentialServiceOptions,
 } from '@exposemcp/hub/modules/credentials/credential-service.ts';
 import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-resources/external-resource-repository.ts';
+import { McpToolGroupRepository } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-repository.ts';
 import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { PairingTokenRepository } from '@exposemcp/hub/modules/relays/pairing-token-repository.ts';
@@ -51,6 +52,8 @@ const postgresUrl = process.env.TEST_POSTGRES_URL;
 const publicKey: PublicKey = { kty: 'OKP', crv: 'Ed25519', x: 'A'.repeat(43) };
 const now = new Date('2026-12-25T12:00:00.000Z');
 const later = new Date('2026-12-25T12:00:01.000Z');
+/** A public address stand-in for tests that only check the database. */
+const noAddresses = { updateOrFail: async (): Promise<void> => {} };
 
 for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
   describe(dialect, { skip: dialect === 'PostgreSQL' && !postgresUrl }, () => {
@@ -504,10 +507,41 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('listEnabledHostnames returns only the addresses of enabled links', async () => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const times = { created_at: now.toISOString(), updated_at: now.toISOString() };
+      const rows = [
+        { id: 'listing_on_b', name: 'listing-on-b', link_hostname: 'mcp-listing-b.example.com', link_enabled: 1 },
+        { id: 'listing_on_a', name: 'listing-on-a', link_hostname: 'mcp-listing-a.example.com', link_enabled: 1 },
+        { id: 'listing_off', name: 'listing-off', link_hostname: 'mcp-listing-off.example.com', link_enabled: 0 },
+        { id: 'listing_none', name: 'listing-none', link_hostname: null, link_enabled: 0 },
+      ].map((row) => ({ ...row, ...times }));
+
+      try {
+        await scoped.insertInto('mcp_tool_groups').values(rows).execute();
+
+        const hostnames = await new McpToolGroupRepository(scoped).listEnabledHostnames();
+
+        assert.deepEqual(
+          hostnames.filter((hostname) => hostname.startsWith('mcp-listing-')),
+          ['mcp-listing-a.example.com', 'mcp-listing-b.example.com'],
+        );
+      } finally {
+        await scoped
+          .deleteFrom('mcp_tool_groups')
+          .where(
+            'id',
+            'in',
+            rows.map(({ id }) => id),
+          )
+          .execute();
+      }
+    });
+
     test('groupCallAccess intersects link tools with direct and inherited grants by tool ID', async () => {
       const scoped = schema ? db.withSchema(schema) : db;
       const hostnames = new McpHostnames(settings, { find: async () => null });
-      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames, noAddresses);
       const unlimited = { unlimited: true } as const;
       const relay = await relays.create({ id: 'rly_link', name: 'link' });
       await mcps.saveReported(
@@ -568,7 +602,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('group admission is atomic and linked users never inherit client tools', async () => {
       const scoped = schema ? db.withSchema(schema) : db;
       const hostnames = new McpHostnames(settings, { find: async () => null });
-      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames, noAddresses);
       const relay = await relays.create({ id: 'rly_consent', name: 'consent' });
       await mcps.saveReported(relay.id, 'consent', [{ name: 'read', inputSchema: { type: 'object' } }]);
       const mcpId = (await mcps.list()).find(({ name }) => name === 'consent')!.id;
@@ -622,7 +656,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('callAccess uses client groups until linking and admission cannot broaden a group grant', async () => {
       const scoped = schema ? db.withSchema(schema) : db;
       const hostnames = new McpHostnames(settings, { find: async () => null });
-      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames, noAddresses);
       const unlimited = { unlimited: true } as const;
       const relay = await relays.create({ id: 'rly_client_group', name: 'client-group' });
       await mcps.saveReported(relay.id, 'client-group', [
@@ -683,7 +717,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const migrator = createMigrator(db, schema);
       const scoped = schema ? db.withSchema(schema) : db;
       const hostnames = new McpHostnames(settings, { find: async () => null });
-      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames, noAddresses);
       const users = new UserRepository(scoped);
       const roles = new RoleService(scoped, pino({ level: 'silent' }));
       const unlimited = { unlimited: true } as const;
@@ -1179,7 +1213,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       const scoped = db.withSchema(schema!);
       const logger = pino({ level: 'silent' });
       const hostnames = new McpHostnames(settings, { find: async () => null });
-      const groups = new McpToolGroupService(scoped, logger, hostnames);
+      const groups = new McpToolGroupService(scoped, logger, hostnames, noAddresses);
       const users = new UserRepository(scoped);
       const snapshot = await groups.create({ name: 'lock-snapshot' }, 'setup', { unlimited: true });
       const target = await groups.create({ name: 'lock-target' }, 'setup', { unlimited: true });
@@ -1202,7 +1236,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         { unlimited: true },
       );
       await assertAccessLock(scoped, 'mcp_tool_groups', target.id, (connection, winner) =>
-        new McpToolGroupService(connection, logger, hostnames).update(
+        new McpToolGroupService(connection, logger, hostnames, noAddresses).update(
           target.id,
           { expectedAccess: [], access: winner ? grant : [] },
           'test',

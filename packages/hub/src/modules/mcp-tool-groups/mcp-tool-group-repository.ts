@@ -70,6 +70,19 @@ export class McpToolGroupRepository {
     return this.db.deleteFrom('mcp_tool_groups').where('id', '=', id).returningAll().executeTakeFirst();
   }
 
+  /** Reads the addresses of all enabled links with one query. A disabled link needs no address (BE-100). */
+  async listEnabledHostnames(): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('mcp_tool_groups')
+      .select('link_hostname')
+      .where('link_enabled', '=', 1)
+      .where('link_hostname', 'is not', null)
+      .orderBy('link_hostname')
+      .execute();
+
+    return rows.map((row) => row.link_hostname!);
+  }
+
   /** Updates the group row before checking and replacing grants in the same transaction. */
   async save(input: McpToolGroupSave): Promise<McpToolGroup | undefined> {
     const { id, isNew, name, now, access, actor, label, hostname, enabled } = input;

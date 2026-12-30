@@ -26,6 +26,11 @@ interface GroupInput extends GroupSettings {
   expectedAccess?: McpAccess[] | undefined;
 }
 
+/** The part of the public addresses that a group link needs (BE-100). */
+export interface GroupAddresses {
+  updateOrFail(hostname?: string | null): Promise<void>;
+}
+
 /** Orders MCP and tool IDs for stable access comparisons without mutating the input. */
 function orderedAccess(access: McpAccess[]): McpAccess[] {
   return access
@@ -51,12 +56,14 @@ export class McpToolGroupService {
   private readonly groups: McpToolGroupRepository;
   private readonly logger: Logger;
   private readonly hostnames: McpHostnames;
+  private readonly addresses: GroupAddresses;
 
-  /** Shares hostname reservations with the MCP service. */
-  constructor(db: Kysely<Database>, logger: Logger, hostnames: McpHostnames) {
+  /** Shares hostname reservations with the MCP service and uses the same public addresses. */
+  constructor(db: Kysely<Database>, logger: Logger, hostnames: McpHostnames, addresses: GroupAddresses) {
     this.groups = new McpToolGroupRepository(db);
     this.logger = logger;
     this.hostnames = hostnames;
+    this.addresses = addresses;
   }
 
   /** Returns MCP tool groups with their grants and membership counts. */
@@ -82,13 +89,31 @@ export class McpToolGroupService {
     return this.save({ name, access }, mcpToolGroupLogEvents.mcpToolGroupCreated, requestId, actor);
   }
 
-  /** Updates the grants inherited by group members, rejecting changes when the supplied snapshot is stale. */
-  async update(id: string, input: GroupInput, requestId: string, actor: ManagementActor): Promise<McpToolGroup> {
+  /**
+   * Updates the grants inherited by group members, rejecting changes when the supplied snapshot is stale.
+   * Sending `link.enabled` also updates the public address after the save, so the same request can run again.
+   */
+  async update(
+    id: string,
+    input: GroupInput,
+    requestId: string,
+    actor: ManagementActor,
+    onSaved?: () => void,
+  ): Promise<McpToolGroup> {
     const save = (): Promise<McpToolGroup> =>
       this.save(input, mcpToolGroupLogEvents.mcpToolGroupChanged, requestId, actor, id);
 
     // A concurrent rename must not change the default slug between reading and saving it.
-    return input.link || input.name !== undefined ? this.hostnames.run(save) : save();
+    const group = await (input.link || input.name !== undefined ? this.hostnames.run(save) : save());
+
+    onSaved?.();
+
+    const changesAddress = input.link?.enabled !== undefined && group.link.hostname !== null;
+    if (changesAddress) {
+      await this.addresses.updateOrFail(group.link.hostname);
+    }
+
+    return group;
   }
 
   /** Resolves a link under the hostname queue before opening the database transaction. */
@@ -122,13 +147,20 @@ export class McpToolGroupService {
     return hostname;
   }
 
-  /** Removes the group and its assignments via cascading foreign keys. */
-  async delete(id: string, requestId: string): Promise<void> {
+  /** Removes the group and its assignments via cascading foreign keys, then removes the address of its link. */
+  async delete(id: string, requestId: string, onSaved?: () => void): Promise<void> {
     const removed = await this.groups.delete(id);
     if (!removed) {
       throw mcpToolGroupErrors.mcpToolGroupNotFound(id);
     }
+
+    onSaved?.();
+
     this.log(mcpToolGroupLogEvents.mcpToolGroupRemoved, removed, [], requestId);
+
+    if (removed.link_hostname !== null) {
+      await this.addresses.updateOrFail(null);
+    }
   }
 
   /** Saves metadata and grants in the same transaction. */

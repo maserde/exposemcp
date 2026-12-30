@@ -17,6 +17,7 @@ import type { CommandInput, CommandResult } from './command.ts';
 import { type Command, type CommandOption, OPTIONS, required } from './command.ts';
 import { credentialCommands } from './credential-commands.ts';
 import { mcpCommands } from './mcp-commands.ts';
+import { mcpGroupLinkCommands } from './mcp-group-link-commands.ts';
 import { mcpToolGroupCommands } from './mcp-tool-group-commands.ts';
 import { OwnerApi } from './owner-api.ts';
 import { relayCommands } from './relay-commands.ts';
@@ -33,6 +34,7 @@ const commands: Record<string, Command> = {
   ...userCommands,
   ...roleCommands,
   ...mcpToolGroupCommands,
+  ...mcpGroupLinkCommands,
   ...activityCommands,
   logs: {
     options: ['request'],
@@ -61,6 +63,7 @@ const groupDescriptions: Readonly<Record<string, string>> = {
   users: 'Manage listed users, roles and access',
   roles: 'Manage custom roles and see available actions',
   'mcp-tool-groups': 'Manage MCP tool groups and assignments',
+  'mcp-tool-groups link': 'Turn the public link of an MCP tool group on or off',
   activity: 'Show MCP tool activity',
 };
 

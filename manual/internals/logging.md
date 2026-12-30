@@ -26,7 +26,7 @@ The Hub and the Relay write logs as JSON lines, one file for each day. The Hub a
 
 ## Audit log
 
-A tool call has the event `tool_called` and these fields: `credentialId`, `credentialName`, `clientId`, `relayId`, `mcp`, `tool`, `result`, `code` and `durationMs`.
+A tool call has the event `tool_called` and these fields: `credentialId`, `credentialName`, `clientId`, `relayId`, `mcp`, `mcpToolGroupId`, `mcpToolGroup`, `tool`, `result`, `code` and `durationMs`. The two group fields are `null` when there is no group.
 
 A change has an actor, the ID of the changed resource and details:
 

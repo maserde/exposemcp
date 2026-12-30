@@ -218,6 +218,8 @@ test('all runnable commands have described arguments and options', () => {
     'mcp-tool-groups assign',
     'mcp-tool-groups create',
     'mcp-tool-groups disallow',
+    'mcp-tool-groups link disable',
+    'mcp-tool-groups link enable',
     'mcp-tool-groups list',
     'mcp-tool-groups remove',
     'mcp-tool-groups show',

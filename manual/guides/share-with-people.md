@@ -65,6 +65,8 @@ hub users allow other@example.com --mcp-tool-group family
 
 A change of a group counts for all its people and keys from the next request.
 
+A group can also have an [MCP group link](../concepts/access-control.md#mcp-group-link): one address for the tools of the group. To turn it on, see [Use one address for several MCPs](connect-ai-apps.md#use-one-address-for-several-mcps).
+
 ## See what a person can use
 
 ```bash

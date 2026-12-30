@@ -153,6 +153,12 @@ docker compose exec hub hub mcp-tool-groups assign family --user person@example.
 docker compose exec hub hub mcp-tool-groups show family
 ```
 
+To give an app one address for the tools of a group, turn on its [MCP group link](manual/guides/connect-ai-apps.md#use-one-address-for-several-mcps). The command prints the address.
+
+```sh
+docker compose exec hub hub mcp-tool-groups link enable family
+```
+
 To see who called which tool and if it worked, use `hub activity list`. It can filter by user, client, key, MCP, result and time. The Hub keeps this list for 30 days. To change this, set `ACTIVITY_DAYS` in a `.env` file next to `compose.yml`.
 
 ```sh

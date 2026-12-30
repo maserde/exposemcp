@@ -38,6 +38,13 @@ export const OPTIONS = {
   'remember-app': { description: 'No effect any more: the Hub remembers apps by itself' },
   days: { value: 'number', description: 'API key lifetime in days' },
   hostname: { value: 'name', description: 'Public hostname for this MCP' },
+  slug: { value: 'slug', description: 'Name in the address of the link. Default: the group name' },
+  label: { value: 'text', description: 'Readable text for people. An empty text removes the label' },
+  prefix: {
+    value: 'mcp=prefix',
+    multiple: true,
+    description: 'Prefix of the tool names of one MCP. An empty prefix uses the MCP name (repeatable)',
+  },
   email: { value: 'email', description: 'Verified email of the Hub owner' },
   url: { value: 'address', description: 'Service URL' },
   command: { value: 'program', description: 'Program to run on the Relay' },

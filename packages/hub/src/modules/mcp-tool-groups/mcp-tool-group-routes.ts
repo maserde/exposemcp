@@ -1,6 +1,6 @@
 import { requireFreshLogin } from '@exposemcp/hub/http/console-session.ts';
 import { managementActor } from '@exposemcp/hub/http/management-actor.ts';
-import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { listOf, noContent, pageQuery, resourceName, toPage } from '@exposemcp/hub/http/schemas.ts';
 import { accessInput, accessSchema } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
@@ -59,7 +59,13 @@ function registerGroupPath(app: RestApp, service: McpToolGroupService, path: str
       schema: { hide, tags, params, body: patch, response: { 200: mcpToolGroupSchema } },
     },
     async (request) =>
-      service.update(request.params.mcpToolGroupId, request.body, request.id, managementActor(request)),
+      service.update(
+        request.params.mcpToolGroupId,
+        request.body,
+        request.id,
+        managementActor(request),
+        markOwnerChangeSaved(request),
+      ),
   );
   app.delete(
     `${path}/:mcpToolGroupId`,
@@ -68,8 +74,8 @@ function registerGroupPath(app: RestApp, service: McpToolGroupService, path: str
       preHandler: requireFreshLogin,
       schema: { hide, tags, params, response: { 204: noContent } },
     },
-    async ({ params, id }, reply) => {
-      await service.delete(params.mcpToolGroupId, id);
+    async (request, reply) => {
+      await service.delete(request.params.mcpToolGroupId, request.id, markOwnerChangeSaved(request));
       return reply.code(204).send(null);
     },
   );

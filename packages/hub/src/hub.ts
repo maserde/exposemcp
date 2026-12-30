@@ -18,6 +18,7 @@ import { IntegrationService } from '@exposemcp/hub/modules/integration-settings/
 import { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
 import { ConsoleSessionRepository } from '@exposemcp/hub/modules/login/console-session-repository.ts';
 import { McpAuthorizer } from '@exposemcp/hub/modules/mcp-endpoint/mcp-authorizer.ts';
+import { McpToolGroupRepository } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-repository.ts';
 import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
@@ -118,6 +119,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     hubSettings,
     integrations,
     mcps,
+    groups: new McpToolGroupRepository(db),
     workos,
     loginProvider,
     tunnelTokenFile: paths.tunnelToken,
@@ -154,7 +156,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     roleService,
     userService: new UserService({ users, db, hubSettings, loginProvider, logger, roles: roleService }),
-    mcpToolGroupService: new McpToolGroupService(db, logger, hostnames),
+    mcpToolGroupService: new McpToolGroupService(db, logger, hostnames, addresses),
     integrationService: new IntegrationService({ integrations, loginProvider, addresses, logDelivery, logger }),
     addresses,
     audit,
