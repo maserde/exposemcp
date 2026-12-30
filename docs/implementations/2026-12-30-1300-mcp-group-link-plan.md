@@ -1,11 +1,11 @@
 # Implementation plan: MCP group link
 
 - **Date:** 2026-12-30 13:00 WIB
-- **Status:** Proposed
+- **Status:** Accepted, not built yet
 - **Scope:** Hub, its API and the `hub` CLI. The console pages are not included. The Relay does not change
 - **Related:** BE-100 to BE-102 in [the decisions](../requirements/2026-12-30-1255-backend-mcp-group-link.md)
 
-BE-102 is still Proposed. It must be accepted together with this plan. The [plan for clients without approval](2026-12-30-1300-no-client-approval-plan.md) is built first.
+The [plan for clients without approval](2026-12-30-1300-no-client-approval-plan.md) is built and merged.
 
 ## Technical choices
 
