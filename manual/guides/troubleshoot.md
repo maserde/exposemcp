@@ -48,6 +48,7 @@ The log of the Relay contains the last output lines of a program that failed. Th
 | `invalid_grant` on renewal | The app cannot use this refresh token | Check the account, then sign in again |
 | `temporarily_unavailable` | Registration is limited or renewal cannot reach the provider | Check [limits](../reference/limits.md#login) and retry later |
 | The app asks for a login again and again | Its token is not valid for this address | Remove the server in the app and add it again |
+| The app is logged in, but has no tools, for example after an update | The app does not use its new login. `hub activity list` then shows no calls from it. Seen with ClickUp | Remove all connections to the Hub in the app, then add them again |
 | The app does not show a new tool | New tools are blocked | See [New and changed tools](../concepts/mcps-and-tools.md#new-and-changed-tools) |
 
 ## A login fails

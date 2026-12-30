@@ -157,7 +157,7 @@ The release notes must say this clearly.
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test `oidc-provider` in the Hub with Claude Code, Claude and ClickUp Brain. Gemini passed | BE-93, BE-98 |
+| 1 | Test `oidc-provider` in the Hub with Claude Code and Claude. Gemini and ClickUp Brain passed | BE-93, BE-98 |
 
 ## References
 
