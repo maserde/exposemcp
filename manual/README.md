@@ -12,7 +12,7 @@ flowchart LR
 ```
 
 > [!NOTE]
-> ExposeMCP is an early 0.x release. The setup and the interfaces can change between versions. This documentation describes version `0.7.0`.
+> ExposeMCP is an early 0.x release. The setup and the interfaces can change between versions. This documentation describes version `0.8.0`.
 
 ## All pages
 

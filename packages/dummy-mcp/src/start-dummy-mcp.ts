@@ -28,7 +28,7 @@ function textResult(text: string): CallToolResult {
 
 /** Register the same tools for each protocol revision. */
 function createDummyServer(onCancel: () => void): McpServer {
-  const server = new McpServer({ name: 'dummy-mcp', version: '0.7.0' }, { logger: {} });
+  const server = new McpServer({ name: 'dummy-mcp', version: '0.8.0' }, { logger: {} });
 
   server.registerTool('echo', { inputSchema: z.object({ text: z.string() }) }, ({ text }) => textResult(text));
   server.registerTool('fail', {}, () => {
