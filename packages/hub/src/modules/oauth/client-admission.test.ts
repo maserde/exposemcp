@@ -5,6 +5,7 @@ import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credent
 import { Browser, type OAuthTestHub } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { startAccessHub, toolNames } from '@exposemcp/hub/testing/start-access-hub.ts';
 import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
+import { consentPage } from './oauth-pages.ts';
 
 const person = { id: 'reader', email: 'Reader@example.com', email_verified: true };
 
@@ -191,7 +192,6 @@ test('a removed MCP stays denied to the old token until the owner clicks Allow a
   const token = await hub.tokens.issue(hostname);
   const [client] = (await hub.owner('GET', '/api/v1/clients')).body.items;
   const path = `/api/v1/clients/${client.id}`;
-  assert.equal((await hub.owner('PUT', '/api/v1/auto-approval', { body: {} })).status, 200);
   assert.equal((await hub.owner('PATCH', path, { body: { access: [] } })).status, 200);
 
   const response = await hub.mcp(hostname, token, 'tools/list');
@@ -340,4 +340,216 @@ test('an MCP without known tools refuses Allow and removes the grant and pending
   assert.match(await response.text(), /no known tools yet.*when it is online/);
   assert.ok(hub.events.some(({ event, requestId }) => event === 'client_not_admitted' && requestId));
   await assertEnded(browser, path);
+});
+
+/** Opens the consent page after a provider login and returns its status and text. */
+async function consentText(browser: Browser): Promise<{ status: number; html: string }> {
+  const response = await browser.visit(await browser.login());
+
+  return { status: response.status, html: await response.text() };
+}
+
+/** Reads every table that a registration, a link or a grant could change. */
+async function savedAccessRows(hub: OAuthTestHub): Promise<string> {
+  const database = openDatabase(hub.paths.database);
+
+  try {
+    const tables = [
+      'credentials',
+      'credential_clients',
+      'credential_mcps',
+      'credential_tools',
+      'oauth_logins',
+      'users',
+    ] as const;
+    const rows = await Promise.all(tables.map((table) => database.selectFrom(table).selectAll().execute()));
+
+    return JSON.stringify(rows);
+  } finally {
+    await database.destroy();
+  }
+}
+
+/** Limits the only client of the owner to the read tool of the files MCP. */
+async function limitOwnerClientToRead(hub: Awaited<ReturnType<typeof startAccessHub>>): Promise<void> {
+  const [client] = (await hub.owner('GET', '/api/v1/clients')).body.items;
+  const read = await hub.toolId(hub.files.id, 'read');
+  const access = [{ mcpId: hub.files.id, toolIds: [read], includeFutureTools: false }];
+
+  assert.equal((await hub.owner('PATCH', `/api/v1/clients/${client.id}`, { body: { access } })).status, 200);
+}
+
+test('consent page of a new client of the owner lists all tools of the MCP and their number', async (t) => {
+  const hub = await startAccessHub(t);
+  const browser = await registration(hub);
+
+  const { status, html } = await consentText(browser);
+
+  assert.equal(status, 200);
+  assert.match(html, /This client will get 2 tools of this MCP/);
+  assert.match(html, /<li><!--email_off-->read<!--\/email_off--><\/li>/);
+  assert.match(html, /<li><!--email_off-->write<!--\/email_off--><\/li>/);
+  assert.ok(html.indexOf('Redirect:') < html.indexOf('<ul class="tools"'));
+});
+
+test('consent page of a client of the owner with limits lists only its tools', async (t) => {
+  const hub = await startAccessHub(t);
+  const browser = await registration(hub);
+  await browser.exchange(await browser.login());
+  await limitOwnerClientToRead(hub);
+
+  const { html } = await consentText(browser);
+
+  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /<li><!--email_off-->read<!--\/email_off--><\/li>/);
+  assert.doesNotMatch(html, />write</);
+});
+
+test('consent page of a remembered app with a new registration lists its limited tools and writes nothing', async (t) => {
+  const hub = await startAccessHub(t);
+  const original = await registration(hub);
+  await original.exchange(await original.login());
+  await limitOwnerClientToRead(hub);
+  const second = await registration(hub);
+  const path = await second.login();
+  const before = await savedAccessRows(hub);
+  const recognized = hub.events.filter(({ event }) => event === 'client_recognized').length;
+
+  const response = await second.visit(path);
+  const html = await response.text();
+
+  assert.notEqual(original.client, second.client);
+  assert.equal(response.status, 200);
+  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.doesNotMatch(html, />write</);
+  assert.equal(await savedAccessRows(hub), before);
+  assert.equal(hub.events.filter(({ event }) => event === 'client_recognized').length, recognized);
+  assert.equal(hub.events.filter(({ event }) => event === 'client_admitted').length, 1);
+});
+
+test('consent page of a blocked client of the owner says that it is blocked and lists no tools', async (t) => {
+  const hub = await startAccessHub(t);
+  const browser = await registration(hub);
+  await browser.exchange(await browser.login());
+  const [client] = (await hub.owner('GET', '/api/v1/clients')).body.items;
+  const body = { status: 'revoked' };
+  assert.equal((await hub.owner('PATCH', `/api/v1/clients/${client.id}`, { body })).status, 200);
+
+  const { html } = await consentText(browser);
+
+  assert.match(html, /This client is blocked\. Ask the owner of the Hub to unblock it\./);
+  assert.doesNotMatch(html, /<ul class="tools"/);
+});
+
+test('consent page of a blocked client of a listed person says that it is blocked and lists no tools', async (t) => {
+  const hub = await startAccessHub(t);
+  hub.workos.state.user = { ...person };
+  const read = await hub.toolId(hub.files.id, 'read');
+  const access = [{ mcpId: hub.files.id, toolIds: [read] }];
+  assert.equal((await hub.owner('POST', '/api/v1/users', { body: { email: person.email, access } })).status, 201);
+  const browser = await registration(hub);
+  const result = await browser.exchange(await browser.login());
+  await hub.mcp(hub.files.hostname, result.access_token, 'tools/list');
+  const client = (await hub.owner('GET', '/api/v1/clients')).body.items.find(
+    ({ userId }: { userId: string }) => userId === person.id,
+  );
+  assert.equal((await hub.owner('PATCH', `/api/v1/clients/${client.id}`, { body: { status: 'revoked' } })).status, 200);
+
+  const { html } = await consentText(browser);
+
+  assert.match(html, /This client is blocked\. Ask the owner of the Hub to unblock it\./);
+  assert.doesNotMatch(html, /<ul class="tools"/);
+});
+
+test('consent page of a listed person lists the direct tools of this MCP only', async (t) => {
+  const hub = await startAccessHub(t);
+  hub.workos.state.user = { ...person };
+  const read = await hub.toolId(hub.files.id, 'read');
+  const query = await hub.toolId(hub.db.id, 'query');
+  const access = [
+    { mcpId: hub.files.id, toolIds: [read] },
+    { mcpId: hub.db.id, toolIds: [query] },
+  ];
+  assert.equal((await hub.owner('POST', '/api/v1/users', { body: { email: person.email, access } })).status, 201);
+  const browser = await registration(hub);
+
+  const { html } = await consentText(browser);
+
+  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /<li><!--email_off-->read<!--\/email_off--><\/li>/);
+  assert.doesNotMatch(html, />(write|query)</);
+});
+
+test('consent page of a listed person lists tools that come only through an MCP tool group', async (t) => {
+  const hub = await startAccessHub(t);
+  hub.workos.state.user = { ...person };
+  const write = await hub.toolId(hub.files.id, 'write');
+  const group = await hub.owner('POST', '/api/v1/mcp-tool-groups', {
+    body: { name: 'writers', access: [{ mcpId: hub.files.id, toolIds: [write] }] },
+  });
+  assert.equal(group.status, 201);
+  const body = { email: person.email, mcpToolGroupIds: [group.body.id] };
+  assert.equal((await hub.owner('POST', '/api/v1/users', { body })).status, 201);
+  const browser = await registration(hub);
+
+  const { html } = await consentText(browser);
+
+  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /<li><!--email_off-->write<!--\/email_off--><\/li>/);
+  assert.doesNotMatch(html, />read</);
+});
+
+test('consent page of a listed person without tools of this MCP says that the owner gave none', async (t) => {
+  const hub = await startAccessHub(t);
+  hub.workos.state.user = { ...person };
+  const query = await hub.toolId(hub.db.id, 'query');
+  const access = [{ mcpId: hub.db.id, toolIds: [query] }];
+  assert.equal((await hub.owner('POST', '/api/v1/users', { body: { email: person.email, access } })).status, 201);
+  const browser = await registration(hub);
+
+  const { status, html } = await consentText(browser);
+
+  assert.equal(status, 200);
+  assert.match(html, /The owner of the Hub has not given this user tools of this MCP\./);
+  assert.doesNotMatch(html, /<ul class="tools"/);
+});
+
+test('consent page escapes a tool name that contains a script', () => {
+  const name = '<script>alert(1)</script>';
+
+  const { html } = consentPage({
+    email: 'owner@example.com',
+    clientName: 'Example',
+    clientId: 'client',
+    redirect: 'https://app.example.com/callback',
+    mcp: 'files',
+    resource: 'https://files.example.com/mcp',
+    tools: { names: [name, 'read'], emptyMessage: 'No tools.' },
+  });
+
+  assert.ok(html.includes('<li><!--email_off-->&lt;script&gt;alert(1)&lt;/script&gt;<!--/email_off--></li>'));
+  assert.doesNotMatch(html, /<script/);
+  assert.match(html, /This client will get 2 tools of this MCP/);
+});
+
+test('consent page keeps a long list of tools in a scrollable box and does not change the content security policy', () => {
+  const names = Array.from({ length: 100 }, (_, index) => `tool_${index}`);
+
+  const { html, headers } = consentPage({
+    email: 'owner@example.com',
+    clientName: 'Example',
+    clientId: 'client',
+    redirect: 'https://app.example.com/callback',
+    mcp: 'files',
+    resource: 'https://files.example.com/mcp',
+    tools: { names, emptyMessage: 'No tools.' },
+  });
+
+  assert.match(html, /This client will get 100 tools of this MCP/);
+  assert.match(html, /\.tools \{[^}]*max-height: 12rem;[^}]*overflow-y: auto;/);
+  assert.ok(html.indexOf('</ul>') < html.indexOf('<form'));
+  assert.match(
+    headers['Content-Security-Policy']!,
+    /^default-src 'none'; style-src 'nonce-[\w-]+'; frame-ancestors 'none'; base-uri 'none'$/,
+  );
 });

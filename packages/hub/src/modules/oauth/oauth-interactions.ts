@@ -20,8 +20,8 @@ import {
   oauthLogEvents,
   PENDING_LOGIN_MODEL,
 } from './oauth-constants.ts';
-import { ACCESS_DENIED, connectionRefusals, INVALID_LOGIN } from './oauth-errors.ts';
-import { consentPage, errorPage } from './oauth-pages.ts';
+import { ACCESS_DENIED, connectionRefusals, consentEmptyTools, INVALID_LOGIN } from './oauth-errors.ts';
+import { type ConsentTools, consentPage, errorPage } from './oauth-pages.ts';
 import { digest } from './oauth-repository.ts';
 import type { ClientApp, OAuthRequestContext, OAuthService } from './oauth-service.ts';
 
@@ -62,6 +62,8 @@ type PendingLogin = z.infer<typeof pendingLoginSchema>;
 type ConnectionRefusal = keyof typeof connectionRefusals;
 
 type ConnectionIdentity = 'owner' | 'listed' | 'ownerLogin' | 'notListed';
+
+type ConnectedPerson = Extract<ConnectionIdentity, 'owner' | 'listed'>;
 
 interface BrowserInteraction {
   mcp: Mcp;
@@ -283,6 +285,11 @@ async function pendingLogin({ service, uid }: BrowserInteraction): Promise<Pendi
   return saved ? pendingLoginSchema.parse(saved.extra) : null;
 }
 
+/** Returns the lowercase email only when the login provider verified it. */
+function verifiedEmail({ email, emailVerified }: PendingLogin['identity']): string | null {
+  return emailVerified ? email.toLowerCase() : null;
+}
+
 /** Checks the current owner and list against the time of the provider exchange. */
 async function connectionIdentity(
   service: OAuthService,
@@ -299,7 +306,7 @@ async function connectionIdentity(
     return 'ownerLogin';
   }
 
-  const createdAt = await admission.entryCreatedAt(identity.userId, identity.emailVerified ? email : null);
+  const createdAt = await admission.entryCreatedAt(identity.userId, verifiedEmail(identity));
   if (!createdAt || !confirmedAt || !coversUserEntry(Date.parse(confirmedAt), createdAt)) {
     return 'notListed';
   }
@@ -326,7 +333,30 @@ async function refuseConnection(
   return reply.code(403).headers(failure.headers).send(failure.html);
 }
 
-/** Displays the exact redirect and resource selected by this client. */
+/** Reads the tools that "Allow" gives this client. It saves nothing, and "Allow" still decides alone. */
+async function consentTools(
+  { service, params, mcp }: BrowserInteraction,
+  { identity }: PendingLogin,
+  person: ConnectedPerson,
+  client: ClientApp,
+): Promise<ConsentTools> {
+  const { admission } = service.options;
+
+  const registration = { userId: identity.userId, clientId: params.client_id, redirectUris: client.redirectUris };
+  const tools =
+    person === 'listed'
+      ? await admission.listedConsentTools(registration, verifiedEmail(identity), mcp)
+      : await admission.ownerConsentTools(registration, mcp);
+  if (tools === 'blocked') {
+    return { names: [], emptyMessage: consentEmptyTools.blocked };
+  }
+
+  const emptyMessage = person === 'listed' ? consentEmptyTools.listed : consentEmptyTools.owner;
+
+  return { names: tools, emptyMessage };
+}
+
+/** Displays the exact redirect, the resource and the tools selected by this client. */
 async function showConsent(interaction: BrowserInteraction): Promise<FastifyReply> {
   const { service, reply, params, context } = interaction;
   const pending = await pendingLogin(interaction);
@@ -348,6 +378,7 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
     return rejectLogin(reply);
   }
 
+  const tools = await consentTools(interaction, pending, identity, client);
   const consent = consentPage({
     email: pending.identity.email,
     clientName: client.name,
@@ -355,6 +386,7 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
     redirect: params.redirect_uri,
     mcp: context.mcp,
     resource: params.resource,
+    tools,
   });
 
   return reply.headers(consent.headers).send(consent.html);

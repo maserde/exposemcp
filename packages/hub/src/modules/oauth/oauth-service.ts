@@ -61,6 +61,17 @@ interface OwnerRegistration extends ClientApp {
 interface OAuthAdmission {
   entryCreatedAt(userId: string, verifiedEmail: string | null): Promise<string | null>;
   admitOwner(input: OwnerRegistration, mcp: Mcp, requestId: string): Promise<'admitted' | 'blocked' | 'noTools'>;
+  /** Read-only: the tools that the client of the owner gets with "Allow", or 'blocked'. */
+  ownerConsentTools(
+    input: Pick<OwnerRegistration, 'userId' | 'clientId' | 'redirectUris'>,
+    mcp: Mcp,
+  ): Promise<string[] | 'blocked'>;
+  /** Read-only: the tools of this MCP that the listed person has, or 'blocked'. */
+  listedConsentTools(
+    input: Pick<OwnerRegistration, 'userId' | 'clientId' | 'redirectUris'>,
+    verifiedEmail: string | null,
+    mcp: Mcp,
+  ): Promise<string[] | 'blocked'>;
 }
 
 interface OAuthOptions {

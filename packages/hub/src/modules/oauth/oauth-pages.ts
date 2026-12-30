@@ -1,6 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { STYLE_NONCE_BYTES } from './oauth-constants.ts';
 
+export interface ConsentTools {
+  names: string[];
+  /** Says why the list is empty. */
+  emptyMessage: string;
+}
+
 interface ConsentDetails {
   email: string;
   clientName: string;
@@ -8,6 +14,7 @@ interface ConsentDetails {
   redirect: string;
   mcp: string;
   resource: string;
+  tools: ConsentTools;
 }
 
 interface BrowserPage {
@@ -62,6 +69,13 @@ function browserPage(content: string): BrowserPage {
         padding: .7rem 1rem;
         margin-right: 1rem;
       }
+      .tools {
+        max-height: 12rem;
+        overflow-y: auto;
+        border: 1px solid;
+        margin: .5rem 0 1.5rem;
+        padding: .5rem 1rem .5rem 2rem;
+      }
     </style>
   </head>
   <body><main>${content}</main></body>
@@ -81,6 +95,23 @@ export function errorPage(message: string, email?: string): BrowserPage {
   `);
 }
 
+/** Shows the number of tools and their names in a box with its own scroll, so the buttons stay in reach. */
+function toolList({ names, emptyMessage }: ConsentTools): string {
+  if (names.length === 0) {
+    return `<h2>Tools</h2>
+    <p>${escapeHtml(emptyMessage)}</p>`;
+  }
+
+  const count = names.length === 1 ? '1 tool' : `${names.length} tools`;
+  const items = names.map((name) => `<li>${consentText(name)}</li>`).join('\n        ');
+
+  // The tool names come from a private MCP, so each one is escaped like the other values on this page.
+  return `<h2>This client will get ${count} of this MCP</h2>
+    <ul class="tools" tabindex="0">
+        ${items}
+    </ul>`;
+}
+
 /** Distinguishes the unverified app name from the client and resource addresses. */
 export function consentPage(details: ConsentDetails): BrowserPage {
   const hostname = URL.parse(details.clientId)?.hostname;
@@ -93,6 +124,7 @@ export function consentPage(details: ConsentDetails): BrowserPage {
     ${clientHost}
     <p>Redirect: <bdi>${consentText(details.redirect)}</bdi></p>
     <p>MCP: ${escapeHtml(details.mcp)}<br>${consentText(details.resource)}</p>
+    ${toolList(details.tools)}
     <form method="post">
       <button name="decision" value="allow">Allow</button>
       <button name="decision" value="cancel">Cancel</button>

@@ -7,7 +7,7 @@ import type {
   NewClient,
 } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
-import type { User, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import type { ListedUserIdentity, User, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { Logger } from 'pino';
 import { autoApprovalAuditEvents, autoApprovalLogEvents } from './auto-approval-constants.ts';
 
@@ -34,11 +34,11 @@ export class ClientAdmission {
   }
 
   /** Prefers a stable account link over a verified email match. */
-  async entryCreatedAt(userId: string, verifiedEmail: string | null): Promise<string | null> {
+  private async findEntry(userId: string, verifiedEmail: string | null): Promise<ListedUserIdentity | null> {
     const { users } = this.options;
     const linked = await users.findLinked(userId);
     if (linked) {
-      return linked.createdAt;
+      return linked;
     }
 
     if (verifiedEmail === null) {
@@ -47,7 +47,19 @@ export class ClientAdmission {
 
     const [candidate] = await users.unlinked(undefined, verifiedEmail);
 
-    return candidate?.email === verifiedEmail ? candidate.createdAt : null;
+    return candidate?.email === verifiedEmail ? candidate : null;
+  }
+
+  /** Returns the time of the users list entry for this login, or null when there is none. */
+  async entryCreatedAt(userId: string, verifiedEmail: string | null): Promise<string | null> {
+    return (await this.findEntry(userId, verifiedEmail))?.createdAt ?? null;
+  }
+
+  /** Finds the most recently changed app with matching public redirects, without saving anything. */
+  private async findRecognizedApp(userId: string, redirectUris: string[]): Promise<CredentialMetadata | null> {
+    const candidates = await this.options.credentials.listRegistrationCandidates(userId);
+
+    return candidates.find((saved) => isSameApp(saved.redirectUris, redirectUris)) ?? null;
   }
 
   /** Attaches a registration to the most recently changed app with matching public redirects. */
@@ -57,8 +69,7 @@ export class ClientAdmission {
     requestId: string,
   ): Promise<CredentialMetadata | null> {
     const { credentials, logger } = this.options;
-    const candidates = await credentials.listRegistrationCandidates(userId);
-    const client = candidates.find((saved) => isSameApp(saved.redirectUris, redirectUris));
+    const client = await this.findRecognizedApp(userId, redirectUris);
     if (!client) {
       return null;
     }
@@ -72,6 +83,58 @@ export class ClientAdmission {
     );
 
     return client;
+  }
+
+  /** Finds the client of this registration, or the remembered app with the same redirects, without saving anything. */
+  private async findKnownClient({
+    userId,
+    clientId,
+    redirectUris,
+  }: Pick<NewClient, 'userId' | 'clientId' | 'redirectUris'>): Promise<CredentialMetadata | null> {
+    const registered = await this.options.credentials.findClient(userId, clientId);
+
+    return registered ?? (await this.findRecognizedApp(userId, redirectUris));
+  }
+
+  /** Lists the tools that the owner's client gets with "Allow", or reports that it is blocked. Saves nothing. */
+  async ownerConsentTools(
+    registration: Pick<NewClient, 'userId' | 'clientId' | 'redirectUris'>,
+    mcp: Mcp,
+  ): Promise<string[] | 'blocked'> {
+    const { credentials, mcps } = this.options;
+    const known = await this.findKnownClient(registration);
+    if (known?.status === 'revoked') {
+      return 'blocked';
+    }
+
+    // "Allow" keeps the limits of a client that already has access to this MCP.
+    const access = known ? await credentials.callAccess(known.id, mcp.id, true) : null;
+    if (access?.status === 'active' && access.hasCredentialMcpGrant) {
+      return access.allowedToolNames.toSorted();
+    }
+
+    return (await mcps.listTools(mcp.id)).map(({ name }) => name);
+  }
+
+  /** Lists the tools of this MCP that the listed person has, or reports that the client is blocked. Saves nothing. */
+  async listedConsentTools(
+    registration: Pick<NewClient, 'userId' | 'clientId' | 'redirectUris'>,
+    verifiedEmail: string | null,
+    mcp: Mcp,
+  ): Promise<string[] | 'blocked'> {
+    const known = await this.findKnownClient(registration);
+    if (known?.status === 'revoked') {
+      return 'blocked';
+    }
+
+    const entry = await this.findEntry(registration.userId, verifiedEmail);
+    if (!entry) {
+      return [];
+    }
+
+    const tools = await this.options.users.tools(entry.id);
+
+    return tools.filter(({ mcpId }) => mcpId === mcp.id).map(({ name }) => name);
   }
 
   /** Recovers the winning registration when two first connections race. */

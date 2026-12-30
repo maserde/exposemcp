@@ -70,6 +70,7 @@ test('consent protects each address and escapes a closing marker in the client n
     redirect: 'https://app.example.com/callback?user=a@example.com&view=1',
     mcp: 'files',
     resource: 'https://files.example.com/@reader',
+    tools: { names: [], emptyMessage: 'No tools.' },
   };
 
   const { html } = consentPage(details);
@@ -707,6 +708,7 @@ test('a missing login or provider secret ends the grant', async (t) => {
 
 test('consent identifies the metadata hostname separately from app text', () => {
   const consent = consentPage({
+    tools: { names: [], emptyMessage: 'No tools.' },
     clientId: 'https://client.example.com/document.json',
     clientName: '<script>',
     mcp: '<files>',

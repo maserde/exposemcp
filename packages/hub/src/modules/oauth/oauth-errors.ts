@@ -9,6 +9,13 @@ export const connectionRefusals = {
   noTools: 'This MCP has no known tools yet. Try again when it is online.',
 } as const;
 
+/** Sentences for the tool list of the consent page when the client will get no tools. */
+export const consentEmptyTools = {
+  owner: connectionRefusals.noTools,
+  listed: 'The owner of the Hub has not given this user tools of this MCP.',
+  blocked: connectionRefusals.blocked,
+} as const;
+
 export const ACCESS_DENIED = 'access_denied';
 
 export const SERVER_ERROR = 'server_error';
