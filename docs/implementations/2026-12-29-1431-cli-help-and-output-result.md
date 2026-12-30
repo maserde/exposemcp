@@ -24,8 +24,9 @@ Each group and command of `hub` and `relay` has its own help. A typing mistake g
 - WebStorm (ENG-09): no finding in the changed production code. Kept in tests: older warnings about SQL without a data source, an `http` address, a regular expression and deprecated MCP SDK names.
 - The Docker image was built. In a container terminal, `hub roles actions` was a table at 160 columns and blocks at 60. The width was right in 10 of 10 runs.
 - The built npm file of the Relay shows its help, refuses wrong input, and its license file contains Commander.
+- The published Relay was started with `relay start` as a real login service on macOS. `relay status` showed it running, and it connected to its Hub.
 
 ## Not verified
 
-- `relay start` and `relay run` with the built file and a real login service.
-- Lists with the data of a real Hub.
+- `relay stop` with a real login service, and the login service on Linux.
+- Tables and blocks in a terminal with the data of a real Hub.
