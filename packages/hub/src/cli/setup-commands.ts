@@ -135,8 +135,8 @@ function warnAboutChange(hostname: string, previous: ProviderIdentity, next: Pro
   process.stderr.write(
     `Change ${previous.name} (${terminalText(previous.identity)}) to ${next.name} (${terminalText(next.identity)}).\n`,
   );
-  process.stderr.write(`Everyone must log in again. MCP apps must register again.
-App approvals and auto-approval end. API keys keep working.
+  process.stderr.write(`Everyone must log in again. MCP apps must connect again.
+Client apps are deleted with their saved access and limits, also remembered apps. API keys keep working.
 The owner and listed people are linked once by verified email.
 If the provider confirms emails without checking them, someone else can become the owner.
 For a different email, update the users list. For the owner, use hub setup --email.
@@ -310,7 +310,7 @@ export const setupCommands: Record<string, Command> = {
     options: providerOptions,
     summary: 'Change the login provider or issuer',
     details: providerPrerequisites,
-    help: 'Stop the Hub first. Supply --provider and client settings. Enter the secret, then the Hub hostname on the next line. This ends sessions and app approvals.',
+    help: 'Stop the Hub first. Supply --provider and client settings. Enter the secret, then the Hub hostname on the next line. This ends sessions and deletes client apps with their saved access.',
     run: runProviderChange,
   },
   'encryption create': {

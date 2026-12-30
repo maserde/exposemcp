@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { createHub } from '@exposemcp/hub/hub.ts';
-import { setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
 import { Browser } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
-import pino from 'pino';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type ExposedMcp = Awaited<ReturnType<TestHub['expose']>>;
@@ -18,6 +15,9 @@ interface AutoApprovalFixture extends TestHub {
 
 const PATH = '/api/v1/auto-approval';
 
+const ALWAYS_ON = { enabled: true, mcpIds: null };
+
+/** Starts a logged-in Hub with two exposed MCPs and helpers to connect clients of the owner. */
 async function setup(t: TestContext): Promise<AutoApprovalFixture> {
   const hub = await startTestHub(t);
   await hub.connectRelay('home', [online('files', ['read', 'write']), online('db', ['query'])]);
@@ -32,12 +32,66 @@ async function setup(t: TestContext): Promise<AutoApprovalFixture> {
   return { ...hub, files, db, connect, clients };
 }
 
-test('lets apps of the owner in, each only to the MCP that it asks for', async (t) => {
-  const { files, db, connect, clients, owner, events } = await setup(t);
+test('GET always shows auto-approval on for every MCP', async (t) => {
+  const { owner } = await setup(t);
+
+  const response = await owner('GET', PATH);
+
+  assert.deepEqual([response.status, response.body], [200, ALWAYS_ON]);
+});
+
+test('PUT without a list or with mcpIds null answers like GET and changes nothing', async (t) => {
+  const { owner, files, connect, clients } = await setup(t);
+  await connect(files);
+  const before = await clients();
+
+  const empty = await owner('PUT', PATH, { body: {} });
+  const nothing = await owner('PUT', PATH, { body: { mcpIds: null } });
+
+  assert.deepEqual([empty.status, empty.body], [200, ALWAYS_ON]);
+  assert.deepEqual([nothing.status, nothing.body], [200, ALWAYS_ON]);
+  assert.deepEqual(await clients(), before);
+  assert.deepEqual((await owner('GET', PATH)).body, ALWAYS_ON);
+});
+
+test('PUT with a list of MCPs answers 409 auto_approval_always_on and clients of the owner still connect', async (t) => {
+  const { owner, files, db, connect, clients } = await setup(t);
+
+  const response = await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
+
+  assert.equal(response.status, 409);
+  assert.equal(response.body.code, 'auto_approval_always_on');
+  assert.match(response.body.detail, /connect without approval/);
+  assert.match(response.body.detail, /Limit or block one client/);
+  assert.deepEqual((await owner('GET', PATH)).body, ALWAYS_ON);
+  assert.equal((await connect(db)).result.tools.length, 1);
+  assert.equal((await clients()).length, 1);
+});
+
+test('DELETE answers 409 auto_approval_always_on, also twice, and clients of the owner still connect', async (t) => {
+  const { owner, files, connect } = await setup(t);
+
+  const first = await owner('DELETE', PATH);
+  const second = await owner('DELETE', PATH);
+
+  assert.deepEqual([first.status, first.body.code], [409, 'auto_approval_always_on']);
+  assert.deepEqual([second.status, second.body.code], [409, 'auto_approval_always_on']);
+  assert.deepEqual((await owner('GET', PATH)).body, ALWAYS_ON);
   assert.equal((await connect(files)).result.tools.length, 2);
-  assert.equal((await owner('GET', PATH)).body.enabled, false);
-  const turnedOn = await owner('PUT', PATH, { body: {} });
-  assert.deepEqual([turnedOn.status, turnedOn.body], [200, { enabled: true, mcpIds: null }]);
+});
+
+test('PUT still validates the body', async (t) => {
+  const { owner } = await setup(t);
+
+  const empty = await owner('PUT', PATH, { body: { mcpIds: [] } });
+  const extra = await owner('PUT', PATH, { body: { other: true } });
+
+  assert.deepEqual([empty.status, empty.body.errors[0].field], [422, 'mcpIds']);
+  assert.equal(extra.status, 422);
+});
+
+test('lets apps of the owner in, each only to the MCP that it asks for', async (t) => {
+  const { files, db, connect, clients, events } = await setup(t);
 
   // Repeated logins share the original registration.
   const answers = await Promise.all([connect(files), connect(files), connect(files)]);
@@ -48,29 +102,20 @@ test('lets apps of the owner in, each only to the MCP that it asks for', async (
     client.access.map(({ mcpId }: { mcpId: string }) => mcpId),
     [files.id],
   );
+
   // Claude uses the same app for all MCPs, so a second MCP is added to the first one.
   assert.equal((await connect(db)).result.tools.length, 1);
   assert.equal((await connect(files)).result.tools.length, 2);
   assert.ok(events.some(({ event, mcp }) => event === 'client_admitted' && mcp === 'db'));
-
-  assert.equal((await owner('DELETE', PATH)).status, 204);
-  assert.equal((await owner('DELETE', PATH)).status, 204, 'off twice is fine');
-  assert.deepEqual((await owner('GET', PATH)).body, { enabled: false, mcpIds: null });
-  assert.equal((await connect(files)).result.tools.length, 2, 'apps keep their access');
-  assert.equal((await connect(files, { client_id: 'later' })).result.tools.length, 2);
 });
 
-test('never emits a waiting event with either switch setting', async (t) => {
-  const { files, connect, owner, events } = await setup(t);
-  const waiting = (): TestHub['events'] => events.filter(({ event }) => event === 'client_needs_approval');
-  await owner('PUT', PATH, { body: {} });
-  assert.ok((await connect(files)).result);
-  assert.equal(waiting().length, 0);
+test('never emits a waiting event', async (t) => {
+  const { files, connect, events } = await setup(t);
 
-  await owner('DELETE', PATH);
+  assert.ok((await connect(files)).result);
   assert.equal((await connect(files, { client_id: 'later' })).result.tools.length, 2);
-  await connect(files, { client_id: 'later' });
-  assert.equal(waiting().length, 0);
+
+  assert.equal(events.filter(({ event }) => event === 'client_needs_approval').length, 0);
 });
 
 test('does not let an app in while the MCP has no known tools', async (t) => {
@@ -78,7 +123,6 @@ test('does not let an app in while the MCP has no known tools', async (t) => {
   const { connectRelay, expose, connect, clients, owner, events } = hub;
   const relay = await connectRelay('office', [{ ...online('ide', []), status: 'offline' }]);
   const ide = await expose('ide');
-  await owner('PUT', PATH, { body: {} });
   const browser = new Browser(hub);
   browser.resource = `https://${ide.hostname}/mcp`;
   await browser.register();
@@ -92,39 +136,14 @@ test('does not let an app in while the MCP has no known tools', async (t) => {
   assert.equal((await connect(ide)).result.tools.length, 1, 'it works after connecting again');
 });
 
-test('a limited switch neither restricts consent nor overrides a blocked client', async (t) => {
+test('a blocked client stays blocked', async (t) => {
   const hub = await setup(t);
-  const { files, db, connect, clients, owner } = hub;
-  await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
-  assert.equal((await connect(db)).result.tools.length, 1);
-
+  const { files, clients, owner } = hub;
   const token = await hub.tokens.issue(files.hostname);
   const { id } = (await clients()).find(({ userId }: { userId: string }) => userId === 'user_owner');
   await owner('PATCH', `/api/v1/clients/${id}`, { body: { status: 'revoked' } });
-  assert.equal((await hub.mcp(files.hostname, token, 'tools/list')).body.code, 'access_denied');
-  const unknown = await owner('PUT', PATH, { body: { mcpIds: ['nothing'] } });
-  assert.deepEqual([unknown.status, unknown.body.errors[0].field], [422, 'mcpIds']);
-});
 
-test('stays on after a restart, but not for another owner', async (t) => {
-  const { files, connect, owner, logIn, paths, url, workos } = await setup(t);
-  await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
-  // Another Hub object on the same data reads what a restarted Hub reads.
-  const restarted = await createHub({ paths, logger: pino({ level: 'silent' }), workosApi: workos.api });
-  t.after(() => restarted.close());
-  const { body } = await restarted.ownerServer.inject({ method: 'GET', url: PATH });
-  assert.deepEqual(JSON.parse(body), { enabled: true, mcpIds: [files.id] });
+  const response = await hub.mcp(files.hostname, token, 'tools/list');
 
-  const setUpFor = (ownerEmail: string): Promise<void> =>
-    setUpHub(paths, { publicUrl: url, ownerEmail, workos: workos.settings }, workos.api);
-  await setUpFor('owner@example.com');
-  assert.equal((await owner('GET', PATH)).body.enabled, false, 'the owner is not known before the login');
-  await logIn();
-  assert.equal((await owner('GET', PATH)).body.enabled, true, 'the same owner keeps the choice');
-  assert.ok((await connect(files)).result);
-
-  workos.state.user = { id: 'user_other', email: 'other@example.com', email_verified: true };
-  await setUpFor('other@example.com');
-  await logIn();
-  assert.equal((await owner('GET', PATH)).body.enabled, false, 'a new owner decides again');
+  assert.equal(response.body.code, 'access_denied');
 });

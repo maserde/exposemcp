@@ -363,7 +363,7 @@ export class CredentialRepository {
     return this.db.transaction().execute(change);
   }
 
-  /** A new app has no access until it is admitted (BE-09, BE-62). */
+  /** Saves the row of a new app inside the registration transaction. It has no access until it is admitted (BE-09, BE-62). */
   createPendingClient({
     name,
     userId,
@@ -508,7 +508,7 @@ export class CredentialRepository {
     });
   }
 
-  /** Only a still-listed user can activate a waiting app, without a copy of its grants. */
+  /** Only a still-listed user can activate a new app inside the registration transaction, without a copy of its grants. */
   async admitListed(id: string, listedId: string, email: string): Promise<CredentialMetadata | null> {
     const row = await this.db
       .updateTable('credentials')

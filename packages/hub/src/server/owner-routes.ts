@@ -4,7 +4,6 @@ import { actionSchema } from '@exposemcp/hub/http/actions.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
 import { registerActivityRoutes } from '@exposemcp/hub/modules/activity/activity-routes.ts';
 import type { ActivityStore } from '@exposemcp/hub/modules/activity/activity-store.ts';
-import type { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
 import { registerAutoApprovalRoutes } from '@exposemcp/hub/modules/auto-approval/auto-approval-routes.ts';
 import { registerCredentialRoutes } from '@exposemcp/hub/modules/credentials/credential-routes.ts';
 import type { CredentialService } from '@exposemcp/hub/modules/credentials/credential-service.ts';
@@ -29,7 +28,6 @@ export interface OwnerServices {
   relayService: RelayService;
   mcpService: McpService;
   credentialService: CredentialService;
-  autoApproval: AutoApproval;
   userService: UserService;
   roleService: RoleService;
   mcpToolGroupService: McpToolGroupService;
@@ -50,7 +48,7 @@ export function registerOwnerRoutes(app: RestApp, services: OwnerServices): void
   registerRelayOwnerRoutes(app, services.relayService);
   registerMcpRoutes(app, services.mcpService);
   registerCredentialRoutes(app, services.credentialService);
-  registerAutoApprovalRoutes(app, services.autoApproval);
+  registerAutoApprovalRoutes(app);
   registerUserRoutes(app, services.userService);
   registerRoleRoutes(app, services.roleService);
   registerMcpToolGroupRoutes(app, services.mcpToolGroupService);

@@ -3,7 +3,9 @@ import { accessSchema, mcpToolGroupIds } from '@exposemcp/hub/modules/access-gra
 import { z } from 'zod';
 import type { CreatedCredential } from './credential-service.ts';
 
-export const credentialStatusSchema = z.enum(['pending', 'active', 'revoked']);
+export const credentialStatusSchema = z
+  .enum(['pending', 'active', 'revoked'])
+  .describe('A client is never pending any more: it is active at once, or revoked (blocked). Kept for API v1.');
 
 const credentialSchema = z.object({
   id: z.string(),

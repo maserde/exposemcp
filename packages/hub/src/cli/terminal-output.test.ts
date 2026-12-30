@@ -16,7 +16,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
   const allowed = await run('users allow reader@example.com --mcp files --future-tools --mcp-tool-group direct');
   assert.match(
     allowed,
-    /^All clients of reader@example\.com can use now:\nDirect MCPs: files\.\nMCP tool groups: direct\.\nClients that already wait must connect again\. Blocked clients stay blocked\.\nInvitation sent\.$/,
+    /^All clients of reader@example\.com can use now:\nDirect MCPs: files\.\nMCP tool groups: direct\.\nBlocked clients stay blocked\.\nInvitation sent\.$/,
   );
   await run('users allow second@example.com --mcp-tool-group direct');
   await run('users allow third@example.com --mcp files');
@@ -201,10 +201,10 @@ test('client messages and the replacedAccess warning cannot inject terminal cont
   const [pending] = JSON.parse(await run('clients list --json'));
   assert.equal(pending.name, name);
   for (const [command, expected] of [
-    [`clients approve ${pending.id} --mcp files`, 'Approved "Demo Client red" for Reader@example.com.'],
+    [`clients approve ${pending.id} --mcp files`, 'Unblocked "Demo Client red" for Reader@example.com.'],
     [`clients access ${pending.id} --mcp files`, 'Changed the access of "Demo Client red".'],
     [`clients revoke ${pending.id}`, '"Demo Client red" is blocked now.'],
-    [`clients approve ${pending.id} --mcp files`, 'Approved "Demo Client red" for Reader@example.com.'],
+    [`clients approve ${pending.id} --mcp files`, 'Unblocked "Demo Client red" for Reader@example.com.'],
   ] as const) {
     assert.equal(await run(command), expected);
   }

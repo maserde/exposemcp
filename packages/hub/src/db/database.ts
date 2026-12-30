@@ -87,7 +87,7 @@ export interface CredentialToolTable {
   tool_id: string;
 }
 
-/** People whose apps get access without waiting (BE-60). */
+/** People on the users list. Their apps connect with the access of the person (BE-60, BE-103). */
 export interface UserTable {
   /** The ID of this entry. It is not `credentials.user_id`, which is the ID of the person at WorkOS. */
   id: string;

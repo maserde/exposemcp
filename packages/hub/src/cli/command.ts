@@ -35,7 +35,7 @@ export const OPTIONS = {
   key: { value: 'key', description: 'API key name or ID' },
   tool: { value: 'name', multiple: true, description: 'Tool name (repeatable)' },
   'future-tools': { description: 'Allow tools added to the MCP later' },
-  'remember-app': { description: 'Remember apps that register again each time' },
+  'remember-app': { description: 'No effect any more: the Hub remembers apps by itself' },
   days: { value: 'number', description: 'API key lifetime in days' },
   hostname: { value: 'name', description: 'Public hostname for this MCP' },
   email: { value: 'email', description: 'Verified email of the Hub owner' },

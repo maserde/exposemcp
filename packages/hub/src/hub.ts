@@ -9,7 +9,6 @@ import { ActiveLoginProvider } from '@exposemcp/hub/integrations/active-login-pr
 import { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { openActivity } from '@exposemcp/hub/modules/activity/activity-store.ts';
-import { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
 import { ClientAdmission } from '@exposemcp/hub/modules/auto-approval/client-admission.ts';
 import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { CredentialService } from '@exposemcp/hub/modules/credentials/credential-service.ts';
@@ -136,7 +135,6 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   const users = new UserRepository(db);
   const roleService = new RoleService(db, logger);
-  const autoApproval = new AutoApproval({ settings, mcps, hubSettings, logger });
   const admission = new ClientAdmission({ users, mcps, credentials, audit, logger });
 
   const activity = openActivity(paths.activity, logger);
@@ -152,7 +150,6 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     }),
     mcpService,
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
-    autoApproval,
     roleService,
     userService: new UserService({ users, db, hubSettings, loginProvider, logger, roles: roleService }),
     mcpToolGroupService: new McpToolGroupService(db, logger),

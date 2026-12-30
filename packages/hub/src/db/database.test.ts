@@ -175,6 +175,38 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('016 deletes the auto_approval setting, keeps other settings and does not restore it on rollback', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = new Date().toISOString();
+      const names = ['auto_approval', 'kept16'];
+      const rows = scoped.selectFrom('settings').select('name').where('name', 'in', names).orderBy('name');
+
+      assert.equal((await migrator.migrateTo('015_login_confirmation')).error, undefined);
+
+      try {
+        await scoped
+          .insertInto('settings')
+          .values([
+            { name: 'auto_approval', value: JSON.stringify({ ownerUserId: 'owner', mcpIds: null }), updated_at: stamp },
+            { name: 'kept16', value: JSON.stringify({ kept: true }), updated_at: stamp },
+          ])
+          .execute();
+        assert.deepEqual(await rows.execute(), [{ name: 'auto_approval' }, { name: 'kept16' }]);
+
+        await migrateToLatest(db, schema);
+
+        assert.deepEqual(await rows.execute(), [{ name: 'kept16' }]);
+
+        assert.equal((await migrator.migrateDown()).error, undefined);
+
+        assert.deepEqual(await rows.execute(), [{ name: 'kept16' }]);
+      } finally {
+        await scoped.deleteFrom('settings').where('name', 'in', names).execute();
+        await migrateToLatest(db, schema);
+      }
+    });
+
     test('migrates all the way up, all the way down, and up again', async () => {
       const migrator = createMigrator(db, schema);
       const up = await migrator.getMigrations();
