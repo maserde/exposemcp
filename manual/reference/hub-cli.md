@@ -121,12 +121,12 @@ Several commands use the same options:
 
 | Command | What it does |
 | --- | --- |
-| `hub clients list` | Shows the apps, also those that wait |
-| `hub clients approve <id> [--mcp <mcp>]... [--tool <name>]... [--future-tools] [--remember-app]` | Approves an app. Without `--mcp`, it gets the MCP that it asked for |
+| `hub clients list` | Shows the apps |
+| `hub clients approve <id> [--mcp <mcp>]... [--tool <name>]... [--future-tools] [--remember-app]` | Unblocks an app. Without `--mcp`, `--tool` and `--future-tools`, it keeps the saved access. Without saved access, it gets the MCP that it asked for. `--remember-app` is accepted and has no effect |
 | `hub clients access <name> --mcp <mcp>...` | Replaces the access of the app |
 | `hub clients revoke <name>` | Blocks the app |
 | `hub clients remove <name>` | Forgets the app |
-| `hub clients auto-approve [on [--mcp <mcp>]... \| off]` | Shows or changes auto-approval |
+| `hub clients auto-approve` | Shows that apps of the owner connect without approval. This cannot be turned off, so `off` and `--mcp` give an error |
 
 The access of an app of a listed user cannot be changed here, because it follows the user.
 

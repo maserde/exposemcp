@@ -42,7 +42,6 @@ These values are fixed in the code, except where a setting is named. You cannot 
 | Tools for each MCP in one change | 1000 |
 | Name of a credential | 100 characters |
 | Lifetime of an API key | 1 to 3650 days |
-| Apps that wait for approval | 100 |
 
 ## Login
 

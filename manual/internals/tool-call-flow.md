@@ -23,7 +23,7 @@ This step is only for access tokens. The Hub does this in order:
 
 ### 1. Find the client
 
-By the user ID and the client ID. If it is unknown, the Hub tries to recognize a remembered app by its redirect addresses. Otherwise it saves a new waiting client.
+By the user ID and the client ID. An unknown app of the owner gets `401` and logs in again, because only **Allow** gives it access. An unknown app of a listed person is recognized by its redirect addresses, or saved in step 4.
 
 ### 2. Refuse a blocked client
 
@@ -35,17 +35,13 @@ After a user disconnected the app, only a newer token is accepted.
 
 ### 4. Connect a user on the list
 
-Listed access requires a verified and current email. The app follows the person's access unless it is blocked.
+Listed access requires a verified and current email. The Hub saves a new app of the person here, or recognizes it by its redirect addresses. The app follows the person's access unless it is blocked.
 
-### 5. Use auto-approval
+### 5. Refuse a person who is not listed
 
-Only for the owner, and only if it is on for this MCP.
+A person who is not the owner and not on the users list gets `403` with `access_denied`. The Hub checks the list at every request.
 
-### 6. Refuse a waiting client
-
-It gets `403` with `client_not_approved`.
-
-### 7. Look up the access
+### 6. Look up the access
 
 Without access to this MCP, the answer is `403` with `access_denied`.
 

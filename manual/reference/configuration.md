@@ -62,5 +62,4 @@ These variables are for running the Hub without the delivered `compose.yml`:
 | Current provider credentials, [Cloudflare](../configuration/cloudflare.md) or [Loki](../guides/activity-and-logs.md#send-the-logs-to-loki) | [`hub integrations set`](hub-cli.md#setup-and-integrations) |
 | Hostname of an MCP | `hub mcps expose <mcp> --hostname <name>` |
 | Recording of inputs | `hub mcps log-inputs <mcp> on` |
-| Auto-approval | `hub clients auto-approve` |
 | What the Hub may change on a Relay | `npx @exposemcp/relay management` |

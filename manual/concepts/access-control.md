@@ -7,19 +7,19 @@ ExposeMCP decides access for each tool. A valid login alone gives nothing. The H
 ```mermaid
 flowchart LR
     O[App of the owner] --> OA[Access of this app]
-    N[App of a person who is not on the list] --> OA
+    N[Person who is not on the list] --> R[Refused after the login]
     U[App of a user] --> UA[Access of the user]
     K[API key] --> KA[Access of the key]
     UA --> S[Direct access + MCP tool groups]
     KA --> S
 ```
 
-| Who calls | Which access counts | Needs approval |
+| Who calls | Which access counts | Result |
 | --- | --- | --- |
-| App of the owner | The access of this one app | Yes, or auto-approval |
-| App of a user on the list | The access of the user, the same for all their apps | No |
-| App of somebody else | The access of this one app | Yes |
-| Script with an API key | The access of the key | No, the key was created with its access |
+| App of the owner | The access of this one app. A new app gets all known tools of its MCP | Works after **Allow** |
+| App of a user on the list | The access of the user, the same for all their apps | Works after **Allow** |
+| Anyone else | None | Refused after the login |
+| Script with an API key | The access of the key | Works at once, because the key was created with its access |
 
 ## Access per tool
 
@@ -47,33 +47,34 @@ A group cannot be given to an app of the owner or to a person who is not on the 
 
 A role controls what a person can manage in the Hub. An MCP tool group controls which MCP tools they or their API keys can use. A custom role adds management actions, not tool access. Delegates can give others only actions and tool access they already hold, and cannot edit their own role or assignment.
 
-## Approval of apps
+## Connect an app
 
-Consent and approval answer different questions. On the Hub consent page, the person chooses whether to connect this app to this MCP. The Hub then issues a token. The access rules above still apply.
+On the Hub consent page, the person chooses whether to connect this app to this MCP. After **Allow**, the app works at once. There is no waiting list and no approval.
 
-When an app needs approval, its first MCP request puts it on the waiting list. The owner or a delegate with `clients.read` can see the app, its person, the requested MCP and its redirect addresses. Listed people need a verified and current email. A blocked app stays blocked.
+The page shows the account, the redirect address, the tools and a warning that the app chose its own name. The Hub checks the person at the login and at every request:
+
+- The owner and people on the users list can connect an app. Listed people need a verified and current email.
+- Anyone else is refused after the login. The page shows their email and says that the owner must add it to the users list. The Hub saves nothing. When the owner adds the person, they connect again and it works.
+- An app of the owner is refused when the MCP has no known tools. Try again when the MCP is online.
+- For a listed person, the consent page says that the owner has given no tools of this MCP.
+
+An app of the owner gets all known tools of the MCP that it asked for. An app that already has access to this MCP keeps its limits. If you removed an MCP from an app, only a new **Allow** gives it back. You can limit an app later with `hub clients access`, or block it with `hub clients revoke`.
 
 > [!WARNING]
-> An app chooses its own name. Check the user and the redirect addresses before you approve it, not only the name.
-
-The waiting list has at most 100 apps. After that, new requests are refused until you approve or remove some.
+> An app chooses its own name, and it works at once after **Allow**. Check the redirect address and the tools before you click, not only the name. Blocking the app later does not undo what it already did.
 
 ### Apps that register again
 
-Some apps, such as Gemini, register as a new client each time. With `--remember-app`, such an app keeps its access. The Hub recognizes it by the person and by exactly the same set of redirect addresses. This works only if all these addresses are public HTTPS addresses.
+Some apps, such as Gemini, register as a new client each time. The Hub recognizes such an app by itself: a new registration with the same person and exactly the same redirect addresses keeps the access, the limits and the block. This works only if all these addresses are public HTTPS addresses. An app with a local address or an app link, such as `cursor://`, is a new client each time.
 
-### Auto-approval
-
-Auto-approval lets **the apps of the owner** in without waiting. It is off by default. You can limit it to some MCPs.
-
-It exists for apps that cannot wait for a manual approval. Turn it off right after you connected the app. Access that was already given stays.
+The option `--remember-app` is accepted and has no effect.
 
 ## Block and remove
 
 | Action | Effect |
 | --- | --- |
-| Revoke a client | The app is blocked at once. The owner or a delegate with `clients.manage` and all its resulting access can approve it again. Only the owner can change the owner's clients |
-| Remove a client | The Hub forgets it. The app can ask again |
+| Revoke a client | The app is blocked at once. The owner or a delegate with `clients.manage` and all its resulting access can unblock it with `hub clients approve`. Only the owner can change the owner's clients |
+| Remove a client | The Hub forgets it. The app can connect again with a new **Allow** |
 | Revoke an API key | The key is blocked at once, and it can never be active again |
 | Remove a user | All apps of this person are blocked at once |
 | A user disconnects an app | The Hub ends its grants locally. The app must log in again. The person keeps their access |

@@ -7,10 +7,18 @@ Keep the Hub data volume and the Relay folder. Read the login changes below befo
 1. **Before updating**, [export the Hub](backup-and-restore.md) and keep the old `compose.yml`. You need the backup to go back.
 2. Update the Hub and Relay as described below. Keep your WorkOS login settings. The users list, account links, roles, MCP tool groups and API keys stay. API keys keep working.
 3. Everyone signs in to the console once. Reconnect each OAuth app and sign in again. The Hub does not accept old WorkOS tokens. Check the consent page for each MCP. If an app shows no tools after that, remove its connection completely and add it again.
-4. Apps of listed people get their allowed access immediately. Other apps can need approval again. A remembered app for the same person with exactly the same redirect addresses keeps its approval. Owner auto-approval still applies where enabled. A matching app name is not enough.
+4. Apps of listed people get their allowed access immediately. Apps of the owner connect after **Allow** on the consent page. Other people are refused until you add them to the users list. A remembered app for the same person with exactly the same redirect addresses keeps its access. A matching app name is not enough.
 5. Run `hub addresses list`. During address cleanup the Hub removes the MCP addresses it created at WorkOS, not entries you made yourself. Run `hub addresses repair` to finish any remaining cleanup. Keep the Hub login callback.
 
 This update is not a [provider change](../configuration/login-providers.md#change-the-login-provider-or-its-address). To roll back, restore the pre-update backup with the old version as described below.
+
+## Update from a version with client approval
+
+Apps of people who are not on the users list stop working, also when you approved them before. The update deletes all apps that wait for approval. Apps of the owner and of listed people keep their access and limits.
+
+1. **Before updating**, run `hub clients list`. Find the apps of people who are not the owner.
+2. Add each of these people, for example `hub users allow person@example.com --mcp time`. Use their email and the MCP that they need.
+3. Update the Hub and Relay as described below. The apps of the people that you added work again.
 
 ## Update the Hub
 

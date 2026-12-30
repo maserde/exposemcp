@@ -352,7 +352,7 @@ async function dev(): Promise<void> {
   }
 }
 
-/** Changes the login provider of the development Hub. This ends all logins and approvals there. */
+/** Changes the login provider of the development Hub. This ends all logins and deletes all client apps there. */
 async function changeProvider(provider: Provider): Promise<void> {
   const setupResult = openDevSetup();
   const { settings, containers } = setupResult;

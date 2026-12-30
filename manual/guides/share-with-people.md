@@ -1,6 +1,6 @@
 # Share MCPs with other people
 
-You share MCPs with a person by adding their email to the list of users. Their apps then get access without waiting for your approval, and all their apps have the same access.
+You share MCPs with a person by adding their email to the list of users. Their apps then work at once after the person clicks **Allow**, and all their apps have the same access. A person who is not on the list is refused after the login.
 
 ## Before you start
 
@@ -76,7 +76,7 @@ The first command shows each tool and where its access comes from. The second on
 
 ## If the person already had an app
 
-You may have approved an app of this person by hand before. When you add the person to the list, the access of the person **replaces** that approval. The command warns you if the app loses something.
+This person may already have an app with its own limits. When you add the person to the list, the access of the person **replaces** the access of this app. The command warns you if the app loses something.
 
 ## Block one app or remove the person
 
@@ -85,7 +85,7 @@ hub clients revoke CLIENT_ID
 hub users remove person@example.com
 ```
 
-`users remove` blocks **all** apps of the person at once, also apps that you approved by hand. If you add the person again later, you must approve each old app again with `hub clients approve`.
+`users remove` blocks **all** apps of the person at once. If you add the person again later, unblock each old app with `hub clients approve`.
 
 ## What a user can do alone
 

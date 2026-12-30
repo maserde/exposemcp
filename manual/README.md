@@ -45,7 +45,7 @@ flowchart LR
 
 - [Configure MCPs on the Relay](guides/configure-mcps.md)
 - [Manage MCPs from the Hub](guides/manage-from-hub.md)
-- [Connect and approve AI apps](guides/connect-ai-apps.md)
+- [Connect AI apps](guides/connect-ai-apps.md)
 - [Share MCPs with other people](guides/share-with-people.md)
 - [Use API keys for scripts](guides/api-keys.md)
 - [Activity, logs and Loki](guides/activity-and-logs.md)
