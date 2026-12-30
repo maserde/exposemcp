@@ -20,6 +20,7 @@ import { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.
 import { RelayService, type RelayServiceOptions } from '@exposemcp/hub/modules/relays/relay-service.ts';
 import { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import { McpHostnames } from '@exposemcp/hub/settings/mcp-hostnames.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import { dropTestPostgres, openTestPostgres } from '@exposemcp/hub/testing/test-postgres.ts';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
@@ -120,6 +121,46 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       await scoped.deleteFrom('users').where('id', '=', 'linked').execute();
     });
 
+    test('017 preserves groups, reserves unique hostnames and rolls back only link settings', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const times = { created_at: now.toISOString(), updated_at: now.toISOString() };
+      const original = ['first17', 'second17'].map((id) => ({ id, name: id, ...times }));
+      const ids = original.map(({ id }) => id);
+      const groups = scoped.selectFrom('mcp_tool_groups').selectAll().where('id', 'in', ids).orderBy('id');
+
+      assert.equal((await migrator.migrateTo('016_clients_without_approval')).error, undefined);
+
+      try {
+        await scoped.insertInto('mcp_tool_groups').values(original).execute();
+        await migrateToLatest(db, schema);
+
+        assert.deepEqual(
+          await groups.execute(),
+          original.map((row) => ({
+            ...row,
+            label: null,
+            link_hostname: null,
+            link_enabled: 0,
+          })),
+        );
+        assert.deepEqual(await scoped.selectFrom('mcp_tool_group_prefixes').selectAll().execute(), []);
+
+        const reserve = scoped.updateTable('mcp_tool_groups').set({ link_hostname: 'mcp-test.example.com' });
+        await reserve.where('id', '=', 'first17').execute();
+        await assert.rejects(reserve.where('id', '=', 'second17').execute(), /unique/i);
+
+        assert.equal((await migrator.migrateDown()).error, undefined);
+        assert.deepEqual(await groups.execute(), original);
+
+        const tables = await db.introspection.getTables();
+        assert.ok(!tables.some((table) => table.schema === schema && table.name === 'mcp_tool_group_prefixes'));
+      } finally {
+        await scoped.deleteFrom('mcp_tool_groups').where('id', 'in', ids).execute();
+        await migrateToLatest(db, schema);
+      }
+    });
+
     test('016 removes pending clients and remember_app and restores only the default column on rollback', async () => {
       const migrator = createMigrator(db, schema);
       const scoped = schema ? db.withSchema(schema) : db;
@@ -150,7 +191,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         assert.ok(before.every((row) => 'remember_app' in row && row.remember_app === 0));
         const survivors = before.filter(({ status }) => status !== 'pending');
 
-        await migrateToLatest(db, schema);
+        assert.equal((await migrator.migrateTo('016_clients_without_approval')).error, undefined);
 
         const after = await rows.execute();
         assert.equal(after.length, 3);
@@ -194,7 +235,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
           .execute();
         assert.deepEqual(await rows.execute(), [{ name: 'auto_approval' }, { name: 'kept16' }]);
 
-        await migrateToLatest(db, schema);
+        assert.equal((await migrator.migrateTo('016_clients_without_approval')).error, undefined);
 
         assert.deepEqual(await rows.execute(), [{ name: 'kept16' }]);
 
@@ -466,7 +507,8 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     test('renames MCP tool groups and saved actions in both directions without changing assigned access', async () => {
       const migrator = createMigrator(db, schema);
       const scoped = schema ? db.withSchema(schema) : db;
-      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }));
+      const hostnames = new McpHostnames(settings, { find: async () => null });
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
       const users = new UserRepository(scoped);
       const roles = new RoleService(scoped, pino({ level: 'silent' }));
       const unlimited = { unlimited: true } as const;
@@ -961,7 +1003,8 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     }, async () => {
       const scoped = db.withSchema(schema!);
       const logger = pino({ level: 'silent' });
-      const groups = new McpToolGroupService(scoped, logger);
+      const hostnames = new McpHostnames(settings, { find: async () => null });
+      const groups = new McpToolGroupService(scoped, logger, hostnames);
       const users = new UserRepository(scoped);
       const snapshot = await groups.create({ name: 'lock-snapshot' }, 'setup', { unlimited: true });
       const target = await groups.create({ name: 'lock-target' }, 'setup', { unlimited: true });
@@ -984,7 +1027,7 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
         { unlimited: true },
       );
       await assertAccessLock(scoped, 'mcp_tool_groups', target.id, (connection, winner) =>
-        new McpToolGroupService(connection, logger).update(
+        new McpToolGroupService(connection, logger, hostnames).update(
           target.id,
           { expectedAccess: [], access: winner ? grant : [] },
           'test',

@@ -7,8 +7,7 @@ import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/
 import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import type { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';
 import { relayErrors } from '@exposemcp/hub/modules/relays/relays-errors.ts';
-import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
-import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
+import type { McpHostnames } from '@exposemcp/hub/settings/mcp-hostnames.ts';
 import type { ManagedConfiguration, ManagedEntry, ManageOperation, McpSummary } from '@exposemcp/shared';
 import type { Logger } from 'pino';
 import type { Mcp, McpChange, McpRepository, Tool } from './mcp-repository.ts';
@@ -34,7 +33,7 @@ export interface McpServiceOptions {
   mcps: McpRepository;
   relays: RelayRepository;
   connections: RelayConnections;
-  hubSettings: HubSettingsStore;
+  hostnames: McpHostnames;
   addresses: PublicAddresses;
   logger: Logger;
 }
@@ -197,28 +196,20 @@ export class McpService {
 
   /** Saves MCP changes before reconciling public addresses when exposure or hostname is supplied (BE-39). */
   private async updateRecord(id: string, change: McpChange, onSaved?: () => void): Promise<ReportedMcp> {
-    const mcp = await this.find(id);
-    const hostname =
-      change.hostname ?? mcp.hostname ?? (change.exposed ? await this.defaultHostname(mcp.name) : undefined);
-    if (hostname && hostname !== mcp.hostname) {
-      await this.checkHostname(hostname);
-    }
-    const updated = await this.options.mcps.update(id, {
-      ...change,
-      ...(change.hostname !== null && hostname !== undefined && { hostname }),
-    });
-    if (!updated) {
-      throw mcpErrors.mcpNotFound(id);
-    }
+    const updated = await this.options.hostnames.run(() => this.saveRecord(id, change));
+
     onSaved?.();
+
     const { name, relayId, exposed, logInputs } = updated;
     this.options.logger.info(
       { event: mcpLogEvents.mcpChanged.event, relayId, mcp: name, exposed, hostname: updated.hostname, logInputs },
       mcpLogEvents.mcpChanged.message,
     );
+
     if (change.exposed !== undefined || change.hostname !== undefined) {
       await this.options.addresses.updateOrFail(updated.hostname);
     }
+
     return this.toResponse(updated);
   }
 
@@ -367,25 +358,30 @@ export class McpService {
     }
   }
 
-  /** Derives the default MCP hostname from the Hub's public hostname and requires saved Hub settings. */
-  private async defaultHostname(name: string): Promise<string> {
-    const settings = await this.options.hubSettings.find();
-    if (!settings) {
-      throw setupNeededErrors.publicAddressOrHostnameRequired();
+  /** Saves the reservation before releasing the queue for the next writer. */
+  private async saveRecord(id: string, change: McpChange): Promise<Mcp> {
+    const { hostnames, mcps } = this.options;
+    const mcp = await this.find(id);
+    let hostname = change.hostname ?? mcp.hostname ?? undefined;
+    let hubHostname: string | undefined;
+    if (hostname === undefined && change.exposed) {
+      hubHostname = await hostnames.hubHostname();
+      hostname = hostnames.defaultHostname(mcp.name, hubHostname);
     }
-    const { hostname } = new URL(settings.publicUrl);
-    return `mcp-${name}.${hostname.split('.').slice(1).join('.')}`;
-  }
 
-  /** Rejects hostnames already assigned to an MCP or used by the Hub itself. */
-  private async checkHostname(hostname: string): Promise<void> {
-    const { mcps, hubSettings } = this.options;
-    const settings = await hubSettings.find();
-    const taken =
-      (await mcps.findByHostname(hostname)) || (settings && new URL(settings.publicUrl).hostname === hostname);
-    if (taken) {
-      throw mcpErrors.hostnameTaken(hostname);
+    if (hostname && hostname !== mcp.hostname) {
+      await hostnames.checkHostname(hostname, mcp.hostname, hubHostname);
     }
+
+    const updated = await mcps.update(id, {
+      ...change,
+      ...(change.hostname !== null && hostname !== undefined && { hostname }),
+    });
+    if (!updated) {
+      throw mcpErrors.mcpNotFound(id);
+    }
+
+    return updated;
   }
 
   /** Returns the stored MCP or throws the service's not-found error. */

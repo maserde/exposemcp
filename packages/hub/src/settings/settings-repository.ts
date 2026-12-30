@@ -37,6 +37,19 @@ export class SettingsRepository {
     await this.db.deleteFrom('external_resources').where('type', 'in', ['redirect_uri', 'oauth_resource']).execute();
   }
 
+  /** Looks up both kinds of reservation independently of their exposure state. */
+  async hostnameReserved(hostname: string): Promise<boolean> {
+    const group = this.db.selectFrom('mcp_tool_groups').select('id').where('link_hostname', '=', hostname);
+    const match = await this.db
+      .selectFrom('mcps')
+      .select('id')
+      .where('hostname', '=', hostname)
+      .unionAll(group)
+      .executeTakeFirst();
+
+    return match !== undefined;
+  }
+
   /** Parses the stored JSON value, returning null when the setting does not exist. */
   async find(name: string): Promise<unknown> {
     const row = await this.db.selectFrom('settings').select('value').where('name', '=', name).executeTakeFirst();

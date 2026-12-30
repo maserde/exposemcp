@@ -497,6 +497,10 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
     assert.deepEqual(response.json(), {
       id: 'agr_backup',
       name: 'backup-group',
+      label: null,
+      link: { enabled: false, hostname: null, url: null },
+      prefixes: [],
+      hiddenMcpIds: [],
       access: [],
       userCount: 1,
       apiKeyCount: 0,
@@ -507,7 +511,7 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
     await hub.close();
   }
 
-  assert.equal(applied(paths.database).at(-1), '016_clients_without_approval');
+  assert.equal(applied(paths.database).at(-1), '017_mcp_group_links');
 });
 
 test('restores a pre-disconnect backup with its client and migrates it on startup', async (t) => {

@@ -108,6 +108,9 @@ export interface UserMcpTable {
 }
 
 export interface McpToolGroupTable {
+  label: Generated<string | null>;
+  link_hostname: Generated<string | null>;
+  link_enabled: Generated<number>;
   id: string;
   name: string;
   created_at: string;
@@ -185,6 +188,7 @@ export interface Database {
   user_mcps: UserMcpTable;
   user_tools: { user_id: string; tool_id: string };
   mcp_tool_groups: McpToolGroupTable;
+  mcp_tool_group_prefixes: { mcp_tool_group_id: string; mcp_id: string; prefix: string };
   mcp_tool_group_mcps: { mcp_tool_group_id: string; mcp_id: string; include_future_tools: number };
   mcp_tool_group_tools: { mcp_tool_group_id: string; tool_id: string };
   user_mcp_tool_groups: { user_id: string; mcp_tool_group_id: string };

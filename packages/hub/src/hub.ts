@@ -36,6 +36,7 @@ import { createPublicServer, type PublicServerOptions } from '@exposemcp/hub/ser
 import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { loadEncryption } from '@exposemcp/hub/settings/load-encryption.ts';
+import { McpHostnames } from '@exposemcp/hub/settings/mcp-hostnames.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import type { LogType, McpSummary, PublicKey } from '@exposemcp/shared';
 import { appendLogLine, startLogCleanup } from '@exposemcp/shared';
@@ -124,7 +125,8 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     cloudflareUrl,
   });
 
-  const mcpService = new McpService({ mcps, relays, connections, hubSettings, addresses, logger });
+  const hostnames = new McpHostnames(settings, hubSettings);
+  const mcpService = new McpService({ mcps, relays, connections, hostnames, addresses, logger });
 
   const logDelivery = new LogDelivery({
     dir: paths.logs,
@@ -152,7 +154,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
     roleService,
     userService: new UserService({ users, db, hubSettings, loginProvider, logger, roles: roleService }),
-    mcpToolGroupService: new McpToolGroupService(db, logger),
+    mcpToolGroupService: new McpToolGroupService(db, logger, hostnames),
     integrationService: new IntegrationService({ integrations, loginProvider, addresses, logDelivery, logger }),
     addresses,
     audit,
