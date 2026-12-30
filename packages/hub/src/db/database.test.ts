@@ -504,6 +504,67 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('groupCallAccess intersects link tools with direct and inherited grants by tool ID', async () => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const hostnames = new McpHostnames(settings, { find: async () => null });
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const unlimited = { unlimited: true } as const;
+      const relay = await relays.create({ id: 'rly_link', name: 'link' });
+      await mcps.saveReported(
+        relay.id,
+        'linked',
+        ['a', 'b', 'c', 'd'].map((name) => ({
+          name,
+          inputSchema: { type: 'object' as const },
+        })),
+      );
+
+      const mcpId = (await mcps.list()).find(({ name }) => name === 'linked')!.id;
+      const tools = await mcps.listTools(mcpId);
+      const grant = (names: string[]): { mcpId: string; includeFutureTools: boolean; toolIds: string[] }[] => [
+        {
+          mcpId,
+          includeFutureTools: false,
+          toolIds: tools.filter(({ name }) => names.includes(name)).map(({ id }) => id),
+        },
+      ];
+      const link = await groups.create({ name: 'linked-tools', access: grant(['a', 'b', 'c']) }, 'fixture', unlimited);
+      const other = await groups.create({ name: 'other-tools', access: grant(['b']) }, 'fixture', unlimited);
+      const key = await credentials.createApiKey(
+        {
+          name: 'link-test',
+          keyHash: 'link-hash',
+          keyHint: 'test',
+          expiresAt: '2099-01-01T00:00:00.000Z',
+          access: grant(['a', 'd']),
+          mcpToolGroupIds: [other.id],
+        },
+        unlimited,
+      );
+
+      try {
+        const hostname = 'linked-tools.example.com';
+        const disabled = await credentials.groupCallAccess(key.id, link.id, hostname);
+        assert.equal(disabled?.linkId, null);
+        assert.equal(disabled?.members.size, 0);
+        await scoped
+          .updateTable('mcp_tool_groups')
+          .set({ link_hostname: hostname, link_enabled: 1 })
+          .where('id', '=', link.id)
+          .execute();
+
+        const access = await credentials.groupCallAccess(key.id, link.id, hostname);
+
+        assert.deepEqual([...access!.members.get('linked')!.tools].sort(), ['a', 'b']);
+        assert.equal(access!.members.get('linked')!.mcpId, mcpId);
+      } finally {
+        await credentials.delete(key.id);
+        await groups.delete(other.id, 'cleanup');
+        await groups.delete(link.id, 'cleanup');
+        await relays.delete(relay.id);
+      }
+    });
+
     test('callAccess uses client groups until linking and admission cannot broaden a group grant', async () => {
       const scoped = schema ? db.withSchema(schema) : db;
       const hostnames = new McpHostnames(settings, { find: async () => null });

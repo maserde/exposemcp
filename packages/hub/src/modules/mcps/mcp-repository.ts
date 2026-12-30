@@ -106,6 +106,16 @@ export class McpRepository {
     return row ? toMcp(row) : null;
   }
 
+  /** Resolves only enabled group links for the public MCP endpoint. */
+  async findGroupLink(hostname: string): Promise<{ id: string; name: string; label: string | null } | undefined> {
+    return this.db
+      .selectFrom('mcp_tool_groups')
+      .select(['id', 'name', 'label'])
+      .where('link_hostname', '=', hostname)
+      .where('link_enabled', '=', 1)
+      .executeTakeFirst();
+  }
+
   /** Returns the saved MCP for a hostname, even if it is hidden. */
   async findByHostname(hostname: string): Promise<Mcp | null> {
     const row = await this.db.selectFrom('mcps').selectAll().where('hostname', '=', hostname).executeTakeFirst();

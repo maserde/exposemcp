@@ -14,7 +14,7 @@ export function registerOAuthMetadataRoutes(
 ): void {
   for (const url of [RESOURCE_METADATA_PATH, `${RESOURCE_METADATA_PATH}${MCP_PATH}`]) {
     app.get(url, { schema: { hide: true } }, async (request) => ({
-      resource: mcpResourceUrl((await authorizer.findMcp(request)).hostname!),
+      resource: mcpResourceUrl((await authorizer.findTarget(request)).hostname!),
       authorization_servers: [(await oauth.current()).provider.issuer],
       bearer_methods_supported: ['header'],
       scopes_supported: OAUTH_SCOPES,
@@ -22,7 +22,7 @@ export function registerOAuthMetadataRoutes(
   }
   // Older clients do not know the document above, and look for the login service at the address of the MCP.
   app.get(`${AUTHORIZATION_SERVER_METADATA_PATH}${MCP_PATH}`, { schema: { hide: true } }, async (request, reply) => {
-    await authorizer.findMcp(request);
+    await authorizer.findTarget(request);
     request.raw.url = AUTHORIZATION_SERVER_METADATA_PATH;
 
     return serveOAuth(oauth, request, reply);

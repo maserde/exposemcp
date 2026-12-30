@@ -19,6 +19,8 @@ import type { CallAccess } from './mcp-endpoint.ts';
 import { CREDENTIAL_LAST_USED_INTERVAL_MS, mcpAuthorizationLogEvents } from './mcp-endpoint-constants.ts';
 import { mcpAuthorizationErrors } from './mcp-endpoint-errors.ts';
 
+type EndpointTarget = Mcp | { id: string; name: string; hostname: string; label: string | null };
+
 interface ResolvedMcpCredential {
   credential: CredentialMetadata;
   isOwner: boolean;
@@ -44,19 +46,30 @@ export class McpAuthorizer {
     this.options = options;
   }
 
-  /** Every exposed MCP has its own hostname (BE-39). A hidden MCP looks the same as one that does not exist. */
-  async findMcp({ hostname }: FastifyRequest): Promise<Mcp> {
-    const mcp = await this.options.mcps.findByHostname(hostname.toLowerCase());
-    if (!mcp?.exposed) {
+  /** Resolves the same public resource for discovery and MCP calls without disclosing reserved addresses. */
+  async findTarget(request: FastifyRequest): Promise<EndpointTarget> {
+    const hostname = request.hostname.toLowerCase();
+    const mcp = await this.options.mcps.findByHostname(hostname);
+    if (mcp?.exposed) {
+      return mcp;
+    }
+
+    const group = await this.options.mcps.findGroupLink(hostname);
+    if (!group) {
       throw httpErrors.addressNotFound();
     }
-    return mcp;
+
+    return { ...group, hostname };
   }
 
   /** Authorizes an exposed MCP request and returns the credential context and allowed-tool check. */
   async authorize(request: FastifyRequest): Promise<CallAccess> {
-    const mcp = await this.findMcp(request);
+    const mcp = await this.findTarget(request);
     const { credential, isOwner, listedId, issuedAt } = await this.findCredential(request, mcp);
+    if ('label' in mcp) {
+      return this.authorizeGroup(mcp, credential, request.id);
+    }
+
     const { credentials } = this.options;
     const access = await credentials.callAccess(credential.id, mcp.id, isOwner);
 
@@ -98,10 +111,46 @@ export class McpAuthorizer {
     };
   }
 
+  /** Requires a nonempty intersection before visibility and Relay state can affect the list. */
+  private async authorizeGroup(
+    group: Exclude<EndpointTarget, Mcp>,
+    credential: CredentialMetadata,
+    requestId: string,
+  ): Promise<CallAccess> {
+    const access = await this.options.credentials.groupCallAccess(credential.id, group.id, group.hostname);
+    if (!access || access.status === 'revoked') {
+      throw mcpAuthorizationErrors.credentialRequired(group.hostname);
+    }
+
+    if (access.linkId === null) {
+      throw httpErrors.addressNotFound();
+    }
+
+    const hasTools = Array.from(access.members.values()).some((member) => member.tools.size > 0);
+    if (access.status !== 'active' || !hasTools) {
+      throw credentialErrors.credentialAccessDenied();
+    }
+
+    await this.recordUse(credential.id, access, null, requestId);
+
+    return {
+      mcpId: group.id,
+      mcp: group.name,
+      hostname: group.hostname,
+      label: group.label,
+      members: access.members,
+      credentialId: credential.id,
+      credentialName: credential.name,
+      credentialType: 'api_key',
+      userEmail: null,
+      clientId: null,
+    };
+  }
+
   /** Updates last use without making an authorized call depend on that write. */
   private async recordUse(
     credentialId: string,
-    access: CredentialCallAccess,
+    access: Pick<CredentialCallAccess, 'lastUsedAt' | 'disconnectedAt'>,
     issuedAt: string | null,
     requestId: string,
   ): Promise<void> {
@@ -130,7 +179,7 @@ export class McpAuthorizer {
   }
 
   /** Resolves a bearer credential and may register a client or link a listed user. */
-  private async findCredential({ headers, id }: FastifyRequest, mcp: Mcp): Promise<ResolvedMcpCredential> {
+  private async findCredential({ headers, id }: FastifyRequest, mcp: EndpointTarget): Promise<ResolvedMcpCredential> {
     const token = /^Bearer (\S+)$/i.exec(headers.authorization ?? '')?.[1];
     if (!token) {
       throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
@@ -143,6 +192,11 @@ export class McpAuthorizer {
         listedId: null,
         issuedAt: null,
       };
+    }
+
+    // Group consent and token issuance are not supported yet; never admit an app against a member instead.
+    if ('label' in mcp) {
+      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
 
     return this.findOAuthCredential(token, mcp, id);
@@ -252,7 +306,7 @@ export class McpAuthorizer {
   }
 
   /** Reads API-key metadata and rejects keys without a valid future expiry. */
-  private async findApiKey(key: string, mcp: Mcp): Promise<CredentialMetadata> {
+  private async findApiKey(key: string, mcp: EndpointTarget): Promise<CredentialMetadata> {
     const credential = await this.options.credentials.findKeyMetadata(hashApiKey(key));
     const expiresAt = Date.parse(credential?.expiresAt ?? '');
     if (!credential || credential.status === 'revoked' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) {

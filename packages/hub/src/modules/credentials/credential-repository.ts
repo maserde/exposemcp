@@ -37,6 +37,20 @@ import { isClientDisconnected } from './client-connection.ts';
 import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
 import { credentialErrors } from './credentials-errors.ts';
 
+export interface GroupMemberAccess {
+  mcpId: string;
+  mcp: string;
+  relayId: string;
+  exposed: boolean;
+  logInputs: boolean;
+  tools: Set<string>;
+}
+
+interface GroupCallAccess extends Pick<CredentialCallAccess, 'status' | 'lastUsedAt' | 'disconnectedAt'> {
+  linkId: string | null;
+  members: Map<string, GroupMemberAccess>;
+}
+
 export interface CredentialCallAccess {
   allowedToolNames: string[];
   disconnectedAt: string | null;
@@ -523,6 +537,62 @@ export class CredentialRepository {
     return row ? toMetadata(row) : null;
   }
 
+  /** Keeps even ungranted members for attribution, but only joins tools shared by the key and link. */
+  async groupCallAccess(id: string, groupId: string, hostname: string): Promise<GroupCallAccess | null> {
+    const allowed = this.db
+      .selectFrom('mcp_tool_group_tools as selected')
+      .innerJoin('tools as tool', 'tool.id', 'selected.tool_id')
+      .where('selected.mcp_tool_group_id', '=', groupId)
+      .where('tool.id', 'in', credentialToolIds(this.db, id))
+      .select(['tool.mcp_id', 'tool.name'])
+      .as('allowed');
+
+    const rows = await this.db
+      .selectFrom('credentials as credential')
+      // A disabled link can already have conflicting prefixes by the time the credential is resolved.
+      .leftJoin('mcp_tool_groups as link', (join) =>
+        join.on('link.id', '=', groupId).on('link.link_enabled', '=', 1).on('link.link_hostname', '=', hostname),
+      )
+      .leftJoin('mcp_tool_group_mcps as member', 'member.mcp_tool_group_id', 'link.id')
+      .leftJoin('mcps as mcp', 'mcp.id', 'member.mcp_id')
+      .leftJoin('mcp_tool_group_prefixes as override', (join) =>
+        join
+          .onRef('override.mcp_id', '=', 'member.mcp_id')
+          .onRef('override.mcp_tool_group_id', '=', 'member.mcp_tool_group_id'),
+      )
+      .leftJoin(allowed, 'allowed.mcp_id', 'mcp.id')
+      .where('credential.id', '=', id)
+      .where('credential.type', '=', 'api_key')
+      .select([
+        'credential.status',
+        'credential.last_used_at as lastUsedAt',
+        'credential.disconnected_at as disconnectedAt',
+        'link.id as linkId',
+        'mcp.id as mcpId',
+        'mcp.name as mcp',
+        'mcp.relay_id as relayId',
+        'mcp.exposed',
+        'mcp.log_inputs as logInputs',
+        'override.prefix',
+        'allowed.name as tool',
+      ])
+      .execute();
+
+    const first = rows[0];
+    if (!first) {
+      return null;
+    }
+
+    const members = new Map<string, GroupMemberAccess>();
+    for (const row of rows) {
+      addGroupTool(members, row);
+    }
+
+    const { status, lastUsedAt, disconnectedAt, linkId } = first;
+
+    return { status, lastUsedAt, disconnectedAt, members, linkId };
+  }
+
   /** Reads status and effective tool names for one MCP in one statement (BE-62). */
   async callAccess(id: string, mcpId: string, isOwner: boolean): Promise<CredentialCallAccess | null> {
     const db = this.db;
@@ -537,7 +607,14 @@ export class CredentialRepository {
           .on(sql.lit(!isOwner)),
       )
       .leftJoin('tools as tool', (join) =>
-        join.on('tool.mcp_id', '=', mcpId).on((eb) => eb.or([listedToolAccess(eb), credentialToolAccess(eb, id)])),
+        join
+          .on('tool.mcp_id', '=', mcpId)
+          .on((eb) =>
+            eb.or([
+              listedToolAccess(eb),
+              eb.and([eb('listed.id', 'is', null), eb('tool.id', 'in', credentialToolIds(db, id))]),
+            ]),
+          ),
       )
       .where('credential.id', '=', id)
       .select([
@@ -645,20 +722,47 @@ function listedToolAccess(eb: ToolJoin): Expression<SqlBool> {
 }
 
 /** Keys and clients without a listed account use the union of their own direct and group grants. */
-function credentialToolAccess(eb: ToolJoin, id: string): Expression<SqlBool> {
-  const direct = eb
-    .selectFrom('credential_tools as direct')
-    .select('direct.tool_id')
-    .where('direct.credential_id', '=', id)
-    .whereRef('direct.tool_id', '=', 'tool.id');
-  const inherited = eb
+function credentialToolIds(
+  db: Kysely<Database>,
+  id: string,
+): SelectQueryBuilder<Database, 'credential_tools', { tool_id: string }> {
+  const direct = db.selectFrom('credential_tools').select('tool_id').where('credential_id', '=', id);
+  const inherited = db
     .selectFrom('credential_mcp_tool_groups as membership')
     .innerJoin('mcp_tool_group_tools as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
     .select('grant.tool_id')
-    .where('membership.credential_id', '=', id)
-    .whereRef('grant.tool_id', '=', 'tool.id');
+    .where('membership.credential_id', '=', id);
 
-  return eb.and([eb('listed.id', 'is', null), eb.or([eb.exists(direct), eb.exists(inherited)])]);
+  return direct.unionAll(inherited);
+}
+
+interface GroupToolRow {
+  mcpId: string | null;
+  mcp: string | null;
+  relayId: string | null;
+  exposed: number | null;
+  logInputs: number | null;
+  prefix: string | null;
+  tool: string | null;
+}
+
+/** Indexes members by their effective prefix without turning an empty grant into access. */
+function addGroupTool(members: Map<string, GroupMemberAccess>, row: GroupToolRow): void {
+  const { mcpId, mcp, relayId, exposed, logInputs, tool } = row;
+  if (mcpId === null || mcp === null || relayId === null) {
+    return;
+  }
+
+  const prefix = row.prefix ?? mcp;
+  let member = members.get(prefix);
+  if (!member) {
+    member = { mcpId, mcp, relayId, exposed: exposed === 1, logInputs: logInputs === 1, tools: new Set() };
+    members.set(prefix, member);
+  }
+
+  if (tool !== null) {
+    member.tools.add(tool);
+  }
 }
 
 /** Finds list entries that require a verified link before a legacy client can proceed. */

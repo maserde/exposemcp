@@ -62,6 +62,8 @@ function row(change: Partial<ActivityItem> = {}): Omit<ActivityItem, 'id'> {
     credentialType: 'oauth_grant',
     mcpId: 'mcp_example',
     mcp: 'files',
+    mcpToolGroupId: null,
+    mcpToolGroup: null,
     tool: 'read',
     result: 'success',
     code: null,
@@ -70,6 +72,46 @@ function row(change: Partial<ActivityItem> = {}): Omit<ActivityItem, 'id'> {
     ...change,
   };
 }
+
+test('activity version 2 keeps version 1 rows with null group fields', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'activity-upgrade-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = hubPaths(dir).activity;
+  const previous = new Sqlite(file);
+  previous.exec(`CREATE TABLE activity (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, userEmail TEXT, credentialId TEXT NOT NULL,
+    credentialName TEXT NOT NULL, credentialType TEXT NOT NULL, mcpId TEXT NOT NULL, mcp TEXT NOT NULL,
+    tool TEXT NOT NULL, result TEXT NOT NULL, code TEXT, durationMs INTEGER NOT NULL, requestId TEXT NOT NULL
+  );
+  INSERT INTO activity VALUES (7, '${old}', NULL, 'key', 'script', 'api_key', 'real', 'files', 'read',
+    'success', NULL, 4, 'before');
+  PRAGMA user_version = 1;`);
+  previous.close();
+
+  const store = openActivity(file, logger);
+  assert.ok(store);
+  t.after(() => store.close());
+
+  assert.deepEqual(store.list({ limit: 10 }).items, [
+    {
+      id: 'act_7',
+      time: old,
+      userEmail: null,
+      credentialId: 'key',
+      credentialName: 'script',
+      credentialType: 'api_key',
+      mcpId: 'real',
+      mcp: 'files',
+      tool: 'read',
+      result: 'success',
+      code: null,
+      durationMs: 4,
+      requestId: 'before',
+      mcpToolGroupId: null,
+      mcpToolGroup: null,
+    },
+  ]);
+});
 
 test('captures every tool outcome and uses the current listed email without storing payloads', async (t) => {
   const h = await setup(t);
@@ -342,7 +384,7 @@ test('startup quarantines a damaged data page even when the SQLite header is int
   await writeFile(paths.activity, bytes);
   const check = new Sqlite(paths.activity, { readonly: true });
   try {
-    assert.equal(check.pragma('user_version', { simple: true }), 1);
+    assert.equal(check.pragma('user_version', { simple: true }), 2);
   } finally {
     check.close();
   }
