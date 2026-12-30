@@ -1,7 +1,7 @@
 # Result: login providers and tokens of the Hub
 
 - **Date:** 2026-12-30 00:14 WIB
-- **Status:** Built and tested, also with Gemini, WorkOS and a public Keycloak. Not released
+- **Status:** Built and tested, also with Gemini, WorkOS and a public Keycloak. Released with version 0.7.0
 - **Plan:** [2026-12-29-1700-login-providers-plan.md](2026-12-29-1700-login-providers-plan.md) (BE-93 to BE-99)
 
 The Hub works with WorkOS, Keycloak or an own OpenID Connect backend. It issues the tokens for MCP clients itself, and the login provider only checks the person. An existing Hub can change its provider with `hub login-provider change`.
@@ -47,4 +47,4 @@ Gemini used a separate test Hub behind Cloudflare Tunnel, first with a WorkOS te
 
 - Claude Code, Claude and ClickUp Brain with a real Hub. Gemini is the sample for all apps. Claude Code differs most, because it uses a redirect address on the local computer.
 - Invitations with a real WorkOS account.
-- The update of an existing Hub with real data.
+- The update of an existing Hub with real data. With the images and invented data, the update from 0.6.0 kept users, links, roles, access and API keys, and disconnected the old app logins. Restoring the copy from before the update returned identical data to 0.6.0.

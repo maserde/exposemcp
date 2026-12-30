@@ -1,6 +1,6 @@
 {
   "name": "@exposemcp/hub",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,7 @@
     "./*": "./src/*"
   },
   "dependencies": {
-    "@exposemcp/shared": "0.6.0",
+    "@exposemcp/shared": "0.7.0",
     "@fastify/cookie": "11.1.6",
     "@fastify/session": "11.2.2",
     "@fastify/swagger": "9.10.0",

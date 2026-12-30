@@ -2,7 +2,7 @@
 
 Keep the Hub data volume and the Relay folder. Read the login changes below before you update.
 
-## Next version: move from WorkOS tokens to Hub tokens
+## Update to 0.7.0: move from WorkOS tokens to Hub tokens
 
 1. **Before updating**, [export the Hub](backup-and-restore.md) and keep the old `compose.yml`. You need the backup to go back.
 2. Update the Hub and Relay as described below. Keep your WorkOS login settings. The users list, account links, roles, MCP tool groups and API keys stay. API keys keep working.
