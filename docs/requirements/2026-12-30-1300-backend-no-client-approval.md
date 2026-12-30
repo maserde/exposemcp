@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30 13:00 WIB
 - **Scope:** Who can connect a client, and what replaces the approval by the owner
-- **Related:** BE-09, [BE-46](2026-12-25-2128-backend-remembered-apps.md), BE-59, [BE-60](2026-12-26-1044-backend-users.md), BE-62, BE-93, [BE-101](2026-12-30-1255-backend-mcp-group-link.md). Not built yet, see the [plan](../implementations/2026-12-30-1300-no-client-approval-plan.md)
+- **Related:** BE-09, [BE-46](2026-12-25-2128-backend-remembered-apps.md), BE-59, [BE-60](2026-12-26-1044-backend-users.md), BE-62, BE-93, [BE-101](2026-12-30-1255-backend-mcp-group-link.md). [Plan](../implementations/2026-12-30-1300-no-client-approval-plan.md) and [result](../implementations/2026-12-30-1400-no-client-approval-result.md)
 
 ## Decision
 
@@ -27,6 +27,8 @@
 
 **Rules for clients of the owner:**
 - The owner can limit or block a client later. A client that already has access to the MCP keeps its limits when it connects again.
+- Only a click on "Allow" gives access. When the owner removes an MCP from a client, it does not come back at a later request.
+- `hub clients approve` unblocks a client and keeps its limits, if the command gives no new access.
 - An MCP without known tools is refused with a clear message (BE-59).
 - The consent page also shows the tools that the client will get.
 - The log and the audit log contain `client_admitted`, with the redirect addresses.
