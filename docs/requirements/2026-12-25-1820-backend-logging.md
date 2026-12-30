@@ -14,7 +14,7 @@
 
 | Data | Stored |
 |---|---|
-| Time, credential, client, MCP, tool, result status, duration | Always |
+| Time, credential, client, MCP, tool, MCP tool group of a [group link](2026-12-30-1255-backend-mcp-group-link.md), result status, duration | Always |
 | Tool inputs | Only when the owner enables it for that MCP |
 | Tool results | Never |
 

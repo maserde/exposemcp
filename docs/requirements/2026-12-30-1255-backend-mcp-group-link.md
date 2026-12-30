@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30 12:55 WIB
 - **Scope:** One public address for the tools of an MCP tool group
-- **Related:** BE-02, [BE-09](2026-12-25-1804-backend.md), BE-19, BE-21, [BE-39](2026-12-25-1903-backend-gemini-support.md), [BE-62](2026-12-26-1156-backend-access-groups.md), BE-84, BE-87, BE-93. Not built yet, see the [plan](../implementations/2026-12-30-1300-mcp-group-link-plan.md)
+- **Related:** BE-02, [BE-09](2026-12-25-1804-backend.md), BE-19, BE-21, [BE-39](2026-12-25-1903-backend-gemini-support.md), [BE-62](2026-12-26-1156-backend-access-groups.md), BE-84, BE-87, BE-93. Built, see the [result](../implementations/2026-12-30-1600-mcp-group-link-result.md)
 
 ## Decisions
 

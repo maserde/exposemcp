@@ -21,7 +21,7 @@
 
 **Status:** Accepted
 
-**Decision:** The Hub saves one row for each tool call: time, user, client or API key, MCP, tool, result, error code, duration and `requestId`. The console reads the activity from this table, on every Hub, with or without Loki.
+**Decision:** The Hub saves one row for each tool call: time, user, client or API key, MCP, tool, MCP tool group of a [group link](2026-12-30-1255-backend-mcp-group-link.md), result, error code, duration and `requestId`. The console reads the activity from this table, on every Hub, with or without Loki.
 
 **Rules:**
 - The audit files and Loki stay as they are (BE-22, BE-23, BE-24).
