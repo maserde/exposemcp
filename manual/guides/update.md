@@ -12,13 +12,17 @@ Keep the Hub data volume and the Relay folder. Read the login changes below befo
 
 This update is not a [provider change](../configuration/login-providers.md#change-the-login-provider-or-its-address). To roll back, restore the pre-update backup with the old version as described below.
 
-## Update from a version with client approval
+## Update to 0.8.0: apps connect without approval
 
-Apps of people who are not on the users list stop working, also when you approved them before. The update deletes all apps that wait for approval. Apps of the owner and of listed people keep their access and limits.
+This applies when you update from 0.7.0 or older. Apps of people who are not on the users list stop working, also when you approved them before. The update deletes all apps that wait for approval. Apps of the owner and of listed people keep their access and limits.
 
 1. **Before updating**, run `hub clients list`. Find the apps of people who are not the owner.
 2. Add each of these people, for example `hub users allow person@example.com --mcp time`. Use their email and the MCP that they need.
 3. Update the Hub and Relay as described below. The apps of the people that you added work again.
+
+The same update adds [one link for an MCP tool group](connect-ai-apps.md#use-one-address-for-several-mcps). It is off until you turn it on.
+
+In scripts, note one change: the `hub` options that take several values now split them at commas. For a tool with a comma in its name, use the tool ID.
 
 ## Update the Hub
 

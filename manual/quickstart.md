@@ -16,7 +16,7 @@ Check the [prerequisites](prerequisites.md). This example uses WorkOS. If you us
 On the Hub host, download only `compose.yml` into an empty folder. You do not need to clone the repository.
 
 ```bash
-curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.7.0/compose.yml
+curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.8.0/compose.yml
 docker compose up -d --no-build
 ```
 
