@@ -22,12 +22,12 @@ import {
 } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { clientsWithSavedEmail } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { type Kysely, type Selectable, type SqlBool, sql, type Transaction } from 'kysely';
-import { isOwnerClient, type OwnerIdentity } from './client-app.ts';
+import { canRemember, isOwnerClient, type OwnerIdentity } from './client-app.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
 import { credentialErrors } from './credentials-errors.ts';
 
-interface CredentialCallAccess {
+export interface CredentialCallAccess {
   allowedToolNames: string[];
   disconnectedAt: string | null;
   lastUsedAt: string | null;
@@ -101,13 +101,9 @@ export interface CredentialChange {
 export interface Admission {
   mcpId: string;
   toolIds: string[];
-  rememberApp: boolean;
 }
 
-type NewRow = Omit<
-  CredentialTable,
-  'id' | 'remember_app' | 'created_at' | 'updated_at' | 'last_used_at' | 'disconnected_at'
->;
+type NewRow = Omit<CredentialTable, 'id' | 'created_at' | 'updated_at' | 'last_used_at' | 'disconnected_at'>;
 
 const emptyRow = {
   key_hash: null,
@@ -283,14 +279,17 @@ export class CredentialRepository {
     return registered ? toMetadata(registered) : null;
   }
 
-  /** The apps of this user that keep their access when they register again (BE-46). */
-  async listRemembered(userId: string): Promise<CredentialMetadata[]> {
+  /** Orders all OAuth clients so the latest matching change decides registration access. */
+  async listRegistrationCandidates(userId: string): Promise<CredentialMetadata[]> {
     const rows = await this.db
       .selectFrom('credentials')
       .selectAll()
       .where('user_id', '=', userId)
-      .where('remember_app', '=', 1)
+      .where('type', '=', 'oauth_grant')
+      .orderBy('updated_at', 'desc')
+      .orderBy('id', 'asc')
       .execute();
+
     return rows.map(toMetadata);
   }
 
@@ -301,16 +300,6 @@ export class CredentialRepository {
       .values({ credential_id: credentialId, user_id: userId, client_id: clientId })
       .onConflict((conflict) => conflict.columns(['user_id', 'client_id']).doNothing())
       .execute();
-  }
-
-  /** Counts credentials still waiting for approval. */
-  async countPending(): Promise<number> {
-    const { count } = await this.db
-      .selectFrom('credentials')
-      .select((expression) => expression.fn.countAll().as('count'))
-      .where('status', '=', 'pending')
-      .executeTakeFirstOrThrow();
-    return Number(count);
   }
 
   /** Creates an active API key and saves its direct grants and MCP tool groups in one transaction. */
@@ -340,6 +329,40 @@ export class CredentialRepository {
     });
   }
 
+  /** Commits the first registration only if its activation also succeeds. */
+  createAdmittedClient(input: NewClient, admission: Admission): Promise<CredentialMetadata> {
+    return this.db.transaction().execute(async (transaction) => {
+      const credentials = new CredentialRepository(transaction);
+      const client = await credentials.createPendingClient(input);
+
+      let admitted: CredentialMetadata | null;
+      if (input.listedUserId === undefined) {
+        admitted = await credentials.admit(client.id, admission);
+      } else {
+        if (!input.userEmail) {
+          throw credentialErrors.credentialAccessDenied();
+        }
+
+        admitted = await credentials.admitListed(client.id, input.listedUserId, input.userEmail);
+      }
+
+      if (!admitted) {
+        throw credentialErrors.credentialAccessDenied();
+      }
+
+      return admitted;
+    });
+  }
+
+  /** Reuses the registration transaction or starts one for a standalone credential change. */
+  private admissionTransaction<Result>(change: (db: Kysely<Database>) => Promise<Result>): Promise<Result> {
+    if (this.db.isTransaction) {
+      return change(this.db);
+    }
+
+    return this.db.transaction().execute(change);
+  }
+
   /** A new app has no access until it is admitted (BE-09, BE-62). */
   createPendingClient({
     name,
@@ -350,7 +373,7 @@ export class CredentialRepository {
     requestedMcpId,
     listedUserId,
   }: NewClient): Promise<CredentialMetadata> {
-    return this.db.transaction().execute(async (db) => {
+    return this.admissionTransaction(async (db) => {
       if (listedUserId !== undefined) {
         // Serialize with removal so a concurrent first registration cannot be left behind as pending (BE-60).
         const listed = await db
@@ -390,16 +413,24 @@ export class CredentialRepository {
   ): Promise<Credential | null> {
     const { name, status, rememberApp, access, mcpToolGroupIds, expectedMcpToolGroupIds } = change;
     const ownerId = owner?.ownerUserId ?? null;
+    const hasChanges =
+      name !== undefined || status !== undefined || access !== undefined || mcpToolGroupIds !== undefined;
+
     return this.db.transaction().execute(async (db) => {
       if (!actor.unlimited) {
         await checkCredentialChange(db, id, change, owner, actor);
       }
+
+      // A compatibility-only PATCH must not make an older client win redirect recognition.
+      if (rememberApp !== undefined && !hasChanges && expectedMcpToolGroupIds === undefined) {
+        return new CredentialRepository(db).findById(id, ownerId);
+      }
+
       let update = db
         .updateTable('credentials')
         .set({
           ...(name !== undefined && { name }),
           ...(status !== undefined && { status }),
-          ...(rememberApp !== undefined && { remember_app: Number(rememberApp) }),
           updated_at: new Date().toISOString(),
         })
         .where('id', '=', id);
@@ -443,12 +474,12 @@ export class CredentialRepository {
     });
   }
 
-  /** Adds the requested MCP for the owner, without changing other approvals (BE-57). */
-  async admit(id: string, { mcpId, toolIds, rememberApp }: Admission): Promise<CredentialMetadata | null> {
-    return this.db.transaction().execute(async (db) => {
+  /** Adds a missing owner MCP without replacing existing limits. */
+  async admit(id: string, { mcpId, toolIds }: Admission): Promise<CredentialMetadata | null> {
+    return this.admissionTransaction(async (db) => {
       const row = await db
         .updateTable('credentials')
-        .set({ status: 'active', updated_at: new Date().toISOString(), ...(rememberApp && { remember_app: 1 }) })
+        .set({ status: 'active', updated_at: new Date().toISOString() })
         .where('id', '=', id)
         .where('status', '!=', 'revoked')
         .where((eb) =>
@@ -470,25 +501,21 @@ export class CredentialRepository {
       if (!row) {
         return null;
       }
+
       await addAccess(db, 'credential', id, [{ mcpId, toolIds, includeFutureTools: false }]);
+
       return toMetadata(row);
     });
   }
 
   /** Only a still-listed user can activate a waiting app, without a copy of its grants. */
-  async admitListed(
-    id: string,
-    listedId: string,
-    email: string,
-    rememberApp: boolean,
-  ): Promise<CredentialMetadata | null> {
+  async admitListed(id: string, listedId: string, email: string): Promise<CredentialMetadata | null> {
     const row = await this.db
       .updateTable('credentials')
       .set({
         status: 'active',
         user_email: email,
         updated_at: new Date().toISOString(),
-        ...(rememberApp && { remember_app: 1 }),
       })
       .where('id', '=', id)
       .where('status', '=', 'pending')
@@ -795,6 +822,8 @@ async function hydrate(
 
 /** Maps public metadata without exposing key material. */
 function toMetadata(row: Selectable<CredentialTable>): CredentialMetadata {
+  const redirectUris: string[] = row.redirect_uris === null ? [] : JSON.parse(row.redirect_uris);
+
   return {
     id: row.id,
     type: row.type,
@@ -805,9 +834,9 @@ function toMetadata(row: Selectable<CredentialTable>): CredentialMetadata {
     userId: row.user_id,
     userEmail: row.user_email,
     clientId: row.client_id,
-    redirectUris: row.redirect_uris === null ? [] : JSON.parse(row.redirect_uris),
+    redirectUris,
     requestedMcpId: row.requested_mcp_id,
-    rememberApp: row.remember_app === 1,
+    rememberApp: canRemember(redirectUris),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastUsedAt: row.last_used_at,

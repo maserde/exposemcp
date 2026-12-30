@@ -17,7 +17,7 @@ const credentialSchema = z.object({
   clientId: z.string().nullable(),
   redirectUris: z.array(z.string()),
   requestedMcpId: z.string().nullable(),
-  rememberApp: z.boolean(),
+  rememberApp: z.boolean().describe('Derived from redirect addresses. A PATCH cannot change this value.'),
   access: accessSchema,
   createdAt: timestamp,
   updatedAt: timestamp,

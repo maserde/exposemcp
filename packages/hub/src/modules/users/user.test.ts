@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { legacyGrant, seedLegacyClient } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { online, startTestHub } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
@@ -39,8 +40,10 @@ async function setup(t: TestContext): Promise<UserFixture> {
 }
 
 test('lets the clients of a user on the list in, only to the chosen MCPs', async (t) => {
-  const { files, db, connect, allow, clients, owner, events, workos } = await setup(t);
-  assert.equal((await connect(files)).code, 'client_not_approved');
+  const hub = await setup(t);
+  const { files, db, connect, allow, clients, owner, events, workos } = hub;
+  assert.equal((await legacyGrant(t, hub, () => connect(files))).code, 'access_denied');
+  assert.deepEqual(await clients(), []);
   const created = await allow([files.id], 'OTHER@example.com');
   assert.deepEqual([created.status, created.body.email, created.body.mcpIds], [201, 'other@example.com', [files.id]]);
   assert.equal(created.headers.location, `${PATH}/${created.body.id}`);
@@ -52,55 +55,45 @@ test('lets the clients of a user on the list in, only to the chosen MCPs', async
   assert.ok(events.some(({ event }) => event === 'client_admitted'));
 
   workos.state.users.push({ id: 'user_third', email: 'third@example.com', email_verified: true });
-  assert.equal((await connect(files, { sub: 'user_third' })).code, 'client_not_approved');
-  assert.equal((await connect(files, { sub: 'user_owner' })).code, 'client_not_approved', 'the owner has a switch');
+  assert.equal((await legacyGrant(t, hub, () => connect(files, { sub: 'user_third' }))).code, 'access_denied');
+  await hub.logIn();
+  assert.equal((await connect(files, { sub: 'user_owner' })).result.tools.length, 2);
   assert.equal((await owner('GET', PATH)).body.items.length, 1);
 });
 
 test('does not trust an email that is not verified', async (t) => {
-  const { files, person, connect, allow } = await setup(t);
+  const hub = await setup(t);
+  const { files, person, connect, allow } = hub;
   await allow([files.id]);
   person.email_verified = false;
-  assert.equal((await connect(files)).code, 'client_not_approved');
+  assert.equal((await legacyGrant(t, hub, () => connect(files))).code, 'access_denied');
+  assert.deepEqual(await hub.clients(), []);
   person.email_verified = true;
   assert.ok((await connect(files)).result);
 });
 
 test('blocks all clients of a person who is removed', async (t) => {
-  const { files, db, person, connect, allow, clients, owner, workos } = await setup(t);
-  // The first client waits with an old email, and the owner approved another one by hand.
-  person.email = 'old@example.com';
-  await connect(db, { client_id: 'waiting' });
-  await connect(db, { client_id: 'manual' });
-  const manual = (await clients()).find(({ clientId }: { clientId: string }) => clientId === 'manual');
+  const hub = await setup(t);
+  const { files, db, person, connect, allow, clients, owner, tokens, mcp } = hub;
+  await seedLegacyClient(hub, person.id, 'old@example.com', 'Manual', db.id);
+  const [manual] = await clients();
   await owner('PATCH', `${CLIENTS}/${manual.id}`, { body: { status: 'active', access: [{ mcpId: db.id }] } });
-  person.email = 'Other@Example.com';
-  workos.state.users.push({ id: 'user_third', email: 'third@example.com', email_verified: true });
-  await connect(files, { sub: 'user_third' });
-
   const { id } = (await allow([files.id])).body;
-  assert.ok((await connect(files)).result);
-  assert.equal(
-    (await connect(db, { client_id: 'manual' })).code,
-    'access_denied',
-    'listed access replaces manual grants',
-  );
+  const token = await tokens.issue(files.hostname, { sub: person.id, client_id: 'second' });
+  assert.equal((await mcp(files.hostname, token, 'tools/list')).status, 200);
+  assert.equal((await connect(db)).code, 'access_denied', 'listed access replaces manual grants');
   assert.equal((await owner('DELETE', `${PATH}/${id}`)).status, 204);
 
-  assert.equal((await connect(files)).code, 'access_denied');
-  assert.equal((await connect(db, { client_id: 'manual' })).code, 'access_denied');
-  assert.equal((await connect(files, { client_id: 'later' })).code, 'client_not_approved');
+  assert.equal((await mcp(files.hostname, token, 'tools/list')).body.code, 'access_denied');
+  assert.equal((await legacyGrant(t, hub, () => connect(files, { client_id: 'later' }))).code, 'access_denied');
   const statuses = (await clients()).map(({ clientId, userId, status }: Record<string, string>) => [
     clientId,
     userId,
     status,
   ]);
   assert.deepEqual(statuses, [
-    ['waiting', 'user_other', 'revoked'],
-    ['manual', 'user_other', 'revoked'],
-    ['client_claude', 'user_third', 'pending'],
     ['client_claude', 'user_other', 'revoked'],
-    ['later', 'user_other', 'pending'],
+    ['second', 'user_other', 'revoked'],
   ]);
   await allow([files.id]);
   assert.equal((await connect(files)).code, 'access_denied', 'a blocked client stays blocked');
@@ -131,7 +124,8 @@ test('refuses the owner, unknown MCPs and wrong or double emails', async (t) => 
 });
 
 test('still answers at the old address of the clients', async (t) => {
-  const { files, connect, clients, owner } = await setup(t);
+  const { files, connect, clients, owner, allow } = await setup(t);
+  await allow([files.id]);
   await connect(files);
   const [client] = await clients();
   assert.deepEqual((await owner('GET', '/api/v1/oauth-grants')).body.items, [client]);

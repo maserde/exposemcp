@@ -219,6 +219,7 @@ test('credentials stay out of logs and plaintext database pages', async (t) => {
 
 test('disconnect ends only the selected user login', async (t) => {
   const testHub = await startTestHub(t);
+  await testHub.logIn();
   await testHub.connectRelay('office', [online('files', ['read'])]);
   const files = await testHub.expose('files');
 

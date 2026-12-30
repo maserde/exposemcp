@@ -66,6 +66,7 @@ export type TokenRefusalCode =
   'expired' | 'wrong_audience' | 'bad_signature' | 'invalid_token' | 'no_live_grant' | 'no_client';
 
 export const oauthLogEvents = {
+  connectionRefused: { event: 'client_connection_refused', message: 'The login cannot connect a client' },
   tokenRefused: { event: 'token_refused', message: 'Refused an invalid MCP access token' },
   registered: { event: 'oauth.registered', message: 'Registered an OAuth client' },
   loginStarted: { event: 'oauth.login', message: 'Started OAuth login' },

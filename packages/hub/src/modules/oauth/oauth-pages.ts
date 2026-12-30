@@ -71,9 +71,12 @@ function browserPage(content: string): BrowserPage {
 }
 
 /** Shows only a safe public error, never the provider exception. */
-export function errorPage(message: string): BrowserPage {
+export function errorPage(message: string, email?: string): BrowserPage {
+  const identity = email === undefined ? '' : `<p>Signed in as ${consentText(email)}</p>`;
+
   return browserPage(`
     <h1>Authorization failed</h1>
+    ${identity}
     <p>${escapeHtml(message)}</p>
   `);
 }

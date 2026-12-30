@@ -12,7 +12,7 @@
 - **Module direction (ENG-18):** `modules/oauth` may not import users or credentials. `hub.ts` passes it the admission rules, which are in `modules/auto-approval`.
 - **API v1 must not break (BE-30):** the status `pending`, `rememberApp` and `/api/v1/auto-approval` stay in the API. No client gets `pending` any more. `GET` says that auto-approval is always on. A request to turn it off or limit it gets 409 `auto_approval_always_on`, so nobody believes that a protection is active.
 - **CLI:** `hub clients auto-approve` only explains the change. `hub clients approve` stays, to unblock a client.
-- **Database:** migration `016` deletes waiting clients. They have no access and can connect again.
+- **Database:** migration `016_clients_without_approval` deletes waiting clients. They have no access and can connect again. It also drops the column `remember_app`, because redirect addresses alone decide if an app is remembered (BE-46). `rememberApp` stays in the API, but a request cannot change it.
 
 ## Phases
 

@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
+import { seedLegacyClient } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { startCliHub, startGroupCliHub } from '@exposemcp/hub/testing/start-cli-hub.ts';
 import { online } from '@exposemcp/hub/testing/start-test-hub.ts';
 import { appendLogLine } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 
 test('labels grant sources, counts, and optional list columns consistently', async (t) => {
-  const { run, list, mcp, tokens } = await startGroupCliHub(t);
+  const { run, list, mcp, tokens, logIn } = await startGroupCliHub(t);
+  await logIn();
   await run('mcp-tool-groups create direct');
   await run('mcp-tool-groups allow direct --mcp reports --future-tools');
 
@@ -23,7 +25,7 @@ test('labels grant sources, counts, and optional list columns consistently', asy
 
   assert.equal((await list()).status, 200);
   const hostname = 'mcp-files.example.com';
-  assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).body.code, 'client_not_approved');
+  assert.equal((await mcp(hostname, await tokens.issue(hostname), 'tools/list')).status, 200);
 
   const groupList = await run('mcp-tool-groups list');
   assert.match(groupList, /^direct\treports\t2 users\t1 API key\tagr_/m);
@@ -66,11 +68,12 @@ test('labels grant sources, counts, and optional list columns consistently', asy
 });
 
 test('client list reports disconnected without changing the saved status', async (t) => {
-  const { cli, paths, connectRelay, expose, mcp, tokens } = await startCliHub(t);
+  const { cli, paths, connectRelay, expose, tokens, logIn } = await startCliHub(t);
+  await logIn();
   await connectRelay('fixture', [online('files', ['read'])]);
   const { hostname } = await expose('files');
 
-  await mcp(hostname, await tokens.issue(hostname), 'tools/list');
+  await tokens.issue(hostname);
 
   const [client] = JSON.parse((await cli('clients list --json')).stdout);
   assert.equal(client.disconnectedAt, null);
@@ -82,7 +85,7 @@ test('client list reports disconnected without changing the saved status', async
     .set({ disconnected_at: '2026-01-01T00:00:00.000Z' })
     .where('id', '=', client.id)
     .execute();
-  assert.match((await cli('clients list')).stdout, /^Claude\tpending \(disconnected\)\t/);
+  assert.match((await cli('clients list')).stdout, /^Claude\tactive \(disconnected\)\t/);
   await db
     .updateTable('credentials')
     .set({ last_used_at: '2026-01-01T00:00:01.000Z' })
@@ -93,6 +96,7 @@ test('client list reports disconnected without changing the saved status', async
 
 test('activity CLI filters history by name or ID and keeps unsafe characters out of text tables', async (t) => {
   const h = await startCliHub(t);
+  await h.logIn();
   await h.connectRelay('demo', [online('files', ['read'])]);
   const mcp = await h.expose('files');
   h.tokens.clients.set('client_sample', {
@@ -111,7 +115,7 @@ test('activity CLI filters history by name or ID and keeps unsafe characters out
     assert.equal(result.code, 0, result.stderr);
     return result.stdout.trim();
   };
-  await cli(`clients approve ${client.id}`);
+  assert.equal(client.status, 'active');
   const { key, id } = JSON.parse(await cli('keys create sample --days 1 --mcp files --json'));
   await cli('keys create unused --days 1 --mcp files --json');
   assert.equal((await h.mcp(mcp.hostname, key, 'tools/call', { name: 'read' })).status, 200);
@@ -184,14 +188,16 @@ test('activity CLI filters history by name or ID and keeps unsafe characters out
 });
 
 test('client messages and the replacedAccess warning cannot inject terminal controls', async (t) => {
-  const { run, list, workos, tokens } = await startGroupCliHub(t);
+  const hub = await startGroupCliHub(t);
+  const { run, list, workos, tokens } = hub;
   const name = 'Demo\nClient\t\u001b[31mred\u001b[0m';
   tokens.clients.set('client_claude', { name, redirectUris: ['https://claude.ai/callback'] });
   const reader = workos.state.users.find(({ id }) => id === 'user_reader');
   assert.ok(reader);
   Object.assign(reader, { first_name: name, last_name: null });
 
-  assert.equal((await list()).body.code, 'client_not_approved');
+  const files = JSON.parse(await run('mcps list --json')).find((entry: { name: string }) => entry.name === 'files');
+  await seedLegacyClient(hub, reader.id, reader.email, name, files.id);
   const [pending] = JSON.parse(await run('clients list --json'));
   assert.equal(pending.name, name);
   for (const [command, expected] of [

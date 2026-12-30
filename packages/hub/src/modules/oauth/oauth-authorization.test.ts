@@ -37,6 +37,9 @@ test('a second person in one browser receives their own tokens', async (t) => {
 
   assert.equal(decodeJwt(first.access_token).sub, 'user_owner');
 
+  const [files] = (await browser.hub.owner('GET', '/api/v1/mcps')).body.items;
+  const body = { email: 'second@example.com', mcpIds: [files.id] };
+  assert.equal((await browser.hub.owner('POST', '/api/v1/users', { body })).status, 201);
   browser.hub.workos.state.user = { id: 'user_second', email: 'second@example.com', email_verified: true };
   const second = await browser.exchange(await browser.login());
 

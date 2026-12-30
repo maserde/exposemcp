@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { openDatabase } from '@exposemcp/hub/db/database.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
+import { legacyGrant, seedLegacyClient } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
@@ -242,8 +243,8 @@ function pauseLink(t: TestContext, pause: () => Promise<void>): () => void {
   const lookup = t.mock.method(
     UserRepository.prototype,
     'unlinked',
-    async function (this: UserRepository, userId?: string): ReturnType<typeof unlinked> {
-      const candidates = await unlinked.call(this, userId);
+    async function (this: UserRepository, userId?: string, email?: string): ReturnType<typeof unlinked> {
+      const candidates = await unlinked.call(this, userId, email);
       await pause();
 
       return candidates;
@@ -256,6 +257,7 @@ function pauseLink(t: TestContext, pause: () => Promise<void>): () => void {
 test('links once across concurrent first requests, saves profile, and uses ID after email changes', async (t) => {
   const h = await setup(t);
   const created = await h.addUser({ mcpIds: [h.files.id] });
+  const values = await Promise.all([h.token('one'), h.token('two')]);
   const release = Promise.withResolvers<void>();
   let entered = 0;
   const restore = pauseLink(t, async () => {
@@ -266,7 +268,6 @@ test('links once across concurrent first requests, saves profile, and uses ID af
     await release.promise;
   });
 
-  const values = await Promise.all([h.token('one'), h.token('two')]);
   const timeout = setTimeout(release.resolve, 2_000);
   t.after(() => clearTimeout(timeout));
 
@@ -299,6 +300,7 @@ test('removal during the first verified profile lookup fails closed', async (t) 
   const {
     body: { id },
   } = await h.addUser({ mcpIds: [h.files.id] });
+  const token = await h.token('first');
   const entered = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   t.after(() => resume.resolve());
@@ -307,7 +309,7 @@ test('removal during the first verified profile lookup fails closed', async (t) 
     await resume.promise;
   });
 
-  const first = h.list(await h.token('first'));
+  const first = h.list(token);
   await entered.promise;
   try {
     assert.equal((await h.owner('DELETE', `${users}/${id}`)).status, 204);
@@ -321,8 +323,8 @@ test('removal during the first verified profile lookup fails closed', async (t) 
 
 test('reports only lost client grants and does not recheck unrelated approved profiles', async (t) => {
   const h = await setup(t);
-  const value = await h.token('manual');
-  assert.equal((await h.list(value)).body.code, 'client_not_approved');
+  await seedLegacyClient(h, h.person.id, h.person.email, 'Manual', h.files.id);
+  const value = await legacyGrant(t, h, () => h.token('client_claude'));
   const [manual] = await h.clientRows();
   assert.equal(
     (
@@ -334,7 +336,9 @@ test('reports only lost client grants and does not recheck unrelated approved pr
   );
   await h.addUser({ mcpIds: [h.files.id] }, 'unrelated@example.com');
   const reads = h.profileReads();
-  assert.deepEqual(names(await h.list(value)), ['read', 'write']);
+  const denied = await h.list(value);
+  assert.deepEqual([denied.status, denied.body.code], [403, 'access_denied']);
+  assert.equal((await h.clientRows())[0]?.status, 'active');
   assert.equal(h.profileReads(), reads);
   const made = await h.addUser({ access: [{ mcpId: h.files.id, toolIds: [h.read.id] }] });
   assert.equal(made.status, 201);
@@ -416,7 +420,7 @@ for (const reason of ['email changed', 'email unverified']) {
     } else {
       h.person.email_verified = false;
     }
-    const token = await h.token('legacy-one');
+    const token = await legacyGrant(t, h, () => h.token('legacy-one'));
     for (const result of [await h.list(token), await h.call(token, 'write')]) {
       assert.deepEqual(
         [result.status, result.body.code ?? (result.body.result && 'tool access granted')],
@@ -478,28 +482,31 @@ test('a new client cannot inherit group-only grants from an unverified email', a
     assert.deepEqual(entry?.mcpIds, []);
   }
   h.person.email_verified = false;
-  const value = await h.token('unverified-group-client');
+  const value = await legacyGrant(t, h, () => h.token('unverified-group-client'));
   const refused = await h.list(value);
-  assert.deepEqual([refused.status, refused.body.code], [403, 'client_not_approved']);
-  assert.equal((await h.clientRows())[0]?.listedUserId, null);
+  assert.deepEqual([refused.status, refused.body.code], [403, 'access_denied']);
+  assert.deepEqual(await h.clientRows(), []);
   assert.equal(
     h.events.some(({ event }) => event === 'user_linked'),
     false,
   );
 
   h.person.email_verified = true;
-  assert.equal((await h.list(value)).body.code, 'client_not_approved');
+  assert.equal((await h.list(value)).body.code, 'access_denied');
 
   const verified = await h.token('unverified-group-client');
   assert.deepEqual(names(await h.list(verified)), ['read']);
 });
 
-test('an unlisted client still waits, is approved, and uses only saved tools next to an unlinked user', async (t) => {
+test('an unrelated list entry never enables saved client grants or blocks the unlisted client', async (t) => {
   const h = await setup(t);
   assert.equal((await h.addUser({ mcpIds: [h.files.id] }, 'unrelated@example.com')).status, 201);
-  const value = await h.token('manual-only');
-  const waiting = await h.list(value);
-  assert.deepEqual([waiting.status, waiting.body.code], [403, 'client_not_approved']);
+  const value = await legacyGrant(t, h, () => h.token('client_claude'));
+  const denied = await h.list(value);
+  assert.deepEqual([denied.status, denied.body.code], [403, 'access_denied']);
+  assert.deepEqual(await h.clientRows(), []);
+
+  await seedLegacyClient(h, h.person.id, h.person.email, 'Manual', h.files.id);
   const client = (await h.clientRows())[0]!;
   const approved = await h.owner('PATCH', `${clients}/${client.id}`, {
     body: {
@@ -510,9 +517,10 @@ test('an unlisted client still waits, is approved, and uses only saved tools nex
   assert.equal(approved.status, 200);
   assert.equal(approved.body.listedUserId, null);
   const reads = h.profileReads();
-  assert.deepEqual(names(await h.list(value)), ['write']);
-  assert.equal((await h.call(value, 'write')).body.result.content[0].text, 'ran write');
-  assert.equal((await h.call(value, 'read')).body.error.data.code, 'tool_not_found');
+  assert.equal((await h.list(value)).body.code, 'access_denied');
+  assert.equal((await h.call(value, 'write')).body.code, 'access_denied');
+  assert.equal((await h.call(value, 'read')).body.code, 'access_denied');
+  assert.deepEqual(await h.clientRows(), [approved.body]);
   assert.equal(h.profileReads(), reads);
 });
 
@@ -530,7 +538,7 @@ test('legacy sibling with an older email gets denied when it calls first and Wor
   const h = await setup(t);
   await seedLegacyUser(h);
   h.person.email_verified = false;
-  const token = await h.token('legacy-two');
+  const token = await legacyGrant(t, h, () => h.token('legacy-two'));
   const result = await h.list(token);
   assert.deepEqual([result.status, result.body.code ?? (result.body.result && names(result))], [403, 'access_denied']);
   const call = await h.call(token, 'write');

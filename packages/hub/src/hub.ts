@@ -10,6 +10,7 @@ import { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { openActivity } from '@exposemcp/hub/modules/activity/activity-store.ts';
 import { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
+import { ClientAdmission } from '@exposemcp/hub/modules/auto-approval/client-admission.ts';
 import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { CredentialService } from '@exposemcp/hub/modules/credentials/credential-service.ts';
 import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-resources/external-resource-repository.ts';
@@ -135,14 +136,8 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   const users = new UserRepository(db);
   const roleService = new RoleService(db, logger);
-  const autoApproval = new AutoApproval({
-    settings,
-    mcps,
-    credentials,
-    hubSettings,
-    audit,
-    logger,
-  });
+  const autoApproval = new AutoApproval({ settings, mcps, hubSettings, logger });
+  const admission = new ClientAdmission({ users, mcps, credentials, audit, logger });
 
   const activity = openActivity(paths.activity, logger);
   const services = {
@@ -167,6 +162,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
   };
 
   const oauth = new OAuthService({
+    admission,
     records: new OAuthRepository(db, encryption),
     login: loginProvider,
     mcps,
@@ -183,7 +179,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     me: new MeService({ users, credentials, mcps: mcpService, oauth, audit, logger }),
     ...services,
     relays: connections,
-    authorizer: new McpAuthorizer({ mcps, credentials, oauth, autoApproval, users, hubSettings, logger }),
+    authorizer: new McpAuthorizer({ mcps, credentials, oauth, admission, users, hubSettings, logger }),
     sessions,
     login: new ConsoleLogin({ hubSettings, encryption, provider: loginProvider, logger, users, sessions }),
     onPublicRoute: options.onPublicRoute,

@@ -507,7 +507,7 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
     await hub.close();
   }
 
-  assert.equal(applied(paths.database).at(-1), '015_login_confirmation');
+  assert.equal(applied(paths.database).at(-1), '016_clients_without_approval');
 });
 
 test('restores a pre-disconnect backup with its client and migrates it on startup', async (t) => {
@@ -526,8 +526,9 @@ test('restores a pre-disconnect backup with its client and migrates it on startu
         type: 'oauth_grant',
         status: 'active',
         user_id: 'user_fixture',
+        user_email: 'fixture@example.com',
         client_id: 'client_fixture',
-        remember_app: 1,
+        redirect_uris: JSON.stringify(['https://app.example.com/callback']),
         last_used_at: stamp,
         created_at: stamp,
         updated_at: stamp,
@@ -564,6 +565,11 @@ test('restores a pre-disconnect backup with its client and migrates it on startu
 
   const subject = { sub: 'user_fixture', client_id: 'client_fixture' };
   fixture.workos.state.users.push({ id: subject.sub, email: 'fixture@example.com', email_verified: true });
+  const listed = await fixture.owner('POST', '/api/v1/users', {
+    body: { email: 'fixture@example.com', mcpIds: [files.id] },
+  });
+
+  assert.equal(listed.status, 201);
   const old = await fixture.workos.sign({ ...subject, aud: files.url, iat: Math.floor(started / 1000) - 1 }, 300);
   assert.equal((await fixture.mcp(files.hostname, old, 'tools/list')).status, 401);
 

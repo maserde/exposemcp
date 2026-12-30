@@ -84,7 +84,7 @@ async function seedCredentials(db: Kysely<Database>): Promise<void> {
         user_email: 'listed@example.com',
         client_id: 'client',
         key_hash: null,
-        remember_app: 1,
+        redirect_uris: JSON.stringify(['https://app.example.com/callback']),
       },
       {
         ...credential,
@@ -95,7 +95,6 @@ async function seedCredentials(db: Kysely<Database>): Promise<void> {
         user_email: null,
         client_id: null,
         key_hash: 'hash',
-        remember_app: 0,
       },
     ])
     .execute();

@@ -446,6 +446,22 @@ const loginConfirmation: Migration = {
   },
 };
 
+const clientsWithoutApproval: Migration = {
+  /** Removes waiting clients and the obsolete opt-in for redirect recognition. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.deleteFrom('credentials').where('status', '=', 'pending').execute();
+    await db.schema.alterTable('credentials').dropColumn('remember_app').execute();
+  },
+
+  /** Restores the old default without recreating deleted waiting clients. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .alterTable('credentials')
+      .addColumn('remember_app', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -462,6 +478,7 @@ const migrations = {
   '013_console_sessions': consoleSessions,
   '014_login_user_id': loginUserId,
   '015_login_confirmation': loginConfirmation,
+  '016_clients_without_approval': clientsWithoutApproval,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

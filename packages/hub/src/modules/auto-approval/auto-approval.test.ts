@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { createHub } from '@exposemcp/hub/hub.ts';
 import { setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
+import { Browser } from '@exposemcp/hub/testing/oauth-browser.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import pino from 'pino';
 
@@ -33,11 +34,12 @@ async function setup(t: TestContext): Promise<AutoApprovalFixture> {
 
 test('lets apps of the owner in, each only to the MCP that it asks for', async (t) => {
   const { files, db, connect, clients, owner, events } = await setup(t);
-  assert.equal((await connect(files)).code, 'client_not_approved', 'off by default');
+  assert.equal((await connect(files)).result.tools.length, 2);
+  assert.equal((await owner('GET', PATH)).body.enabled, false);
   const turnedOn = await owner('PUT', PATH, { body: {} });
   assert.deepEqual([turnedOn.status, turnedOn.body], [200, { enabled: true, mcpIds: null }]);
 
-  // An app that already waits, and several requests at the same time.
+  // Repeated logins share the original registration.
   const answers = await Promise.all([connect(files), connect(files), connect(files)]);
   assert.ok(answers.every(({ result }) => result.tools.length === 2));
   const [client] = await clients();
@@ -55,10 +57,10 @@ test('lets apps of the owner in, each only to the MCP that it asks for', async (
   assert.equal((await owner('DELETE', PATH)).status, 204, 'off twice is fine');
   assert.deepEqual((await owner('GET', PATH)).body, { enabled: false, mcpIds: null });
   assert.equal((await connect(files)).result.tools.length, 2, 'apps keep their access');
-  assert.equal((await connect(files, { client_id: 'later' })).code, 'client_not_approved');
+  assert.equal((await connect(files, { client_id: 'later' })).result.tools.length, 2);
 });
 
-test('warns about an app that needs approval only when it really waits', async (t) => {
+test('never emits a waiting event with either switch setting', async (t) => {
   const { files, connect, owner, events } = await setup(t);
   const waiting = (): TestHub['events'] => events.filter(({ event }) => event === 'client_needs_approval');
   await owner('PUT', PATH, { body: {} });
@@ -66,19 +68,23 @@ test('warns about an app that needs approval only when it really waits', async (
   assert.equal(waiting().length, 0);
 
   await owner('DELETE', PATH);
-  assert.equal((await connect(files, { client_id: 'later' })).code, 'client_not_approved');
+  assert.equal((await connect(files, { client_id: 'later' })).result.tools.length, 2);
   await connect(files, { client_id: 'later' });
-  assert.equal(waiting().length, 1, 'only once for each app');
-  assert.ok(waiting()[0]!.requestId);
+  assert.equal(waiting().length, 0);
 });
 
 test('does not let an app in while the MCP has no known tools', async (t) => {
-  const { connectRelay, expose, connect, clients, owner, events } = await setup(t);
+  const hub = await setup(t);
+  const { connectRelay, expose, connect, clients, owner, events } = hub;
   const relay = await connectRelay('office', [{ ...online('ide', []), status: 'offline' }]);
   const ide = await expose('ide');
   await owner('PUT', PATH, { body: {} });
-  assert.equal((await connect(ide)).code, 'client_not_approved');
-  assert.equal((await clients())[0].status, 'pending');
+  const browser = new Browser(hub);
+  browser.resource = `https://${ide.hostname}/mcp`;
+  await browser.register();
+
+  assert.equal((await browser.decide(await browser.login())).status, 403);
+  assert.deepEqual(await clients(), []);
   assert.ok(events.some(({ event, requestId }) => event === 'client_not_admitted' && requestId));
 
   relay.report([online('ide', ['open'])]);
@@ -86,17 +92,16 @@ test('does not let an app in while the MCP has no known tools', async (t) => {
   assert.equal((await connect(ide)).result.tools.length, 1, 'it works after connecting again');
 });
 
-test('keeps other users, other MCPs and blocked apps out', async (t) => {
-  const { files, db, connect, clients, owner, workos } = await setup(t);
+test('a limited switch neither restricts consent nor overrides a blocked client', async (t) => {
+  const hub = await setup(t);
+  const { files, db, connect, clients, owner } = hub;
   await owner('PUT', PATH, { body: { mcpIds: [files.id] } });
-  assert.equal((await connect(db)).code, 'client_not_approved');
-  workos.state.users.push({ id: 'user_other', email: 'other@example.com', email_verified: true });
-  assert.equal((await connect(files, { sub: 'user_other' })).code, 'client_not_approved');
+  assert.equal((await connect(db)).result.tools.length, 1);
 
-  assert.ok((await connect(files)).result);
+  const token = await hub.tokens.issue(files.hostname);
   const { id } = (await clients()).find(({ userId }: { userId: string }) => userId === 'user_owner');
   await owner('PATCH', `/api/v1/clients/${id}`, { body: { status: 'revoked' } });
-  assert.equal((await connect(files)).code, 'access_denied', 'a blocked app stays blocked');
+  assert.equal((await hub.mcp(files.hostname, token, 'tools/list')).body.code, 'access_denied');
   const unknown = await owner('PUT', PATH, { body: { mcpIds: ['nothing'] } });
   assert.deepEqual([unknown.status, unknown.body.errors[0].field], [422, 'mcpIds']);
 });
