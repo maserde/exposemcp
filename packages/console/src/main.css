@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Hanken Grotesk Variable";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-weight: 100 800;
+  font-display: swap;
+  src: url("@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#ffffff, #121316);
+  --side: light-dark(#f4f4f2, #18191d);
+  --raised: light-dark(#ffffff, #1d1f24);
+  --hover: light-dark(#f1f1ee, #26282e);
+  --fg: light-dark(#17181c, #f1f1ee);
+  --muted: light-dark(#5a5c64, #a9abb3);
+  --line: light-dark(#e2e2dd, #2e3037);
+  --control: light-dark(#85878f, #757882);
+  --solid: light-dark(#17181c, #f1f1ee);
+  --solid-fg: light-dark(#ffffff, #17181c);
+  /* "Public" is the state the owner must always notice, so it owns the accent. */
+  --public: light-dark(#1f4fd8, #92b0ff);
+  --public-bg: light-dark(#e9effe, #1d2a4d);
+  --ok: light-dark(#17703f, #6fd39c);
+  --ok-bg: light-dark(#e5f4ea, #173325);
+  --warn: light-dark(#8a4b00, #f3b45f);
+  --warn-bg: light-dark(#fdf0db, #3a2a12);
+  --bad: light-dark(#b3261e, #ff9b92);
+  --bad-bg: light-dark(#fdebe9, #43201d);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --color-bg: var(--bg);
+  --color-side: var(--side);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-solid: var(--solid);
+  --color-solid-fg: var(--solid-fg);
+  --color-public: var(--public);
+  --color-public-bg: var(--public-bg);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+}
+
+@layer base {
+  body {
+    @apply bg-bg font-sans text-[15px] leading-normal text-fg antialiased;
+  }
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  [role="option"],
+  [role="menuitem"] {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: not-allowed;
+  }
+  :focus-visible {
+    outline: 2px solid var(--public);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  code {
+    @apply font-mono text-[0.9em];
+  }
+}
+
+@layer components {
+  .field {
+    @apply h-11 w-full rounded-lg border border-control bg-raised px-3 text-base text-fg placeholder:text-muted md:h-10 md:text-[15px];
+  }
+  .field[aria-invalid="true"] {
+    @apply border-bad;
+  }
+  .card {
+    @apply rounded-xl border border-line bg-raised;
+  }
+  .link {
+    @apply rounded font-medium text-public underline-offset-4 hover:underline;
+  }
+  .eyebrow {
+    @apply text-[13px] font-medium text-muted;
+  }
+  .th {
+    @apply px-4 py-2.5 text-left text-[13px] font-medium whitespace-nowrap text-muted;
+  }
+  .td {
+    @apply px-4 py-3 align-middle;
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes slide {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+.anim-pop {
+  animation: pop 140ms ease-out;
+}
+.anim-fade {
+  animation: fade 140ms ease-out;
+}
+.anim-slide {
+  animation: slide 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Tables become labelled stacks on phones, so no column is lost. */
+@layer components {
+  .table {
+    @apply w-full border-collapse text-left;
+  }
+  .table tbody tr {
+    @apply border-t border-line;
+  }
+  @media (width < 48rem) {
+    .table thead {
+      @apply sr-only;
+    }
+    .table,
+    .table tbody {
+      display: block;
+    }
+    .table tbody tr {
+      @apply relative block px-4 py-3;
+    }
+    .table tbody tr:first-child {
+      border-top: 0;
+    }
+    .table td {
+      @apply flex items-baseline gap-3 p-0 py-1;
+    }
+    .table td[data-l]::before {
+      content: attr(data-l);
+      @apply w-24 shrink-0 text-[13px] text-muted;
+    }
+    .table td.lead {
+      @apply pr-12;
+    }
+    .table td.menu {
+      @apply absolute top-2 right-2 p-0;
+    }
+  }
+}

@@ -9,6 +9,7 @@ ExposeMCP is one repository with four npm workspaces, written in TypeScript. Nod
 | `packages/hub` | The public service and the `hub` command | Docker image `ghcr.io/maserde/exposemcp-hub` |
 | `packages/relay` | The private service and its command | npm package `@exposemcp/relay` |
 | `packages/shared` | Messages between both parts, identity, backups and logging | Used by both |
+| `packages/console` | Prototype of the web interface, with sample data | Not delivered |
 | `packages/dummy-mcp` | An MCP server for tests | Not delivered |
 
 The Hub never imports the Relay, and the Relay never imports the Hub. Both know only the messages in `shared`.
