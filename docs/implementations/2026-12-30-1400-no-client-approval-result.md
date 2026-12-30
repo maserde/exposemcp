@@ -1,7 +1,7 @@
 # Result: clients connect without approval
 
 - **Date:** 2026-12-30 14:00 WIB
-- **Status:** Built and tested with automatic tests. Not tested with a real app, not released
+- **Status:** Built and tested, also with Gemini. Not released
 - **Plan:** [2026-12-30-1300-no-client-approval-plan.md](2026-12-30-1300-no-client-approval-plan.md) ([BE-103](../requirements/2026-12-30-1300-backend-no-client-approval.md), [BE-104](../requirements/2026-12-30-1339-backend-consent-page-design.md))
 
 The owner and people on the users list connect a client with one click on "Allow". Everyone else is refused after the login, and the Hub saves nothing about them.
@@ -32,7 +32,18 @@ The owner and people on the users list connect a client with one click on "Allow
 - The pages were checked in a real browser with example data: light and dark mode, phone size, 80 tools, a hostile app name, and without the CDN.
 - WebStorm (ENG-09): no error in the changed files. Kept: warnings about SQL without a data source, `http` addresses and repeated code in tests, and missing `await` for Fastify replies.
 
+## Live test
+
+Gemini used the development setup (INF-12) with Keycloak 26.8.4, over Cloudflare Tunnel.
+
+| Check | Result |
+|---|---|
+| First connection of the owner: works after "Allow", without approval or a second try | Passed |
+| Tool call | Passed |
+| Removed and added again with a limit to one tool: recognized, the page shows only this tool, the limit stays | Passed |
+| A person who is not on the users list | Refused. No client and no email saved, no email in the log |
+
 ## Not verified
 
-- A real app, such as Gemini, over a public address.
+- Other real apps, such as Claude Code or Cursor.
 - The update of a real Hub.
