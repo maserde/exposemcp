@@ -4,7 +4,7 @@ import type { Database } from '@exposemcp/hub/db/database.ts';
 import { mcpResourceUrl } from '@exposemcp/hub/http/mcp-address.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import { coversUserEntry, LoginChecks } from '@exposemcp/hub/modules/login/login-checks.ts';
-import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import { type EndpointTarget, type McpRepository, targetFields } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
@@ -55,22 +55,26 @@ interface OwnerRegistration extends ClientApp {
   userId: string;
   userEmail: string;
   clientId: string;
-  requestedMcpId: string;
+  requestedMcpId: string | null;
 }
 
 interface OAuthAdmission {
   entryCreatedAt(userId: string, verifiedEmail: string | null): Promise<string | null>;
-  admitOwner(input: OwnerRegistration, mcp: Mcp, requestId: string): Promise<'admitted' | 'blocked' | 'noTools'>;
+  admitOwner(
+    input: OwnerRegistration,
+    mcp: EndpointTarget,
+    requestId: string,
+  ): Promise<'admitted' | 'blocked' | 'noTools'>;
   /** Read-only: the tools that the client of the owner gets with "Allow", or 'blocked'. */
   ownerConsentTools(
     input: Pick<OwnerRegistration, 'userId' | 'clientId' | 'redirectUris'>,
-    mcp: Mcp,
+    mcp: EndpointTarget,
   ): Promise<string[] | 'blocked'>;
   /** Read-only: the tools of this MCP that the listed person has, or 'blocked'. */
   listedConsentTools(
     input: Pick<OwnerRegistration, 'userId' | 'clientId' | 'redirectUris'>,
     verifiedEmail: string | null,
-    mcp: Mcp,
+    mcp: EndpointTarget,
   ): Promise<string[] | 'blocked'>;
 }
 
@@ -137,7 +141,9 @@ const consentClientSchema = z.object({
 export interface OAuthRequestContext {
   requestId: string;
   clientId?: string;
-  mcp?: string;
+  mcp?: string | null;
+  mcpToolGroupId?: string;
+  mcpToolGroup?: string;
 }
 
 interface ErrorDetails {
@@ -198,13 +204,16 @@ export class OAuthService {
 
   /** Logs the selected event without exposing metadata query strings or raw exceptions. */
   log(level: 'info' | 'warn' | 'error', entry: LogEvent, context: OAuthRequestContext, cause?: unknown): void {
-    const { clientId, requestId, mcp } = context;
+    const { clientId, requestId, mcp, mcpToolGroupId, mcpToolGroup } = context;
+
     this.options.logger[level](
       {
         event: entry.event,
         requestId,
         clientId: clientId ? (URL.parse(clientId)?.hostname ?? clientId) : null,
         mcp: mcp ?? null,
+        mcpToolGroupId,
+        mcpToolGroup,
         error: cause === undefined ? undefined : errorDetails(cause),
       },
       entry.message,
@@ -253,13 +262,8 @@ export class OAuthService {
     return this.runtime;
   }
 
-  /** Resolves only an exact canonical address belonging to an exposed MCP. */
-  async exposedMcpName(address: unknown): Promise<string> {
-    return (await this.exposedMcp(address)).name;
-  }
-
-  /** Keeps the validated MCP identity for the consent decision. */
-  async exposedMcp(address: unknown): Promise<Mcp> {
+  /** Requires an exact public address and binds its current identity to this request. */
+  async exposedTarget(address: unknown, context: OAuthRequestContext): Promise<EndpointTarget> {
     if (typeof address !== 'string' || !URL.canParse(address)) {
       throw oauthErrors.unknownResource();
     }
@@ -269,12 +273,14 @@ export class OAuthService {
       throw oauthErrors.unknownResource();
     }
 
-    const mcp = await this.options.mcps.findByHostname(hostname);
-    if (!mcp?.exposed || mcp.hostname !== hostname) {
+    const target = await this.options.mcps.findTarget(hostname);
+    if (!target) {
       throw oauthErrors.unknownResource();
     }
 
-    return mcp;
+    Object.assign(context, targetFields(target));
+
+    return target;
   }
 
   /** Verifies only Hub-issued access JWTs against a local public key. */
@@ -328,9 +334,11 @@ export class OAuthService {
   }
 
   /** Logs only fixed codes because JOSE errors may contain token claims or the raw bearer value. */
-  private refuseToken({ requestId, mcp }: OAuthRequestContext, code: TokenRefusalCode): null {
+  private refuseToken(context: OAuthRequestContext, code: TokenRefusalCode): null {
+    const { requestId, mcp, mcpToolGroupId, mcpToolGroup } = context;
     const { event, message } = oauthLogEvents.tokenRefused;
-    this.options.logger.info({ event, requestId, mcp, code }, message);
+
+    this.options.logger.info({ event, requestId, mcp, mcpToolGroupId, mcpToolGroup, code }, message);
 
     return null;
   }

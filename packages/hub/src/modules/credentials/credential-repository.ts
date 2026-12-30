@@ -46,7 +46,9 @@ export interface GroupMemberAccess {
   tools: Set<string>;
 }
 
-interface GroupCallAccess extends Pick<CredentialCallAccess, 'status' | 'lastUsedAt' | 'disconnectedAt'> {
+export type AccessIdentity = Omit<CredentialCallAccess, 'name' | 'allowedToolNames' | 'hasCredentialMcpGrant'>;
+
+interface GroupCallAccess extends AccessIdentity {
   linkId: string | null;
   members: Map<string, GroupMemberAccess>;
 }
@@ -109,7 +111,7 @@ export interface NewClient {
   userEmail: string | null;
   clientId: string;
   redirectUris: string[];
-  requestedMcpId: string;
+  requestedMcpId: string | null;
   listedUserId?: string | undefined;
 }
 
@@ -120,6 +122,19 @@ export interface CredentialChange {
   rememberApp?: boolean | undefined;
   access?: McpAccess[] | undefined;
   mcpToolGroupIds?: string[] | undefined;
+}
+
+export interface GroupAdmission {
+  groupId: string;
+  hostname: string;
+}
+
+interface ConsentTool {
+  id: string;
+  name: string;
+  exposed: number;
+  prefix: string | null;
+  mcp: string;
 }
 
 export interface Admission {
@@ -354,13 +369,17 @@ export class CredentialRepository {
   }
 
   /** Commits the first registration only if its activation also succeeds. */
-  createAdmittedClient(input: NewClient, admission: Admission): Promise<CredentialMetadata> {
+  createAdmittedClient(input: NewClient, admission: Admission | null): Promise<CredentialMetadata> {
     return this.db.transaction().execute(async (transaction) => {
       const credentials = new CredentialRepository(transaction);
       const client = await credentials.createPendingClient(input);
 
       let admitted: CredentialMetadata | null;
       if (input.listedUserId === undefined) {
+        if (!admission) {
+          throw credentialErrors.credentialAccessDenied();
+        }
+
         admitted = await credentials.admit(client.id, admission);
       } else {
         if (!input.userEmail) {
@@ -537,18 +556,82 @@ export class CredentialRepository {
     return row ? toMetadata(row) : null;
   }
 
-  /** Keeps even ungranted members for attribution, but only joins tools shared by the key and link. */
-  async groupCallAccess(id: string, groupId: string, hostname: string): Promise<GroupCallAccess | null> {
-    const allowed = this.db
+  /** Reads saved names without depending on Relay availability or copying grants. */
+  groupConsentTools(groupId: string): Promise<ConsentTool[]> {
+    return this.db
       .selectFrom('mcp_tool_group_tools as selected')
       .innerJoin('tools as tool', 'tool.id', 'selected.tool_id')
+      .innerJoin('mcps as mcp', 'mcp.id', 'tool.mcp_id')
+      .leftJoin('mcp_tool_group_prefixes as override', (join) =>
+        join
+          .onRef('override.mcp_id', '=', 'mcp.id')
+          .onRef('override.mcp_tool_group_id', '=', 'selected.mcp_tool_group_id'),
+      )
       .where('selected.mcp_tool_group_id', '=', groupId)
-      .where('tool.id', 'in', credentialToolIds(this.db, id))
-      .select(['tool.mcp_id', 'tool.name'])
-      .as('allowed');
+      .select(['tool.id', 'tool.name', 'mcp.exposed', 'mcp.name as mcp', 'override.prefix'])
+      .execute();
+  }
 
-    const rows = await this.db
-      .selectFrom('credentials as credential')
+  /** Commits registration, activation and one membership together, without replacing existing limits. */
+  async admitGroup(
+    input: NewClient,
+    knownId: string | null,
+    link: GroupAdmission,
+  ): Promise<CredentialMetadata | 'unchanged' | 'blocked' | 'noTools'> {
+    return this.db.transaction().execute(async (db) => {
+      const credentials = new CredentialRepository(db);
+      const current = knownId ? await lockCredential(db, knownId) : null;
+      if (knownId && (!current || current.status === 'revoked' || current.user_id !== input.userId)) {
+        return 'blocked';
+      }
+
+      const result = await checkGroupAdmission(db, link);
+      if (result !== 'ready') {
+        return result;
+      }
+
+      const client = current ? toMetadata(current) : await credentials.createPendingClient(input);
+      if (current && current.client_id !== input.clientId) {
+        await credentials.addRegistration(client.id, input.userId, input.clientId);
+        const winner = await credentials.findClient(input.userId, input.clientId);
+        if (winner?.id !== client.id) {
+          return 'blocked';
+        }
+      }
+
+      const added = await db
+        .insertInto('credential_mcp_tool_groups')
+        .values({ credential_id: client.id, mcp_tool_group_id: link.groupId })
+        .onConflict((conflict) => conflict.doNothing())
+        .returning('credential_id')
+        .executeTakeFirst();
+      if (!added && client.status === 'active') {
+        return 'unchanged';
+      }
+
+      const row = await db
+        .updateTable('credentials')
+        .set({ status: 'active', updated_at: new Date().toISOString() })
+        .where('id', '=', client.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+
+      return toMetadata(row);
+    });
+  }
+
+  /** Retains ungranted members for attribution and intersects each tool with the current identity in one statement. */
+  async groupCallAccess(
+    id: string,
+    groupId: string,
+    hostname: string,
+    isOwner: boolean = false,
+  ): Promise<GroupCallAccess | null> {
+    const selected = this.db
+      .selectFrom('mcp_tool_group_tools')
+      .select('tool_id')
+      .where('mcp_tool_group_id', '=', groupId);
+    const rows = await accessIdentity(this.db, id, isOwner)
       // A disabled link can already have conflicting prefixes by the time the credential is resolved.
       .leftJoin('mcp_tool_groups as link', (join) =>
         join.on('link.id', '=', groupId).on('link.link_enabled', '=', 1).on('link.link_hostname', '=', hostname),
@@ -560,13 +643,13 @@ export class CredentialRepository {
           .onRef('override.mcp_id', '=', 'member.mcp_id')
           .onRef('override.mcp_tool_group_id', '=', 'member.mcp_tool_group_id'),
       )
-      .leftJoin(allowed, 'allowed.mcp_id', 'mcp.id')
-      .where('credential.id', '=', id)
-      .where('credential.type', '=', 'api_key')
+      .leftJoin('tools as tool', (join) =>
+        join
+          .onRef('tool.mcp_id', '=', 'mcp.id')
+          .on('tool.id', 'in', selected)
+          .on((eb) => effectiveToolAccess(eb, this.db, id)),
+      )
       .select([
-        'credential.status',
-        'credential.last_used_at as lastUsedAt',
-        'credential.disconnected_at as disconnectedAt',
         'link.id as linkId',
         'mcp.id as mcpId',
         'mcp.name as mcp',
@@ -574,7 +657,7 @@ export class CredentialRepository {
         'mcp.exposed',
         'mcp.log_inputs as logInputs',
         'override.prefix',
-        'allowed.name as tool',
+        'tool.name as tool',
       ])
       .execute();
 
@@ -588,57 +671,24 @@ export class CredentialRepository {
       addGroupTool(members, row);
     }
 
-    const { status, lastUsedAt, disconnectedAt, linkId } = first;
+    const { status, lastUsedAt, disconnectedAt, linkId, listedId, listedEmail, requiresLink } = first;
 
-    return { status, lastUsedAt, disconnectedAt, members, linkId };
+    return { status, lastUsedAt, disconnectedAt, members, linkId, listedId, listedEmail, requiresLink };
   }
 
   /** Reads status and effective tool names for one MCP in one statement (BE-62). */
   async callAccess(id: string, mcpId: string, isOwner: boolean): Promise<CredentialCallAccess | null> {
     const db = this.db;
 
-    const rows = await db
-      .selectFrom('credentials as credential')
-      .leftJoin('users as listed', (join) =>
-        join
-          .onRef('listed.login_user_id', '=', 'credential.user_id')
-          .on('credential.type', '=', 'oauth_grant')
-          // An owner app never joins to a listed identity, even after the owner changes (BE-62).
-          .on(sql.lit(!isOwner)),
-      )
+    const rows = await accessIdentity(db, id, isOwner)
       .leftJoin('tools as tool', (join) =>
-        join
-          .on('tool.mcp_id', '=', mcpId)
-          .on((eb) =>
-            eb.or([
-              listedToolAccess(eb),
-              eb.and([eb('listed.id', 'is', null), eb('tool.id', 'in', credentialToolIds(db, id))]),
-            ]),
-          ),
+        join.on('tool.mcp_id', '=', mcpId).on((eb) => effectiveToolAccess(eb, db, id)),
       )
-      .where('credential.id', '=', id)
-      .select([
-        'credential.status',
-        'credential.disconnected_at as disconnectedAt',
-        'credential.last_used_at as lastUsedAt',
-        'listed.id as listedId',
-        'listed.email as listedEmail',
-        'tool.name',
-      ])
+      .select('tool.name')
       .select((eb) =>
         eb
           .and([eb('listed.id', 'is', null), eb.exists(credentialMcpGrants(db, id, mcpId))])
           .as('hasCredentialMcpGrant'),
-      )
-      .select((eb) =>
-        eb
-          .and([
-            sql.lit(!isOwner),
-            eb('credential.type', '=', 'oauth_grant'),
-            eb('listed.id', 'is', null),
-            eb.exists(savedEmailMatch(db, eb.ref('credential.user_id'))),
-          ])
-          .as('requiresLink'),
       )
       .execute();
 
@@ -695,6 +745,70 @@ export class CredentialRepository {
   }
 }
 
+/** Serializes consent with link changes and refuses groups without any saved tool. */
+async function checkGroupAdmission(
+  db: Kysely<Database>,
+  link: GroupAdmission,
+): Promise<'ready' | 'blocked' | 'noTools'> {
+  const enabled = await db
+    .updateTable('mcp_tool_groups')
+    .set((eb) => ({ link_enabled: eb.ref('link_enabled') }))
+    .where('id', '=', link.groupId)
+    .where('link_enabled', '=', 1)
+    .where('link_hostname', '=', link.hostname)
+    .returning('id')
+    .executeTakeFirst();
+  if (!enabled) {
+    return 'blocked';
+  }
+
+  const tool = await db
+    .selectFrom('mcp_tool_group_tools')
+    .select('tool_id')
+    .where('mcp_tool_group_id', '=', link.groupId)
+    .limit(1)
+    .executeTakeFirst();
+
+  return tool ? 'ready' : 'noTools';
+}
+
+type IdentityTables = Database & { credential: CredentialTable; listed: Nullable<Database['users']> };
+
+/** Resolves the current account and relinking requirement identically for both address types. */
+function accessIdentity(
+  db: Kysely<Database>,
+  id: string,
+  isOwner: boolean,
+): SelectQueryBuilder<IdentityTables, 'credential' | 'listed', AccessIdentity> {
+  return db
+    .selectFrom('credentials as credential')
+    .leftJoin('users as listed', (join) =>
+      join
+        .onRef('listed.login_user_id', '=', 'credential.user_id')
+        .on('credential.type', '=', 'oauth_grant')
+        // An owner app never joins to a listed identity, even after the owner changes (BE-62).
+        .on(sql.lit(!isOwner)),
+    )
+    .where('credential.id', '=', id)
+    .select([
+      'credential.status',
+      'credential.disconnected_at as disconnectedAt',
+      'credential.last_used_at as lastUsedAt',
+      'listed.id as listedId',
+      'listed.email as listedEmail',
+    ])
+    .select((eb) =>
+      eb
+        .and([
+          sql.lit(!isOwner),
+          eb('credential.type', '=', 'oauth_grant'),
+          eb('listed.id', 'is', null),
+          eb.exists(savedEmailMatch(db, eb.ref('credential.user_id'))),
+        ])
+        .as('requiresLink'),
+    );
+}
+
 type ToolJoin = ExpressionBuilder<
   Database & {
     credential: CredentialTable;
@@ -703,6 +817,14 @@ type ToolJoin = ExpressionBuilder<
   },
   'credential' | 'listed' | 'tool'
 >;
+
+/** Chooses linked user grants exclusively, otherwise the credential's direct and inherited grants. */
+function effectiveToolAccess(eb: ToolJoin, db: Kysely<Database>, id: string): Expression<SqlBool> {
+  return eb.or([
+    listedToolAccess(eb),
+    eb.and([eb('listed.id', 'is', null), eb('tool.id', 'in', credentialToolIds(db, id))]),
+  ]);
+}
 
 /** Listed clients use only grants belonging to their linked account. */
 function listedToolAccess(eb: ToolJoin): Expression<SqlBool> {

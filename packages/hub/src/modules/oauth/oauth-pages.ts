@@ -3,6 +3,7 @@ import { PAGE_NONCE_BYTES, TAILWIND_SCRIPT } from './oauth-constants.ts';
 
 export interface ConsentTools {
   names: string[];
+  followsGroup?: boolean;
   /** Says why the list is empty. */
   emptyMessage: string;
 }
@@ -13,6 +14,7 @@ interface ConsentDetails {
   clientId: string;
   redirect: string;
   mcp: string;
+  isGroup?: boolean;
   resource: string;
   tools: ConsentTools;
 }
@@ -134,6 +136,8 @@ function redirectCheck(redirect: string, appName: string): string {
 /** Distinguishes the unverified app name from the client and resource addresses. */
 export function consentPage(details: ConsentDetails): BrowserPage {
   const appName = consentText(details.clientName);
+  const kind = details.isGroup ? 'the group of MCPs ' : '';
+  const changes = details.tools.followsGroup ? '<p>This app follows later changes to the group.</p>' : '';
   const hostname = URL.parse(details.clientId)?.hostname;
   const clientHost = hostname ? `<p>Client host: ${escapeHtml(hostname)}</p>` : '';
 
@@ -141,7 +145,8 @@ export function consentPage(details: ConsentDetails): BrowserPage {
     `
       <div class="grid gap-8 md:grid-cols-[5fr_6fr] md:gap-12">
         <div>
-          <h1 class="text-3xl leading-tight font-semibold text-balance"><bdi>${appName}</bdi> wants to use ${escapeHtml(details.mcp)}</h1>
+          <h1 class="text-3xl leading-tight font-semibold text-balance"><bdi>${appName}</bdi> wants to use ${kind}${escapeHtml(details.mcp)}</h1>
+          ${changes}
           ${signedInAs(details.email)}
         </div>
         <div>

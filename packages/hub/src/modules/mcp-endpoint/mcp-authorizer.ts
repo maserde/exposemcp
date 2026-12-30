@@ -4,12 +4,18 @@ import type { ClientAdmission } from '@exposemcp/hub/modules/auto-approval/clien
 import { hashApiKey, isApiKey } from '@exposemcp/hub/modules/credentials/api-key.ts';
 import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
 import type {
+  AccessIdentity,
   CredentialCallAccess,
   CredentialMetadata,
   CredentialRepository,
 } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { credentialErrors } from '@exposemcp/hub/modules/credentials/credentials-errors.ts';
-import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
+import {
+  type EndpointTarget,
+  type GroupLink,
+  type McpRepository,
+  targetFields,
+} from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { McpGrant, OAuthService, VerifiedToken } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
 import type { ListedUserIdentity, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -18,8 +24,6 @@ import type { Logger } from 'pino';
 import type { CallAccess } from './mcp-endpoint.ts';
 import { CREDENTIAL_LAST_USED_INTERVAL_MS, mcpAuthorizationLogEvents } from './mcp-endpoint-constants.ts';
 import { mcpAuthorizationErrors } from './mcp-endpoint-errors.ts';
-
-type EndpointTarget = Mcp | { id: string; name: string; hostname: string; label: string | null };
 
 interface ResolvedMcpCredential {
   credential: CredentialMetadata;
@@ -48,45 +52,30 @@ export class McpAuthorizer {
 
   /** Resolves the same public resource for discovery and MCP calls without disclosing reserved addresses. */
   async findTarget(request: FastifyRequest): Promise<EndpointTarget> {
-    const hostname = request.hostname.toLowerCase();
-    const mcp = await this.options.mcps.findByHostname(hostname);
-    if (mcp?.exposed) {
-      return mcp;
-    }
-
-    const group = await this.options.mcps.findGroupLink(hostname);
-    if (!group) {
+    const target = await this.options.mcps.findTarget(request.hostname.toLowerCase());
+    if (!target) {
       throw httpErrors.addressNotFound();
     }
 
-    return { ...group, hostname };
+    return target;
   }
 
   /** Authorizes an exposed MCP request and returns the credential context and allowed-tool check. */
   async authorize(request: FastifyRequest): Promise<CallAccess> {
     const mcp = await this.findTarget(request);
-    const { credential, isOwner, listedId, issuedAt } = await this.findCredential(request, mcp);
+    const resolved = await this.findCredential(request, mcp);
     if ('label' in mcp) {
-      return this.authorizeGroup(mcp, credential, request.id);
+      return this.authorizeGroup(mcp, resolved, request.id);
     }
 
+    const { credential, isOwner, issuedAt } = resolved;
     const { credentials } = this.options;
     const access = await credentials.callAccess(credential.id, mcp.id, isOwner);
 
-    if (credential.type === 'api_key' && (!access || access.status === 'revoked')) {
-      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
-    }
-    if (access?.status !== 'active' || (listedId !== null && access.listedId !== listedId)) {
-      throw credentialErrors.credentialAccessDenied();
-    }
+    requireActiveAccess(resolved, access, mcp.hostname);
 
-    requireCurrentClientLogin(access.disconnectedAt, issuedAt, mcp.hostname);
-
-    // A migrated client must not fall back to its saved grants when the listed identity cannot be linked.
-    if (
-      access.requiresLink ||
-      (access.listedId === null ? !access.hasCredentialMcpGrant : !access.allowedToolNames.length)
-    ) {
+    const granted = access.listedId === null ? access.hasCredentialMcpGrant : access.allowedToolNames.length > 0;
+    if (!granted) {
       throw credentialErrors.credentialAccessDenied();
     }
 
@@ -113,25 +102,24 @@ export class McpAuthorizer {
 
   /** Requires a nonempty intersection before visibility and Relay state can affect the list. */
   private async authorizeGroup(
-    group: Exclude<EndpointTarget, Mcp>,
-    credential: CredentialMetadata,
+    group: GroupLink,
+    resolved: ResolvedMcpCredential,
     requestId: string,
   ): Promise<CallAccess> {
-    const access = await this.options.credentials.groupCallAccess(credential.id, group.id, group.hostname);
-    if (!access || access.status === 'revoked') {
-      throw mcpAuthorizationErrors.credentialRequired(group.hostname);
-    }
-
-    if (access.linkId === null) {
+    const { credential, isOwner, issuedAt } = resolved;
+    const access = await this.options.credentials.groupCallAccess(credential.id, group.id, group.hostname, isOwner);
+    if (access?.linkId === null) {
       throw httpErrors.addressNotFound();
     }
 
+    requireActiveAccess(resolved, access, group.hostname);
+
     const hasTools = Array.from(access.members.values()).some((member) => member.tools.size > 0);
-    if (access.status !== 'active' || !hasTools) {
+    if (!hasTools) {
       throw credentialErrors.credentialAccessDenied();
     }
 
-    await this.recordUse(credential.id, access, null, requestId);
+    await this.recordUse(credential.id, access, issuedAt, requestId);
 
     return {
       mcpId: group.id,
@@ -141,9 +129,9 @@ export class McpAuthorizer {
       members: access.members,
       credentialId: credential.id,
       credentialName: credential.name,
-      credentialType: 'api_key',
-      userEmail: null,
-      clientId: null,
+      credentialType: credential.type,
+      userEmail: (access.listedEmail ?? credential.userEmail)?.toLowerCase() ?? null,
+      clientId: credential.clientId,
     };
   }
 
@@ -194,18 +182,13 @@ export class McpAuthorizer {
       };
     }
 
-    // Group consent and token issuance are not supported yet; never admit an app against a member instead.
-    if ('label' in mcp) {
-      throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
-    }
-
     return this.findOAuthCredential(token, mcp, id);
   }
 
   /** Requires a live Hub grant and its local registration before recognizing or linking a client. */
-  private async findOAuthCredential(token: string, mcp: Mcp, id: string): Promise<ResolvedMcpCredential> {
+  private async findOAuthCredential(token: string, mcp: EndpointTarget, id: string): Promise<ResolvedMcpCredential> {
     const { credentials, admission, oauth, hubSettings } = this.options;
-    const context = { requestId: id, mcp: mcp.name };
+    const context = { requestId: id, ...targetFields(mcp) };
     const user = await oauth.verifyAccessToken(token, mcpResourceUrl(mcp.hostname!), context);
     if (!user) {
       throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
@@ -240,7 +223,7 @@ export class McpAuthorizer {
       userId,
       clientId,
       userEmail: listed.email,
-      requestedMcpId: mcp.id,
+      requestedMcpId: 'label' in mcp ? null : mcp.id,
       listedUserId: listed.id,
     };
     const client = known ?? (await admission.listedClient(input, mcp, id));
@@ -313,6 +296,29 @@ export class McpAuthorizer {
       throw mcpAuthorizationErrors.credentialRequired(mcp.hostname);
     }
     return credential;
+  }
+}
+
+/** Applies the same live credential, account and disconnect checks at both kinds of address. */
+function requireActiveAccess(
+  { credential, listedId, issuedAt }: ResolvedMcpCredential,
+  access: AccessIdentity | null,
+  hostname: string | null,
+): asserts access is AccessIdentity {
+  if (credential.type === 'api_key' && (!access || access.status === 'revoked')) {
+    throw mcpAuthorizationErrors.credentialRequired(hostname);
+  }
+
+  const changedAccount = listedId !== null && access?.listedId !== listedId;
+  if (access?.status !== 'active' || changedAccount) {
+    throw credentialErrors.credentialAccessDenied();
+  }
+
+  requireCurrentClientLogin(access.disconnectedAt, issuedAt, hostname);
+
+  // A migrated client must not fall back to its saved grants when the listed identity cannot be linked.
+  if (access.requiresLink) {
+    throw credentialErrors.credentialAccessDenied();
   }
 }
 

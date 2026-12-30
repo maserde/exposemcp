@@ -126,7 +126,7 @@ function resourceRules(service: OAuthService): ProviderFeatures['resourceIndicat
 
       const requestContext = service.requestContext(context.req);
       requestContext.clientId = client.clientId;
-      requestContext.mcp = await service.exposedMcpName(address);
+      await service.exposedTarget(address, requestContext);
 
       return {
         scope: MCP_SCOPE,
@@ -161,7 +161,8 @@ function accountLookup(service: OAuthService): FindAccount {
       }
 
       const address = Array.isArray(token.resource) ? token.resource[0] : token.resource;
-      requestContext.mcp = await service.exposedMcpName(address);
+      await service.exposedTarget(address, requestContext);
+
       const params = context.oidc.params;
       if (params?.scope && typeof params.scope === 'string') {
         params.scope = withMcpScope(params.scope);

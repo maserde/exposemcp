@@ -565,6 +565,60 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('group admission is atomic and linked users never inherit client tools', async () => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const hostnames = new McpHostnames(settings, { find: async () => null });
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const relay = await relays.create({ id: 'rly_consent', name: 'consent' });
+      await mcps.saveReported(relay.id, 'consent', [{ name: 'read', inputSchema: { type: 'object' } }]);
+      const mcpId = (await mcps.list()).find(({ name }) => name === 'consent')!.id;
+      const access = [{ mcpId, includeFutureTools: false, toolIds: (await mcps.listTools(mcpId)).map(({ id }) => id) }];
+      const group = await groups.create({ name: 'consent', access }, 'fixture', { unlimited: true });
+      const hostname = 'mcp-consent.example.com';
+      const link = { groupId: group.id, hostname };
+      const input = {
+        userId: 'consent-account',
+        clientId: 'consent-app',
+        name: 'app',
+        userEmail: 'consent@example.com',
+        requestedMcpId: null,
+        redirectUris: [],
+      };
+
+      try {
+        assert.equal(await credentials.admitGroup(input, null, link), 'blocked');
+        assert.equal(await credentials.findClient(input.userId, input.clientId), null);
+        await scoped
+          .updateTable('mcp_tool_groups')
+          .set({ link_enabled: 1, link_hostname: hostname })
+          .where('id', '=', group.id)
+          .execute();
+        assert.equal((await mcps.findTarget(hostname))?.id, group.id);
+        assert.deepEqual(
+          (await credentials.groupConsentTools(group.id)).map(({ name }) => name),
+          ['read'],
+        );
+
+        const client = await credentials.admitGroup(input, null, link);
+        assert.ok(typeof client !== 'string');
+        assert.equal(client.requestedMcpId, null);
+        assert.equal(await credentials.admitGroup(input, client.id, link), 'unchanged');
+        const own = await credentials.groupCallAccess(client.id, group.id, hostname, false);
+        assert.deepEqual([...own!.members.get('consent')!.tools], ['read']);
+
+        await checkLinkedGroupAccess(scoped, client, group.id, hostname);
+      } finally {
+        await scoped.deleteFrom('users').where('id', '=', 'usr_consent').execute();
+        const client = await credentials.findClient(input.userId, input.clientId);
+        if (client) {
+          await credentials.delete(client.id);
+        }
+
+        await groups.delete(group.id, 'cleanup');
+        await relays.delete(relay.id);
+      }
+    });
+
     test('callAccess uses client groups until linking and admission cannot broaden a group grant', async () => {
       const scoped = schema ? db.withSchema(schema) : db;
       const hostnames = new McpHostnames(settings, { find: async () => null });
@@ -1289,6 +1343,38 @@ async function relayRaceService(t: TestContext, db: Kysely<Database>): Promise<R
       addresses: {} as RelayServiceOptions['addresses'],
     }),
   };
+}
+
+/** Checks the same credential before linking, after linking and when owned by the Hub owner. */
+async function checkLinkedGroupAccess(
+  db: Kysely<Database>,
+  client: CredentialMetadata,
+  groupId: string,
+  hostname: string,
+): Promise<void> {
+  const credentials = new CredentialRepository(db);
+  const stamp = now.toISOString();
+  assert.ok(client.userEmail);
+  await db
+    .insertInto('users')
+    .values({
+      id: 'usr_consent',
+      email: client.userEmail,
+      login_user_id: null,
+      created_at: stamp,
+      updated_at: stamp,
+    })
+    .execute();
+
+  assert.ok((await credentials.groupCallAccess(client.id, groupId, hostname, false))?.requiresLink);
+  await db.updateTable('users').set({ login_user_id: client.userId }).where('id', '=', 'usr_consent').execute();
+
+  const listed = await credentials.groupCallAccess(client.id, groupId, hostname, false);
+  assert.equal(listed?.listedId, 'usr_consent');
+  assert.equal(listed?.members.get('consent')?.tools.size, 0);
+
+  const owner = await credentials.groupCallAccess(client.id, groupId, hostname, true);
+  assert.deepEqual([...owner!.members.get('consent')!.tools], ['read']);
 }
 
 type AccessParentTable = 'mcp_tool_groups' | 'users' | 'credentials';

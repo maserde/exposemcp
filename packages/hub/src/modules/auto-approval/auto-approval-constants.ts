@@ -4,6 +4,7 @@ export const autoApprovalAuditEvents = { clientAdmitted: 'client_admitted' } as 
 
 export const autoApprovalLogEvents = {
   clientRecognized: { event: 'client_recognized', message: 'A known client app registered again' },
+  emptyGroup: { event: 'client_not_admitted', message: 'The MCP tool group has no saved tools' },
   clientNotAdmitted: {
     event: 'client_not_admitted',
     message: 'The MCP has no known tools yet',
