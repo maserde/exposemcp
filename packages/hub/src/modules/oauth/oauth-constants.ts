@@ -34,7 +34,13 @@ export const OAUTH_KEYS_SETTING = 'oauth_keys';
 
 export const COOKIE_SECRET_BYTES = 32;
 
-export const STYLE_NONCE_BYTES = 32;
+export const PAGE_NONCE_BYTES = 32;
+
+/** Styles the browser pages (BE-104). A new version needs a new hash, or browsers refuse the file. */
+export const TAILWIND_SCRIPT = {
+  url: 'https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js',
+  integrity: 'sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j',
+} as const;
 
 export const SIGNING_ALGORITHM = 'RS256';
 

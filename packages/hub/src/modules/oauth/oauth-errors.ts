@@ -3,7 +3,7 @@ import { errors } from 'oidc-provider';
 export const INVALID_LOGIN = 'Invalid or expired login';
 
 export const connectionRefusals = {
-  notListed: 'The owner of the Hub must add this email to the users list.',
+  notListed: 'The owner of the Hub must add this email to the users list. Then connect the app again.',
   ownerLogin: 'The owner must log in to the Hub once first.',
   blocked: 'This client is blocked. Ask the owner of the Hub to unblock it.',
   noTools: 'This MCP has no known tools yet. Try again when it is online.',

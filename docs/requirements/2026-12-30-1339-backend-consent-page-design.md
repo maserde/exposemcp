@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-30 13:39 WIB
 - **Scope:** Look of the browser pages that the Hub shows during a client login, and the files that they load
-- **Related:** [BE-93](2026-12-29-1640-backend-login-providers.md), [BE-103](2026-12-30-1300-backend-no-client-approval.md). Not built yet
+- **Related:** [BE-93](2026-12-29-1640-backend-login-providers.md), [BE-103](2026-12-30-1300-backend-no-client-approval.md)
 
 ## Decision
 
@@ -19,6 +19,7 @@
 - Without the CDN, the page stays readable and "Allow" and "Cancel" work. No information depends on a style or a script.
 - The redirect address and the tools stay clearly visible (BE-103).
 - The page follows the light or dark mode of the person's system by itself. There is no switch on the page.
+- The consent page has two columns on a wide screen and one on a phone. The error pages use a narrow card.
 - The page uses the name ExposeMCP. It does not copy a logo or the branding of another company.
 
 **Why:** the owner wants a professional page without a build step for styles.

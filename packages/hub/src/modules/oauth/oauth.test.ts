@@ -42,18 +42,35 @@ test('consent escapes client text and blocks framing and external content', asyn
 
   assert.equal(consent.status, 200);
   assert.match(body, /&lt;b&gt;Test &amp; &quot;App&quot;&lt;\/b&gt;/);
-  assert.ok(body.includes('Signed in as <!--email_off-->Owner@example.com<!--/email_off-->'));
+  assert.match(body, /Signed in as <strong[^>]*><!--email_off-->Owner@example\.com<!--\/email_off-->/);
   assert.ok(body.includes(mcpResourceAddress) && body.includes(clientRedirectUri));
-  assert.doesNotMatch(body, /<script|refresh_1/);
+  assert.doesNotMatch(body, /refresh_1/);
 
   assert.equal(consent.headers.get('x-frame-options'), 'DENY');
   assert.equal(consent.headers.get('cache-control'), 'no-store, no-transform');
 
   const csp = consent.headers.get('content-security-policy')!;
-  assert.match(csp, /default-src 'none'/);
-  assert.match(csp, /frame-ancestors 'none'/);
-  assert.match(csp, /base-uri 'none'/);
-  assert.doesNotMatch(csp, /form-action/);
+  assert.match(
+    csp,
+    /^default-src 'none'; script-src 'nonce-[\w-]{43}'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'$/,
+  );
+});
+
+test('each page allows only the Tailwind file with its exact version, its hash and a new nonce', () => {
+  const pages = [errorPage('invalid_request'), errorPage('invalid_request')];
+
+  const nonces = pages.map(({ headers, html }) => {
+    const nonce = headers['Content-Security-Policy']!.match(/script-src 'nonce-([\w-]{43})'/)?.[1];
+    const scripts = html.match(/<script.*<\/script>/g);
+
+    assert.deepEqual(scripts, [
+      `<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.5/dist/index.global.js" integrity="sha384-t+qLIxS5zM/KF99/doWY+dxTsavdvgayaZt8A9ntLsUjEkiXzYl5M3Ij8zVFPL9j" crossorigin="anonymous"></script>`,
+    ]);
+
+    return nonce;
+  });
+
+  assert.notEqual(nonces[0], nonces[1]);
 });
 
 test('authorization errors also prevent intermediary transformations', () => {
@@ -81,7 +98,7 @@ test('consent protects each address and escapes a closing marker in the client n
     html.includes('<!--email_off-->https://app.example.com/callback?user=a@example.com&amp;view=1<!--/email_off-->'),
   );
   assert.ok(html.includes('<!--email_off-->https://files.example.com/@reader<!--/email_off-->'));
-  assert.equal(html.match(/<!--\/email_off-->/g)?.length, 4);
+  assert.equal(html.match(/<!--\/email_off-->/g)?.length, 5);
 });
 
 test('consent rejects another origin', async (t) => {

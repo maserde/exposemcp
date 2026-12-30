@@ -386,10 +386,10 @@ test('consent page of a new client of the owner lists all tools of the MCP and t
   const { status, html } = await consentText(browser);
 
   assert.equal(status, 200);
-  assert.match(html, /This client will get 2 tools of this MCP/);
+  assert.match(html, /It can use 2 tools/);
   assert.match(html, /<li><!--email_off-->read<!--\/email_off--><\/li>/);
   assert.match(html, /<li><!--email_off-->write<!--\/email_off--><\/li>/);
-  assert.ok(html.indexOf('Redirect:') < html.indexOf('<ul class="tools"'));
+  assert.ok(html.indexOf('Check where your access goes') < html.indexOf('aria-label="Tools"'));
 });
 
 test('consent page of a client of the owner with limits lists only its tools', async (t) => {
@@ -400,7 +400,7 @@ test('consent page of a client of the owner with limits lists only its tools', a
 
   const { html } = await consentText(browser);
 
-  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /It can use 1 tool/);
   assert.match(html, /<li><!--email_off-->read<!--\/email_off--><\/li>/);
   assert.doesNotMatch(html, />write</);
 });
@@ -420,7 +420,7 @@ test('consent page of a remembered app with a new registration lists its limited
 
   assert.notEqual(original.client, second.client);
   assert.equal(response.status, 200);
-  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /It can use 1 tool/);
   assert.doesNotMatch(html, />write</);
   assert.equal(await savedAccessRows(hub), before);
   assert.equal(hub.events.filter(({ event }) => event === 'client_recognized').length, recognized);
@@ -438,7 +438,7 @@ test('consent page of a blocked client of the owner says that it is blocked and 
   const { html } = await consentText(browser);
 
   assert.match(html, /This client is blocked\. Ask the owner of the Hub to unblock it\./);
-  assert.doesNotMatch(html, /<ul class="tools"/);
+  assert.doesNotMatch(html, /<ul/);
 });
 
 test('consent page of a blocked client of a listed person says that it is blocked and lists no tools', async (t) => {
@@ -458,7 +458,7 @@ test('consent page of a blocked client of a listed person says that it is blocke
   const { html } = await consentText(browser);
 
   assert.match(html, /This client is blocked\. Ask the owner of the Hub to unblock it\./);
-  assert.doesNotMatch(html, /<ul class="tools"/);
+  assert.doesNotMatch(html, /<ul/);
 });
 
 test('consent page of a listed person lists the direct tools of this MCP only', async (t) => {
@@ -475,7 +475,7 @@ test('consent page of a listed person lists the direct tools of this MCP only', 
 
   const { html } = await consentText(browser);
 
-  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /It can use 1 tool/);
   assert.match(html, /<li><!--email_off-->read<!--\/email_off--><\/li>/);
   assert.doesNotMatch(html, />(write|query)</);
 });
@@ -494,7 +494,7 @@ test('consent page of a listed person lists tools that come only through an MCP 
 
   const { html } = await consentText(browser);
 
-  assert.match(html, /This client will get 1 tool of this MCP/);
+  assert.match(html, /It can use 1 tool/);
   assert.match(html, /<li><!--email_off-->write<!--\/email_off--><\/li>/);
   assert.doesNotMatch(html, />read</);
 });
@@ -511,7 +511,7 @@ test('consent page of a listed person without tools of this MCP says that the ow
 
   assert.equal(status, 200);
   assert.match(html, /The owner of the Hub has not given this user tools of this MCP\./);
-  assert.doesNotMatch(html, /<ul class="tools"/);
+  assert.doesNotMatch(html, /<ul/);
 });
 
 test('consent page escapes a tool name that contains a script', () => {
@@ -528,14 +528,14 @@ test('consent page escapes a tool name that contains a script', () => {
   });
 
   assert.ok(html.includes('<li><!--email_off-->&lt;script&gt;alert(1)&lt;/script&gt;<!--/email_off--></li>'));
-  assert.doesNotMatch(html, /<script/);
-  assert.match(html, /This client will get 2 tools of this MCP/);
+  assert.equal(html.match(/<script/g)?.length, 1, 'only the script of the page itself');
+  assert.match(html, /It can use 2 tools/);
 });
 
-test('consent page keeps a long list of tools in a scrollable box and does not change the content security policy', () => {
+test('consent page keeps a long list of tools in a scrollable box above the buttons', () => {
   const names = Array.from({ length: 100 }, (_, index) => `tool_${index}`);
 
-  const { html, headers } = consentPage({
+  const { html } = consentPage({
     email: 'owner@example.com',
     clientName: 'Example',
     clientId: 'client',
@@ -545,11 +545,7 @@ test('consent page keeps a long list of tools in a scrollable box and does not c
     tools: { names, emptyMessage: 'No tools.' },
   });
 
-  assert.match(html, /This client will get 100 tools of this MCP/);
-  assert.match(html, /\.tools \{[^}]*max-height: 12rem;[^}]*overflow-y: auto;/);
+  assert.match(html, /It can use 100 tools/);
+  assert.match(html, /<ul class="[^"]*max-h-44 overflow-y-auto/);
   assert.ok(html.indexOf('</ul>') < html.indexOf('<form'));
-  assert.match(
-    headers['Content-Security-Policy']!,
-    /^default-src 'none'; style-src 'nonce-[\w-]+'; frame-ancestors 'none'; base-uri 'none'$/,
-  );
 });
