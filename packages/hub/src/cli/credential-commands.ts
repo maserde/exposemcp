@@ -74,7 +74,7 @@ interface ClientAccessChange {
 
 const clientAccessOptions = [...ACCESS_OPTIONS, 'mcp-tool-group'] as const;
 const replacementHelp =
-  'Repeat --mcp or --mcp-tool-group. This replaces all access and removes every omitted MCP and group. Use --tool with one MCP.';
+  'Separate several values with commas. This replaces all access of the client. Use --tool with one MCP.';
 
 /** Sends both lists so omitted direct grants and memberships are removed together. */
 async function replacementAccess(input: CommandInput): Promise<Required<ClientAccessChange>> {
@@ -125,7 +125,7 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
       options: subject === 'keys' ? ACCESS_OPTIONS : clientAccessOptions,
       details:
         subject === 'keys'
-          ? 'Give at least one --mcp. Repeat --mcp for multiple MCPs. Use --tool with a single MCP.'
+          ? 'Give at least one --mcp. Separate several MCPs with commas. Use --tool with a single MCP.'
           : `Give at least one --mcp or --mcp-tool-group. ${replacementHelp}`,
       help:
         subject === 'keys'
@@ -193,7 +193,7 @@ export const credentialCommands: Record<string, Command> = {
   'keys create': {
     args: [['<name>', 'Name of the new API key']],
     options: ['days', 'mcp-tool-group', 'mcp', 'tool', 'future-tools'],
-    details: 'Give --days and at least one --mcp or --mcp-tool-group. Repeat --mcp for multiple MCPs.',
+    details: 'Give --days and at least one --mcp or --mcp-tool-group. Separate several MCPs with commas.',
     help: 'Create an API key for a script. It is shown only once',
     run: async (input: CommandInput): Promise<CommandResult<CreatedApiKeyResponse>> => {
       const name = required(input.args[0], 'a name for the API key');

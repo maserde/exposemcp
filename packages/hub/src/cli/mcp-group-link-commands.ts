@@ -79,7 +79,7 @@ export const mcpGroupLinkCommands: Record<string, Command> = {
     args: [['<group>', 'MCP tool group name or ID']],
     options: ['slug', 'label', 'prefix'],
     details:
-      'The link never gives access. A caller sees only tools that are in the group and allowed for the caller.\nRepeat --prefix for several MCPs. An empty prefix, as in --prefix grafana=, uses the MCP name again.\nWhile the link is on, --slug cannot change the address. Turn the link off first.',
+      'The link never gives access. A caller sees only tools that are in the group and allowed for the caller.\nSeparate several prefixes with commas, as in --prefix grafana=gf,datagrip=db. An empty prefix, as in --prefix grafana=, uses the MCP name again.\nWhile the link is on, --slug cannot change the address. Turn the link off first.',
     help: 'Turn on the public link of an MCP tool group and show its address',
     run: enableLink,
   },

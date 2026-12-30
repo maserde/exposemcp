@@ -11,10 +11,22 @@ docker compose exec hub hub <command>
 - `--help` or `-h` works at each level: `hub --help` shows the groups, `hub clients --help` the commands of one group, and `hub clients approve --help` the options of one command.
 - `--json` prints the result as JSON.
 - You can use the name or the ID of a resource.
-- Options with `...` can be repeated. Unknown or extra options are refused.
+- Options with `...` take several values. See [Several values](#several-values). Unknown or extra options are refused.
 - A value cannot start with a dash. Only `--arg` accepts it, for example `--arg -y` or `--arg=-y`.
 - Secrets are never options. The command asks for them and does not show them.
 - An error ends with its code and request ID: `<detail> (<code>, requestId <id>)`.
+
+### Several values
+
+Separate several values of one option with commas: `--mcp grafana,datagrip`.
+
+- You can also repeat the option, and mix both. `--mcp grafana,datagrip --mcp time` gives `grafana`, `datagrip` and `time`, in this order.
+- Spaces around a value are removed.
+- An empty value is an error that names the option. `a,,b`, `a,` and `,a` are all empty.
+- A value that starts with a dash is refused, as for a single value.
+- A rule that counts values counts each part. `--tool` with `--mcp a,b` is refused, as with two `--mcp`.
+- Three options are the exception: `--arg`, `--env` and `--header`. A comma can be part of one value, so the commas stay in the value. Repeat these options for each value.
+- A tool name can contain a comma. Then give the ID of the tool to `--tool`. Run `hub tools list <mcp> --json` to see the IDs.
 
 ## Output of lists
 
@@ -103,7 +115,7 @@ Several commands use the same options:
 | Option | Meaning |
 | --- | --- |
 | `--mcp <mcp>` ... | Gives access to this MCP, with its current tools |
-| `--tool <name>` ... | Only these tools. Needs exactly one `--mcp` |
+| `--tool <name\|id>` ... | Only these tools. Needs exactly one `--mcp` |
 | `--future-tools` | Also tools that appear later. Needs `--mcp` |
 | `--mcp-tool-group <group>` ... | Gives an MCP tool group |
 
@@ -152,7 +164,7 @@ The access of an app of a listed user cannot be changed here, because it follows
 | `hub roles change <role> [--name <name>] [--action <action>...]` | Renames a role or replaces all its actions, and shows what was added and removed |
 | `hub roles remove <role>` | Deletes a role that is not assigned to anyone |
 
-Repeat `--action` for each action. When changing a role, omitting `--action` keeps the saved actions. If someone changes the actions after the CLI reads them, the edit is refused; read the role and try again. Warnings for `mcps.configure` and `relays.manage` are printed to stderr with `--json`.
+Separate several actions with commas, as in `--action activity.read,clients.read`. When changing a role, omitting `--action` keeps the saved actions. If someone changes the actions after the CLI reads them, the edit is refused; read the role and try again. Warnings for `mcps.configure` and `relays.manage` are printed to stderr with `--json`.
 
 ## MCP tool groups
 
@@ -184,7 +196,7 @@ An [MCP group link](../concepts/access-control.md#mcp-group-link) is one public 
 | --- | --- |
 | `--slug <slug>` | The name in the address. The default is the group name. It can change only while the link is off. Turning the link on again gives the same address |
 | `--label <text>` | A readable text for people. An empty text removes it. See the [limit](limits.md#access-and-credentials) |
-| `--prefix <mcp>=<prefix>` ... | The prefix of one MCP in the tool names of the link. Repeat the option for each MCP. The MCP must be in the group. An empty prefix, as in `--prefix grafana=`, uses the MCP name again |
+| `--prefix <mcp>=<prefix>` ... | The prefix of one MCP in the tool names of the link. Separate several with commas, as in `--prefix grafana=gf,datagrip=db`. The MCP must be in the group. An empty prefix, as in `--prefix grafana=`, uses the MCP name again |
 
 The command prints these warnings while the link is on. `show`, `allow` and `disallow` print the first two. The Hub never changes a name or an access because of a warning.
 

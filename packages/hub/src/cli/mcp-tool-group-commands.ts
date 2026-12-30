@@ -189,7 +189,7 @@ export const mcpToolGroupCommands: Record<string, Command> = {
   'mcp-tool-groups allow': {
     args: [['<group>', 'MCP tool group name or ID']],
     options: ['mcp', 'tool', 'future-tools'],
-    details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs. Use --tool with a single MCP.',
+    details: 'Give at least one --mcp. Separate several MCPs with commas. Use --tool with a single MCP.',
     help: 'Set the tools of these MCPs and keep the other MCPs in the MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup>> => {
       const group = await findGroup(input);
@@ -203,7 +203,7 @@ export const mcpToolGroupCommands: Record<string, Command> = {
   'mcp-tool-groups disallow': {
     args: [['<group>', 'MCP tool group name or ID']],
     options: ['mcp'],
-    details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs.',
+    details: 'Give at least one --mcp. Separate several MCPs with commas.',
     help: 'Take these MCPs out of the MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup>> => {
       if (!input.options.mcp?.length) {

@@ -49,7 +49,7 @@ Use `hub clients access` to change the access. It replaces the complete access o
 hub clients access CLIENT_ID --mcp grafana --tool search_dashboards
 
 # Two MCPs with all their current tools
-hub clients access CLIENT_ID --mcp grafana --mcp time
+hub clients access CLIENT_ID --mcp grafana,time
 
 # Also tools that appear later
 hub clients access CLIENT_ID --mcp grafana --future-tools
@@ -58,7 +58,7 @@ hub clients access CLIENT_ID --mcp grafana --future-tools
 hub clients access CLIENT_ID --mcp-tool-group monitoring --mcp time
 ```
 
-`--tool` works with exactly one `--mcp`. The access of an app of a listed person follows the person, so you cannot change it here.
+`--tool` works with exactly one `--mcp`. Separate several values of one option with commas, as in `--mcp grafana,time`. The access of an app of a listed person follows the person, so you cannot change it here.
 
 ## Use one address for several MCPs
 
@@ -66,7 +66,7 @@ Use an [MCP group link](../concepts/access-control.md#mcp-group-link) when an ap
 
 ```bash
 hub mcp-tool-groups create monitoring
-hub mcp-tool-groups allow monitoring --mcp grafana --mcp datagrip
+hub mcp-tool-groups allow monitoring --mcp grafana,datagrip
 hub mcp-tool-groups link enable monitoring --label "Monitoring tools"
 ```
 
@@ -74,10 +74,10 @@ The last command prints the address, such as `https://mcp-monitoring.example.com
 
 Add the address to the app and log in, as in [Connect an app](#connect-an-app). The consent page shows the group and its tools. An app that is connected to the address of a single MCP must log in again here, because a login works [only at its own address](../concepts/public-addresses.md#why-each-mcp-has-its-own-hostname).
 
-The tool names have the form `<prefix>_<tool name>`, for example `grafana_see-logs`. To choose shorter prefixes, repeat `--prefix` for each MCP:
+The tool names have the form `<prefix>_<tool name>`, for example `grafana_see-logs`. To choose shorter prefixes, separate them with commas:
 
 ```bash
-hub mcp-tool-groups link enable monitoring --prefix grafana=gf --prefix datagrip=db
+hub mcp-tool-groups link enable monitoring --prefix grafana=gf,datagrip=db
 ```
 
 To check the result, run `hub mcp-tool-groups show monitoring`. To stop the link, run `hub mcp-tool-groups link disable monitoring`. The group and the access stay.

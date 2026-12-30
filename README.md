@@ -142,7 +142,7 @@ docker compose exec hub hub users invite person@example.com
 docker compose exec hub hub users remove person@example.com
 ```
 
-Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` for each one.
+Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` and separate several tools with commas, as in `--tool TOOL_ONE,TOOL_TWO`.
 
 If several people or API keys need the same access, use an MCP tool group. A person has the access of all their groups, plus their direct access.
 

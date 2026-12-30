@@ -145,7 +145,7 @@ export const userCommands: Record<string, Command> = {
     help: 'Invite a new user or update access',
     details:
       '--mcp replaces all direct access and keeps the groups. --mcp-tool-group adds groups and keeps direct access.\n' +
-      'Repeat --mcp to allow multiple MCPs.',
+      'Separate several MCPs with commas, as in --mcp grafana,datagrip.',
     run: async (input: CommandInput): Promise<CommandResult<UpdatedUserResponse | CreateUserResponse>> => {
       const email = required(input.args[0], 'the email of the person').toLowerCase();
       requireAccessChoice(input);

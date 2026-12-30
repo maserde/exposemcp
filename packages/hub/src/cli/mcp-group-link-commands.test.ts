@@ -200,7 +200,7 @@ test('a prefix with an empty value is refused', async (t) => {
   const result = await cli('mcp-tool-groups link enable team --prefix=');
 
   assert.equal(result.code, 1);
-  assert.match(result.stderr, /Use --prefix "<mcp>=<prefix>"/);
+  assert.equal(result.stderr, "A value for '--prefix' must not be empty. Check the commas.\n");
 });
 
 test('a different slug is refused while the link is on and nothing is changed', async (t) => {

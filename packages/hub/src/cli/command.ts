@@ -16,7 +16,12 @@ export interface CommandStatus {
   status: string;
 }
 
-/** The options that commands can have. They are the same in every command. */
+/**
+ * The options that commands can have. They are the same in every command.
+ *
+ * An option with `multiple` is given again for each value. With `commaSeparated`, one value can also hold several
+ * parts separated by commas. `--arg`, `--env` and `--header` do not use it, because a comma can be part of one value.
+ */
 export const OPTIONS = {
   replace: { description: 'Replace existing files' },
   request: { value: 'id', description: 'Request ID' },
@@ -25,15 +30,35 @@ export const OPTIONS = {
   since: { value: 'time', description: 'Start at a period, UTC date, or ISO time' },
   until: { value: 'time', description: 'End before a period, UTC date, or ISO time' },
   limit: { value: 'number', description: 'Maximum number of results' },
-  mcp: { value: 'mcp', multiple: true, description: 'MCP name or ID' },
-  'mcp-tool-group': { value: 'group', multiple: true, description: 'MCP tool group name or ID (repeatable)' },
+  mcp: {
+    value: 'mcp',
+    multiple: true,
+    commaSeparated: true,
+    description: 'MCP name or ID (separate several with commas)',
+  },
+  'mcp-tool-group': {
+    value: 'group',
+    multiple: true,
+    commaSeparated: true,
+    description: 'MCP tool group name or ID (separate several with commas)',
+  },
   user: { value: 'email', description: 'Listed user email' },
   role: { value: 'role', description: 'Custom role name or ID' },
   none: { description: 'Remove the custom role' },
   name: { value: 'name', description: 'New role name' },
-  action: { value: 'action', multiple: true, description: 'Role action (repeatable)' },
+  action: {
+    value: 'action',
+    multiple: true,
+    commaSeparated: true,
+    description: 'Role action (separate several with commas)',
+  },
   key: { value: 'key', description: 'API key name or ID' },
-  tool: { value: 'name', multiple: true, description: 'Tool name (repeatable)' },
+  tool: {
+    value: 'name',
+    multiple: true,
+    commaSeparated: true,
+    description: 'Tool name or ID (separate several with commas)',
+  },
   'future-tools': { description: 'Allow tools added to the MCP later' },
   'remember-app': { description: 'No effect any more: the Hub remembers apps by itself' },
   days: { value: 'number', description: 'API key lifetime in days' },
@@ -43,19 +68,40 @@ export const OPTIONS = {
   prefix: {
     value: 'mcp=prefix',
     multiple: true,
-    description: 'Prefix of the tool names of one MCP. An empty prefix uses the MCP name (repeatable)',
+    commaSeparated: true,
+    description:
+      'Prefix of the tool names of one MCP. An empty prefix uses the MCP name (separate several with commas)',
   },
   email: { value: 'email', description: 'Verified email of the Hub owner' },
   url: { value: 'address', description: 'Service URL' },
   command: { value: 'program', description: 'Program to run on the Relay' },
-  arg: { value: 'value', multiple: true, description: 'Program argument, including dash values (repeatable)' },
-  env: { value: 'NAME=value', multiple: true, description: 'Program environment variable (repeatable)' },
-  'remove-env': { value: 'NAME', multiple: true, description: 'Environment variable to remove (repeatable)' },
+  arg: {
+    value: 'value',
+    multiple: true,
+    description: 'Program argument, including dash values (repeat for each value)',
+  },
+  env: { value: 'NAME=value', multiple: true, description: 'Program environment variable (repeat for each value)' },
+  'remove-env': {
+    value: 'NAME',
+    multiple: true,
+    commaSeparated: true,
+    description: 'Environment variable to remove (separate several with commas)',
+  },
   relay: { value: 'relay', description: 'Relay name or ID' },
   type: { value: 'transport', description: 'URL transport: http or sse' },
-  header: { value: 'Name:value', multiple: true, description: 'HTTP header (repeatable)' },
-  secret: { value: 'NAME', multiple: true, description: 'Name of a referenced secret to rotate (repeatable)' },
-  'remove-header': { value: 'name', multiple: true, description: 'HTTP header to remove (repeatable)' },
+  header: { value: 'Name:value', multiple: true, description: 'HTTP header (repeat for each value)' },
+  secret: {
+    value: 'NAME',
+    multiple: true,
+    commaSeparated: true,
+    description: 'Name of a referenced secret to rotate (separate several with commas)',
+  },
+  'remove-header': {
+    value: 'name',
+    multiple: true,
+    commaSeparated: true,
+    description: 'HTTP header to remove (separate several with commas)',
+  },
   'client-id': { value: 'id', description: 'Login provider client ID' },
   provider: { value: 'name', description: 'Login provider: workos, keycloak or oidc (setup defaults to workos)' },
   'issuer-url': { value: 'address', description: 'Exact OIDC issuer URL, including the realm path' },

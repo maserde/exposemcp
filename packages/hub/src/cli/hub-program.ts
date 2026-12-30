@@ -2,6 +2,7 @@ import { DATA_DIR, hubPaths } from '@exposemcp/hub/paths.ts';
 import {
   addCliJsonOption,
   addSingleFlag,
+  commaSeparatedOptionValue,
   createCliProgram,
   fileSystemModes,
   findLogsByRequestId,
@@ -70,6 +71,22 @@ const groupDescriptions: Readonly<Record<string, string>> = {
 // "access group" is the old name of "MCP tool group" (BE-90).
 const legacyGroup = { command: 'access-groups', flag: '--access-group' } as const;
 
+type ValueListParser = (value: string, previous: string[] | undefined) => string[];
+
+/** Returns the parser of an option that can be given more than once, with commas when its declaration allows them. */
+function valueListParser(name: CommandOption): ValueListParser {
+  const flag = `--${name}`;
+
+  if ('commaSeparated' in OPTIONS[name]) {
+    return (value: string, previous: string[] | undefined): string[] =>
+      commaSeparatedOptionValue(flag, value, previous);
+  }
+
+  // Only --arg takes values that start with a dash, such as "-y" for npx.
+  return (value: string, previous: string[] | undefined): string[] =>
+    repeatedOptionValue(flag, value, previous, name === 'arg');
+}
+
 /** Registers a declared option and returns the attribute Commander uses for it. */
 function registerOption(command: CommanderCommand, name: CommandOption): string {
   const definition = OPTIONS[name];
@@ -81,9 +98,7 @@ function registerOption(command: CommanderCommand, name: CommandOption): string 
   }
   const option = command.createOption(`${flag} <${definition.value}>`, definition.description);
   if ('multiple' in definition) {
-    option.argParser((value: string, previous: string[] | undefined) =>
-      repeatedOptionValue(flag, value, previous, name === 'arg'),
-    );
+    option.argParser(valueListParser(name));
   } else {
     option.argParser((value: string, previous: string | undefined) => singleOptionValue(flag, value, previous));
   }
@@ -96,7 +111,7 @@ function registerOption(command: CommanderCommand, name: CommandOption): string 
         .createOption(`${legacyGroup.flag} <${definition.value}>`, definition.description)
         .hideHelp()
         .argParser((value: string): string[] => {
-          const values = repeatedOptionValue(legacyGroup.flag, value, command.getOptionValue(key), false);
+          const values = commaSeparatedOptionValue(legacyGroup.flag, value, command.getOptionValue(key));
           command.setOptionValueWithSource(key, values, 'cli');
           return values;
         }),

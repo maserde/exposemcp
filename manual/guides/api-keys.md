@@ -36,7 +36,7 @@ The list contains only the tools that this key may use.
 ## Change the access
 
 ```bash
-hub keys access report --mcp grafana --mcp time
+hub keys access report --mcp grafana,time
 hub mcp-tool-groups assign reports --key report
 ```
 
