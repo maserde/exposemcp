@@ -1,8 +1,9 @@
 import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
+import { OAUTH_SCOPES } from '@exposemcp/hub/modules/oauth/oauth-constants.ts';
 import { CallError, type CallErrorCode, callErrorCodes } from '@exposemcp/shared';
 import { ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
-import { OAUTH_SCOPES, RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
+import { RESOURCE_METADATA_PATH } from './mcp-endpoint-constants.ts';
 
 export const mcpEndpointErrors = {
   /** The Relay has no MCP with the requested name. */
@@ -25,6 +26,10 @@ export const mcpEndpointErrors = {
 };
 
 export const mcpAuthorizationErrors = {
+  /** Keeps the grant retryable when the provider cannot confirm the current address. */
+  identityUnavailable: (): HttpProblem =>
+    new HttpProblem(503, 'integration_unavailable', 'The login provider is unavailable. Try again later.'),
+
   /** The Hub owner has not approved this client. */
   clientNotApproved: (id: string): HttpProblem =>
     new HttpProblem(403, 'client_not_approved', `The owner of the Hub must approve this client first (${id}).`),

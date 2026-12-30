@@ -329,6 +329,123 @@ const mcpToolGroups: Migration = {
   down: (db: MigrationDatabase): Promise<void> => renameMcpToolGroups(db, 1, 0),
 };
 
+const oauth: Migration = {
+  /** Creates encrypted provider storage and grant-bound logins. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .createTable('oauth_records')
+      .addColumn('model', 'text', (c) => c.notNull())
+      .addColumn('id_hash', 'text', (c) => c.notNull())
+      .addColumn('grant_id', 'text')
+      .addColumn('uid', 'text')
+      .addColumn('payload', 'text', (c) => c.notNull())
+      .addColumn('consumed_at', 'text')
+      .addColumn('expires_at', 'text')
+      .addColumn('created_at', 'text', (c) => c.notNull())
+      .addPrimaryKeyConstraint('oauth_records_primary', ['model', 'id_hash'])
+      .execute();
+
+    await db.schema.createIndex('oauth_records_grant_id').on('oauth_records').columns(['grant_id']).execute();
+    await db.schema.createIndex('oauth_records_uid').on('oauth_records').columns(['uid']).execute();
+    await db.schema.createIndex('oauth_records_expires_at').on('oauth_records').columns(['expires_at']).execute();
+    await db.schema
+      .createIndex('oauth_records_model_expires_at')
+      .on('oauth_records')
+      .columns(['model', 'expires_at'])
+      .execute();
+
+    await db.schema
+      .createTable('oauth_logins')
+      .addColumn('grant_id', 'text', (c) => c.notNull())
+      .addColumn('user_id', 'text', (c) => c.notNull())
+      .addColumn('client_id', 'text', (c) => c.notNull())
+      .addColumn('email', 'text', (c) => c.notNull())
+      .addColumn('email_verified', 'integer', (c) => c.notNull())
+      .addColumn('name', 'text')
+      .addColumn('picture_url', 'text')
+      .addColumn('refresh_token', 'text')
+      .addColumn('checked_at', 'text')
+      .addColumn('created_at', 'text', (c) => c.notNull())
+      .addPrimaryKeyConstraint('oauth_logins_primary', ['grant_id'])
+      .execute();
+    await db.schema
+      .createIndex('oauth_logins_user_id_client_id_created_at')
+      .on('oauth_logins')
+      .columns(['user_id', 'client_id', 'created_at'])
+      .execute();
+  },
+  /** Removes only OAuth storage. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropTable('oauth_logins').execute();
+    await db.schema.dropTable('oauth_records').execute();
+  },
+};
+
+const hubTokens: Migration = {
+  /** Ends legacy OAuth sessions without touching approvals, blocked clients, or API keys. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db
+      .updateTable('credentials')
+      .set({ disconnected_at: new Date().toISOString() })
+      .where('type', '=', 'oauth_grant')
+      .where('status', '!=', 'revoked')
+      .execute();
+  },
+
+  /** Previous cutoffs and WorkOS sessions cannot be restored; clearing cutoffs could revive old access. */
+  async down(): Promise<void> {
+    return;
+  },
+};
+
+const consoleSessions: Migration = {
+  /** Indexes browser sessions by digest, provider account and expiry. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .createTable('console_sessions')
+      .addColumn('id_hash', 'text', (column) => column.notNull().primaryKey())
+      .addColumn('user_id', 'text', (column) => column.notNull())
+      .addColumn('payload', 'text', (column) => column.notNull())
+      .addColumn('checked_at', 'text', (column) => column.notNull())
+      .addColumn('expires_at', 'text', (column) => column.notNull())
+      .addColumn('created_at', 'text', (column) => column.notNull())
+      .execute();
+
+    for (const column of ['user_id', 'expires_at']) {
+      await db.schema.createIndex(`console_sessions_${column}`).on('console_sessions').column(column).execute();
+    }
+  },
+
+  /** Removes only console sessions. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropTable('console_sessions').execute();
+  },
+};
+
+const loginUserId: Migration = {
+  /** Preserves all links and the existing unique index on both database engines. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('users').renameColumn('workos_user_id', 'login_user_id').execute();
+  },
+
+  /** Restores the previous column without rewriting identities. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('users').renameColumn('login_user_id', 'workos_user_id').execute();
+  },
+};
+
+const loginConfirmation: Migration = {
+  /** Existing checks prove token validity, not when the stored email was confirmed. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('oauth_logins').addColumn('identity_confirmed_at', 'text').execute();
+  },
+
+  /** Removes only the identity timestamp. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('oauth_logins').dropColumn('identity_confirmed_at').execute();
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -340,6 +457,11 @@ const migrations = {
   '008_credential_disconnected_at': disconnected,
   '009_roles': roles,
   '010_mcp_tool_groups': mcpToolGroups,
+  '011_oauth': oauth,
+  '012_hub_tokens': hubTokens,
+  '013_console_sessions': consoleSessions,
+  '014_login_user_id': loginUserId,
+  '015_login_confirmation': loginConfirmation,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

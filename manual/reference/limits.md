@@ -50,7 +50,32 @@ These values are fixed in the code, except where a setting is named. You cannot 
 | --- | --- |
 | Time to finish a login | 10 minutes |
 | Fresh login for sensitive changes | 10 minutes |
-| Tolerance for the end of an access token | 30 seconds |
+| Console provider check | On the first session request after 10 minutes since login or the last successful check. Logout skips this check |
+| Console session in the database | 30 days from login or the last successful provider check. Logout, refusal or restore ends it sooner |
+| Console cleanup | Every minute, up to 100 expired sessions |
+| OIDC fresh `auth_time` | No earlier than 60 seconds before login started and no later than 60 seconds ahead of the Hub clock |
+| OIDC discovery cache | 5 minutes for unchanged settings |
+| OIDC request or invitation, WorkOS request timeout | 10 seconds |
+| OAuth interaction and temporary login session | 10 minutes |
+| Authorization code | 60 seconds |
+| Hub access token and ID token | 10 minutes. Access also requires a live grant |
+| Hub refresh token | 30 days per token. The Hub rotates it on renewal |
+| OAuth grant | 365 days at most |
+| Provider check during app renewal | A successful check for the same grant can be reused for less than 30 seconds. Concurrent checks share the result |
+| Reuse of a rotated refresh token | Less than 30 seconds after first use for overlapping renewals. Reusing it after that window ends the grant |
+
+The two 30-second windows do not extend an expired access token.
+
+## App registration
+
+| Limit | Value |
+| --- | --- |
+| Registration requests | 20 per IP address in a rolling hour. The Hub uses a valid `CF-Connecting-IP` or the socket address |
+| Tracked addresses | 10,000. Unknown addresses are refused at capacity. The Hub checks for idle entries every minute |
+| Unused registrations | 1,000 across the Hub. An unused registration expires after 1 hour |
+| Client ID Metadata Document | Public HTTPS only, 5 KiB, 2.5-second fetch timeout |
+| Client metadata cache | 100 entries, cache duration bounded between 30 seconds and 24 hours |
+| OAuth cleanup | Every minute, one batch of up to 500 expired records. Runs do not overlap |
 
 ## Changes from the Hub
 

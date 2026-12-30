@@ -1,4 +1,5 @@
 export const setupAuditEvents = {
+  loginProviderChanged: 'login_provider_changed',
   hubSetUp: 'hub_set_up',
   hubIdentityCreated: 'hub_identity_created',
   encryptionKeyReplaced: 'encryption_key_replaced',

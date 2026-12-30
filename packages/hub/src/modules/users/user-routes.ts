@@ -4,7 +4,7 @@ import { markOwnerChangeSaved, type RestApp } from '@exposemcp/hub/http/rest-app
 import { listOf, noContent, pageQuery, problemSchema, toPage } from '@exposemcp/hub/http/schemas.ts';
 import { accessInput, mcpToolGroupIds } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { z } from 'zod';
-import { createdUserSchema, sentInvitationSchema, userSchema, userToolSchema } from './user-schemas.ts';
+import { createdUserSchema, deliverySchema, userSchema, userToolSchema } from './user-schemas.ts';
 import type { UserService } from './user-service.ts';
 import { MAX_DIRECT_USER_MCPS, USER_INVITATIONS_SEGMENT, USERS_PATH } from './users-constants.ts';
 
@@ -64,7 +64,7 @@ export function registerUserRoutes(app: RestApp, service: UserService): void {
         tags,
         params,
         response: {
-          200: sentInvitationSchema,
+          200: deliverySchema,
           404: problemSchema,
           409: problemSchema,
           422: problemSchema,

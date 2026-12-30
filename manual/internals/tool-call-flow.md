@@ -13,9 +13,9 @@ The request needs an `Authorization: Bearer` header. Without a valid one, the an
 | Credential | Checks |
 | --- | --- |
 | API key | The SHA-256 hash is known, the end date is in the future, and the key is not revoked |
-| Access token | Signature (RS256), issuer is your AuthKit address, audience is the address of **this** MCP, not expired (30 seconds tolerance), and the user and client IDs are present |
+| Access token | Hub signature (`RS256`), type `at+jwt`, Hub issuer, exact MCP audience, issue and expiry times, subject, client ID, `mcp` scope and `grant_hash` |
 
-Tokens that WorkOS made for AI agents instead of people are refused.
+The Hub checks for a live grant and client. A token from the login provider cannot replace a [Hub access token](login-and-oauth.md).
 
 ## 3. Find the client and its access
 
@@ -35,7 +35,7 @@ After a user disconnected the app, only a newer token is accepted.
 
 ### 4. Connect a user on the list
 
-At the first use, the Hub connects the entry in the list with the WorkOS account, by the verified email. A waiting app of a listed user becomes active at once.
+Listed access requires a verified and current email. The app follows the person's access unless it is blocked.
 
 ### 5. Use auto-approval
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, UserTable } from '@exposemcp/hub/db/database.ts';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
 import type { ManagementActor } from '@exposemcp/hub/http/management-actor.ts';
-import type { UserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
+import type { LoginIdentity } from '@exposemcp/hub/integrations/login-provider.ts';
 import {
   type McpAccess,
   readAccess,
@@ -18,7 +18,7 @@ import {
 import { checkAccessWithGroups, lockGrantUsers } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { type Expression, type Kysely, type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 
-type ListedUserIdentity = Pick<User, 'id' | 'email'>;
+export type ListedUserIdentity = Pick<User, 'id' | 'email' | 'createdAt'>;
 
 export interface EffectiveUserTool {
   id: string;
@@ -56,23 +56,21 @@ export interface UserChange {
   expectedMcpToolGroupIds?: string[] | undefined;
 }
 
-type LinkedUserIdentity = ListedUserIdentity & Pick<User, 'createdAt'>;
-
 interface InvitationRecipient {
   email: string;
-  workosUserId: string | null;
+  loginUserId: string | null;
 }
 
 type CheckUserRole = (db: Transaction<Database>, roleId: string | null) => Promise<void>;
 
-interface LinkedConsoleIdentity extends LinkedUserIdentity {
+interface LinkedConsoleIdentity extends ListedUserIdentity {
   customRole: { id: string; name: string } | null;
   savedActions: string[];
 }
 
 interface LoginCandidate {
   id: string;
-  workosUserId: string | null;
+  loginUserId: string | null;
   createdAt: string;
 }
 
@@ -106,7 +104,7 @@ export class UserRepository {
       .selectFrom('users')
       .select(['id', 'email', 'name', 'picture_url as pictureUrl', 'created_at as createdAt'])
       .where('id', '=', id)
-      .where('workos_user_id', '=', userId)
+      .where('login_user_id', '=', userId)
       .executeTakeFirst();
   }
 
@@ -115,9 +113,10 @@ export class UserRepository {
     return (await readEffectiveUserAccess(this.db, [id])).get(id) ?? [];
   }
 
-  /** Reads the owner's list entry, not a WorkOS account. */
+  /** Reads the owner's list entry, not a login account. */
   async findById(id: string): Promise<User | null> {
     const row = await this.db.selectFrom('users').selectAll().where('id', '=', id).executeTakeFirst();
+
     return row ? (await toUsers(this.db, [row]))[0]! : null;
   }
 
@@ -128,13 +127,15 @@ export class UserRepository {
       if (!row) {
         return undefined;
       }
+
       await check(db, row.role_id);
-      return { email: row.email, workosUserId: row.workos_user_id };
+
+      return { email: row.email, loginUserId: row.login_user_id };
     });
   }
 
   /** Loads account linkage, role metadata and saved actions in a single request snapshot. */
-  async findConsoleIdentity(workosId: string): Promise<LinkedConsoleIdentity | undefined> {
+  async findConsoleIdentity(loginUserId: string): Promise<LinkedConsoleIdentity | undefined> {
     const rows = await this.db
       .selectFrom('users')
       .leftJoin('roles', 'roles.id', 'users.role_id')
@@ -147,12 +148,14 @@ export class UserRepository {
         'roles.name as roleName',
         'role_actions.action',
       ])
-      .where('users.workos_user_id', '=', workosId)
+      .where('users.login_user_id', '=', loginUserId)
       .execute();
+
     const first = rows[0];
     if (!first) {
       return undefined;
     }
+
     return {
       id: first.id,
       email: first.email,
@@ -163,11 +166,11 @@ export class UserRepository {
   }
 
   /** An existing link remains authoritative even when the provider email changes (BE-65). */
-  findLinked(workosId: string): Promise<LinkedUserIdentity | undefined> {
+  findLinked(loginUserId: string): Promise<ListedUserIdentity | undefined> {
     return this.db
       .selectFrom('users')
       .select(['id', 'email', 'created_at as createdAt'])
-      .where('workos_user_id', '=', workosId)
+      .where('login_user_id', '=', loginUserId)
       .executeTakeFirst();
   }
 
@@ -175,32 +178,38 @@ export class UserRepository {
   findLoginCandidate(email: string): Promise<LoginCandidate | undefined> {
     return this.db
       .selectFrom('users')
-      .select(['id', 'workos_user_id as workosUserId', 'created_at as createdAt'])
+      .select(['id', 'login_user_id as loginUserId', 'created_at as createdAt'])
       .where('email', '=', email)
       .executeTakeFirst();
   }
 
   /** Updates a linked account profile only when the supplied values differ. */
-  async updateProfile(id: string, workosId: string, { name, pictureUrl }: UserProfile): Promise<void> {
+  async updateProfile(
+    id: string,
+    loginUserId: string,
+    { name, pictureUrl }: Pick<LoginIdentity, 'name' | 'pictureUrl'>,
+  ): Promise<void> {
     await this.db
       .updateTable('users')
       .set({ name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
       .where('id', '=', id)
-      .where('workos_user_id', '=', workosId)
+      .where('login_user_id', '=', loginUserId)
       .where((eb) => eb.or([eb('name', 'is distinct from', name), eb('picture_url', 'is distinct from', pictureUrl)]))
       .execute();
   }
 
-  /** Captures candidates before contacting WorkOS so a removed entry cannot be linked later. */
-  unlinked(workosId?: string): Promise<ListedUserIdentity[]> {
+  /** Captures candidates before login so a removed entry cannot be linked later. */
+  unlinked(loginUserId?: string, email?: string): Promise<ListedUserIdentity[]> {
     const db = this.db;
+
     return db
       .selectFrom('users')
-      .select(['id', 'email'])
-      .where('workos_user_id', 'is', null)
-      .$if(workosId !== undefined, (query) =>
+      .select(['id', 'email', 'created_at as createdAt'])
+      .where('login_user_id', 'is', null)
+      .$if(email !== undefined, (query) => query.where('email', '=', email!))
+      .$if(loginUserId !== undefined, (query) =>
         query.where((eb) =>
-          eb.exists(clientsWithSavedEmail(db, eb.ref('users.email')).where('app.user_id', '=', workosId!)),
+          eb.exists(clientsWithSavedEmail(db, eb.ref('users.email')).where('app.user_id', '=', loginUserId!)),
         ),
       )
       .execute();
@@ -209,45 +218,49 @@ export class UserRepository {
   /** Saves the first verified link; a concurrent save or removal cannot overwrite it. */
   async link(
     id: string,
-    workosId: string,
+    loginUserId: string,
     name: string | null,
     pictureUrl: string | null,
-  ): Promise<LinkedUserIdentity | undefined> {
+  ): Promise<ListedUserIdentity | undefined> {
     try {
       return await this.db.transaction().execute(async (db) => {
         const linked = await db
           .updateTable('users')
-          .set({ workos_user_id: workosId, name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
+          .set({ login_user_id: loginUserId, name, picture_url: pictureUrl, updated_at: new Date().toISOString() })
           .where('id', '=', id)
-          .where('workos_user_id', 'is', null)
+          .where('login_user_id', 'is', null)
           .returning(['id', 'email', 'created_at as createdAt'])
           .executeTakeFirst();
+
         if (linked) {
-          // Serialize with manual approvals before clearing old grants for every app of this WorkOS account.
+          // Serialize with manual approvals before clearing old grants for every app of this account.
           const clients = await db
             .updateTable('credentials')
             .set((eb) => ({ updated_at: eb.ref('updated_at') }))
             .where('type', '=', 'oauth_grant')
-            .where('user_id', '=', workosId)
+            .where('user_id', '=', loginUserId)
             .returning('id')
             .execute();
+
           await clearClientAccess(
             db,
             clients.map(({ id }) => id),
           );
         }
+
         return linked;
       });
     } catch (error) {
-      // Another candidate can only win if it has already linked this exact WorkOS account.
+      // Another candidate can only win if it has already linked this exact account.
       if (
         (error as { code?: string }).code === databaseErrorCodes.postgresUniqueViolation ||
         (error as { code?: string }).code === databaseErrorCodes.sqliteUniqueViolation
       ) {
-        if (await this.findLinked(workosId)) {
+        if (await this.findLinked(loginUserId)) {
           return undefined;
         }
       }
+
       throw error;
     }
   }
@@ -324,15 +337,18 @@ export class UserRepository {
       if (!target) {
         return null;
       }
+
       await check(db, target.role_id);
+
       const row = await db
         .deleteFrom('users')
         .where('id', '=', id)
-        .returning(['id', 'email', 'workos_user_id'])
+        .returning(['id', 'email', 'login_user_id'])
         .executeTakeFirst();
       if (!row) {
         return null;
       }
+
       const ids = await lockCredentialIds(db, row, ownerId);
       if (ids.length) {
         await db
@@ -341,6 +357,7 @@ export class UserRepository {
           .where('id', 'in', ids)
           .execute();
       }
+
       return ids;
     });
   }
@@ -404,7 +421,7 @@ async function clearClientAccess(db: Kysely<Database>, ids: string[]): Promise<v
   }
 }
 
-/** The saved email of any OAuth app identifies the same WorkOS account for legacy grants (BE-62). */
+/** The saved email of any OAuth app identifies the same login account for legacy grants (BE-62). */
 export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<string>): SavedEmailClients {
   return db
     .selectFrom('credentials as app')
@@ -416,7 +433,7 @@ export function clientsWithSavedEmail(db: Kysely<Database>, email: Expression<st
 /** Locks candidate apps in ID order and rechecks links before changing any of them. */
 async function lockCredentialIds(
   db: Transaction<Database>,
-  { id: entryId, email, workos_user_id: workosId }: Pick<Selectable<UserTable>, 'id' | 'email' | 'workos_user_id'>,
+  { id: entryId, email, login_user_id: loginUserId }: Pick<Selectable<UserTable>, 'id' | 'email' | 'login_user_id'>,
   ownerId: string | null,
 ): Promise<string[]> {
   const candidates = db
@@ -426,7 +443,7 @@ async function lockCredentialIds(
     .$if(ownerId !== null, (query) => query.where('user_id', '!=', ownerId!))
     .where((eb) =>
       eb.or([
-        ...(workosId ? [eb('user_id', '=', workosId)] : []),
+        ...(loginUserId ? [eb('user_id', '=', loginUserId)] : []),
         eb('user_id', 'in', clientsWithSavedEmail(db, eb.val(email))),
       ]),
     )
@@ -436,16 +453,18 @@ async function lockCredentialIds(
           eb
             .selectFrom('users')
             .select('users.id')
-            .whereRef('users.workos_user_id', '=', 'credentials.user_id')
+            .whereRef('users.login_user_id', '=', 'credentials.user_id')
             .where('users.id', '!=', entryId),
         ),
       ),
     )
     .orderBy('id');
+
   const ids = (await candidates.execute()).map(({ id }) => id);
   if (ids.length === 0) {
     return [];
   }
+
   for (const id of ids) {
     await db
       .updateTable('credentials')
@@ -453,6 +472,7 @@ async function lockCredentialIds(
       .where('id', '=', id)
       .execute();
   }
+
   // Linking a user also locks these credentials. Check again in case linking committed while we waited.
   return (await candidates.where('credentials.id', 'in', ids).execute()).map(({ id }) => id);
 }

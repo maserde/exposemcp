@@ -47,11 +47,11 @@ async function listen(handle: RequestListener): Promise<ListeningFixture> {
   };
 }
 
-/** Wait for an observed snapshot without leaving a timer after the test ends. */
+/** Waits for a snapshot and leaves no timer. Changes of the system clock do not affect the limit. */
 async function waitFor(check: () => boolean, timeoutMs: number = 3_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  const deadline = performance.now() + timeoutMs;
   while (!check()) {
-    assert.ok(Date.now() < deadline, 'Expected MCP snapshot did not arrive.');
+    assert.ok(performance.now() < deadline, 'Expected MCP snapshot did not arrive.');
     await delay(10);
   }
 }

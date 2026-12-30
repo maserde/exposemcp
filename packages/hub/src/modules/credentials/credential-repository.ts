@@ -151,7 +151,7 @@ export class CredentialRepository {
     return hydrate(this.db, rows, ownerId);
   }
 
-  /** Returns connected OAuth clients belonging to the current WorkOS account. */
+  /** Returns connected OAuth clients belonging to the current login account. */
   async listOwnClients({ userId, listedUserId }: SignedInUser): Promise<OwnClient[]> {
     const rows = await this.db
       .selectFrom('credentials')
@@ -167,12 +167,13 @@ export class CredentialRepository {
       .where('user_id', '=', userId)
       .where((eb) =>
         eb.exists(
-          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('login_user_id', '=', userId),
         ),
       )
       .orderBy('created_at')
       .orderBy('id')
       .execute();
+
     return rows.filter((row) => !isClientDisconnected(row));
   }
 
@@ -186,10 +187,11 @@ export class CredentialRepository {
       .where('type', '=', 'oauth_grant')
       .where((eb) =>
         eb.exists(
-          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('login_user_id', '=', userId),
         ),
       )
       .executeTakeFirst();
+
     return row ? toMetadata(row) : null;
   }
 
@@ -204,6 +206,29 @@ export class CredentialRepository {
     return rows.map(({ client_id }) => client_id);
   }
 
+  /** Shares the conditional cutoff and all registration revocations in one transaction. */
+  async disconnectWithGrants(
+    candidate: DisconnectCandidate,
+    clientId: string | null,
+    endLogins: (registrations: Set<string>, transaction: Transaction<Database>) => Promise<void>,
+  ): Promise<boolean> {
+    return this.db.transaction().execute(async (transaction) => {
+      const credentials = new CredentialRepository(transaction);
+      if (!(await credentials.disconnect(candidate))) {
+        return false;
+      }
+
+      const registrations = new Set(await credentials.registrationIds(candidate.id, candidate.userId));
+      if (clientId !== null) {
+        registrations.add(clientId);
+      }
+
+      await endLogins(registrations, transaction);
+
+      return true;
+    });
+  }
+
   /** Sets the cutoff only if the same listed client is still eligible to disconnect. */
   async disconnect({ id, userId, listedUserId, disconnectedAt }: DisconnectCandidate): Promise<boolean> {
     const { numUpdatedRows } = await this.db
@@ -216,10 +241,11 @@ export class CredentialRepository {
       .where('disconnected_at', 'is not distinct from', disconnectedAt)
       .where((eb) =>
         eb.exists(
-          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('workos_user_id', '=', userId),
+          eb.selectFrom('users').select('id').where('id', '=', listedUserId).where('login_user_id', '=', userId),
         ),
       )
       .executeTakeFirst();
+
     return numUpdatedRows > 0n;
   }
 
@@ -329,15 +355,16 @@ export class CredentialRepository {
         // Serialize with removal so a concurrent first registration cannot be left behind as pending (BE-60).
         const listed = await db
           .updateTable('users')
-          .set((eb) => ({ workos_user_id: eb.ref('workos_user_id') }))
+          .set((eb) => ({ login_user_id: eb.ref('login_user_id') }))
           .where('id', '=', listedUserId)
-          .where('workos_user_id', '=', userId)
+          .where('login_user_id', '=', userId)
           .returning('id')
           .executeTakeFirst();
         if (!listed) {
           throw credentialErrors.credentialAccessDenied();
         }
       }
+
       return toMetadata(
         await insertCredential(db, {
           ...emptyRow,
@@ -390,23 +417,28 @@ export class CredentialRepository {
         }
         return null;
       }
+
       if (expectedMcpToolGroupIds !== undefined) {
         await checkExpectedGroups(db, 'credential', id, expectedMcpToolGroupIds);
       }
+
       if (access !== undefined) {
         if (
           row.type === 'oauth_grant' &&
           row.user_id &&
           row.user_id !== ownerId &&
-          (await db.selectFrom('users').select('id').where('workos_user_id', '=', row.user_id).executeTakeFirst())
+          (await db.selectFrom('users').select('id').where('login_user_id', '=', row.user_id).executeTakeFirst())
         ) {
           throw credentialErrors.clientFollowsUser();
         }
+
         await replaceAccess(db, 'credential', id, access);
       }
+
       if (mcpToolGroupIds !== undefined) {
         await replaceGroups(db, 'credential', id, mcpToolGroupIds);
       }
+
       return (await hydrate(db, [row], ownerId))[0]!;
     });
   }
@@ -466,11 +498,12 @@ export class CredentialRepository {
             .selectFrom('users')
             .select('id')
             .where('id', '=', listedId)
-            .whereRef('workos_user_id', '=', 'credentials.user_id'),
+            .whereRef('login_user_id', '=', 'credentials.user_id'),
         ),
       )
       .returningAll()
       .executeTakeFirst();
+
     return row ? toMetadata(row) : null;
   }
 
@@ -482,17 +515,19 @@ export class CredentialRepository {
       .select('mcp_id')
       .where('credential_id', '=', id)
       .where('mcp_id', '=', mcpId);
+
     const groupMcp = db
       .selectFrom('credential_mcp_tool_groups as membership')
       .innerJoin('mcp_tool_group_mcps as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
       .select('grant.mcp_id')
       .where('credential_id', '=', id)
       .where('grant.mcp_id', '=', mcpId);
+
     const rows = await db
       .selectFrom('credentials as credential')
       .leftJoin('users as listed', (join) =>
         join
-          .onRef('listed.workos_user_id', '=', 'credential.user_id')
+          .onRef('listed.login_user_id', '=', 'credential.user_id')
           .on('credential.type', '=', 'oauth_grant')
           // An owner app never joins to a listed identity, even after the owner changes (BE-62).
           .on(sql.lit(!isOwner)),
@@ -654,12 +689,13 @@ async function linkedCredentialUser(
 ): Promise<string | undefined> {
   const user = await db
     .selectFrom('credentials')
-    .innerJoin('users', 'users.workos_user_id', 'credentials.user_id')
+    .innerJoin('users', 'users.login_user_id', 'credentials.user_id')
     .select('users.id')
     .where('credentials.id', '=', id)
     .where('credentials.type', '=', 'oauth_grant')
     .$if(ownerId !== null, (query) => query.where('credentials.user_id', '!=', ownerId!))
     .executeTakeFirst();
+
   return user?.id;
 }
 
@@ -733,11 +769,13 @@ async function hydrate(
     ...new Set(rows.flatMap(({ user_id }) => (user_id === null || user_id === ownerId ? [] : [user_id]))),
   ];
   const linked = identities.length
-    ? await db.selectFrom('users').select(['id', 'workos_user_id']).where('workos_user_id', 'in', identities).execute()
+    ? await db.selectFrom('users').select(['id', 'login_user_id']).where('login_user_id', 'in', identities).execute()
     : [];
-  const users = new Map(linked.map(({ id, workos_user_id }) => [workos_user_id, id]));
+  const users = new Map(linked.map(({ id, login_user_id }) => [login_user_id, id]));
+
   const userIds = [...users.values()];
   const ownIds = rows.filter((row) => !users.has(row.user_id)).map(({ id }) => id);
+
   const direct = await readAccess(db, 'credential', ownIds);
   const userAccess = await readEffectiveUserAccess(db, userIds);
   const keyGroups = await readGroups(
@@ -745,10 +783,12 @@ async function hydrate(
     'credential',
     rows.filter(({ type }) => type === 'api_key').map(({ id }) => id),
   );
+
   return rows.map((row) => {
     const userId = users.get(row.user_id) ?? null;
     const ids = keyGroups.get(row.id) ?? [];
     const access = userId === null ? (direct.get(row.id) ?? []) : (userAccess.get(userId) ?? []);
+
     return { ...toMetadata(row), access, listedUserId: userId, mcpToolGroupIds: ids };
   });
 }

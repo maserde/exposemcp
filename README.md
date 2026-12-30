@@ -16,7 +16,7 @@ flowchart LR
 
 ## From zero to a tool call
 
-You need Docker with Compose and at least 1 GB of free memory on the Hub host, Node.js 24 or later on the Relay host, a domain managed by Cloudflare, and a WorkOS account with AuthKit. Use a Google account for the Hub owner. The time server in this example also needs [uv](https://docs.astral.sh/uv/) on the Relay host. The Relay does not need Docker.
+You need Docker with Compose and at least 1 GB of free memory on the Hub host, Node.js 24 or later on the Relay host, a domain managed by Cloudflare and [one login provider](manual/configuration/login-providers.md). This example uses WorkOS AuthKit. You can also use Keycloak or your own OpenID Connect backend. The time server needs [uv](https://docs.astral.sh/uv/) on the Relay host. The Relay does not need Docker.
 
 1. **Start the Hub.** In an empty folder on the Hub host, download only `compose.yml` from the release. No clone is needed. Run later Compose commands from this folder.
 
@@ -25,7 +25,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose up -d --no-build
    ```
 
-2. **Set up login and the tunnel.** Replace the example URLs, email, and client ID. Enter the WorkOS API key when asked. Follow the printed checklist to enable Google, Client ID Metadata Documents, and Dynamic Client Registration in WorkOS, and to set its two redirect addresses. Then create the scoped Cloudflare API token. Enter that token in the second command. The Hub creates the tunnel and DNS records.
+2. **Set up login and the tunnel.** Follow [Configure WorkOS](manual/configuration/workos.md) for the sign-in method and redirects. Replace the example URLs, email and client ID. Enter the WorkOS API key when asked. For another provider, use its setup command instead. Enter the [Cloudflare API token](manual/configuration/cloudflare.md) in the second command. The Hub creates the tunnel and DNS records.
 
    ```sh
    docker compose exec hub hub setup --url https://hub.example.com \
@@ -50,7 +50,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
      "mcpServers": {
        "time": {
          "command": "uvx",
-         "args": ["mcp-server-time==2025.8.4"]
+         "args": ["--with", "mcp<2", "mcp-server-time==2025.8.4"]
        }
      }
    }
@@ -67,7 +67,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose exec hub hub mcps expose time
    ```
 
-5. **Connect your AI app.** Add the URL as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in with the owner account. With manual approval (the default), list requests, check the app and its redirect addresses, and replace `CLIENT_ID` with the ID from the list. Retry the connection if the app timed out.
+5. **Connect your AI app.** Add the URL as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in as the owner. Check the app, redirect address and MCP before you give consent. The Hub issues the token for that MCP. With manual approval (the default), check the request and replace `CLIENT_ID` with the ID from the list. Retry the connection if the app timed out.
 
    ```sh
    docker compose exec hub hub clients list
@@ -117,7 +117,8 @@ Then use these commands on the Hub host. The help of each command says if it cha
 ```sh
 docker compose exec hub hub mcps add grafana --relay home \
   --url http://127.0.0.1:3000/mcp --header 'Authorization: Bearer ${GRAFANA_TOKEN}'
-docker compose exec hub hub mcps add time --relay home --command uvx --arg mcp-server-time==2025.8.4
+docker compose exec hub hub mcps add time --relay home \
+  --command uvx --arg --with --arg 'mcp<2' --arg mcp-server-time==2025.8.4
 docker compose exec hub hub mcps config grafana
 docker compose exec hub hub mcps edit grafana --secret GRAFANA_TOKEN
 docker compose exec hub hub mcps uninstall grafana
@@ -135,7 +136,7 @@ Use [custom roles](manual/guides/share-with-people.md#let-a-person-help-you-mana
 
 Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
 
-**Adding a person sends them an invitation email from WorkOS.** Check first that the two redirect addresses from the setup checklist are set, so that the link leads to your Hub. If it cannot be sent, the person stays on the list and you see the reason. `users invite` sends it again. The person must log in with exactly this email.
+Check the [invitation result](manual/guides/share-with-people.md#invite-a-person). If no email was sent and the command shows a login link, share it yourself. The person needs a verified and current email.
 
 ```sh
 docker compose exec hub hub users allow person@example.com --mcp time
@@ -187,7 +188,7 @@ On the Relay host, run `npx @exposemcp/relay backup restore relay-backup.age`. A
 
 ## Update
 
-Your settings, integrations, users, clients and keys stay when you update. They are in a Docker volume, and an update replaces only the program. You do not need to export or restore anything.
+Before updating, [back up the Hub](manual/guides/backup-and-restore.md) and read the [update guide](manual/guides/update.md). Moving to Hub-issued tokens requires fresh logins and may require app approvals.
 
 Replace `compose.yml` with the asset from the release you want, using that release's version in the download URL above. Then update the Hub and the Relay on their respective hosts. The Hub image uses an exact version tag; only the npm update command uses `latest`.
 
@@ -217,7 +218,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 - **Management level `all` gives your Hub full control of the Relay host as your user.** Encrypted secrets do not prevent this. Use `off` or `url` if you can. See [Manage MCPs from the Hub](#manage-mcps-from-the-hub).
 - **Terminal MCPs give anyone with access full control of your computer as your user.** Keep them hidden. If that user can manage Docker on the Hub host, a terminal MCP can also change the Hub.
 - **Keep auto-approval off.** While it is on, a new app you sign in to as the owner can get access without review. If you need it, limit it to one MCP and turn it off immediately after connecting.
-- **Allow only people you trust.** Apps of an allowed user get access without review. Never allow a terminal MCP for another person. Also turn off sign-up in WorkOS. The Hub sends the invitations.
+- **Allow only people you trust.** Apps of a listed user get access without review. Never allow a terminal MCP for another person. Make sure your login provider verifies email addresses.
 - **Cloudflare can read the traffic.** Cloudflare terminates HTTPS on the public connection. The tunnel does not hide requests or tool results from Cloudflare.
 - Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/maserde/exposemcp/security/advisories/new), not a public issue.
 

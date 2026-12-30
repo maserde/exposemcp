@@ -1,13 +1,14 @@
 # Connect and approve AI apps
 
-An AI app connects to one MCP address at a time. The person logs in through WorkOS, and the Hub then decides what the app may use. This guide is for apps of the owner. Apps of other people are covered in [Share with people](share-with-people.md).
+An AI app connects to one MCP address at a time. The login provider checks the person. The Hub issues the token and decides which tools the app may use. This guide is for apps of the owner. For other people, see [Share with people](share-with-people.md).
 
 ## Requirements of the app
 
 The app must support:
 
 - Remote MCP servers over **Streamable HTTP**
-- Login with **OAuth**
+- OAuth authorization code flow with PKCE, which ties the code to this login attempt
+- The full MCP address as the requested resource. The app registers at the Hub or supplies a [client metadata document](../internals/login-and-oauth.md#login-of-an-ai-app)
 
 An app without OAuth can use an [API key](api-keys.md) if it can send its own `Authorization` header.
 
@@ -23,7 +24,7 @@ Add the full address, with `/mcp`, as a remote MCP server. The app opens the log
 
 ### 3. Log in
 
-Sign in with the owner account.
+Sign in with the owner account. On the Hub consent page, check the app name, redirect address and MCP. Cancel if any of them are unexpected. Consent lets the app receive a token. It does not replace approval.
 
 ### 4. Check the request
 
@@ -41,7 +42,7 @@ hub clients approve CLIENT_ID
 
 Without more options, the app gets all current tools of the MCP that it asked for.
 
-If the app stopped waiting, connect it again. It does not need a second approval.
+If the app stopped waiting, connect it again. A different registration can need another approval.
 
 ## Choose the access
 

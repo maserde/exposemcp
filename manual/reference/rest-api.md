@@ -134,7 +134,7 @@ The old `/api/v1/access-groups` collection and item paths remain aliases. Both p
 | `PATCH /users/{id}` | Change access or groups |
 | `DELETE /users/{id}` | Remove the person and block their apps |
 | `GET /users/{id}/tools` | All tools of the person, with the source of each |
-| `POST /users/{id}/invitations` | Send the invitation again |
+| `POST /users/{id}/invitations` | Retry delivery or return the login link before the account is connected |
 | `PUT /users/{id}/role` | Assign a role with `{ "roleId": "rol_example" }` or remove it with `{ "roleId": null }`. Returns the user |
 | `GET /mcp-tool-groups` | List |
 | `POST /mcp-tool-groups` | Create, with `name` and `access` |
@@ -145,6 +145,10 @@ The old `/api/v1/access-groups` collection and item paths remain aliases. Both p
 To avoid lost changes, send the value that you read before: `expectedMcpToolGroupIds` for users and keys, or `expectedAccess` for groups. If it changed in between, the answer is `409` with `resource_changed`.
 
 User responses include `roleId`, which is `null` when unassigned. User POST and PATCH do not accept it.
+
+`POST /users` returns `201` with an `invitation` object. Read `status`: `sent` has `reason: null`, `link_only` has `loginUrl` and means no email was sent, and `failed` has a `reason`. Delivery failure does not undo creation. Changing access sends nothing.
+
+`POST /users/{id}/invitations` returns `200` with the delivery object itself (`sent` or `link_only`). A failure returns a [request error](errors.md#people-and-credentials), not a saved user with `failed`.
 
 ### Roles
 
@@ -165,21 +169,25 @@ A role returns `id`, `name`, `actions`, `userCount`, `createdAt` and `updatedAt`
 | `GET /activity` | Tool calls, with the filters `userEmail`, `credentialId`, `mcpId`, `result`, `from` and `to` |
 | `GET /integrations` | List |
 | `GET`, `PUT`, `DELETE /integrations/workos` | WorkOS settings |
+| `GET`, `PUT`, `DELETE /integrations/keycloak` | Keycloak settings. Send `issuerUrl`, `clientId` and `clientSecret` on PUT |
+| `GET`, `PUT`, `DELETE /integrations/oidc` | Same fields, with optional `invitationUrl` (defaults to `null`) |
 | `GET`, `PUT`, `DELETE /integrations/cloudflare` | Cloudflare settings |
 | `GET`, `PUT`, `DELETE /integrations/loki` | Loki settings |
-| `GET /public-addresses` | Compare the addresses with Cloudflare and WorkOS |
+| `GET /public-addresses` | Check Cloudflare resources and any managed WorkOS callback |
 | `POST /public-addresses/repairs` | Repair them |
+
+The API can update credentials for the active provider and issuer. Only the [local CLI](hub-cli.md#setup-and-integrations) can switch them.
 
 ## Session and personal routes
 
 | Route | Purpose |
 | --- | --- |
 | `GET /session` | The current session. `role` remains `owner` or `user`. `customRole` is `{ "id": "rol_example", "name": "activity-reader" }` or `null`. `actions` lists the effective actions, including implied actions; the owner has all actions |
-| `DELETE /session` | Log out |
+| `DELETE /session` | Ends the local session. Follow `logoutUrl` in the response to finish logout |
 | `GET /me` | The own profile |
 | `GET /me/mcps` | The own MCPs and tools |
 | `GET /me/clients` | The own apps |
-| `DELETE /me/clients/{id}` | Disconnect an own app |
+| `DELETE /me/clients/{id}` | End the user's grants for this app in the Hub |
 
 Both built-in roles can use `/session`. The `/me` routes are for listed users, including people with a custom role.
 
@@ -200,5 +208,12 @@ Relays use these routes themselves. The pairing token or a signature protects th
 | `/health` | Hub | Health check |
 | `/auth/login`, `/auth/callback` | Hub | Login |
 | `/mcp` | MCP | The MCP endpoint |
-| `/.well-known/oauth-protected-resource/mcp` | MCP | Login information for apps |
-| `/.well-known/oauth-authorization-server/mcp` | MCP | The same for older apps |
+| `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp` | MCP | The MCP resource address, Hub issuer and scopes |
+| `GET /.well-known/oauth-authorization-server` | Hub or exposed MCP | Hub authorization server metadata |
+| `GET /.well-known/oauth-authorization-server/mcp` | MCP | Hub metadata for older apps |
+| `GET /oauth/authorize` | Hub | Start authorization for one MCP |
+| `GET /oauth/login/{uid}`, `GET` and `POST /oauth/login/{uid}/consent` | Hub | Browser login and consent |
+| `POST /oauth/register` | Hub | Register an app |
+| `POST /oauth/token` | Hub | Exchange a code or renew tokens |
+| `POST /oauth/revoke` | Hub | Revoke a token of the requesting client |
+| `GET /oauth/jwks` | Hub | Public signing keys |

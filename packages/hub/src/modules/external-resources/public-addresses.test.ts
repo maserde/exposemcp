@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { type TestContext, test } from 'node:test';
+import { openDatabase } from '@exposemcp/hub/db/database.ts';
 import { CloudflareApi } from '@exposemcp/hub/integrations/cloudflare/cloudflare-api.ts';
 import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { API_TOKEN, startFakeCloudflare, TUNNEL_TOKEN } from '@exposemcp/hub/testing/fake-cloudflare.ts';
@@ -8,6 +9,7 @@ import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import type { LogEntry } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
+import { ExternalResourceRepository } from './external-resource-repository.ts';
 
 type TestHub = Awaited<ReturnType<typeof startTestHub>>;
 type TestResponse = Awaited<ReturnType<TestHub['owner']>>;
@@ -53,6 +55,26 @@ async function setup(t: TestContext): Promise<PublicAddressFixture> {
   return { ...hub, relay, cloudflare: cloudflare.state, connect, statuses, setMcp, records, uris };
 }
 
+/** Seeds a resource created by a previous Hub, not an owner-managed address. */
+async function legacyResource({ paths, workos }: TestHub, id: string): Promise<void> {
+  const name = `https://mcp-${id}.example.com/mcp`;
+  workos.state.oauthResources.push({
+    id,
+    uri: name,
+    object: 'authkit_oauth_resource',
+    default: false,
+    created_at: '',
+    updated_at: '',
+  });
+
+  const db = openDatabase(paths.database);
+  try {
+    await new ExternalResourceRepository(db).save({ type: 'oauth_resource', name, externalId: id });
+  } finally {
+    await db.destroy();
+  }
+}
+
 test('one command makes an MCP public, and one removes it again', async (t) => {
   const { cloudflare, connect, setMcp, records, uris, statuses, workos, paths } = await setup(t);
   assert.equal((await connect()).status, 200);
@@ -66,14 +88,15 @@ test('one command makes an MCP public, and one removes it again', async (t) => {
 
   assert.equal((await setMcp('files', { exposed: true })).status, 200);
   assert.deepEqual(records(), ['hub.example.com', 'mcp-files.example.com']);
-  assert.deepEqual(uris(), ['https://mcp-files.example.com/mcp']);
+  assert.deepEqual(uris(), []);
+  assert.equal(
+    workos.state.requests.some(({ path }) => path.includes('authkit_oauth_resources')),
+    false,
+  );
   assert.deepEqual(await statuses(), []);
 
   assert.equal((await setMcp('files', { hostname: 'mcp-docs.example.com' })).status, 200);
-  assert.deepEqual(
-    [records(), uris()],
-    [['hub.example.com', 'mcp-docs.example.com'], ['https://mcp-docs.example.com/mcp']],
-  );
+  assert.deepEqual([records(), uris()], [['hub.example.com', 'mcp-docs.example.com'], []]);
 
   assert.equal((await setMcp('files', { exposed: false })).status, 200);
   assert.deepEqual([records(), uris()], [['hub.example.com'], []]);
@@ -81,28 +104,34 @@ test('one command makes an MCP public, and one removes it again', async (t) => {
 });
 
 test('a failure in the middle can be retried without duplicates', async (t) => {
-  const { cloudflare, connect, setMcp, owner, records, uris, statuses, workos, events } = await setup(t);
+  const fixture = await setup(t);
+  const { cloudflare, connect, setMcp, owner, records, uris, statuses, workos, events } = fixture;
+
   cloudflare.failNext = {
     method: 'PUT',
     path: '/client/v4/accounts/account_1/cfd_tunnel/tunnel_1/configurations',
     status: 403,
   };
+
   const failed = await connect();
+
   assert.deepEqual([failed.status, failed.body.code], [502, 'public_address_incomplete']);
   assert.match(failed.body.detail, /tunnel exposemcp-.*Injected Cloudflare failure/);
   assert.deepEqual(records(), [], 'no DNS record without a tunnel');
+
   assert.equal((await connect()).status, 200);
   assert.equal(cloudflare.tunnels.length, 1);
 
-  workos.state.failNext = { path: 'POST /user_management/authkit_oauth_resources', status: 403 };
+  await legacyResource(fixture, 'files');
+  workos.state.failNext = { path: 'DELETE /user_management/authkit_oauth_resources/files', status: 403 };
+
   assert.match((await setMcp('files', { exposed: true })).body.detail, /oauth_resource https:.*Forced failure/);
-  assert.deepEqual([records().length, uris()], [2, []]);
+  assert.deepEqual([records().length, uris()], [2, ['https://mcp-files.example.com/mcp']]);
+
   assert.equal((await owner('POST', `${PATH}/repairs`)).status, 200);
-  assert.deepEqual(
-    [records(), uris()],
-    [['hub.example.com', 'mcp-files.example.com'], ['https://mcp-files.example.com/mcp']],
-  );
+  assert.deepEqual([records(), uris()], [['hub.example.com', 'mcp-files.example.com'], []]);
   assert.deepEqual(await statuses(), []);
+
   assert.ok(events.some(({ event, error }) => event === 'external_resource_failed' && error.message));
   assert.ok(!JSON.stringify(events).includes(API_TOKEN) && !JSON.stringify(events).includes(TUNNEL_TOKEN));
 });
@@ -162,8 +191,9 @@ test('shows changes from outside, and repairs them on request', async (t) => {
   assert.deepEqual(records(), ['hub.example.com']);
 });
 
-test('uses a wildcard of the owner, refuses a wrong token, and cleans up after a Relay', async (t) => {
+test('leaves owner addresses alone, refuses a wrong token, and cleans up after a Relay', async (t) => {
   const { cloudflare, connect, setMcp, owner, records, uris, relay, workos } = await setup(t);
+
   const wrong = await connect('wrong');
   assert.deepEqual([wrong.status, wrong.body.code], [422, 'integration_test_failed']);
   for (const [path, permission] of [
@@ -173,13 +203,23 @@ test('uses a wildcard of the owner, refuses a wrong token, and cleans up after a
     cloudflare.failNext = { method: 'GET', path: `/client/v4/${path}`, status: 403 };
     assert.match((await connect()).body.detail, permission);
   }
+
   await connect();
+
   const wildcard = { object: 'authkit_oauth_resource', default: false, created_at: '', updated_at: '' };
   workos.state.oauthResources.push({ ...wildcard, id: 'wildcard', uri: 'https://mcp-*.example.com/mcp' });
+  workos.state.oauthResources.push({ ...wildcard, id: 'manual', uri: 'https://mcp-db.example.com/mcp' });
+
   await Promise.all([setMcp('files', { exposed: true }), setMcp('db', { exposed: true })]);
   assert.deepEqual(records(), ['hub.example.com', 'mcp-db.example.com', 'mcp-files.example.com']);
+
   assert.equal((await owner('DELETE', `/api/v1/relays/${relay.id}`)).status, 204);
-  assert.deepEqual([records(), uris()], [['hub.example.com'], ['https://mcp-*.example.com/mcp']]);
+  assert.deepEqual(records(), ['hub.example.com']);
+  assert.deepEqual(uris(), ['https://mcp-*.example.com/mcp', 'https://mcp-db.example.com/mcp']);
+  assert.equal(
+    workos.state.requests.some(({ path }) => path.includes('authkit_oauth_resources')),
+    false,
+  );
 });
 
 test('one reconciliation uses the most specific zone for each full hostname', async (t) => {
@@ -227,20 +267,29 @@ test('GET does not allocate a tunnel name; repair persists it before creation an
 });
 
 test('owner audit records every committed change once even when public addresses fail afterwards', async (t) => {
-  const { cloudflare, connect, setMcp, owner, paths, relay, workos } = await setup(t);
+  const fixture = await setup(t);
+  const { cloudflare, connect, setMcp, owner, paths, relay, workos } = fixture;
+
   const changes = async (): Promise<LogEntry[]> =>
     (await readTestAudit(paths.logs)).filter(({ event }) => event === 'owner_change');
   const before = (await changes()).length;
+
   assert.equal((await connect('rejected-fixture')).status, 422);
   assert.equal((await changes()).length, before);
+
   cloudflare.failNext = { method: 'POST', path: '/client/v4/accounts/account_1/cfd_tunnel', status: 403 };
   const saved = await connect();
   assert.deepEqual([saved.status, saved.body.code], [502, 'public_address_incomplete']);
   assert.equal((await owner('GET', '/api/v1/integrations/cloudflare')).body.configured, true);
+
   assert.equal((await connect()).status, 200);
-  workos.state.failNext = { path: 'POST /user_management/authkit_oauth_resources', status: 403 };
+
+  await legacyResource(fixture, 'previous');
+  workos.state.failNext = { path: 'DELETE /user_management/authkit_oauth_resources/previous', status: 403 };
+
   const exposed = await setMcp('files', { exposed: true });
   assert.deepEqual([exposed.status, exposed.body.code], [502, 'public_address_incomplete']);
+
   const { items } = (await owner('GET', '/api/v1/mcps')).body;
   const files = items.find(({ name }: { name: string }) => name === 'files');
   assert.equal(files.exposed, true);
@@ -251,14 +300,17 @@ test('owner audit records every committed change once even when public addresses
   await waitFor(
     async (): Promise<boolean> => (await owner('GET', `/api/v1/mcps/${files.id}`)).body.status === 'offline',
   );
-  const [fileResource, dbResource] = ['files', 'db'].map(
-    (name) => workos.state.oauthResources.find(({ uri }) => uri.includes(`mcp-${name}.`))!,
-  );
-  workos.state.failNext = { path: `DELETE /user_management/authkit_oauth_resources/${fileResource!.id}`, status: 403 };
+
+  await legacyResource(fixture, 'files');
+  workos.state.failNext = { path: 'DELETE /user_management/authkit_oauth_resources/files', status: 403 };
+
   const removed = await owner('DELETE', `/api/v1/mcps/${files.id}`);
   assert.deepEqual([removed.status, removed.body.code], [502, 'public_address_incomplete']);
   assert.equal((await owner('GET', `/api/v1/mcps/${files.id}`)).status, 404);
-  workos.state.failNext = { path: `DELETE /user_management/authkit_oauth_resources/${dbResource!.id}`, status: 403 };
+
+  await legacyResource(fixture, 'db');
+  workos.state.failNext = { path: 'DELETE /user_management/authkit_oauth_resources/db', status: 403 };
+
   const unpaired = await owner('DELETE', `/api/v1/relays/${relay.id}`);
   assert.deepEqual([unpaired.status, unpaired.body.code], [502, 'public_address_incomplete']);
   assert.equal((await owner('GET', `/api/v1/relays/${relay.id}`)).status, 404);

@@ -2,6 +2,18 @@ import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const integrationErrors = {
+  /** Existing subjects cannot be reused at another provider. */
+  providerChangeRequired: (): HttpProblem =>
+    new HttpProblem(
+      409,
+      'login_provider_change_required',
+      'Use hub login-provider change to change the login provider or its address.',
+    ),
+
+  /** Explains the stricter validation needed for issuer identifiers. */
+  invalidProviderAddress:
+    'Use an HTTPS address without credentials, query or fragment. HTTP is only allowed on localhost or 127.0.0.1.',
+
   /** WorkOS rejected the supplied settings. */
   workosRejectedSettings: (error: unknown): HttpProblem =>
     new HttpProblem(
@@ -30,6 +42,10 @@ export const settingsErrors = {
 
 /** Errors for a step that needs a finished setup. */
 export const setupNeededErrors = {
+  /** The selected provider no longer has usable settings. */
+  providerNotSetUp: (): HttpProblem =>
+    new HttpProblem(503, httpProblemCodes.setupNeeded, 'The login provider needs setup. Run hub setup.'),
+
   /** WorkOS is not configured. */
   workosNotSetUp: (): HttpProblem =>
     new HttpProblem(

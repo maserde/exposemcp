@@ -23,7 +23,7 @@
 - `/api/v1/oauth-grants` is the old address of the clients, released in version 0.1.1. It still works, because v1 must not break (BE-30).
 - `oauth_grant` stays as the saved type of a credential, next to `api_key`.
 - `clientId` is the ID that OAuth gives to one registration. One client can have several (BE-46), so it is not the ID of the client in the Hub (`crd_...`).
-- `userId` is the ID of a person at WorkOS. It is not the ID of an entry in `users`.
+- `userId` is the ID of a person at the login provider (BE-94). It is not the ID of an entry in `users`.
 - `rememberApp` and `--remember-app` keep their released names.
 - Texts may say "app" or "client app" to explain what a client is.
 

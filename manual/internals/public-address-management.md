@@ -8,8 +8,7 @@ The Hub compares what should exist with what it created, and closes the differen
 | --- | --- |
 | Tunnel | Named `exposemcp-<uuid>`, with one rule that sends everything to `http://hub:8080` |
 | DNS record | A proxied CNAME to `<tunnelId>.cfargotunnel.com`, with the comment "Created by ExposeMCP" |
-| OAuth resource | The full address of the MCP, registered at WorkOS |
-| Redirect URI | `https://<hub>/auth/callback` at WorkOS |
+| Redirect URI | `https://<hub>/auth/callback` only when WorkOS manages the login. No MCP address is registered at the provider |
 
 The Hub finds the Cloudflare zone by the hostname. If several zones match, it uses the most specific one.
 
@@ -54,4 +53,4 @@ The `cloudflared` service uses the same image as the Hub. It waits until the tun
 
 ## Without Cloudflare access
 
-Without the Cloudflare integration, the Hub manages only the WorkOS entries. You then create the tunnel and one DNS record for each MCP yourself. Removing the integration does not delete the tunnel and the records.
+Without the Cloudflare integration, create the tunnel and DNS records yourself. Removing the integration does not delete them. Only the WorkOS callback can be managed separately. For other providers, register the Hub callback in the client settings.

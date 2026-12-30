@@ -17,8 +17,6 @@ export interface ConsoleSession {
   email: string;
   /** When the person last authenticated, not when the session was renewed. */
   authenticatedAt: string;
-  /** A new cookie value, when the session was renewed. */
-  renewedCookie: string | null;
 }
 
 /** Requires recent browser authentication for sensitive management changes, except over the local socket (BE-11, BE-43). */

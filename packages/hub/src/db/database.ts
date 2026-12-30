@@ -95,7 +95,7 @@ export interface UserTable {
   id: string;
   /** Always lowercase. WorkOS decides whether it is verified, so that is not saved here. */
   email: string;
-  workos_user_id: string | null;
+  login_user_id: string | null;
   name: string | null;
   picture_url: string | null;
   role_id: Generated<string | null>;
@@ -134,7 +134,44 @@ export interface ExternalResourceTable {
   created_at: string;
 }
 
+export interface OAuthRecordTable {
+  model: string;
+  id_hash: string;
+  grant_id: string | null;
+  uid: string | null;
+  payload: string;
+  consumed_at: string | null;
+  expires_at: string | null;
+  created_at: string;
+}
+
+export interface OAuthLoginTable {
+  grant_id: string;
+  user_id: string;
+  client_id: string;
+  email: string;
+  email_verified: number;
+  name: string | null;
+  picture_url: string | null;
+  refresh_token: string | null;
+  identity_confirmed_at: string | null;
+  checked_at: string | null;
+  created_at: string;
+}
+
+export interface ConsoleSessionTable {
+  id_hash: string;
+  user_id: string;
+  payload: string;
+  checked_at: string;
+  expires_at: string;
+  created_at: string;
+}
+
 export interface Database {
+  console_sessions: ConsoleSessionTable;
+  oauth_records: OAuthRecordTable;
+  oauth_logins: OAuthLoginTable;
   relays: RelayTable;
   pairing_tokens: PairingTokenTable;
   settings: SettingTable;

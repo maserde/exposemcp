@@ -3,11 +3,11 @@ import { CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-con
 import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import type {
   CreateUserResponse,
+  InvitationDelivery,
   ReplacedAccessResponse,
   UserResponse,
   UserToolResponse,
 } from '@exposemcp/hub/modules/users/user-schemas.ts';
-import type { SentInvitation } from '@exposemcp/hub/modules/users/user-service.ts';
 import { USER_INVITATIONS_SEGMENT, USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
 import type { McpToolGroup } from './access-options.ts';
 import { groupLabels, listGroups, readGroupIds, requireAccessChoice, resolveCliAccessInput } from './access-options.ts';
@@ -71,9 +71,15 @@ function invitationText(email: string, invitation: CreateUserResponse['invitatio
   if (!invitation) {
     return '';
   }
+
+  if (invitation.status === 'link_only') {
+    return `\nNo email was sent. Share this login link: ${terminalText(invitation.loginUrl)}`;
+  }
+
   if (invitation.status === 'sent') {
     return '\nInvitation sent.';
   }
+
   return `\nInvitation not sent: ${terminalText(invitation.reason)}\nTo try again: hub users invite ${terminalText(email)}`;
 }
 
@@ -163,10 +169,19 @@ export const userCommands: Record<string, Command> = {
   },
   'users invite': {
     args: [['<email>', 'Listed user email']],
-    help: 'Send or resend an invitation to a listed user who has not connected their WorkOS account',
-    run: async (input: CommandInput): Promise<CommandResult<SentInvitation>> => {
+    help: 'Invite a listed user who has not connected their login account',
+    run: async (input: CommandInput): Promise<CommandResult<InvitationDelivery>> => {
       const user = await findUser(input);
-      const data = await input.api.call<SentInvitation>('POST', `${USERS_PATH}/${user.id}/${USER_INVITATIONS_SEGMENT}`);
+
+      const data = await input.api.call<InvitationDelivery>(
+        'POST',
+        `${USERS_PATH}/${user.id}/${USER_INVITATIONS_SEGMENT}`,
+      );
+
+      if (data.status === 'link_only') {
+        return { data, text: invitationText(user.email, data).trim() };
+      }
+
       return { data, text: `Invitation sent to ${terminalText(user.email)}.` };
     },
   },

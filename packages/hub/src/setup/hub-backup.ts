@@ -6,6 +6,7 @@ import type { Database } from '@exposemcp/hub/db/database.ts';
 import { databaseErrorCodes } from '@exposemcp/hub/db/db-constants.ts';
 import { dbErrors } from '@exposemcp/hub/db/db-errors.ts';
 import { HubIdentityStore } from '@exposemcp/hub/identity/hub-identity-store.ts';
+import { ConsoleSessionRepository } from '@exposemcp/hub/modules/login/console-session-repository.ts';
 import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
@@ -32,20 +33,26 @@ import { OWNER_SOCKET_CHECK_TIMEOUT_MS, OWNER_SOCKET_CONNECTION_REFUSED, setupAu
 import { setupErrors } from './setup-errors.ts';
 
 /** Checks whether a local process accepts connections on the Hub owner socket. */
-function requireStopped(socketPath: string): Promise<void> {
+export function requireStopped(
+  socketPath: string,
+  runningError: () => Error = setupErrors.hubStillRunning,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const socket = createConnection(socketPath);
     socket.once('connect', () => {
       socket.destroy();
-      reject(setupErrors.hubStillRunning());
+      reject(runningError());
     });
+
     socket.once('error', (error: NodeJS.ErrnoException) => {
       if (error.code === fileSystemErrorCodes.notFound || error.code === OWNER_SOCKET_CONNECTION_REFUSED) {
         resolve();
         return;
       }
+
       reject(setupErrors.ownerSocketCheckFailed(error));
     });
+
     socket.setTimeout(OWNER_SOCKET_CHECK_TIMEOUT_MS, () => {
       socket.destroy();
       reject(setupErrors.ownerSocketCheckTimedOut());
@@ -146,6 +153,19 @@ async function validateBackupSettings(file: string, encryption: Encryption): Pro
   }
 }
 
+/** Purges only the staged database and closes its journal before the atomic file swap. */
+async function invalidateRestoredSessions(file: string): Promise<void> {
+  const db = new Kysely<Database>({
+    dialect: new SqliteDialect({ database: new Sqlite(file, { fileMustExist: true }) }),
+  });
+
+  try {
+    await ConsoleSessionRepository.invalidateRestored(db);
+  } finally {
+    await db.destroy();
+  }
+}
+
 /** Validates staged files in the writable data volume before any live file is moved. */
 export async function restoreHub(
   paths: HubPaths,
@@ -202,10 +222,15 @@ export async function restoreHub(
         throw error;
       }
     }
+
     validateDatabase(database);
     await validateBackupSettings(database, encryption);
+
+    await invalidateRestoredSessions(database);
+
     await requireStopped(paths.ownerSocket);
     const saved = await restoreFiles(paths.backups, destinations, staged, replace);
+
     await recordOfflineChange(paths, setupAuditEvents.backupRestored, {
       format: format.slice(1),
       replaced: saved !== null,

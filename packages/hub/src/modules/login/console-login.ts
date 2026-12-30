@@ -1,28 +1,21 @@
 import { timingSafeEqual } from 'node:crypto';
 import { actionSchema, expandSavedActions } from '@exposemcp/hub/http/actions.ts';
 import type { ConsoleSession, SessionRole } from '@exposemcp/hub/http/console-session.ts';
-import { type WorkOsConnection, workOsUserProfile } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
-import { safeProviderError } from '@exposemcp/hub/integrations/workos/workos-error-details.ts';
-import { workosErrors } from '@exposemcp/hub/integrations/workos/workos-errors.ts';
+import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
 import type { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
 import type { HubSettings, HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { setupNeededErrors } from '@exposemcp/hub/settings/settings-errors.ts';
-import { SECOND_MS } from '@exposemcp/shared';
-import type {
-  AuthenticateWithSessionCookieFailedResponse,
-  AuthenticateWithSessionCookieSuccessResponse,
-  User,
-} from '@workos-inc/node';
-import { decodeJwt } from 'jose';
 import type { Logger } from 'pino';
 import { z } from 'zod';
+import { type ConsoleSessionRepository, type SessionPayload, sessionDigest } from './console-session-repository.ts';
+import { coversUserEntry, LoginChecks } from './login-checks.ts';
 import {
   CALLBACK_PATH,
-  LOGIN_MAX_AGE_SECONDS,
   LOGIN_TIME_LIMIT_MS,
   loginLogEvents,
   loginRefusalReasons,
+  SESSION_CHECK_INTERVAL_MS,
 } from './login-constants.ts';
 import { loginErrors } from './login-errors.ts';
 
@@ -32,13 +25,12 @@ interface LoginStart {
 }
 
 interface LoginCallback {
+  query: URLSearchParams;
   code: string;
   state: string;
   attemptCookie: string | undefined;
   requestId: string;
 }
-
-type WorkOsSessionResult = AuthenticateWithSessionCookieFailedResponse | AuthenticateWithSessionCookieSuccessResponse;
 
 const attemptSchema = z.object({ state: z.string(), codeVerifier: z.string(), startedAt: z.number() });
 type LoginRefusalReason = (typeof loginRefusalReasons)[keyof typeof loginRefusalReasons];
@@ -47,15 +39,17 @@ export interface ConsoleLoginOptions {
   users: UserRepository;
   hubSettings: HubSettingsStore;
   encryption: Encryption;
-  workos: WorkOsConnection;
+  provider: LoginProvider;
+  sessions: ConsoleSessionRepository;
   logger: Logger;
 }
 
-/** AuthKit console login with sessions sealed by the official WorkOS SDK (BE-65). */
+/** Admits console users and rechecks their provider login independently of local permissions. */
 export class ConsoleLogin {
   private readonly options: ConsoleLoginOptions;
+  private readonly checks = new LoginChecks();
 
-  /** Supplies the shared repositories and WorkOS integration for console login. */
+  /** Supplies the shared repositories and login provider. */
   constructor(options: ConsoleLoginOptions) {
     this.options = options;
   }
@@ -63,17 +57,17 @@ export class ConsoleLogin {
   /** Returns the address of the login page, and a cookie that connects the answer to this browser. */
   async start(requestId: string): Promise<LoginStart> {
     const { publicUrl } = await this.settings();
-    const sdk = await this.options.workos.sdk();
-    // No login hint: everybody can open this address, so it must not show the email of the owner.
-    const { url, state, codeVerifier } = await sdk.userManagement.getAuthorizationUrlWithPKCE({
-      provider: 'authkit',
-      maxAge: LOGIN_MAX_AGE_SECONDS,
+    const { url, state, codeVerifier } = await this.options.provider.startLogin({
+      freshLogin: true,
+      requestId,
       redirectUri: publicUrl + CALLBACK_PATH,
     });
+
     this.options.logger.info(
       { event: loginLogEvents.loginStarted.event, requestId },
       loginLogEvents.loginStarted.message,
     );
+
     return {
       url,
       attemptCookie: await this.options.encryption.encrypt(
@@ -82,92 +76,91 @@ export class ConsoleLogin {
     };
   }
 
-  /** Finishes the login, and returns the value of the session cookie. */
-  async finish({ code, state, attemptCookie, requestId }: LoginCallback): Promise<string> {
+  /** Returns only the fields needed for an admitted browser login. */
+  async finish({ code, state, attemptCookie, requestId, query }: LoginCallback): Promise<SessionPayload> {
     const settings = await this.settings();
     const attempt = await this.readAttempt(attemptCookie, requestId);
     if (!attempt || !isEqual(attempt.state, state) || Date.now() - attempt.startedAt > LOGIN_TIME_LIMIT_MS) {
       throw loginErrors.loginExpired();
     }
-    const { userManagement } = await this.options.workos.sdk();
-    const { user, accessToken, sealedSession } = await userManagement
-      .authenticateWithCode({
-        code,
-        codeVerifier: attempt.codeVerifier,
-        session: { sealSession: true, cookiePassword: settings.sessionPassword },
-      })
-      .catch((error: unknown) => {
-        this.options.logger.error(
-          { event: loginLogEvents.loginFailed.event, requestId, error: safeProviderError(error) },
-          loginLogEvents.loginFailed.message,
-        );
-        throw loginErrors.workosRejectedLogin();
-      });
-    if (!sealedSession) {
-      this.options.logger.error(
-        { event: loginLogEvents.sessionUnavailable.event, requestId },
-        loginLogEvents.sessionUnavailable.message,
-      );
-      throw loginErrors.workosRejectedLogin();
-    }
-    const role = await this.admit(user, loginTimeMs(accessToken), settings, requestId);
+
+    const callbackUrl = new URL(settings.publicUrl + CALLBACK_PATH);
+    callbackUrl.search = query.toString();
+
+    const { identity, refreshToken, logoutHint } = await this.options.provider.finishLogin({
+      code,
+      codeVerifier: attempt.codeVerifier,
+      requestId,
+      callbackUrl,
+      expectedState: attempt.state,
+      loginStartedAtMs: attempt.startedAt,
+    });
+
+    const role = await this.admit(identity, settings, requestId);
+    const { userId, email, authenticatedAtMs } = identity;
+
     this.options.logger.info(
-      { event: loginLogEvents.loginFinished.event, requestId, userId: user.id, role },
+      { event: loginLogEvents.loginFinished.event, requestId, userId, role },
       loginLogEvents.loginFinished.message,
     );
-    return sealedSession;
+
+    return { userId, email, authenticatedAtMs, refreshToken, logoutHint };
   }
 
   /** Admits the owner first or a listed person who authenticated no earlier than their entry. */
-  private async admit(
-    user: User,
-    authenticatedAtMs: number | null,
-    settings: HubSettings,
-    requestId: string,
-  ): Promise<SessionRole> {
+  private async admit(user: LoginIdentity, settings: HubSettings, requestId: string): Promise<SessionRole> {
     const { hubSettings, users } = this.options;
     const email = user.email.toLowerCase();
-    if (user.id === settings.ownerUserId) {
+    const { userId, authenticatedAtMs } = user;
+
+    if (userId === settings.ownerUserId) {
       return 'owner';
     }
+
     if (settings.ownerUserId === null && user.emailVerified && email === settings.ownerEmail) {
-      await hubSettings.saveOwnerUserId(user.id);
+      if (!(await hubSettings.claimOwner(userId, settings))) {
+        return this.refuse(requestId, userId, loginRefusalReasons.linkLost);
+      }
+
       return 'owner';
     }
-    const profile = workOsUserProfile(user);
-    let linked = await users.findLinked(user.id);
+
+    let linked = await users.findLinked(userId);
     if (!linked) {
       if (!user.emailVerified) {
-        this.refuse(requestId, user.id, loginRefusalReasons.unverifiedEmail);
+        this.refuse(requestId, userId, loginRefusalReasons.unverifiedEmail);
       }
+
       const candidate = await users.findLoginCandidate(email);
-      if (candidate?.workosUserId === null) {
+      if (candidate?.loginUserId === null) {
         if (!coversUserEntry(authenticatedAtMs, candidate.createdAt)) {
-          this.refuse(requestId, user.id, loginRefusalReasons.staleAuthentication);
+          this.refuse(requestId, userId, loginRefusalReasons.staleAuthentication);
         }
-        if (await users.link(candidate.id, user.id, profile.name, profile.pictureUrl)) {
+
+        if (await users.link(candidate.id, userId, user.name, user.pictureUrl)) {
           return 'user';
         }
       }
+
       // Another login or a first MCP client may have linked this account in the meantime.
-      linked = await users.findLinked(user.id);
+      linked = await users.findLinked(userId);
       if (!linked) {
         const reasons = loginRefusalReasons;
-        return this.refuse(
-          requestId,
-          user.id,
-          !candidate
-            ? reasons.unlistedEmail
-            : candidate.workosUserId === null
-              ? reasons.linkLost
-              : reasons.linkedToAnotherAccount,
-        );
+        if (!candidate) {
+          return this.refuse(requestId, userId, reasons.unlistedEmail);
+        }
+
+        const reason = candidate.loginUserId === null ? reasons.linkLost : reasons.linkedToAnotherAccount;
+        return this.refuse(requestId, userId, reason);
       }
     }
+
     if (!coversUserEntry(authenticatedAtMs, linked.createdAt)) {
-      this.refuse(requestId, user.id, loginRefusalReasons.staleAuthentication);
+      this.refuse(requestId, userId, loginRefusalReasons.staleAuthentication);
     }
-    await users.updateProfile(linked.id, user.id, profile);
+
+    await users.updateProfile(linked.id, userId, user);
+
     return 'user';
   }
 
@@ -180,31 +173,10 @@ export class ConsoleLogin {
     throw loginErrors.loginNotAllowed();
   }
 
-  /** Returns null when the cookie is missing, or no longer valid. */
-  async readSession(cookie: string | undefined): Promise<ConsoleSession | null> {
-    if (!cookie) {
-      return null;
-    }
-    const { ownerUserId, sessionPassword } = await this.settings();
-    const { userManagement } = await this.options.workos.sdk();
-    /** Authenticates the supplied WorkOS session cookie using the current Hub session password. */
-    const open = (sessionData: string): Promise<WorkOsSessionResult> =>
-      userManagement.loadSealedSession({ sessionData, cookiePassword: sessionPassword }).authenticate();
-    let current = await open(cookie);
-    let renewedCookie: string | null = null;
-    if (!current.authenticated && current.reason === 'invalid_jwt') {
-      renewedCookie = await this.renew(cookie, sessionPassword);
-      if (!renewedCookie) {
-        return null;
-      }
-      current = await open(renewedCookie);
-    }
-    if (!current.authenticated) {
-      return null;
-    }
-    const userId = current.user.id;
+  /** Resolves permissions again for each request, using the original sign-in time. */
+  async readSession({ userId, email, authenticatedAtMs }: SessionPayload): Promise<ConsoleSession | null> {
+    const { ownerUserId } = await this.settings();
     const role: SessionRole = userId === ownerUserId ? 'owner' : 'user';
-    const authenticatedAtMs = loginTimeMs(current.accessToken);
     const linked = role === 'user' ? await this.options.users.findConsoleIdentity(userId) : undefined;
     if (role === 'user' && (!linked || !coversUserEntry(authenticatedAtMs, linked.createdAt))) {
       return null;
@@ -215,29 +187,48 @@ export class ConsoleLogin {
       customRole: linked?.customRole ?? null,
       listedUserId: linked?.id ?? null,
       userId,
-      email: current.user.email,
+      email,
       authenticatedAt: new Date(authenticatedAtMs ?? 0).toISOString(),
-      renewedCookie,
     };
   }
 
-  /** Renews the WorkOS session cookie, returning null on refusal or throwing for retryable failures. */
-  private async renew(sessionData: string, cookiePassword: string): Promise<string | null> {
-    const { userManagement } = await this.options.workos.sdk();
-    const renewed = await userManagement.loadSealedSession({ sessionData, cookiePassword }).refresh({ cookiePassword });
-    if (!renewed.authenticated && renewed.retryable) {
-      throw workosErrors.unavailable();
-    }
-    return renewed.authenticated ? (renewed.sealedSession ?? null) : null;
+  /** Re-reads inside the shared check so a late waiter never submits a stale token. */
+  checkLogin(sessionId: string, requestId: string): Promise<boolean> {
+    return this.checks.run(sessionDigest(sessionId), async () => {
+      const { sessions, provider } = this.options;
+      const current = await sessions.find(sessionId);
+      if (!current) {
+        return false;
+      }
+
+      if (Date.now() - Date.parse(current.checkedAt) < SESSION_CHECK_INTERVAL_MS) {
+        return true;
+      }
+
+      const result = await provider.checkLogin(current.payload.refreshToken, requestId, current.payload.userId);
+      if (result.status === 'refused') {
+        await sessions.remove(sessionId);
+        return false;
+      }
+
+      return sessions.checked(sessionId, current, result.refreshToken);
+    });
   }
 
-  /** Returns the address that also ends the session at WorkOS. */
-  async logoutUrl(cookie: string): Promise<string> {
-    const { publicUrl, sessionPassword } = await this.settings();
-    const { userManagement } = await this.options.workos.sdk();
-    return userManagement
-      .loadSealedSession({ sessionData: cookie, cookiePassword: sessionPassword })
-      .getLogoutUrl({ returnTo: publicUrl });
+  /** Falls back to the Hub after local deletion if provider logout is unavailable. */
+  async logoutUrl(logoutHint: string | null, requestId: string): Promise<string> {
+    const { publicUrl } = await this.settings();
+    if (!logoutHint) {
+      return publicUrl;
+    }
+
+    try {
+      return (await this.options.provider.logoutUrl(logoutHint, publicUrl)) ?? publicUrl;
+    } catch (cause) {
+      const { event, message } = loginLogEvents.logoutFailed;
+      this.options.logger.warn({ event, requestId, error: loginDiagnostics(cause) }, message);
+      return publicUrl;
+    }
   }
 
   /** Reads a login attempt from the cookie, returning null when it is absent or invalid. */
@@ -252,7 +243,7 @@ export class ConsoleLogin {
       return attemptSchema.parse(JSON.parse(await this.options.encryption.decrypt(cookie)));
     } catch (error) {
       this.options.logger.warn(
-        { event: loginLogEvents.loginCookieInvalid.event, requestId, error },
+        { event: loginLogEvents.loginCookieInvalid.event, requestId, error: loginDiagnostics(error) },
         loginLogEvents.loginCookieInvalid.message,
       );
       return null;
@@ -269,16 +260,14 @@ export class ConsoleLogin {
   }
 }
 
-/** Reads the authentication time from the WorkOS access token in milliseconds. */
-function loginTimeMs(accessToken: string): number | null {
-  const { auth_time: authTime } = decodeJwt(accessToken);
-  return typeof authTime === 'number' && Number.isSafeInteger(authTime) && authTime >= 0 ? authTime * SECOND_MS : null;
-}
+/** Omits free text because parsing and logout errors can echo cookies or provider tokens. */
+function loginDiagnostics(cause: unknown): object {
+  if (!(cause instanceof Error)) {
+    return { name: typeof cause };
+  }
 
-/** Rounds the entry time down to whole seconds so a login in the same second is accepted. */
-function coversUserEntry(authenticatedAtMs: number | null, createdAt: string): boolean {
-  const createdSecond = Math.floor(Date.parse(createdAt) / SECOND_MS) * SECOND_MS;
-  return authenticatedAtMs !== null && authenticatedAtMs >= createdSecond;
+  const code = 'code' in cause ? cause.code : undefined;
+  return { name: cause.name, code };
 }
 
 /** Compares login state values using a timing-safe comparison for equal-length byte sequences. */

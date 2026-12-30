@@ -18,7 +18,6 @@ async function setup(t: TestContext): Promise<WorkOsFixture> {
 }
 
 for (const { adapter, endpoint, base } of [
-  { adapter: oauthResources, endpoint: 'authkit_oauth_resources', base: 'https://mcp-files.example.com/mcp' },
   { adapter: redirectUris, endpoint: 'redirect_uris', base: 'https://hub.example.com/auth/callback' },
 ]) {
   const path = `/user_management/${endpoint}`;
@@ -59,37 +58,20 @@ for (const { adapter, endpoint, base } of [
   });
 }
 
-test('OAuth resources prefer an exact match on a later page and accept only a leftmost hostname wildcard', async (t) => {
+test('legacy OAuth removal ignores missing IDs and surfaces other failures', async (t) => {
   const { state, sdk } = await setup(t);
-  state.pageSize = 1;
   const resources = oauthResources(sdk);
-  const address = 'https://mcp-files.example.com/mcp';
-  for (const pattern of [
-    'https://mcp-files.*.com/mcp',
-    'https://mcp-files.example.com/*',
-    'https://mcp-*.example.com/m*p',
-  ]) {
-    await resources.create(pattern);
-  }
-  assert.equal(await resources.find(address), null);
-  const pattern = 'https://mcp-*.example.com/mcp';
-  const wildcard = await resources.create(pattern);
-  assert.deepEqual(await resources.find(address), { id: wildcard, name: pattern, matches: true });
-  for (const name of [
-    'https://hub.example.com/mcp',
-    'https://mcp-a.b.example.com/mcp',
-    'https://mcp-.example.com/mcp',
-    'https://mcp-files.example.net/mcp',
-    'https://mcp-files.example.com/other',
-    'https://mcp-files.example.com/a/../mcp',
-    'https://mcp-files.example.com:443/mcp',
-    'https://mcp-files.example.com/mcp?extra=1',
-    'http://mcp-files.example.com/mcp',
-  ]) {
-    assert.equal(await resources.find(name), null, name);
-  }
-  const exact = await resources.create(address);
-  assert.deepEqual(await resources.find(address), { id: exact, name: address, matches: true });
+  const path = 'DELETE /user_management/authkit_oauth_resources/old';
+  state.failNext = { path, status: 403 };
+
+  await assert.rejects(resources.delete('old'), /Forced failure/);
+
+  await resources.delete('old');
+
+  assert.deepEqual(
+    state.requests.map((request) => request.path),
+    [path, path],
+  );
 });
 
 test('redirect URIs match literally, even when a stored URI contains an asterisk', async (t) => {

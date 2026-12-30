@@ -25,8 +25,9 @@ async function setup(t: TestContext): Promise<AutoApprovalFixture> {
   const connect = async (
     { hostname }: Pick<ExposedMcp, 'hostname'>,
     claims: Record<string, unknown> = {},
-  ): Promise<any> => (await hub.mcp(hostname, await hub.workos.mcpToken(hostname, claims), 'tools/list')).body;
+  ): Promise<any> => (await hub.mcp(hostname, await hub.tokens.issue(hostname, claims), 'tools/list')).body;
   const clients = async (): Promise<any> => (await hub.owner('GET', '/api/v1/clients')).body.items;
+
   return { ...hub, files, db, connect, clients };
 }
 

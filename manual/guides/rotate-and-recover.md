@@ -10,12 +10,12 @@ A planned change and a stolen key need different steps. A planned change is one 
 | Token of an app, or a lost device | `hub clients revoke <name>` |
 | Account of a person | `hub users remove <email>` |
 | Session cookie of the owner | Run `hub setup` again with the same values, then log in |
-| Session cookie of a user | End the session in the WorkOS dashboard |
+| Session cookie of a user | Remove the user with `hub users remove <email>` to stop access. This also blocks their apps. Review access before adding them again |
 | Unused pairing token | Wait 15 minutes, then pair with a new token |
 | Key of a Relay | [Pair the Relay again](#stolen-key-of-a-relay) |
 | Key of the Hub | [Create a new key](#stolen-key-of-the-hub) and pair every Relay again |
 | Encryption key and database | [Replace all integration secrets](#stolen-encryption-key) |
-| WorkOS, Cloudflare or Loki secret | Replace it at the service, then run `hub integrations set` |
+| Login provider, Cloudflare or Loki secret | Replace it at the service, then use the matching [integration command](../reference/hub-cli.md#setup-and-integrations) |
 | Tunnel token | Change it in Cloudflare, then run `hub addresses repair` |
 | MCP secret | Replace it at its service, then in `.env` or with `hub mcps edit <mcp> --secret <NAME>` |
 | Export and its password | Treat every credential inside as leaked |
@@ -72,7 +72,7 @@ With the database and this key, somebody can read all integration secrets.
 
 ### 1. Replace the secrets at their services
 
-Create a new WorkOS API key, a new Cloudflare token and a new Loki password. Delete the old ones.
+Replace the WorkOS API key or the Keycloak or OIDC client secret. Replace the Cloudflare token and any Loki password. Revoke exposed logins at the provider too. The database also holds encrypted provider refresh tokens and the OAuth signing key.
 
 ### 2. Create a new encryption key
 
@@ -83,11 +83,11 @@ docker compose run --rm hub hub encryption create
 docker compose up -d --no-build
 ```
 
-This deletes the settings of the Hub, the integrations and the recorded inputs.
+This removes saved settings, integration credentials and recorded inputs. The Hub retains the provider identity, so use the same provider and issuer for setup.
 
 ### 3. Set up the Hub again
 
-Run `hub setup` and `hub integrations set cloudflare`, as in the [quickstart](../quickstart.md). If a command reports `public_address_incomplete`, run `hub addresses repair`. Then log in as the owner, and set up Loki again if you use it.
+Run `hub setup` for the [same login provider and issuer](../configuration/login-providers.md), then `hub integrations set cloudflare`. If a command reports `public_address_incomplete`, run `hub addresses repair`. Then log in as the owner, and set up Loki again if you use it.
 
 ### 4. Delete old exports
 

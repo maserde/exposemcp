@@ -116,6 +116,7 @@ Add new concepts here.
 | **Owner** | one person with full Hub management access (BE-65, BE-86) | admin, user |
 | **User** | listed person; their clients get access without waiting and they can have one custom role (BE-60, BE-65, BE-86) | allowed user, member |
 | **Console** | Hub web interface for owner and users (ENG-17) | dashboard, platform, admin panel |
+| **Login provider** | service that checks who a person is (WorkOS, Keycloak or an own OIDC backend) | identity provider, auth server, SSO |
 | **Role** | built-in `owner` or `user`, or a custom set of Hub management actions (BE-65, BE-86) | permission, MCP tool group |
 | **Action** | one right to read or change a part of the Hub (BE-88) | permission, tool |
 | **MCP tool group** | named set of MCPs and tools for users and API keys (BE-62, BE-90) | role, team, user group |
@@ -241,6 +242,7 @@ Log destinations: [backend-observability](docs/requirements/2026-12-25-1848-back
 - Every bug fix has a test that fails without it.
 - Expected values (codes, messages, limits, paths) as literals, never code constants.
 - DB code tested on SQLite and PostgreSQL (BE-31); set `TEST_POSTGRES_URL` to test database, else PostgreSQL tests skip.
+- Set `TEST_KEYCLOAK_URL` to a temporary Keycloak server, else Keycloak tests skip.
 
 ### ENG-08. Commit in phases, and only finished work
 

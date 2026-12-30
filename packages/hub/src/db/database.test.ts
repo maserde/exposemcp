@@ -21,6 +21,7 @@ import { RelayService, type RelayServiceOptions } from '@exposemcp/hub/modules/r
 import { RoleService } from '@exposemcp/hub/modules/roles/role-service.ts';
 import { UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
+import { dropTestPostgres, openTestPostgres } from '@exposemcp/hub/testing/test-postgres.ts';
 import { createKeyPair, HUB_IDENTITY, type KeyPair, type PublicKey, signProof } from '@exposemcp/shared';
 import Sqlite from 'better-sqlite3';
 import type {
@@ -30,8 +31,7 @@ import type {
   RootOperationNode,
   UnknownRow,
 } from 'kysely';
-import { Kysely, type KyselyPlugin, PostgresDialect, sql } from 'kysely';
-import pg from 'pg';
+import { type Kysely, type KyselyPlugin, sql } from 'kysely';
 import pino from 'pino';
 import { type Database, openDatabase } from './database.ts';
 import { createMigrator, migrateToLatest } from './migrate.ts';
@@ -61,34 +61,16 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     let mcps: McpRepository;
     let credentials: CredentialRepository;
     let external: ExternalResourceRepository;
-    let created = false;
 
     after(async () => {
-      try {
-        if (schema && created) {
-          await db.schema.dropSchema(schema).cascade().execute();
-        }
-      } finally {
-        await db?.destroy();
+      await db?.destroy();
+      if (schema) {
+        await dropTestPostgres(schema);
       }
     });
 
     before(async () => {
-      db = schema
-        ? new Kysely({
-            dialect: new PostgresDialect({
-              pool: new pg.Pool({
-                connectionString: postgresUrl,
-                connectionTimeoutMillis: 3_000,
-              }),
-            }),
-          })
-        : openDatabase(':memory:');
-
-      if (schema) {
-        await db.schema.createSchema(schema).execute();
-        created = true;
-      }
+      db = schema ? await openTestPostgres(schema) : openDatabase(':memory:');
       const scoped = schema ? db.withSchema(schema) : db;
       relays = new RelayRepository(scoped);
       tokens = new PairingTokenRepository(scoped);
@@ -97,6 +79,45 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       credentials = new CredentialRepository(scoped);
       external = new ExternalResourceRepository(scoped);
       await migrateToLatest(db, schema);
+    });
+
+    test('preserves a linked subject when renaming the login column in both directions', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = now.toISOString();
+
+      await scoped
+        .insertInto('users')
+        .values({
+          id: 'linked',
+          email: 'linked@example.com',
+          login_user_id: 'original-subject',
+          name: null,
+          picture_url: null,
+          created_at: stamp,
+          updated_at: stamp,
+        })
+        .execute();
+
+      assert.equal((await migrator.migrateTo('013_console_sessions')).error, undefined);
+
+      const legacy = await scoped
+        .selectFrom('users')
+        .select(sql<string>`workos_user_id`.as('subject'))
+        .where('id', '=', 'linked')
+        .executeTakeFirstOrThrow();
+      assert.equal(legacy.subject, 'original-subject');
+
+      await migrateToLatest(db, schema);
+
+      const row = await scoped
+        .selectFrom('users')
+        .select('login_user_id')
+        .where('id', '=', 'linked')
+        .executeTakeFirstOrThrow();
+      assert.equal(row.login_user_id, 'original-subject');
+
+      await scoped.deleteFrom('users').where('id', '=', 'linked').execute();
     });
 
     test('migrates all the way up, all the way down, and up again', async () => {
@@ -247,6 +268,54 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       } finally {
         await migrateToLatest(db, schema);
         await scoped.deleteFrom('credentials').where('id', '=', id).execute();
+      }
+    });
+
+    test('012 disconnects active and pending OAuth clients only and never rolls cutoffs back', async () => {
+      const migrator = createMigrator(db, schema);
+      const scoped = schema ? db.withSchema(schema) : db;
+      const stamp = '2026-01-01T00:00:00.000Z';
+      const common = { name: 'Fixture', created_at: stamp, updated_at: stamp };
+      const client = { ...common, type: 'oauth_grant', user_id: 'person', remember_app: 1 } as const;
+      const ids = ['active', 'pending', 'blocked', 'script'];
+
+      assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
+      try {
+        await scoped
+          .insertInto('credentials')
+          .values([
+            { ...client, id: 'active', client_id: 'one', status: 'active', disconnected_at: stamp },
+            { ...client, id: 'pending', client_id: 'two', status: 'pending' },
+            { ...client, id: 'blocked', client_id: 'three', status: 'revoked', disconnected_at: stamp },
+            { ...common, id: 'script', type: 'api_key', status: 'active', key_hash: 'fixture', remember_app: 0 },
+          ])
+          .execute();
+
+        const rows = scoped.selectFrom('credentials').selectAll().where('id', 'in', ids).orderBy('id');
+        const before = await rows.execute();
+        const started = new Date().toISOString();
+
+        await migrateToLatest(db, schema);
+
+        const after = await rows.execute();
+        const cutoff = after[0]?.disconnected_at;
+        assert.ok(cutoff && cutoff >= started && cutoff <= new Date().toISOString());
+        assert.deepEqual(
+          after,
+          before.map((row) => {
+            if (row.id === 'active' || row.id === 'pending') {
+              return { ...row, disconnected_at: cutoff };
+            }
+
+            return row;
+          }),
+        );
+
+        assert.equal((await migrator.migrateTo('011_oauth')).error, undefined);
+        assert.deepEqual(await rows.execute(), after);
+      } finally {
+        await scoped.deleteFrom('credentials').where('id', 'in', ids).execute();
+        await migrateToLatest(db, schema);
       }
     });
 

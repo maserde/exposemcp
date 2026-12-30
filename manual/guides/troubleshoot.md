@@ -13,7 +13,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 | --- | --- |
 | `hub relays list` | Is the Relay online and paired? |
 | `hub mcps list` | Is the MCP online and exposed? |
-| `hub addresses list` | Are the tunnel, DNS records and WorkOS addresses right? |
+| `hub addresses list` | Are the tunnel, DNS records and any managed WorkOS callback right? |
 | `hub clients list` | Does an app wait for approval? |
 | `npx @exposemcp/relay status` | Does the Relay run, and with which Hub? |
 | `docker compose logs hub` | Why does the Hub not start? |
@@ -44,6 +44,9 @@ The log of the Relay contains the last output lines of a program that failed. Th
 | `client_not_approved` | The app waits for you | `hub clients approve <id>` |
 | `access_denied` | The app is blocked, or has no access to this MCP | Check `hub clients list`, or `hub users show <email>` |
 | `too_many_pending_clients` | 100 apps are waiting | Approve or remove some |
+| `invalid_target` | The requested MCP address is missing, wrong or hidden | Copy the full exposed URL, including `/mcp` |
+| `invalid_grant` on renewal | The app cannot use this refresh token | Check the account, then sign in again |
+| `temporarily_unavailable` | Registration is limited or renewal cannot reach the provider | Check [limits](../reference/limits.md#login) and retry later |
 | The app asks for a login again and again | Its token is not valid for this address | Remove the server in the app and add it again |
 | The app does not show a new tool | New tools are blocked | See [New and changed tools](../concepts/mcps-and-tools.md#new-and-changed-tools) |
 
@@ -53,15 +56,15 @@ The browser shows one general message, so that nobody can find out who is on the
 
 | Reason in the log | Meaning |
 | --- | --- |
-| `unverified_email` | The email is not verified at WorkOS |
+| `unverified_email` | The login provider did not confirm the email |
 | `unlisted_email` | The person is not on the list |
-| `linked_to_another_account` | This entry already belongs to another WorkOS account |
+| `linked_to_another_account` | This entry already belongs to another account |
 | `link_lost` | The connection with the account changed during the login |
 | `stale_authentication` | The sign-in is older than the entry in the list. Log in again |
 
-After a successful login, the browser shows "not found". This is normal, because the console has no pages yet.
+If the start page shows "not found", [check the session](../quickstart.md#4-log-in-as-the-owner) before you change any settings.
 
-If the login does not work at all, run `hub setup` again. It repairs the login settings and ends all open sessions.
+For `503 integration_unavailable`, check the provider and retry. Do not reset the Hub for an outage. For a failed setup, check the [provider settings](../configuration/login-providers.md), including the exact issuer and callback. Repeating `hub setup` invalidates console cookies and resets the owner account link. It does not switch providers.
 
 ## An address does not work
 

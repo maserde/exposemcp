@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-26 12:02 WIB
 - **Scope:** Who can log in to the console, and what they can see
-- **Related:** BE-10, BE-60, BE-62, [BE-86 to BE-89](2026-12-28-1545-backend-custom-roles.md) (custom roles). Details in [BE-74 to BE-78](2026-12-27-0005-backend-user-login-details.md). Built, and part of version 0.4.0
+- **Related:** BE-60, BE-62, [BE-94](2026-12-29-1640-backend-login-providers.md) (login providers), [BE-86 to BE-89](2026-12-28-1545-backend-custom-roles.md) (custom roles). Details in [BE-74 to BE-78](2026-12-27-0005-backend-user-login-details.md). Built, and part of version 0.4.0
 
 ## Decision
 
@@ -10,7 +10,7 @@
 
 **Status:** Accepted
 
-**Decision:** WorkOS AuthKit handles the invitation, the account, the login methods and the verification of the email. The Hub decides the role and the access. There are two built-in roles, and the owner can create more (BE-86):
+**Decision:** The login provider (BE-94) handles the account, the login methods and the verification of the email. The Hub decides the role and the access. There are two built-in roles, and the owner can create more (BE-86):
 
 | Role | Who | Can do |
 |---|---|---|
@@ -19,21 +19,21 @@
 
 **Flow:**
 1. The owner adds an email, and chooses MCP tool groups or direct access (BE-62).
-2. The Hub asks WorkOS to send an invitation (BE-77).
-3. The person logs in on the AuthKit page. The Hub checks that the email is verified and on the list, and saves the WorkOS ID of the person in `users`.
-4. Anyone who is not on the list is refused, also with a valid WorkOS account.
+2. The login provider sends an invitation, or the owner shares a login link (BE-77, BE-95).
+3. The person logs in on the page of the login provider. The Hub checks that the email is verified and on the list, and saves the user ID of the person in `users`.
+4. Anyone who is not on the list is refused, also with a valid account at the login provider.
 
 **Rules:**
-- After the first login or first client, the saved WorkOS ID decides who the person is, not the email.
+- After the first login or first client, the saved user ID decides who the person is, not the email.
 - The built-in role is not saved. It follows from the owner account and the users list. `GET /api/v1/session` returns it as `role`.
 - "My access" shows the MCPs with their addresses, the allowed tools and the connected clients of the person. Users cannot change their access.
 - A person who disconnects a client can connect it again only with a new login. A client that the owner blocked stays blocked.
 - Users have their own routes under `/api/v1/me`. These take the person from the session, never from the request.
 - All other management routes need the owner or a custom role with the right action (BE-88), behind one shared check. A test calls each of them as a `user` and expects a refusal.
 - Removing a person ends their console access from the next request, together with their clients.
-- The console login uses the AuthKit page. The owner turns login methods on and off in WorkOS.
+- The owner turns login methods on and off at the login provider.
 
-**Why:** people can see and disconnect their own clients without asking the owner, and WorkOS already does the difficult part.
+**Why:** people can see and disconnect their own clients without asking the owner, and the login provider already does the difficult part.
 
 **Alternatives rejected:**
 - Only the owner logs in at first (BE-63): the owner changed this decision.

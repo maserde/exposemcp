@@ -14,7 +14,7 @@ ExposeMCP splits the work between a public part and a private part. The Hub deci
 Three outside services take part:
 
 - **Cloudflare** gives the Hub its public address and ends the HTTPS connection.
-- **WorkOS AuthKit** logs people in and gives access tokens to AI apps.
+- A [login provider](configuration/login-providers.md) checks who signs in. The Hub asks for consent and issues app tokens.
 - **Loki** is optional. It collects the logs of the Hub.
 
 ## One tool call, step by step
@@ -50,7 +50,7 @@ The page [Tool call flow](internals/tool-call-flow.md) describes the same path w
 Three things must be true before a tool runs:
 
 1. **The MCP is exposed.** A new MCP is private until the owner exposes it.
-2. **The credential is valid.** An AI app uses a token from WorkOS. A script uses an API key.
+2. **The credential is valid.** An AI app uses a Hub token for this MCP. A script uses an API key.
 3. **The tool is allowed** for this client, person or key.
 
 A blocked tool gives the same answer as a tool that does not exist. The [access control](concepts/access-control.md) page explains the rules.

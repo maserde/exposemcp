@@ -168,7 +168,7 @@ export class AutoApproval {
     return enabled && (mcpIds === null || mcpIds.includes(id));
   }
 
-  /** Returns the configured WorkOS owner ID, or null before the Hub knows it. */
+  /** Returns the configured owner ID, or null before the Hub knows it. */
   private async ownerUserId(): Promise<string | null> {
     return (await this.options.hubSettings.find())?.ownerUserId ?? null;
   }

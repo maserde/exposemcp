@@ -278,10 +278,12 @@ test('approval, unblocking, and remembering require all resulting client access'
 test('approving or remembering a listed client checks its inherited listed-user access', async (t) => {
   const { local, delegate, db, extra, heldGroup, foreignGroup } = await setup(t);
   const id = await create(local, '/api/v1/users', { email: 'target@example.com', mcpToolGroupIds: [foreignGroup] });
-  await db.updateTable('users').set({ workos_user_id: 'user_target' }).where('id', '=', id).execute();
+  await db.updateTable('users').set({ login_user_id: 'user_target' }).where('id', '=', id).execute();
   const path = await client(db, 'crd_listed', 'user_target', 'pending');
+
   denied(await delegate('PATCH', path, { status: 'active' }), extra.mcpId, extra.toolIds[1]);
   denied(await delegate('PATCH', path, { rememberApp: true }), extra.mcpId, extra.toolIds[1]);
+
   assert.equal((await local('PATCH', `/api/v1/users/${id}`, { mcpToolGroupIds: [heldGroup] })).status, 200);
   assert.equal((await delegate('PATCH', path, { status: 'active', rememberApp: true })).status, 200);
 });
@@ -378,13 +380,17 @@ test('creating and removing an old email entry leaves clients linked to another 
     client(db, 'crd_old_email', 'user_target', 'active', 'OLD@example.com'),
     client(db, 'crd_sibling', 'user_target', 'active', 'current@example.com'),
   ]);
+
   assert.equal((await local('PATCH', paths[0]!, { access: [extra] })).status, 200);
-  await db.updateTable('users').set({ workos_user_id: 'user_target' }).where('id', '=', target).execute();
+  await db.updateTable('users').set({ login_user_id: 'user_target' }).where('id', '=', target).execute();
+
   for (const caller of [delegate, owner]) {
     const created = await caller('POST', '/api/v1/users', { email: 'old@example.com', access: [allowed] });
     assert.equal(created.status, 201);
+
     const removed = await caller('DELETE', `/api/v1/users/${created.body.id}`);
     assert.equal(removed.status, 204);
+
     const apps = await Promise.all(paths.map((path) => caller('GET', path)));
     assert.deepEqual(
       { replacedAccess: created.body.replacedAccess, statuses: apps.map(({ body }) => body.status) },

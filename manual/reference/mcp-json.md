@@ -13,7 +13,7 @@ The Relay reads its MCPs from `~/.exposemcp/mcp.json`. The format is similar to 
     },
     "time": {
       "command": "uvx",
-      "args": ["mcp-server-time==2025.8.4"],
+      "args": ["--with", "mcp<2", "mcp-server-time==2025.8.4"],
       "env": { "TZ": "UTC" }
     }
   }

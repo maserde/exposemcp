@@ -1,7 +1,8 @@
 import { httpsUrl } from '@exposemcp/hub/http/schemas.ts';
 import { z } from 'zod';
 import type { Encryption } from './encryption.ts';
-import { MIN_INTEGRATION_SECRET_HINT_CHARS } from './settings-constants.ts';
+import { HUB_SETTINGS_NAME, LOGIN_PROVIDER_SETTING, MIN_INTEGRATION_SECRET_HINT_CHARS } from './settings-constants.ts';
+import { integrationErrors } from './settings-errors.ts';
 import type { SettingsRepository } from './settings-repository.ts';
 
 export interface IntegrationDescription {
@@ -10,8 +11,36 @@ export interface IntegrationDescription {
   settings: Record<string, string | null> | null;
 }
 
+/** Validates the original spelling without normalizing an issuer path or trailing slash. */
+export const providerAddress = z.string().refine((value) => {
+  if (!URL.canParse(value) || !/^https?:\/\/[^/?#@]+(?:\/[^?#]*)?$/.test(value) || /[\s\\]/.test(value)) {
+    return false;
+  }
+
+  const address = new URL(value);
+  const local = address.hostname === 'localhost' || address.hostname === '127.0.0.1';
+
+  return address.protocol === 'https:' || local;
+}, integrationErrors.invalidProviderAddress);
+
+const oidcClient = z.strictObject({
+  issuerUrl: providerAddress,
+  clientId: z.string().trim().min(1),
+  clientSecret: z.string().min(1),
+});
+
+export const providerNames = z.enum(['workos', 'keycloak', 'oidc']);
+
+export type ProviderName = z.infer<typeof providerNames>;
+
+const providerIdentity = z.object({ name: providerNames, identity: z.string().min(1) });
+
+export type ProviderIdentity = z.infer<typeof providerIdentity>;
+
 /** The settings of each integration, and which of them is secret. */
 export const integrationSchemas = {
+  keycloak: oidcClient,
+  oidc: oidcClient.extend({ invitationUrl: providerAddress.nullable().default(null) }),
   workos: z.strictObject({
     clientId: z.string().startsWith('client_'),
     authkitUrl: httpsUrl,
@@ -28,9 +57,21 @@ export const integrationSchemas = {
 
 export type IntegrationSettings<Name extends IntegrationName> = z.output<(typeof integrationSchemas)[Name]>;
 
-const secretFields = { workos: 'apiKey', cloudflare: 'apiToken', loki: 'password' } as const;
+const secretFields = {
+  workos: 'apiKey',
+  keycloak: 'clientSecret',
+  oidc: 'clientSecret',
+  cloudflare: 'apiToken',
+  loki: 'password',
+} as const;
 
-export const integrationNames = ['workos', 'cloudflare', 'loki'] as const satisfies (keyof typeof integrationSchemas)[];
+export const integrationNames = [
+  'workos',
+  'cloudflare',
+  'loki',
+  'keycloak',
+  'oidc',
+] as const satisfies (keyof typeof integrationSchemas)[];
 
 export type IntegrationName = (typeof integrationNames)[number];
 
@@ -42,6 +83,50 @@ export class Integrations {
   constructor(settings: SettingsRepository, encryption: Encryption) {
     this.settings = settings;
     this.encryption = encryption;
+  }
+
+  /** Reads the provider at each use, including Hubs installed before the setting existed. */
+  async activeProvider(): Promise<ProviderIdentity | null> {
+    const saved = await this.settings.find(LOGIN_PROVIDER_SETTING);
+    if (saved !== null) {
+      return providerIdentity.parse(saved);
+    }
+
+    const identity = await this.settings.legacyAuthkitUrl();
+
+    return identity ? { name: 'workos', identity } : null;
+  }
+
+  /** Refuses a different identity before sending any credentials to a candidate provider. */
+  async assertProvider(candidate: ProviderIdentity): Promise<void> {
+    const current = await this.activeProvider();
+    if (current && (current.name !== candidate.name || current.identity !== candidate.identity)) {
+      throw integrationErrors.providerChangeRequired();
+    }
+
+    if (!current && candidate.name !== 'workos' && (await this.settings.find(HUB_SETTINGS_NAME))) {
+      throw integrationErrors.providerChangeRequired();
+    }
+  }
+
+  /** Binds the identity and saves the encrypted client in the caller's transaction. */
+  async saveProvider(candidate: ProviderIdentity, values: IntegrationSettings<ProviderName>): Promise<void> {
+    await this.assertProvider(candidate);
+    await this.settings.insertMissing(LOGIN_PROVIDER_SETTING, candidate);
+
+    await this.assertProvider(candidate);
+    await this.save(candidate.name, values);
+  }
+
+  /** Applies a tested update without permitting an integration request to select the first provider. */
+  async updateProvider(candidate: ProviderIdentity, values: IntegrationSettings<ProviderName>): Promise<void> {
+    await this.settings.transaction(async (saved) => {
+      if (!(await saved.find(HUB_SETTINGS_NAME))) {
+        throw integrationErrors.providerChangeRequired();
+      }
+
+      await new Integrations(saved, this.encryption).saveProvider(candidate, values);
+    });
   }
 
   /** Returns validated integration settings with the secret decrypted, or null when unconfigured. */
@@ -67,7 +152,14 @@ export class Integrations {
   }
 
   /** Removes saved integration settings and reports whether an entry existed. */
-  delete(name: IntegrationName): Promise<boolean> {
+  async delete(name: IntegrationName): Promise<boolean> {
+    if (providerNames.safeParse(name).success) {
+      const current = await this.activeProvider();
+      if (current) {
+        await this.settings.insertMissing(LOGIN_PROVIDER_SETTING, current);
+      }
+    }
+
     return this.settings.delete(name);
   }
 

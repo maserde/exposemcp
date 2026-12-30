@@ -1,6 +1,16 @@
 # Update the Hub and the Relay
 
-An update replaces only the program. Your settings, users, clients, keys and integrations stay, because they are in a Docker volume and in the folder of the Relay. You do not need to export or restore anything.
+Keep the Hub data volume and the Relay folder. Read the login changes below before you update.
+
+## Next version: move from WorkOS tokens to Hub tokens
+
+1. **Before updating**, [export the Hub](backup-and-restore.md) and keep the old `compose.yml`. You need the backup to go back.
+2. Update the Hub and Relay as described below. Keep your WorkOS login settings. The users list, account links, roles, MCP tool groups and API keys stay. API keys keep working.
+3. Everyone signs in to the console once. Reconnect each OAuth app and sign in again. The Hub does not accept old WorkOS tokens. Check the consent page for each MCP.
+4. Apps of listed people get their allowed access immediately. Other apps can need approval again. A remembered app for the same person with exactly the same redirect addresses keeps its approval. Owner auto-approval still applies where enabled. A matching app name is not enough.
+5. Run `hub addresses list`. During address cleanup the Hub removes the MCP addresses it created at WorkOS, not entries you made yourself. Run `hub addresses repair` to finish any remaining cleanup. Keep the Hub login callback.
+
+This update is not a [provider change](../configuration/login-providers.md#change-the-login-provider-or-its-address). To roll back, restore the pre-update backup with the old version as described below.
 
 ## Update the Hub
 

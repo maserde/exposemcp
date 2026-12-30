@@ -886,6 +886,51 @@
       }
     },
     {
+      "includes": ["packages/hub/src/modules/oauth/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/{relay,dummy-mcp}",
+                      "@exposemcp/{relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
+                    "message": "The Hub imports only the main file of @exposemcp/shared from other packages (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/hub/modules/**",
+                      "!@exposemcp/hub/modules/oauth/**",
+                      "!@exposemcp/hub/modules/external-resources/**",
+                      "!@exposemcp/hub/modules/login/**",
+                      "!@exposemcp/hub/modules/mcps/**"
+                    ],
+                    "message": "The module oauth may import only these modules: external-resources, login and mcps (ENG-18)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/hub/{server,cli,setup,testing}/**",
+                      "@exposemcp/hub/{hub,main,hub-errors}.ts"
+                    ],
+                    "message": "A module imports only modules, integrations and base parts (ENG-18)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/hub/src/modules/me/**", "!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {
@@ -913,9 +958,10 @@
                       "!@exposemcp/hub/modules/credentials/**",
                       "!@exposemcp/hub/modules/login/**",
                       "!@exposemcp/hub/modules/mcps/**",
+                      "!@exposemcp/hub/modules/oauth/**",
                       "!@exposemcp/hub/modules/users/**"
                     ],
-                    "message": "The module me may import only these modules: credentials, login, mcps and users (ENG-18)."
+                    "message": "The module me may import only these modules: credentials, login, mcps, oauth and users (ENG-18)."
                   },
                   {
                     "group": [
@@ -999,16 +1045,16 @@
                     "group": [
                       "@exposemcp/hub/modules/**",
                       "!@exposemcp/hub/modules/mcp-endpoint/**",
-                      "!@exposemcp/hub/modules/access-grants/**",
                       "!@exposemcp/hub/modules/activity/**",
                       "!@exposemcp/hub/modules/auto-approval/**",
                       "!@exposemcp/hub/modules/credentials/**",
                       "!@exposemcp/hub/modules/external-resources/**",
                       "!@exposemcp/hub/modules/mcps/**",
+                      "!@exposemcp/hub/modules/oauth/**",
                       "!@exposemcp/hub/modules/relays/**",
                       "!@exposemcp/hub/modules/users/**"
                     ],
-                    "message": "The module mcp-endpoint may import only these modules: access-grants, activity, auto-approval, credentials, external-resources, mcps, relays and users (ENG-18)."
+                    "message": "The module mcp-endpoint may import only these modules: activity, auto-approval, credentials, external-resources, mcps, oauth, relays and users (ENG-18)."
                   },
                   {
                     "group": [

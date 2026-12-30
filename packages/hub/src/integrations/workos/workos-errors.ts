@@ -1,6 +1,10 @@
+import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
 export const workosErrors = {
+  /** WorkOS refused the authorization code. */
+  loginRejected: (): HttpProblem =>
+    new HttpProblem(502, httpProblemCodes.loginFailed, 'WorkOS did not accept the login. Start again.'),
   /** AuthKit returned a failure status. */
   authKitRejectedRequest: (status: number): Error => new Error(`AuthKit answered with status ${status}`),
   /** AuthKit reported an unexpected issuer. */

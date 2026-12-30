@@ -1,6 +1,6 @@
 # Error codes
 
-Every error has a fixed code and a request ID. Use the code to find the meaning here, and the request ID to find the cause in the logs with `hub logs --request <id>`.
+Use the code to find the meaning here. When a request ID is available, find the cause with `hub logs --request <id>`. OAuth responses use `error` rather than the REST `code` field.
 
 ## Tool calls
 
@@ -22,11 +22,32 @@ These codes are in the MCP error of a tool call.
 
 | Code | Status | Meaning |
 | --- | --- | --- |
-| (none) | 401 | No valid token or API key. Apps start the login after this answer |
+| `unauthenticated` | 401 | No valid token or API key. The Bearer challenge reports `invalid_token` and the metadata address |
+| `integration_unavailable` | 503 | The login provider is unavailable. Retry later |
 | `client_not_approved` | 403 | The app waits for approval |
 | `too_many_pending_clients` | 403 | 100 apps already wait |
 | `access_denied` | 403 | The client is blocked or has no access to this MCP |
 | `not_found` | 404 | No exposed MCP has this hostname |
+
+## OAuth for AI apps
+
+Authorization errors can return to the app in a redirect. Do not treat these as REST errors.
+
+| Error | Meaning and next step |
+| --- | --- |
+| `invalid_target` | Supply one exact, exposed MCP URL. A hidden MCP cannot renew |
+| `invalid_request` | Check the authorization parameters, including PKCE |
+| `invalid_redirect_uri` | Check the app callback. HTTP outside loopback is refused (`400` at registration) |
+| `invalid_client` | Check client authentication or the public HTTPS client metadata document |
+| `invalid_client_metadata` | Check the fields in the client document and the matching client ID |
+| `invalid_grant` | Code, verifier or refresh grant rejected (`400`). Start a fresh login |
+| `access_denied` | The person cancelled login or consent |
+| `temporarily_unavailable` | Registration limit (`429`) or provider outage during renewal (`400`). Retry later. An outage preserves the grant |
+| `server_error` | Unexpected OAuth failure. Check the Hub logs |
+
+The log event `token_refused` distinguishes `expired`, `wrong_audience` (another MCP), `bad_signature`, `invalid_token` (other validation failure), `no_live_grant` and `no_client`. These are diagnostic reasons, not separate HTTP responses.
+
+Provider diagnostics can also include `unauthorized_client` (client not allowed), `invalid_scope` (scope not supported) or `unsupported_grant_type` (flow not supported). `login_required` is the expected answer to the Keycloak setup probe without a browser session.
 
 ## Login and session
 
@@ -35,7 +56,7 @@ These codes are in the MCP error of a tool call.
 | `unauthenticated` | 401 | No valid session |
 | `login_expired` | 400 | The login took more than 10 minutes. Start again |
 | `login_not_allowed` | 403 | This account cannot log in. The log has the reason |
-| `login_failed` | varies | The login did not finish. The log has the reason |
+| `login_failed` | 400, 502 | Cancelled or missing code, or an invalid provider answer. Check the ID token, email, refresh token and `auth_time` |
 | `owner_required` | 403 | Only the owner can do this |
 | `action_required` | 403 | The session lacks the action named in the error |
 | `user_required` | 403 | Only a user on the list can do this |
@@ -79,8 +100,8 @@ These codes are in the MCP error of a tool call.
 | --- | --- | --- |
 | `user_exists` | 409 | The person is already on the list |
 | `user_not_found` | 404 | No person has this ID |
-| `invitation_refused` | 422, 502 | WorkOS did not send the invitation |
-| `invitation_not_needed` | 409 | The person already has an account |
+| `invitation_refused` | 422, 502 | The provider refused delivery. An own OIDC endpoint returning `4xx` gives `422` |
+| `invitation_not_needed` | 409 | The listed person already connected their account |
 | `client_not_found` | 404 | No app has this ID |
 | `client_blocked` | 409 | The owner blocked this app, so the user cannot disconnect it |
 | `client_follows_user` | 409 | This app uses the access of its user. Change the user |
@@ -103,6 +124,7 @@ These codes are in the MCP error of a tool call.
 | `setup_needed` | 409, 503 | Run `hub setup` first |
 | `integration_test_failed` | 422 | The service refused the new settings. They were not saved |
 | `integration_not_configured` | 404 | This integration is not set up |
-| `integration_unavailable` | 503 | WorkOS, Cloudflare or Loki cannot be reached |
+| `integration_unavailable` | 503 | The login provider or another integration is unavailable. A failed console check during an outage keeps the session |
+| `login_provider_change_required` | 409 | Set up the Hub before updating credentials. For a different provider or issuer use `hub login-provider change` locally |
 | `public_address_incomplete` | 502 | The change is saved, but a step failed. Run `hub addresses repair` |
 | `activity_unavailable` | 503 | The activity list cannot be read. Tool calls still work |

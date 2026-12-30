@@ -9,7 +9,7 @@ import type { Hub, HubOptions } from '@exposemcp/hub/hub.ts';
 import { createHub } from '@exposemcp/hub/hub.ts';
 import type { HubPaths } from '@exposemcp/hub/paths.ts';
 import { hubPaths } from '@exposemcp/hub/paths.ts';
-import { setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
+import { type SetupInput, setUpHub } from '@exposemcp/hub/setup/set-up-hub.ts';
 import {
   HubConnection,
   type HubConnectionOptions,
@@ -21,6 +21,7 @@ import type { Cookie } from 'light-my-request';
 import pino from 'pino';
 import type { FakeWorkOs } from './fake-workos.ts';
 import { startFakeWorkOs } from './fake-workos.ts';
+import { HubTokens } from './oauth-browser.ts';
 
 type TestJson = ReturnType<typeof JSON.parse>;
 
@@ -47,6 +48,8 @@ interface TestExposedMcp {
 }
 
 interface TestHub {
+  restartAfter: (offline: () => Promise<void>) => Promise<void>;
+  readonly tokens: HubTokens;
   hub: Hub;
   paths: HubPaths;
   url: string;
@@ -89,7 +92,9 @@ interface Inject {
   body?: object;
 }
 
-interface TestHubOptions {
+export interface TestHubOptions {
+  setupInput?: (publicUrl: string) => Promise<SetupInput>;
+  restoredPaths?: HubPaths;
   cloudflareUrl?: string;
   writeAppLogs?: boolean;
   onPublicRoute?: HubOptions['onPublicRoute'];
@@ -98,11 +103,12 @@ interface TestHubOptions {
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
 export async function startTestHub(
   t: TestContext,
-  { cloudflareUrl, writeAppLogs = false, onPublicRoute }: TestHubOptions = {},
+  { cloudflareUrl, writeAppLogs = false, onPublicRoute, restoredPaths, setupInput }: TestHubOptions = {},
 ): Promise<TestHub> {
-  const dir = await mkdtemp(join(tmpdir(), 'hub-'));
-  const paths = hubPaths(dir);
-  await mkdir(paths.logs);
+  const dir = restoredPaths ? undefined : await mkdtemp(join(tmpdir(), 'hub-'));
+  const paths = restoredPaths ?? hubPaths(dir!);
+  await mkdir(paths.logs, { recursive: true });
+
   const workos = await startFakeWorkOs(t);
   const events: Record<string, TestJson>[] = [];
   const logger = writeAppLogs
@@ -111,25 +117,41 @@ export async function startTestHub(
         { level: 'debug', serializers: { error: pino.stdSerializers.errWithCause } },
         { write: (line: string): undefined => void events.push(JSON.parse(line)) },
       );
-  const hub = await createHub({
+
+  const hubOptions: HubOptions = {
     paths,
     logger,
     workosApi: workos.api,
     onPublicRoute,
     ...(cloudflareUrl && { cloudflareUrl }),
-  });
+  };
+
+  let hub = await createHub(hubOptions);
+  let stopped = false;
+
   const relays: HubConnection[] = [];
   t.after(async () => {
     for (const relay of relays) {
       relay.close();
     }
-    await hub.close();
-    await rm(dir, { recursive: true });
+
+    if (!stopped) {
+      await hub.close();
+    }
+
+    if (dir) {
+      await rm(dir, { recursive: true });
+    }
   });
+
   await hub.publicServer.listen({ port: 0, host: '127.0.0.1' });
   const { port } = hub.publicServer.server.address() as AddressInfo;
   const url = `http://127.0.0.1:${port}`;
-  await setUpHub(paths, { publicUrl: url, ownerEmail: 'owner@example.com', workos: workos.settings }, workos.api);
+
+  const input = setupInput
+    ? await setupInput(url)
+    : { publicUrl: url, ownerEmail: 'owner@example.com', workos: workos.settings };
+  await setUpHub(paths, input, workos.api);
 
   /** Builds a request function for either Hub listener that returns parsed JSON when present. */
   const inject =
@@ -141,7 +163,9 @@ export async function startTestHub(
         headers: { host: `127.0.0.1:${port}`, ...headers },
         ...(body && { payload: body }),
       });
+
       const isJson = response.headers['content-type']?.toString().includes('json');
+
       return {
         status: response.statusCode,
         headers: response.headers,
@@ -149,10 +173,31 @@ export async function startTestHub(
         body: isJson && method !== 'HEAD' ? response.json() : response.body,
       };
     };
+
   const owner = inject('ownerServer');
   const visitor = inject('publicServer');
+  let tokens: HubTokens | undefined;
 
-  return {
+  const fixture: TestHub = {
+    /** Keeps the registered callback port and stored settings across an offline command. */
+    restartAfter: async (offline): Promise<void> => {
+      await hub.close();
+      stopped = true;
+
+      await offline();
+
+      hub = await createHub(hubOptions);
+      stopped = false;
+      fixture.hub = hub;
+      tokens = undefined;
+
+      await hub.publicServer.listen({ port, host: '127.0.0.1' });
+    },
+    /** Creates one set of OAuth clients per Hub. */
+    get tokens(): HubTokens {
+      tokens ??= new HubTokens(fixture);
+      return tokens;
+    },
     hub,
     paths,
     url,
@@ -231,7 +276,10 @@ export async function startTestHub(
         body: { jsonrpc: '2.0', id: 1, method, params },
       });
       const data = typeof response.body === 'string' && /^data: ({.*})$/m.exec(response.body)?.[1];
+
       return { ...response, body: data ? JSON.parse(data) : response.body };
     },
   };
+
+  return fixture;
 }

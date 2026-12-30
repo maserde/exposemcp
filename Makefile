@@ -1,17 +1,19 @@
 # Short commands for work on ExposeMCP. "make" shows them all. The npm scripts stay the only place for how the
 # checks, tests and builds work.
 #
-# No target runs "docker compose up" or starts the Relay as a service: on a machine that also has a real Hub or Relay,
-# that would replace it. The development Hub and Relay keep their data in data/, which Git ignores.
+# No target starts the Compose project "exposemcp" or the Relay as a service: on a machine that also has a real Hub or
+# Relay, that would replace it. The development Hub and Relay keep their data in data/, which Git ignores.
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 # Debian instead of the Alpine image of the Hub, because GitHub runs the tests on Ubuntu, which is closer to Debian.
 NODE_IMAGE := $(shell sed -n 's/^FROM .*\(node:[^ ]*\)-alpine AS build$$/\1-slim/p' Dockerfile)
-POSTGRES_IMAGE := $(shell sed -n 's/^ *image: \(postgres:.*\)$$/\1/p' .github/workflows/check.yml)
-POSTGRES_CONTAINER := exposemcp-test-postgres
-POSTGRES_PORT ?= 55432
+export POSTGRES_PORT ?= 55432
+# The database tests also work without a .env file. Then the values after the comma are used, as in the Compose file.
+env_value = $(or $(shell sed -n 's/^$(1)=//p' .env 2>/dev/null),$(2))
+POSTGRES_LOGIN = $(call env_value,DEV_POSTGRES_USERNAME,postgres):$(call env_value,DEV_POSTGRES_PASSWORD,test)
+DEV_COMPOSE := docker compose --file scripts/dev/compose.yml $(if $(wildcard .env),--env-file .env)
 
 HUB_PORT ?= 8080
 MCP_PORT ?= 9100
@@ -22,16 +24,16 @@ CURRENT_VERSION = $(shell node -p "require('./packages/hub/package.json').versio
 VERSION_FILES := README.md manual/README.md manual/quickstart.md compose.yml $(wildcard packages/*/package.json) \
 	packages/dummy-mcp/src/start-dummy-mcp.ts packages/relay/src/mcp/mcp-session.ts
 
-# Starts a temporary PostgreSQL for one shell command, and stops it afterwards, also after a failure.
+# Starts the PostgreSQL of the Compose file for one shell command. Afterwards it stops again, also after a failure, but
+# not when "make dev" already used it.
 define start_postgres
-docker run --rm -d --name $(POSTGRES_CONTAINER) -e POSTGRES_PASSWORD=test \
-	-p 127.0.0.1:$(POSTGRES_PORT):5432 $(POSTGRES_IMAGE) >/dev/null || exit 1; \
-trap 'docker stop $(POSTGRES_CONTAINER) >/dev/null' EXIT; \
-until docker exec $(POSTGRES_CONTAINER) pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done
+running="$$($(DEV_COMPOSE) ps --status running --quiet postgres)"; \
+trap '[ -n "$$running" ] || $(DEV_COMPOSE) stop postgres' EXIT; \
+$(DEV_COMPOSE) up --detach --wait postgres || exit 1
 endef
 
 .PHONY: help install format check test test-postgres test-linux verify build-relay build-image \
-	dev-hub dev-relay dev-mcp hub relay version release
+	setup dev provider clean dev-hub dev-relay dev-mcp hub relay version release
 
 ##@ Check and test
 
@@ -49,17 +51,17 @@ test: ## Run all tests, or one file: make test FILE=packages/.../x.test.ts
 
 test-postgres: ## Run all tests, also the database tests on a temporary PostgreSQL
 	@$(start_postgres); \
-	TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:$(POSTGRES_PORT)/postgres npm test
+	TEST_POSTGRES_URL=postgres://$(POSTGRES_LOGIN)@127.0.0.1:$(POSTGRES_PORT)/postgres npm test
 
 # The tests run as a normal user, because root ignores the file permissions that some tests check. With two processors,
 # Node.js runs one test file at a time. The tests of encrypted backups need up to 850 MB each, so more of them at the
 # same time can use all memory of Docker, and Linux then stops a test without an error message.
 test-linux: ## Run all tests in a Linux container, because GitHub also runs them on Linux
 	@$(start_postgres); \
-	docker run --rm --network container:$(POSTGRES_CONTAINER) -v "$(CURDIR)":/source:ro \
+	docker run --rm --network container:exposemcp-dev-postgres-1 -v "$(CURDIR)":/source:ro \
 		--user node -w /home/node --cpuset-cpus 0,1 \
-		-e TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:5432/postgres $(NODE_IMAGE) \
-		sh -c 'mkdir app && cd app && tar -C /source --exclude=./node_modules --exclude=./.git --exclude=./data -cf - . | tar -xf - \
+		-e TEST_POSTGRES_URL=postgres://$(POSTGRES_LOGIN)@127.0.0.1:5432/postgres $(NODE_IMAGE) \
+		sh -c 'mkdir app && cd app && tar -C /source --exclude=./node_modules --exclude=./.git --exclude=./data --exclude=./.env -cf - . | tar -xf - \
 			&& npm ci --ignore-scripts --no-audit --no-fund && npm test'
 
 verify: check test-postgres build-relay ## Run everything that must pass before a commit
@@ -73,6 +75,23 @@ build-image: ## Build the Hub image as exposemcp-hub:dev
 	docker build -t exposemcp-hub:dev .
 
 ##@ Run for development
+
+# The Hub and the Relay run from the source. Only third-party services run in Docker, in the project "exposemcp-dev".
+# CONTRIBUTING.md explains the settings file and the tests with real apps (INF-12).
+DEV_SETUP := node scripts/dev/main.ts
+PROVIDER ?= keycloak
+
+setup: ## Prepare login, public addresses and test MCPs: make setup PROVIDER=keycloak (or workos)
+	@$(DEV_SETUP) setup $(PROVIDER)
+
+dev: ## Run everything of "make setup" until Ctrl+C, and keep its data
+	@$(DEV_SETUP) dev
+
+provider: ## Change the login provider: make provider PROVIDER=workos
+	@$(DEV_SETUP) provider $(PROVIDER)
+
+clean: ## Delete everything of "make setup", also its tunnels, DNS records and WorkOS test users
+	@$(DEV_SETUP) clean
 
 dev-hub: ## Run a Hub from the source, with its data in data/hub
 	@mkdir -p data/hub

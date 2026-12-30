@@ -4,8 +4,8 @@ You share MCPs with a person by adding their email to the list of users. Their a
 
 ## Before you start
 
-- Set both redirect addresses in WorkOS, as described in the [quickstart](../quickstart.md). Without them, the invitation link does not lead to your Hub.
-- Turn off sign-up in WorkOS. The Hub sends the invitations.
+- Check [how your login provider handles invitations](../configuration/login-providers.md). If you use WorkOS, check both [redirect settings](../configuration/workos.md#settings-in-the-workos-dashboard).
+- If the provider does not send invitations, arrange an account there for the person.
 
 > [!WARNING]
 > Add only people you trust, and never share a terminal MCP. With such an MCP, a person controls your computer as your user.
@@ -16,13 +16,19 @@ You share MCPs with a person by adding their email to the list of users. Their a
 hub users allow person@example.com --mcp time
 ```
 
-The Hub saves the person and WorkOS sends an invitation email. If the email cannot be sent, the person stays on the list and you see the reason. Send it again with:
+The Hub saves the person first. Check the result:
+
+- `sent`: the login provider accepted the invitation request.
+- `link_only`: no email was sent. Share the displayed login link. It contains no secret and does not give access by itself.
+- `failed`: the person stays on the list. Fix the reported problem.
+
+To retry or get the link again before the person connects their account, run:
 
 ```bash
 hub users invite person@example.com
 ```
 
-The person must log in with exactly this email, and the email must be verified. They then add the address of the MCP to their AI app.
+The person needs a verified and current email. Send them the MCP address too. They add it to their AI app and check the Hub consent page.
 
 ## Choose the tools
 

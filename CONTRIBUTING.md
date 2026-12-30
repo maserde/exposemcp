@@ -30,7 +30,27 @@ Run the database tests with PostgreSQL enabled:
 TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:5432/postgres node --test packages/hub/src/db/database.test.ts
 ```
 
-Use a local database that contains only test data. Its user must be able to create schemas. Without `TEST_POSTGRES_URL`, the PostgreSQL tests are skipped. The variable also works with `npm test`.
+Use a local database that contains only test data. Its user must be able to create databases, because each test file uses its own. Without `TEST_POSTGRES_URL`, the PostgreSQL tests are skipped. The variable also works with `npm test`.
+
+The Keycloak tests create and remove realms. Use only a disposable server. Without `TEST_KEYCLOAK_URL`, these tests skip. For a local test, start Keycloak in a separate terminal:
+
+```sh
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME=admin \
+  -e KC_BOOTSTRAP_ADMIN_PASSWORD=test-only \
+  quay.io/keycloak/keycloak:26.8.4 start-dev
+```
+
+Wait for startup. Use the server base URL, not a realm URL. The test administrator and password below are the fixture defaults, not Hub credentials.
+
+```sh
+TEST_KEYCLOAK_URL=http://127.0.0.1:8080 \
+  TEST_KEYCLOAK_ADMIN=admin \
+  TEST_KEYCLOAK_PASSWORD=test-only \
+  node --test packages/hub/src/integrations/oidc/keycloak.test.ts
+```
+
+Stop the temporary container with Ctrl+C after the test.
 
 To build the Relay package or the Hub container image, run the relevant command below. The Hub image build requires Docker with Compose. See the [README](README.md#development) for development and deployment setup.
 
@@ -52,6 +72,43 @@ The [Makefile](Makefile) has short commands for the steps above and for developm
 
 The development Hub and Relay keep their data in `data/`, which Git ignores. They do not change a Hub or Relay that is installed on the same machine.
 
+## Test with real apps and login providers
+
+The automatic tests use simulated apps. Before a release that changes login or OAuth, also test with a real AI app. `make setup` prepares a Hub, a Relay and two test MCPs with public addresses under your own domain. The Hub and the Relay run from the source. Only third-party services run in Docker: Keycloak, the Cloudflare tunnels and PostgreSQL for the database tests. A Hub or Relay that is installed on the same machine does not change ([INF-12](docs/requirements/2026-12-30-0240-infrastructure-development-setup.md)).
+
+You need Docker with about 1.5 GB of free memory, a domain at Cloudflare, and the free ports 8080 and 9101. Fill in the domain, the owner's email and the Cloudflare token first. `.env.example` explains each setting:
+
+```sh
+cp .env.example .env && chmod 600 .env
+```
+
+`make setup` saves random passwords for Keycloak, PostgreSQL and the test users in `.env`. To change one later, run `make clean` first.
+
+For WorkOS, do these steps by hand once, because WorkOS has no API for them:
+
+1. Create a test environment, and copy its client ID, AuthKit URL and API key to `.env`.
+2. Turn on sign-in with email and password. The test users have a password.
+
+| Command | What it does |
+| --- | --- |
+| `make setup` | Creates the login provider, the tunnels, the DNS records and two test MCPs. Add `PROVIDER=workos` to start with WorkOS instead of Keycloak. It needs empty `data/hub` and `data/relay` folders. |
+| `make dev` | Runs everything until Ctrl+C. It shows the addresses, the users and where their passwords are. Start it again after a code change. |
+| `make hub ARGS="..."` | Runs a command of the development Hub, for example `clients list`. |
+| `make provider PROVIDER=workos` | Changes the login provider, or back with `PROVIDER=keycloak`. Stop `make dev` first. This ends all logins and approvals of the development Hub. |
+| `make clean` | Deletes the tunnels, DNS records, WorkOS test users and containers that these commands created, and all data of the development Hub and Relay. `.env` stays. |
+
+Run `make dev` in one terminal and `make hub` in a second one. Then test:
+
+1. Log in at the Hub address as the owner.
+2. Connect an AI app to the first MCP address. The consent page must show the owner's email. The app must fail until you approve it.
+3. Approve it with `make hub ARGS="clients approve <id> --remember-app"`, and connect again. Call the tool `echo`.
+4. Wait more than 10 minutes and call the tool again. The Hub now renews the login at the provider.
+5. Disable the owner on the Keycloak admin page, or delete the user in the WorkOS test environment. After 10 minutes at most, the app must lose access.
+6. Connect as `person@example.com`. The app must wait for approval, because the Hub does not know this person.
+7. Stop `make dev`, change the login provider and start it again. The app must log in and get approval again.
+
+These tests do not use the Hub image. Test the image separately before a release.
+
 ## Repository map
 
 `packages/` contains the npm workspaces:
@@ -67,7 +124,7 @@ In `packages/hub/src/`, `main.ts` starts the program and `hub.ts` connects all p
 - `cli/`: Defines Hub commands and their options.
 - `setup/`: Handles Hub setup and related setup commands.
 - `modules/`: Contains one folder per Hub feature.
-- `integrations/`: Contains clients for WorkOS, Cloudflare, and Loki.
+- `integrations/`: Contains the login providers, Cloudflare and Loki clients.
 - `http/`: Provides shared HTTP tools and imports no feature.
 - `db/`: Manages database connections, tables, migrations, and database backups.
 - `audit/`: Provides shared audit recording.

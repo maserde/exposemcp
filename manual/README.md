@@ -25,7 +25,10 @@ flowchart LR
 
 **Configuration**
 
+- [Choose a login provider](configuration/login-providers.md)
 - [Configure WorkOS](configuration/workos.md)
+- [Configure Keycloak](configuration/keycloak.md)
+- [Configure your own OIDC backend](configuration/own-oidc-backend.md)
 - [Configure Cloudflare](configuration/cloudflare.md)
 
 **Concepts**

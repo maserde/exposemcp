@@ -23,15 +23,16 @@ The tunnel token is in the volume `tunnel`, at `/tunnel/token`. The files of the
 
 | Data | Method |
 | --- | --- |
-| WorkOS API key, Cloudflare token, Loki password, session password | AES-256-GCM (JWE, `dir`) with the encryption key |
+| Provider credentials, Cloudflare token, Loki password and session password | AES-256-GCM (JWE, `dir`) with the encryption key |
 | Recorded tool inputs | The same |
-| Session and login cookies | Encrypted with the session password |
+| OAuth signing material, provider refresh tokens, OAuth and console session payloads, login attempt cookies | Encrypted with the Hub encryption key |
+| Console session ID | Signed in the browser cookie. The database stores a SHA-256 hash of the ID |
 | Exports | age format with your password |
 | API keys and pairing tokens | Not encrypted, but saved as a SHA-256 hash |
 
 Names, emails, rules and hostnames in the database are readable.
 
-After you saved an integration secret, the Hub shows only its last 4 characters.
+After you save an integration secret, the Hub shows at most its last 4 characters. Short secrets stay fully hidden.
 
 ## Creation of keys
 
@@ -44,6 +45,7 @@ The Hub tests new settings before it saves them:
 | Integration | Test |
 | --- | --- |
 | WorkOS | Reads the AuthKit metadata, compares the issuer, and lists one user |
+| Keycloak and own OIDC backend | Check discovery and client credentials with an invalid code. Keycloak also checks Standard flow and the callback without a browser login |
 | Cloudflare | Finds the zone, and checks the tunnel and DNS permissions |
 | Loki | Writes one test line |
 
@@ -75,4 +77,4 @@ The Hub checks the keys, the integrity of the database, its version history, and
 
 ### 4. Replace
 
-Existing files move to `before-restore-<time>`, and the new ones take their place.
+The Hub clears console sessions in the restored database. Existing files move to `before-restore-<time>`, and the restored ones take their place. Review restored access before use.

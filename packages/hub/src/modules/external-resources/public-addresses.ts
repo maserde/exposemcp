@@ -1,5 +1,6 @@
 import { rename, writeFile } from 'node:fs/promises';
 import type { ExternalResourceType } from '@exposemcp/hub/db/database.ts';
+import type { ActiveLoginProvider } from '@exposemcp/hub/integrations/active-login-provider.ts';
 import { CloudflareApi, type Zone } from '@exposemcp/hub/integrations/cloudflare/cloudflare-api.ts';
 import type { ExternalResources } from '@exposemcp/hub/integrations/external-resource.ts';
 import type { WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
@@ -16,7 +17,6 @@ import type { Logger } from 'pino';
 import type { ExternalResourceRepository, SavedResource } from './external-resource-repository.ts';
 import { externalResourcesLogEvents, TUNNEL_SETTING } from './external-resources-constants.ts';
 import { externalResourceErrors } from './external-resources-errors.ts';
-import { mcpResourceUrl } from './mcp-address.ts';
 import { ResourceKeeper, type ResourceResult, type ResourceStatus, type WantedResource } from './resource-keeper.ts';
 
 interface PublicAddressUpdate {
@@ -48,6 +48,7 @@ export interface PublicAddressesOptions {
   integrations: Integrations;
   mcps: McpHostnames;
   workos: WorkOsConnection;
+  loginProvider: Pick<ActiveLoginProvider, 'managesRedirect'>;
   tunnelTokenFile: string;
   logger: Logger;
   /** Another address of the Cloudflare API. Only used in tests. */
@@ -142,7 +143,10 @@ export class PublicAddresses {
       }
       for (const saved of await this.notNeeded(wanted)) {
         try {
-          const api = await this.api(saved, tunnel.current);
+          const api =
+            saved.type === 'oauth_resource'
+              ? oauthResources(() => this.options.workos.sdk())
+              : await this.api(saved, tunnel.current);
           if (api) {
             await this.keeper.remove({ type: saved.type, name: saved.name, api });
           } else {
@@ -206,15 +210,16 @@ export class PublicAddresses {
     if (!settings) {
       return [];
     }
+
     const exposed = (await this.options.mcps.list()).filter((mcp) => mcp.exposed && mcp.hostname);
     const hubHostname = new URL(settings.publicUrl).hostname;
+
     return [
       { type: 'dns_record', name: hubHostname, hostname: hubHostname },
-      { type: 'redirect_uri', name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname },
-      ...exposed.flatMap(({ hostname }) => [
-        { type: 'dns_record' as const, name: hostname!, hostname: hostname! },
-        { type: 'oauth_resource' as const, name: mcpResourceUrl(hostname!), hostname: hostname! },
-      ]),
+      ...((await this.options.loginProvider.managesRedirect())
+        ? [{ type: 'redirect_uri' as const, name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname }]
+        : []),
+      ...exposed.map(({ hostname }) => ({ type: 'dns_record' as const, name: hostname!, hostname: hostname! })),
     ];
   }
 
@@ -230,9 +235,6 @@ export class PublicAddresses {
   private async api({ type, name }: Resource, tunnel: Tunnel | null): Promise<ExternalResources | null> {
     /** Loads the WorkOS SDK when an external resource operation needs it. */
     const sdk = (): Promise<WorkOS> => this.options.workos.sdk();
-    if (type === 'oauth_resource') {
-      return oauthResources(sdk);
-    }
     if (type === 'redirect_uri') {
       return redirectUris(sdk);
     }

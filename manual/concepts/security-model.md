@@ -5,7 +5,7 @@ ExposeMCP controls who can reach a tool. It does not control what the tool does.
 ## What ExposeMCP protects
 
 - **No open port at home.** The Relay connects out to the Hub. The Hub is reachable only through the tunnel.
-- **Private by default.** A new MCP is hidden, a new app waits for approval, and a new tool is blocked.
+- **Private by default.** An MCP starts hidden. [Access rules](access-control.md) decide which apps need approval and who gets future tools.
 - **Secrets stay on the Relay.** The Hub never saves an MCP secret.
 - **Both sides prove who they are.** The Hub and the Relay check each other with key pairs at every connection.
 - **A leaked database is not enough.** API keys are saved as hashes, and integration secrets are encrypted with a key outside the database.
@@ -53,9 +53,9 @@ While it is on, a new app that you sign in to as the owner can get access withou
 
 All apps of a user get access without a review. Never allow a terminal MCP for another person.
 
-### 3. Turn off sign-up in WorkOS
+### 3. Check how the login provider verifies email
 
-The Hub sends the invitations, so nobody needs to create an account alone.
+Use a provider that checks control of each email address. A false verification can give someone else the owner's access. A login link contains no secret and grants no access by itself.
 
 ### 4. Protect the Docker account
 
@@ -73,7 +73,7 @@ An export contains all keys. With the export and its password, somebody has ever
 
 | Compromised | What the attacker can do |
 | --- | --- |
-| Token of one app | Use the tools of this app at this one MCP, until you block it |
+| Access token of one app | Use its allowed tools at one MCP until expiry, a block or the end of the grant |
 | API key | Use the tools of this key, until you block it |
 | Relay host | Everything that your user can do there, including all MCP secrets |
 | Hub host | Call the tools of all Relays, and change MCPs as far as each management level allows |

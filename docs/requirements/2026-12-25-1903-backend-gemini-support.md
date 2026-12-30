@@ -42,14 +42,8 @@ The comments in the older gateway describe three behaviors of Gemini. They were 
 - One shared hostname with a path for each MCP: does not work with Gemini when it uses several MCPs.
 - A shared hostname, and an own hostname only for Gemini: two addresses for the same MCP, and more to explain and test.
 
-**WorkOS:** one entry, `https://mcp-*.<domain>/mcp`, covers all MCP hostnames (tested in a staging environment, 2026-12-25). The WorkOS environment must allow wildcards. Without them, the Hub adds each address through the API.
-
 ## Open items
 
 | # | Item | Affects |
 |---|---|---|
 | 1 | Test an old session ID and a long call with a real Gemini account. Login, two MCPs at the same time and tool calls to both passed on 2026-12-25 | BE-38, BE-39 |
-
-## References
-
-- [WorkOS: wildcard Resource Indicators](https://workos.com/docs/authkit/mcp.md)

@@ -18,7 +18,7 @@ export const userErrors = {
     new HttpProblem(
       409,
       'invitation_not_needed',
-      'This user is already linked to a WorkOS account and does not need an invitation.',
+      'This user is already linked to a login account and does not need an invitation.',
     ),
   /** No user has this ID. */
   userNotFound: (id: string): HttpProblem =>

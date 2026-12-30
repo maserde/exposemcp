@@ -8,41 +8,73 @@ import type { CookieSerializeOptions } from '@fastify/cookie';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ConsoleLogin } from './console-login.ts';
-import { ATTEMPT_COOKIE, CALLBACK_PATH, SESSION_COOKIE } from './login-constants.ts';
+import { saveLogin } from './console-session-store.ts';
+import { ATTEMPT_COOKIE, CALLBACK_PATH, SESSION_CHECK_INTERVAL_MS, SESSION_COOKIE } from './login-constants.ts';
 import { loginErrors } from './login-errors.ts';
 
 /** Checks a console session before the route parses or validates the request. */
-type SessionRequestHook = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+type SessionRequestHook = (request: FastifyRequest) => Promise<void>;
 
 /** `__Host-` makes the browser send the cookie only to the Hub, never to the hostname of an MCP. */
 const COOKIE_OPTIONS: CookieSerializeOptions = { path: '/', secure: true, httpOnly: true, sameSite: 'lax' };
 
-/** The pages that the browser visits during the login. */
+const callbackSchema = z.object({
+  code: z.string().optional(),
+  state: z.string().default(''),
+  error: z.unknown().optional(),
+});
+
+export type LoginCallbackQuery = z.infer<typeof callbackSchema>;
+
+/** Returns every callback parameter without trusting the incoming host or dropping repeated values. */
+export function loginCallbackParameters(request: FastifyRequest): URLSearchParams {
+  const separator = request.url.indexOf('?');
+
+  return new URLSearchParams(separator < 0 ? '' : request.url.slice(separator + 1));
+}
+
+/** Completes matched OAuth attempts before the console session plugin runs on the shared callback. */
+export function registerClientCallback(
+  app: RestApp,
+  finishClient: (request: FastifyRequest, reply: FastifyReply, callback: LoginCallbackQuery) => Promise<boolean>,
+): void {
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.routeOptions.url !== CALLBACK_PATH) {
+      return;
+    }
+    const callback = callbackSchema.safeParse(request.query);
+    if (callback.success && (await finishClient(request, reply, callback.data))) {
+      return reply;
+    }
+  });
+}
+
+/** Registers the browser login after client callbacks have been handled. */
 export function registerLoginRoutes(app: RestApp, login: ConsoleLogin): void {
   app.get('/auth/login', { schema: { hide: true } }, async ({ id }, reply) => {
     const { url, attemptCookie } = await login.start(id);
+
     return reply.setCookie(ATTEMPT_COOKIE, attemptCookie, COOKIE_OPTIONS).redirect(url);
   });
-  app.get(
-    CALLBACK_PATH,
-    { schema: { hide: true, querystring: z.object({ code: z.string().optional(), state: z.string().default('') }) } },
-    async (request, reply) => {
-      const { code, state } = request.query;
-      if (!code) {
-        throw loginErrors.loginCancelledOrFailed();
-      }
-      const session = await login.finish({
-        code,
-        state,
-        attemptCookie: request.cookies[ATTEMPT_COOKIE],
-        requestId: request.id,
-      });
-      return reply
-        .clearCookie(ATTEMPT_COOKIE, COOKIE_OPTIONS)
-        .setCookie(SESSION_COOKIE, session, COOKIE_OPTIONS)
-        .redirect('/');
-    },
-  );
+
+  app.get(CALLBACK_PATH, { schema: { hide: true, querystring: callbackSchema } }, async (request, reply) => {
+    const { code, state } = request.query;
+    if (!code) {
+      throw loginErrors.loginCancelledOrFailed();
+    }
+
+    const session = await login.finish({
+      query: loginCallbackParameters(request),
+      code,
+      state,
+      attemptCookie: request.cookies[ATTEMPT_COOKIE],
+      requestId: request.id,
+    });
+
+    await saveLogin(request, session);
+
+    return reply.clearCookie(ATTEMPT_COOKIE, COOKIE_OPTIONS).redirect('/');
+  });
 }
 
 const sessionSchema = z.object({
@@ -65,10 +97,13 @@ export function registerSessionRoutes(app: RestApp, login: ConsoleLogin): void {
     '/api/v1/session',
     { schema: { tags: ['session'], response: { 200: z.object({ logoutUrl: z.string() }) } } },
     async (request, reply) => {
-      const logoutUrl = await login.logoutUrl(
-        request.consoleSession!.renewedCookie ?? request.cookies[SESSION_COOKIE]!,
-      );
-      return reply.clearCookie(SESSION_COOKIE, COOKIE_OPTIONS).send({ logoutUrl });
+      const { logoutHint } = request.session.login!;
+      await request.session.destroy();
+      reply.clearCookie(SESSION_COOKIE, COOKIE_OPTIONS);
+
+      const logoutUrl = await login.logoutUrl(logoutHint, request.id);
+
+      return reply.send({ logoutUrl });
     },
   );
 }
@@ -79,8 +114,19 @@ export function consoleSessionHook(
   hubSettings: HubSettingsStore,
   access?: 'user' | 'management',
 ): SessionRequestHook {
-  return async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
-    const session = await login.readSession(request.cookies[SESSION_COOKIE]);
+  return async (request: FastifyRequest): Promise<void> => {
+    const { login: payload, checkedAt, sessionId } = request.session;
+    if (!payload || !checkedAt) {
+      throw loginErrors.loginRequired();
+    }
+
+    const isLogout = request.method === 'DELETE' && request.routeOptions.url === '/api/v1/session';
+    const needsCheck = Date.now() - Date.parse(checkedAt) >= SESSION_CHECK_INTERVAL_MS;
+    if (needsCheck && !isLogout && !(await login.checkLogin(sessionId, request.id))) {
+      throw loginErrors.loginRequired();
+    }
+
+    const session = await login.readSession(payload);
     if (!session) {
       throw loginErrors.loginRequired();
     }
@@ -100,9 +146,7 @@ export function consoleSessionHook(
         throw loginErrors.actionRequired(action);
       }
     }
-    if (session.renewedCookie) {
-      reply.setCookie(SESSION_COOKIE, session.renewedCookie, COOKIE_OPTIONS);
-    }
+
     request.consoleSession = session;
     request.actor = auditActors[session.role];
   };

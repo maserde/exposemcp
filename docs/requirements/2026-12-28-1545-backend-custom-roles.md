@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-28 15:45 WIB
 - **Scope:** Who can manage which part of the Hub
-- **Related:** BE-10, BE-60, BE-62, [BE-65](2026-12-26-1202-backend-user-login.md), [BE-76](2026-12-27-0005-backend-user-login-details.md), [BE-79 to BE-85](2026-12-27-1035-backend-mcp-management.md). Built, see the [result](../implementations/2026-12-28-1706-custom-roles-result.md)
+- **Related:** BE-60, BE-62, [BE-65](2026-12-26-1202-backend-user-login.md), [BE-76](2026-12-27-0005-backend-user-login-details.md), [BE-79 to BE-85](2026-12-27-1035-backend-mcp-management.md). Built, see the [result](../implementations/2026-12-28-1706-custom-roles-result.md)
 
 A role decides what a person can **manage in the Hub**. An MCP tool group (BE-62) decides which **MCP tools** a person can use. They stay separate.
 
@@ -81,7 +81,7 @@ A role decides what a person can **manage in the Hub**. An MCP tool group (BE-62
 `manage`, `configure` and `assign` include `read` of the same area.
 
 **Only for the owner:**
-- Changing integrations and repairing public addresses. A changed WorkOS connection could let somebody log in as another person.
+- Changing integrations and repairing public addresses. A changed login provider could let somebody log in as another person, so changing to another provider works only in the local CLI (BE-97).
 - Auto-approval, because it applies only to the clients of the owner (BE-57).
 - Changing the Hub key, because it affects every Relay.
 - The OpenAPI document.

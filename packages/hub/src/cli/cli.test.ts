@@ -10,6 +10,7 @@ import { type TestContext, test } from 'node:test';
 import { readTestAudit } from '@exposemcp/hub/testing/read-test-audit.ts';
 import type { Command } from 'commander';
 import { createHubProgram } from './hub-program.ts';
+import { changeChecklist, setupChecklist } from './setup-commands.ts';
 
 interface StartedHub {
   child: ChildProcessWithoutNullStreams;
@@ -181,8 +182,9 @@ function runnableCommands(command: Command, parents: string[]): string[] {
     : [path.slice(1).join(' ')];
 }
 
-test('all 61 runnable commands have described arguments and options', () => {
+test('all runnable commands have described arguments and options', () => {
   const program = createHubProgram();
+
   assert.deepEqual(program.commands.flatMap((command) => runnableCommands(command, ['hub'])).sort(), [
     'activity list',
     'addresses list',
@@ -201,13 +203,16 @@ test('all 61 runnable commands have described arguments and options', () => {
     'integrations list',
     'integrations remove',
     'integrations set cloudflare',
+    'integrations set keycloak',
     'integrations set loki',
+    'integrations set oidc',
     'integrations set workos',
     'keys access',
     'keys create',
     'keys list',
     'keys remove',
     'keys revoke',
+    'login-provider change',
     'logs',
     'mcp-tool-groups allow',
     'mcp-tool-groups assign',
@@ -247,6 +252,70 @@ test('all 61 runnable commands have described arguments and options', () => {
     'users show',
   ]);
 });
+
+test('setup and change help explain client requirements before the provider is tested', async (t) => {
+  const { hub } = await setup(t);
+
+  for (const command of [['setup'], ['login-provider', 'change']]) {
+    const result = await hub(...command, '--help');
+
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /Before running this command with Keycloak or OIDC/);
+    assert.match(result.stdout, /https:\/\/<hub-hostname>\/auth\/callback/);
+    assert.match(result.stdout, /Standard flow/);
+    assert.match(result.stdout, /PKCE S256 and refresh tokens/);
+    assert.doesNotMatch(result.stdout, /Google account/);
+  }
+});
+
+/** Verifies the literal owner instructions appear only during setup. */
+function assertCloudflareSteps(setupText: string, changeText: string): void {
+  const expected = `If the Hub is not reachable yet, connect Cloudflare:
+  Create an API token at https://dash.cloudflare.com/profile/api-tokens with these permissions, only for example.com:
+     Account, Cloudflare One Connector: cloudflared, Edit (or the older name: Cloudflare Tunnel)
+     Zone, DNS, Edit
+     Zone, Zone, Read
+  Run "hub integrations set cloudflare" and enter the token.
+  The Hub then creates its tunnel and DNS records itself.`;
+
+  assert.ok(setupText.includes(expected));
+  assert.doesNotMatch(changeText, /cloudflare/i);
+}
+
+test('WorkOS instructions give the two Hub redirects without requiring a specific sign-in method', () => {
+  const publicUrl = 'https://hub.example.com';
+  const ownerEmail = 'owner@example.com';
+
+  const setupText = setupChecklist('workos', { publicUrl, ownerEmail });
+  const changeText = changeChecklist('workos', publicUrl);
+
+  assertCloudflareSteps(setupText, changeText);
+
+  for (const text of [setupText, changeText]) {
+    assert.match(text, /sign-in method for your users, such as Google/);
+    assert.match(text, /Initiate login URI to https:\/\/hub.example.com\/auth\/login/);
+    assert.match(text, /default redirect URI to https:\/\/hub.example.com\/auth\/callback/);
+    assert.doesNotMatch(text, /Dynamic Client Registration|Client ID Metadata|WorkOS addresses|MCP addresses/i);
+  }
+});
+
+for (const provider of ['keycloak', 'oidc'] as const) {
+  test(`${provider} completion lists only the remaining steps`, () => {
+    const publicUrl = 'https://hub.example.com';
+    const ownerEmail = 'owner@example.com';
+
+    const setupText = setupChecklist(provider, { publicUrl, ownerEmail });
+    const changeText = changeChecklist(provider, publicUrl);
+
+    assertCloudflareSteps(setupText, changeText);
+    assert.match(changeText, /Start the Hub/);
+
+    for (const text of [setupText, changeText]) {
+      assert.match(text, /https:\/\/hub.example.com\/auth\/login/);
+      assert.doesNotMatch(text, /callback|redirect URI|PKCE|code flow|WorkOS/);
+    }
+  });
+}
 
 test('C1 acceptance commands show only scoped help or a single diagnostic', async (t) => {
   const { hub } = await setup(t);

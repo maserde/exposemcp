@@ -12,8 +12,10 @@
 | **Disconnect** | A user ends the login of an own app. The app can connect again with a new login |
 | **Expose, hide** | Make an MCP public, or private again |
 | **Hub** | The public service. It handles login and access |
-| **Integration** | A connection of the Hub to WorkOS, Cloudflare or Loki |
-| **Invite** | Ask WorkOS to send an invitation email to a user |
+| **Integration** | A connection to a login provider, Cloudflare or Loki |
+| **Invite** | Ask the provider to send an email or get a login link to share |
+| **Login provider** | The service that checks who signs in: WorkOS, Keycloak or your own OpenID Connect backend |
+| **OAuth grant** | The Hub's record of a person's consent for an app to connect to an MCP |
 | **Management level** | What a Relay lets the Hub change in its MCPs: `off`, `url` or `all` |
 | **MCP** | One MCP (Model Context Protocol) server that a Relay offers |
 | **Owner** | The one person with full Hub management access |
