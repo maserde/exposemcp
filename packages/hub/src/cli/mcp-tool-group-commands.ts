@@ -1,18 +1,19 @@
-import type { ApiKeyResponse } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
-import { API_KEYS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
+import type { ApiKeyResponse, ClientResponse } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
+import { API_KEYS_PATH, CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
 import { MCP_TOOL_GROUPS_PATH } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-groups-constants.ts';
 import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { USERS_PATH } from '@exposemcp/hub/modules/users/users-constants.ts';
 import { listGroups, type McpToolGroup, resolveCliAccessInput } from './access-options.ts';
 import { cliErrors } from './cli-errors.ts';
 import type { CommandResult } from './command.ts';
-import { type Command, type CommandInput, findOne, required, table } from './command.ts';
+import { type Command, type CommandInput, findOne, required, table, terminalText } from './command.ts';
 import { listMcps, type Tool } from './mcp-commands.ts';
 import type { User } from './user-commands.ts';
 
 interface GroupMembers {
   users: User[];
   apiKeys: ApiKeyResponse[];
+  clients: ClientResponse[];
 }
 
 interface McpToolGroupDetails extends GroupMembers {
@@ -26,21 +27,28 @@ async function findGroup(input: CommandInput): Promise<McpToolGroup> {
   return input.api.call<McpToolGroup>('GET', `${MCP_TOOL_GROUPS_PATH}/${id}`);
 }
 
-/** Finds the listed users and API keys that belong to the MCP tool group. */
+/** Finds users, keys and clients directly assigned to the group. */
 async function groupMembers(input: CommandInput, { id }: McpToolGroup): Promise<GroupMembers> {
-  const [users, keys] = await Promise.all([
+  const [users, keys, clients] = await Promise.all([
     input.api.list<User>(USERS_PATH),
     input.api.list<ApiKeyResponse>(API_KEYS_PATH),
+    input.api.list<ClientResponse>(CLIENTS_PATH),
   ]);
+
   return {
     users: users.filter((user) => user.mcpToolGroupIds.includes(id)),
     apiKeys: keys.filter((key) => key.mcpToolGroupIds?.includes(id)),
+    clients: clients.filter((client) => client.mcpToolGroupIds?.includes(id)),
   };
 }
 
-/** Formats listed user emails and API key names, showing `none` for an empty membership list. */
-function memberLines({ users, apiKeys }: GroupMembers): string {
-  return `Users: ${users.map(({ email }) => email).join(', ') || 'none'}\nAPI keys: ${apiKeys.map(({ name }) => name).join(', ') || 'none'}`;
+/** Identifies affected clients by ID as their display names are self-selected. */
+function memberLines({ users, apiKeys, clients }: GroupMembers): string {
+  return [
+    `Users: ${users.map(({ email }) => email).join(', ') || 'none'}`,
+    `API keys: ${apiKeys.map(({ name }) => terminalText(name)).join(', ') || 'none'}`,
+    `Clients: ${clients.map(({ name, id }) => `${terminalText(name)} (${id})`).join(', ') || 'none'}`,
+  ].join('\n');
 }
 
 /** Changes one listed user or API key membership, checking the expected memberships only when writing. */
@@ -79,29 +87,30 @@ async function changeMembership(input: CommandInput, assign: boolean): Promise<C
 
 export const mcpToolGroupCommands: Record<string, Command> = {
   'mcp-tool-groups list': {
-    help: 'Show the MCPs, user count and API key count for each MCP tool group',
+    help: 'Show the MCPs and counts of users, API keys and clients for each MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroup[]>> => {
       const [data, mcps] = await Promise.all([listGroups(input), listMcps(input)]);
       const rows = data.map(
-        ({ name, access, userCount, apiKeyCount, id }) =>
+        ({ name, access, userCount, apiKeyCount, clientCount, id }) =>
           [
             name,
             access.map(({ mcpId }) => mcps.find((mcp) => mcp.id === mcpId)?.name ?? 'removed MCP').join(', ') ||
               'no MCP',
             `${userCount} ${userCount === 1 ? 'user' : 'users'}`,
             `${apiKeyCount} API ${apiKeyCount === 1 ? 'key' : 'keys'}`,
+            `${clientCount} ${clientCount === 1 ? 'client' : 'clients'}`,
             id,
           ] as const,
       );
       return {
         data,
-        text: table(['Name', 'MCPs', 'Users', 'API keys', 'ID'], rows, 'There are no MCP tool groups yet.'),
+        text: table(['Name', 'MCPs', 'Users', 'API keys', 'Clients', 'ID'], rows, 'There are no MCP tool groups yet.'),
       };
     },
   },
   'mcp-tool-groups show': {
     args: [['<group>', 'MCP tool group name or ID']],
-    help: 'Show the MCPs, tools, users and API keys of an MCP tool group',
+    help: 'Show the MCPs, tools, users, API keys and clients of an MCP tool group',
     run: async (input: CommandInput): Promise<CommandResult<McpToolGroupDetails>> => {
       const group = await findGroup(input);
       const [members, mcps, tools] = await Promise.all([
@@ -200,9 +209,11 @@ export const mcpToolGroupCommands: Record<string, Command> = {
       const group = await findGroup(input);
       const members = await groupMembers(input, group);
       await input.api.call('DELETE', `${MCP_TOOL_GROUPS_PATH}/${group.id}`);
+
+      const affected = members.clients.length ? 'users, API keys and clients' : 'users and API keys';
       return {
         data: { group, ...members },
-        text: `Removed the MCP tool group "${group.name}". These users and API keys lose the access that came from this group:\n${memberLines(members)}`,
+        text: `Removed the MCP tool group "${group.name}". These ${affected} lose the access that came from this group:\n${memberLines(members)}`,
       };
     },
   },

@@ -504,6 +504,66 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
       }
     });
 
+    test('callAccess uses client groups until linking and admission cannot broaden a group grant', async () => {
+      const scoped = schema ? db.withSchema(schema) : db;
+      const hostnames = new McpHostnames(settings, { find: async () => null });
+      const groups = new McpToolGroupService(scoped, pino({ level: 'silent' }), hostnames);
+      const unlimited = { unlimited: true } as const;
+      const relay = await relays.create({ id: 'rly_client_group', name: 'client-group' });
+      await mcps.saveReported(relay.id, 'client-group', [
+        { name: 'read', inputSchema: { type: 'object' } },
+        { name: 'write', inputSchema: { type: 'object' } },
+      ]);
+
+      const mcpId = (await mcps.list()).find(({ name }) => name === 'client-group')!.id;
+      const [read, write] = await mcps.listTools(mcpId);
+      const access = [{ mcpId, includeFutureTools: false, toolIds: [read!.id] }];
+      const group = await groups.create({ name: 'client-readers', access }, 'fixture', unlimited);
+      const userId = 'group-account';
+      const { id } = await credentials.createPendingClient({
+        name: 'group-client',
+        userId,
+        userEmail: null,
+        clientId: 'group-app',
+        redirectUris: [],
+        requestedMcpId: mcpId,
+      });
+
+      try {
+        await credentials.update(id, { status: 'active', mcpToolGroupIds: [group.id] }, unlimited);
+        assert.equal(await credentials.admit(id, { mcpId, toolIds: [write!.id] }), null);
+        for (const isOwner of [true, false]) {
+          const result = await credentials.callAccess(id, mcpId, isOwner);
+          assert.ok(result?.hasCredentialMcpGrant);
+          assert.deepEqual(result.allowedToolNames, ['read']);
+        }
+
+        const stamp = now.toISOString();
+        await scoped
+          .insertInto('users')
+          .values({
+            id: 'usr_group_client',
+            email: 'group@example.com',
+            login_user_id: userId,
+            created_at: stamp,
+            updated_at: stamp,
+          })
+          .execute();
+        const linked = await credentials.callAccess(id, mcpId, false);
+        assert.equal(linked?.listedId, 'usr_group_client');
+        assert.ok(!linked?.hasCredentialMcpGrant);
+        assert.deepEqual(linked?.allowedToolNames, []);
+        await assert.rejects(credentials.update(id, { mcpToolGroupIds: [] }, unlimited), {
+          code: 'client_follows_user',
+        });
+      } finally {
+        await scoped.deleteFrom('users').where('id', '=', 'usr_group_client').execute();
+        await credentials.delete(id);
+        await groups.delete(group.id, 'cleanup');
+        await relays.delete(relay.id);
+      }
+    });
+
     test('renames MCP tool groups and saved actions in both directions without changing assigned access', async () => {
       const migrator = createMigrator(db, schema);
       const scoped = schema ? db.withSchema(schema) : db;

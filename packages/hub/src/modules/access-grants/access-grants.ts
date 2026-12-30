@@ -19,9 +19,19 @@ export interface AccessInput {
 
 /** Reads effective user grants in batches, uniting direct and group access. */
 export async function readEffectiveUserAccess(db: Kysely<Database>, ids: string[]): Promise<Map<string, McpAccess[]>> {
-  const direct = await readAccess(db, 'user', ids);
-  const memberships = await readGroups(db, 'user', ids);
+  return readAssignedAccess(db, 'user', ids);
+}
+
+/** Combines saved grants in batches without resolving a credential's listed identity. */
+export async function readAssignedAccess(
+  db: Kysely<Database>,
+  owner: 'user' | 'credential',
+  ids: string[],
+): Promise<Map<string, McpAccess[]>> {
+  const direct = await readAccess(db, owner, ids);
+  const memberships = await readGroups(db, owner, ids);
   const groups = await readAccess(db, 'group', [...new Set([...memberships.values()].flat())]);
+
   return new Map(
     ids.map((id) => [
       id,

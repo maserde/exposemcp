@@ -163,7 +163,7 @@ export class McpToolGroupRepository {
     }
   }
 
-  /** Counts assignments without multiplying user and key rows. */
+  /** Counts users, keys and clients independently in one query for all groups. */
   private async read(db: Kysely<Database>, id?: string): Promise<McpToolGroup[]> {
     const query = db
       .selectFrom('mcp_tool_groups as groups')
@@ -181,6 +181,13 @@ export class McpToolGroupRepository {
           .where('credentials.type', '=', 'api_key')
           .whereRef('mcp_tool_group_id', '=', 'groups.id')
           .as('apiKeyCount'),
+        eb
+          .selectFrom('credential_mcp_tool_groups')
+          .innerJoin('credentials', 'credentials.id', 'credential_mcp_tool_groups.credential_id')
+          .select((sub) => sub.fn.countAll().as('count'))
+          .where('credentials.type', '=', 'oauth_grant')
+          .whereRef('mcp_tool_group_id', '=', 'groups.id')
+          .as('clientCount'),
       ])
       .orderBy('name')
       .orderBy('id');
@@ -201,6 +208,7 @@ export class McpToolGroupRepository {
       updatedAt: row.updated_at,
       userCount: Number(row.userCount),
       apiKeyCount: Number(row.apiKeyCount),
+      clientCount: Number(row.clientCount),
       access: access.get(row.id) ?? [],
     }));
   }

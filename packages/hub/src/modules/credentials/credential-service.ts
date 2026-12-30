@@ -98,16 +98,20 @@ export class CredentialService {
     const owner = type === 'oauth_grant' ? await this.options.hubSettings.find() : null;
     const current = await this.getByType(type, id, owner?.ownerUserId ?? null);
     checkOwnerClient(current, owner, actor);
-    if (type === 'oauth_grant' && current.listedUserId !== null && access !== undefined) {
+    const changesAccess = access !== undefined || change.mcpToolGroupIds !== undefined;
+    if (type === 'oauth_grant' && current.listedUserId !== null && changesAccess) {
       throw credentialErrors.clientFollowsUser();
     }
+
     // A revoked API key may have leaked, so it can never become active again.
     if (type === 'api_key' && current.status === 'revoked' && change.status === 'active') {
       throw credentialErrors.apiKeyRevoked();
     }
+
     if (change.rememberApp && !canRemember(current.redirectUris)) {
       throw credentialErrors.cannotRememberApp();
     }
+
     const updated = await this.options.credentials.update(
       id,
       {
@@ -120,6 +124,7 @@ export class CredentialService {
     if (!updated) {
       throw credentialErrors.credentialNotFound(id);
     }
+
     this.log(credentialLogEvents.credentialChanged, updated);
     return updated;
   }

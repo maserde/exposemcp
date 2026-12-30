@@ -21,7 +21,17 @@ import {
   lockGrantUsers,
 } from '@exposemcp/hub/modules/access-grants/grant-limits.ts';
 import { clientsWithSavedEmail } from '@exposemcp/hub/modules/users/user-repository.ts';
-import { type Kysely, type Selectable, type SqlBool, sql, type Transaction } from 'kysely';
+import {
+  type Expression,
+  type ExpressionBuilder,
+  type Kysely,
+  type Nullable,
+  type Selectable,
+  type SelectQueryBuilder,
+  type SqlBool,
+  sql,
+  type Transaction,
+} from 'kysely';
 import { canRemember, isOwnerClient, type OwnerIdentity } from './client-app.ts';
 import { isClientDisconnected } from './client-connection.ts';
 import { CREDENTIAL_ID_PREFIX } from './credentials-constants.ts';
@@ -411,10 +421,10 @@ export class CredentialRepository {
     actor: ManagementActor,
     owner: OwnerIdentity | null = null,
   ): Promise<Credential | null> {
-    const { name, status, rememberApp, access, mcpToolGroupIds, expectedMcpToolGroupIds } = change;
+    const { name, status, rememberApp, expectedMcpToolGroupIds } = change;
     const ownerId = owner?.ownerUserId ?? null;
     const hasChanges =
-      name !== undefined || status !== undefined || access !== undefined || mcpToolGroupIds !== undefined;
+      name !== undefined || status !== undefined || change.access !== undefined || change.mcpToolGroupIds !== undefined;
 
     return this.db.transaction().execute(async (db) => {
       if (!actor.unlimited) {
@@ -434,10 +444,12 @@ export class CredentialRepository {
           updated_at: new Date().toISOString(),
         })
         .where('id', '=', id);
+
       // A revoke that commits after the service read must still win against activation.
       if (status === 'active') {
         update = update.where((eb) => eb.or([eb('type', '!=', 'api_key'), eb('status', '!=', 'revoked')]));
       }
+
       const row = await update.returningAll().executeTakeFirst();
       if (!row) {
         if (
@@ -446,29 +458,11 @@ export class CredentialRepository {
         ) {
           throw credentialErrors.apiKeyRevoked();
         }
+
         return null;
       }
 
-      if (expectedMcpToolGroupIds !== undefined) {
-        await checkExpectedGroups(db, 'credential', id, expectedMcpToolGroupIds);
-      }
-
-      if (access !== undefined) {
-        if (
-          row.type === 'oauth_grant' &&
-          row.user_id &&
-          row.user_id !== ownerId &&
-          (await db.selectFrom('users').select('id').where('login_user_id', '=', row.user_id).executeTakeFirst())
-        ) {
-          throw credentialErrors.clientFollowsUser();
-        }
-
-        await replaceAccess(db, 'credential', id, access);
-      }
-
-      if (mcpToolGroupIds !== undefined) {
-        await replaceGroups(db, 'credential', id, mcpToolGroupIds);
-      }
+      await saveCredentialAccess(db, id, change, ownerId);
 
       return (await hydrate(db, [row], ownerId))[0]!;
     });
@@ -477,32 +471,27 @@ export class CredentialRepository {
   /** Adds a missing owner MCP without replacing existing limits. */
   async admit(id: string, { mcpId, toolIds }: Admission): Promise<CredentialMetadata | null> {
     return this.admissionTransaction(async (db) => {
+      // A concurrent PATCH may commit new limits while admission waits for the credential lock.
+      const current = await lockCredential(db, id);
+      if (!current || current.status === 'revoked') {
+        return null;
+      }
+
+      const granted = await credentialMcpGrants(db, id, mcpId).executeTakeFirst();
+      if (granted && current.status === 'active') {
+        return null;
+      }
+
       const row = await db
         .updateTable('credentials')
         .set({ status: 'active', updated_at: new Date().toISOString() })
         .where('id', '=', id)
-        .where('status', '!=', 'revoked')
-        .where((eb) =>
-          eb.or([
-            eb('status', '=', 'pending'),
-            eb.not(
-              eb.exists(
-                db
-                  .selectFrom('credential_mcps')
-                  .select('mcp_id')
-                  .where('credential_id', '=', id)
-                  .where('mcp_id', '=', mcpId),
-              ),
-            ),
-          ]),
-        )
         .returningAll()
-        .executeTakeFirst();
-      if (!row) {
-        return null;
-      }
+        .executeTakeFirstOrThrow();
 
-      await addAccess(db, 'credential', id, [{ mcpId, toolIds, includeFutureTools: false }]);
+      if (!granted) {
+        await addAccess(db, 'credential', id, [{ mcpId, toolIds, includeFutureTools: false }]);
+      }
 
       return toMetadata(row);
     });
@@ -537,18 +526,6 @@ export class CredentialRepository {
   /** Reads status and effective tool names for one MCP in one statement (BE-62). */
   async callAccess(id: string, mcpId: string, isOwner: boolean): Promise<CredentialCallAccess | null> {
     const db = this.db;
-    const credentialMcp = db
-      .selectFrom('credential_mcps')
-      .select('mcp_id')
-      .where('credential_id', '=', id)
-      .where('mcp_id', '=', mcpId);
-
-    const groupMcp = db
-      .selectFrom('credential_mcp_tool_groups as membership')
-      .innerJoin('mcp_tool_group_mcps as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
-      .select('grant.mcp_id')
-      .where('credential_id', '=', id)
-      .where('grant.mcp_id', '=', mcpId);
 
     const rows = await db
       .selectFrom('credentials as credential')
@@ -560,63 +537,7 @@ export class CredentialRepository {
           .on(sql.lit(!isOwner)),
       )
       .leftJoin('tools as tool', (join) =>
-        join
-          .on('tool.mcp_id', '=', mcpId)
-          .on((eb) =>
-            eb.or([
-              eb.and([
-                eb('listed.id', 'is not', null),
-                eb.or([
-                  eb.exists(
-                    eb
-                      .selectFrom('user_tools as direct')
-                      .select('direct.tool_id')
-                      .whereRef('direct.user_id', '=', 'listed.id')
-                      .whereRef('direct.tool_id', '=', 'tool.id'),
-                  ),
-                  eb.exists(
-                    eb
-                      .selectFrom('user_mcp_tool_groups as membership')
-                      .innerJoin(
-                        'mcp_tool_group_tools as grant',
-                        'grant.mcp_tool_group_id',
-                        'membership.mcp_tool_group_id',
-                      )
-                      .select('grant.tool_id')
-                      .whereRef('membership.user_id', '=', 'listed.id')
-                      .whereRef('grant.tool_id', '=', 'tool.id'),
-                  ),
-                ]),
-              ]),
-              eb.and([
-                eb('listed.id', 'is', null),
-                eb.or([
-                  eb.exists(
-                    eb
-                      .selectFrom('credential_tools as direct')
-                      .select('direct.tool_id')
-                      .where('direct.credential_id', '=', id)
-                      .whereRef('direct.tool_id', '=', 'tool.id'),
-                  ),
-                  eb.and([
-                    eb('credential.type', '=', 'api_key'),
-                    eb.exists(
-                      eb
-                        .selectFrom('credential_mcp_tool_groups as membership')
-                        .innerJoin(
-                          'mcp_tool_group_tools as grant',
-                          'grant.mcp_tool_group_id',
-                          'membership.mcp_tool_group_id',
-                        )
-                        .select('grant.tool_id')
-                        .where('membership.credential_id', '=', id)
-                        .whereRef('grant.tool_id', '=', 'tool.id'),
-                    ),
-                  ]),
-                ]),
-              ]),
-            ]),
-          ),
+        join.on('tool.mcp_id', '=', mcpId).on((eb) => eb.or([listedToolAccess(eb), credentialToolAccess(eb, id)])),
       )
       .where('credential.id', '=', id)
       .select([
@@ -629,7 +550,7 @@ export class CredentialRepository {
       ])
       .select((eb) =>
         eb
-          .or([eb.exists(credentialMcp), eb.and([eb('credential.type', '=', 'api_key'), eb.exists(groupMcp)])])
+          .and([eb('listed.id', 'is', null), eb.exists(credentialMcpGrants(db, id, mcpId))])
           .as('hasCredentialMcpGrant'),
       )
       .select((eb) =>
@@ -638,28 +559,17 @@ export class CredentialRepository {
             sql.lit(!isOwner),
             eb('credential.type', '=', 'oauth_grant'),
             eb('listed.id', 'is', null),
-            eb.exists(
-              eb
-                .selectFrom('users as by_email')
-                .select('by_email.id')
-                .where((byEmail) =>
-                  byEmail.exists(
-                    clientsWithSavedEmail(db, byEmail.ref('by_email.email')).where(
-                      'app.user_id',
-                      '=',
-                      byEmail.ref('credential.user_id'),
-                    ),
-                  ),
-                ),
-            ),
+            eb.exists(savedEmailMatch(db, eb.ref('credential.user_id'))),
           ])
           .as('requiresLink'),
       )
       .execute();
+
     const first = rows[0];
     if (!first) {
       return null;
     }
+
     return {
       ...first,
       allowedToolNames: rows.flatMap(({ name }) => (name === null ? [] : [name])),
@@ -708,6 +618,106 @@ export class CredentialRepository {
   }
 }
 
+type ToolJoin = ExpressionBuilder<
+  Database & {
+    credential: CredentialTable;
+    listed: Nullable<Database['users']>;
+    tool: Database['tools'];
+  },
+  'credential' | 'listed' | 'tool'
+>;
+
+/** Listed clients use only grants belonging to their linked account. */
+function listedToolAccess(eb: ToolJoin): Expression<SqlBool> {
+  const direct = eb
+    .selectFrom('user_tools as direct')
+    .select('direct.tool_id')
+    .whereRef('direct.user_id', '=', 'listed.id')
+    .whereRef('direct.tool_id', '=', 'tool.id');
+  const inherited = eb
+    .selectFrom('user_mcp_tool_groups as membership')
+    .innerJoin('mcp_tool_group_tools as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
+    .select('grant.tool_id')
+    .whereRef('membership.user_id', '=', 'listed.id')
+    .whereRef('grant.tool_id', '=', 'tool.id');
+
+  return eb.and([eb('listed.id', 'is not', null), eb.or([eb.exists(direct), eb.exists(inherited)])]);
+}
+
+/** Keys and clients without a listed account use the union of their own direct and group grants. */
+function credentialToolAccess(eb: ToolJoin, id: string): Expression<SqlBool> {
+  const direct = eb
+    .selectFrom('credential_tools as direct')
+    .select('direct.tool_id')
+    .where('direct.credential_id', '=', id)
+    .whereRef('direct.tool_id', '=', 'tool.id');
+  const inherited = eb
+    .selectFrom('credential_mcp_tool_groups as membership')
+    .innerJoin('mcp_tool_group_tools as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
+    .select('grant.tool_id')
+    .where('membership.credential_id', '=', id)
+    .whereRef('grant.tool_id', '=', 'tool.id');
+
+  return eb.and([eb('listed.id', 'is', null), eb.or([eb.exists(direct), eb.exists(inherited)])]);
+}
+
+/** Finds list entries that require a verified link before a legacy client can proceed. */
+function savedEmailMatch(
+  db: Kysely<Database>,
+  userId: Expression<string | null>,
+): SelectQueryBuilder<Database, 'users', Pick<Database['users'], 'id'>> {
+  return db
+    .selectFrom('users')
+    .select('users.id')
+    .where((eb) => eb.exists(clientsWithSavedEmail(db, eb.ref('users.email')).where('app.user_id', '=', userId)));
+}
+
+/** Selects direct and inherited MCP grants for both admission and authorization, even for empty tool lists. */
+function credentialMcpGrants(
+  db: Kysely<Database>,
+  id: string,
+  mcpId: string,
+): SelectQueryBuilder<Database, 'credential_mcps', Pick<Database['credential_mcps'], 'mcp_id'>> {
+  const inherited = db
+    .selectFrom('credential_mcp_tool_groups as membership')
+    .innerJoin('mcp_tool_group_mcps as grant', 'grant.mcp_tool_group_id', 'membership.mcp_tool_group_id')
+    .select('grant.mcp_id')
+    .where('membership.credential_id', '=', id)
+    .where('grant.mcp_id', '=', mcpId);
+
+  return db
+    .selectFrom('credential_mcps')
+    .select('mcp_id')
+    .where('credential_id', '=', id)
+    .where('mcp_id', '=', mcpId)
+    .unionAll(inherited);
+}
+
+/** Rechecks the account link under the credential lock before replacing either source of access. */
+async function saveCredentialAccess(
+  db: Transaction<Database>,
+  id: string,
+  { access, mcpToolGroupIds, expectedMcpToolGroupIds }: CredentialChange,
+  ownerId: string | null,
+): Promise<void> {
+  const changesAccess = access !== undefined || mcpToolGroupIds !== undefined;
+  if (changesAccess && (await linkedCredentialUser(db, id, ownerId)) !== undefined) {
+    throw credentialErrors.clientFollowsUser();
+  }
+
+  if (expectedMcpToolGroupIds !== undefined) {
+    await checkExpectedGroups(db, 'credential', id, expectedMcpToolGroupIds);
+  }
+
+  if (access !== undefined) {
+    await replaceAccess(db, 'credential', id, access);
+  }
+
+  if (mcpToolGroupIds !== undefined) {
+    await replaceGroups(db, 'credential', id, mcpToolGroupIds);
+  }
+}
+
 /** Finds the user this client currently follows without treating the Hub owner as a listed person. */
 async function linkedCredentialUser(
   db: Kysely<Database>,
@@ -726,6 +736,16 @@ async function linkedCredentialUser(
   return user?.id;
 }
 
+/** Serializes admission and delegated changes without altering registration precedence. */
+function lockCredential(db: Kysely<Database>, id: string): Promise<Selectable<CredentialTable> | undefined> {
+  return db
+    .updateTable('credentials')
+    .set((eb) => ({ updated_at: eb.ref('updated_at') }))
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirst();
+}
+
 /** Locks users before the credential, then checks the complete access when activating or remembering a client. */
 async function checkCredentialChange(
   db: Transaction<Database>,
@@ -737,43 +757,64 @@ async function checkCredentialChange(
   const ownerId = owner?.ownerUserId ?? null;
   const linked = await linkedCredentialUser(db, id, ownerId);
   await lockGrantUsers(db, actor.listedUserId, ...(linked ? [linked] : []));
-  const row = await db
-    .updateTable('credentials')
-    .set((eb) => ({ updated_at: eb.ref('updated_at') }))
-    .where('id', '=', id)
-    .returningAll()
-    .executeTakeFirst();
+
+  const row = await lockCredential(db, id);
   if (!row) {
     return;
   }
+
   if (row.type === 'api_key') {
     await checkAccessWithGroups(db, actor, 'credential', id, change.access, change.mcpToolGroupIds);
     return;
   }
+
   if (isOwnerClient(row.user_id, row.user_email, owner)) {
     throw credentialErrors.ownerClient();
   }
+
   if (linked !== (await linkedCredentialUser(db, id, ownerId))) {
     // A new link needs a user lock; do not acquire it after the credential lock.
     throw accessGrantErrors.resourceChanged();
   }
+
   const activating = change.status === 'active' && row.status !== 'active';
   const remembering = change.rememberApp === true;
   const needsCompleteAccess = activating || remembering;
   if (linked) {
-    if (change.access !== undefined) {
+    if (change.access !== undefined || change.mcpToolGroupIds !== undefined) {
       throw credentialErrors.clientFollowsUser();
     }
+
     if (needsCompleteAccess && linked !== actor.listedUserId) {
       await lockGrantGroups(db, actor.listedUserId, [], linked);
       const current = (await readEffectiveUserAccess(db, [linked])).get(linked) ?? [];
       await checkAccessChange(db, actor, [], current);
     }
-  } else if (needsCompleteAccess || change.access !== undefined) {
-    await lockGrantGroups(db, actor.listedUserId, []);
-    const before = (await readAccess(db, 'credential', [id])).get(id) ?? [];
-    await checkAccessChange(db, actor, needsCompleteAccess ? [] : before, change.access ?? before);
+
+    return;
   }
+
+  if (!needsCompleteAccess) {
+    await checkAccessWithGroups(db, actor, 'credential', id, change.access, change.mcpToolGroupIds);
+    return;
+  }
+
+  await checkCompleteClientAccess(db, actor, id, change);
+}
+
+/** Checks retained and replacement grants together when existing access becomes usable again. */
+async function checkCompleteClientAccess(
+  db: Transaction<Database>,
+  actor: Extract<ManagementActor, { unlimited: false }>,
+  id: string,
+  change: CredentialChange,
+): Promise<void> {
+  const groupIds = change.mcpToolGroupIds ?? (await readGroups(db, 'credential', [id])).get(id) ?? [];
+  await lockGrantGroups(db, actor.listedUserId, groupIds);
+
+  const groups = await readAccess(db, 'group', groupIds);
+  const direct = change.access ?? (await readAccess(db, 'credential', [id])).get(id) ?? [];
+  await checkAccessChange(db, actor, [], direct, [...groups.values()].flat());
 }
 
 /** Inserts a credential with a generated ID and matching creation and update timestamps. */
@@ -805,15 +846,11 @@ async function hydrate(
 
   const direct = await readAccess(db, 'credential', ownIds);
   const userAccess = await readEffectiveUserAccess(db, userIds);
-  const keyGroups = await readGroups(
-    db,
-    'credential',
-    rows.filter(({ type }) => type === 'api_key').map(({ id }) => id),
-  );
+  const groups = await readGroups(db, 'credential', ownIds);
 
   return rows.map((row) => {
     const userId = users.get(row.user_id) ?? null;
-    const ids = keyGroups.get(row.id) ?? [];
+    const ids = groups.get(row.id) ?? [];
     const access = userId === null ? (direct.get(row.id) ?? []) : (userAccess.get(userId) ?? []);
 
     return { ...toMetadata(row), access, listedUserId: userId, mcpToolGroupIds: ids };

@@ -11,6 +11,7 @@ import {
 } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
 import {
   checkExpectedGroups,
+  readAssignedAccess,
   readEffectiveUserAccess,
   replaceGroups,
   unionAccess,
@@ -293,7 +294,7 @@ export class UserRepository {
       const groups = await readAccess(db, 'group', user!.mcpToolGroupIds);
       const effective = unionAccess([...user!.access, ...groups.values()].flat());
       const allowed = new Set(effective.flatMap(({ toolIds }) => toolIds));
-      const old = await readAccess(db, 'credential', ids);
+      const old = await readAssignedAccess(db, 'credential', ids);
       const replacedAccess = [...old].flatMap(([credentialId, access]) =>
         access.flatMap(({ mcpId, toolIds }) => {
           const lost = toolIds.filter((id) => !allowed.has(id));
@@ -413,9 +414,10 @@ export class UserRepository {
   }
 }
 
-/** Clears direct MCP and tool grants from the selected clients without removing the credentials. */
+/** Clears both sources of client access when a listed user takes over. */
 async function clearClientAccess(db: Kysely<Database>, ids: string[]): Promise<void> {
   if (ids.length) {
+    await db.deleteFrom('credential_mcp_tool_groups').where('credential_id', 'in', ids).execute();
     await db.deleteFrom('credential_tools').where('credential_id', 'in', ids).execute();
     await db.deleteFrom('credential_mcps').where('credential_id', 'in', ids).execute();
   }

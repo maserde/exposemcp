@@ -1,8 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
+import { mcpResourceUrl } from '@exposemcp/hub/http/mcp-address.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { OwnerChangeDetails } from '@exposemcp/hub/http/rest-app.ts';
 import type { McpAccess } from '@exposemcp/hub/modules/access-grants/access-grant-repository.ts';
-import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { PublicAddresses } from '@exposemcp/hub/modules/external-resources/public-addresses.ts';
 import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import type { RelayRepository } from '@exposemcp/hub/modules/relays/relay-repository.ts';

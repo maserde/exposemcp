@@ -504,6 +504,7 @@ test('restores a pre-010 backup with MCP tool groups and migrates it on startup'
       access: [],
       userCount: 1,
       apiKeyCount: 0,
+      clientCount: 0,
       createdAt: stamp,
       updatedAt: stamp,
     });

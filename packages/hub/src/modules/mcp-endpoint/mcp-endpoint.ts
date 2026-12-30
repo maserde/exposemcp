@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { auditFileLogEvents } from '@exposemcp/hub/audit/audit-constants.ts';
 import type { AuditLog, AuditToolCall } from '@exposemcp/hub/audit/audit-log.ts';
+import { MCP_PATH } from '@exposemcp/hub/http/mcp-address.ts';
 import type { ActivityStore } from '@exposemcp/hub/modules/activity/activity-store.ts';
-import { MCP_PATH } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { RelayConnections } from '@exposemcp/hub/modules/relays/relay-connections.ts';
 import { relayErrors } from '@exposemcp/hub/modules/relays/relays-errors.ts';
 import {

@@ -191,7 +191,13 @@ export class McpToolGroupService {
     const { id, name } = group;
     const details =
       logEvent === mcpToolGroupLogEvents.mcpToolGroupChanged && 'link' in group
-        ? { linkEnabled: group.link.enabled, linkHostname: group.link.hostname }
+        ? {
+            linkEnabled: group.link.enabled,
+            linkHostname: group.link.hostname,
+            userCount: group.userCount,
+            apiKeyCount: group.apiKeyCount,
+            clientCount: group.clientCount,
+          }
         : {};
 
     this.logger.warn(

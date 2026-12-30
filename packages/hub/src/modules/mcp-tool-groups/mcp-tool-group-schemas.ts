@@ -32,6 +32,7 @@ export const mcpToolGroupSchema = z.object({
   access: accessSchema,
   userCount: z.number().int(),
   apiKeyCount: z.number().int(),
+  clientCount: z.number().int(),
   createdAt: timestamp,
   updatedAt: timestamp,
 });

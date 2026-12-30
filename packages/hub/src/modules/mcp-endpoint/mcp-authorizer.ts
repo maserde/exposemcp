@@ -1,4 +1,5 @@
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
+import { mcpResourceUrl } from '@exposemcp/hub/http/mcp-address.ts';
 import type { ClientAdmission } from '@exposemcp/hub/modules/auto-approval/client-admission.ts';
 import { hashApiKey, isApiKey } from '@exposemcp/hub/modules/credentials/api-key.ts';
 import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
@@ -8,7 +9,6 @@ import type {
   CredentialRepository,
 } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { credentialErrors } from '@exposemcp/hub/modules/credentials/credentials-errors.ts';
-import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { McpGrant, OAuthService, VerifiedToken } from '@exposemcp/hub/modules/oauth/oauth-service.ts';
 import type { ListedUserIdentity, UserRepository } from '@exposemcp/hub/modules/users/user-repository.ts';

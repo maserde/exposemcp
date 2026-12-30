@@ -1,4 +1,4 @@
-import { MCP_PATH, mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
+import { MCP_PATH, mcpResourceUrl } from '@exposemcp/hub/http/mcp-address.ts';
 import { AUTHORIZATION_SERVER_METADATA_PATH, OAUTH_SCOPES } from '@exposemcp/hub/modules/oauth/oauth-constants.ts';
 import { serveOAuth } from '@exposemcp/hub/modules/oauth/oauth-routes.ts';
 import type { OAuthService } from '@exposemcp/hub/modules/oauth/oauth-service.ts';

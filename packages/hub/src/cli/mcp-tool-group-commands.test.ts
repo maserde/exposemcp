@@ -46,7 +46,7 @@ test('manages an MCP tool group from the CLI and enforces it on the next client 
     ['read'],
   );
   const listing = await run('mcp-tool-groups list');
-  assert.match(listing, /^readers\tfiles\t1 user\t0 API keys\tagr_/m);
+  assert.match(listing, /^readers\tfiles\t1 user\t0 API keys\t0 clients\tagr_/m);
   const group = await run('mcp-tool-groups show readers');
   assert.match(group, /^files\tread\tfuture tools: no$/m);
   assert.match(group, /^Users: reader@example\.com$/m);

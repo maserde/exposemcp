@@ -118,6 +118,95 @@ function names(response: ToolListResponse): string[] {
   return response.body.result.tools.map(({ name }) => name).sort();
 }
 
+interface OwnerGroupFixture {
+  h: McpToolGroupFixture;
+  token: string;
+  path: string;
+  id: string;
+}
+
+/** Connects an owner client and replaces its initial direct grant with a read-only group. */
+async function ownerGroup(t: TestContext): Promise<OwnerGroupFixture> {
+  const h = await setup(t);
+  await h.logIn();
+  const token = await h.tokens.issue(h.files.hostname);
+  assert.equal((await h.list(token)).status, 200);
+
+  const [client] = await h.clientRows();
+  const path = `${clients}/${client!.id}`;
+  const group = await h.groupsPost('readers', [{ mcpId: h.files.id, toolIds: [h.read.id] }]);
+  assert.equal(group.status, 201);
+
+  const id: string = group.body.id;
+  const result = await h.owner('PATCH', path, {
+    body: { access: [], expectedMcpToolGroupIds: [], mcpToolGroupIds: [id] },
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.access, []);
+  assert.deepEqual(result.body.mcpToolGroupIds, [id]);
+
+  return { h, token, path, id };
+}
+
+test('an owner client lists and calls only group tools, including changes on the next request', async (t) => {
+  const { h, token, id } = await ownerGroup(t);
+  assert.deepEqual(names(await h.list(token)), ['read']);
+  assert.equal((await h.call(token, 'read')).body.result.content[0].text, 'ran read');
+  assert.equal((await h.call(token, 'write')).body.error.data.code, 'tool_not_found');
+
+  const changed = await h.owner('PATCH', `${groups}/${id}`, { body: { access: [{ mcpId: h.files.id }] } });
+  assert.equal(changed.status, 200);
+  assert.equal((await h.call(token, 'write')).body.result.content[0].text, 'ran write');
+
+  assert.equal((await h.owner('DELETE', `${groups}/${id}`)).status, 204);
+  assert.equal((await h.list(token)).body.code, 'access_denied');
+  assert.equal((await h.call(token, 'read')).body.code, 'access_denied');
+});
+
+test('owner client direct and group grants add up and survive removal of the other source', async (t) => {
+  const { h, token, path, id } = await ownerGroup(t);
+  const access = [{ mcpId: h.files.id, toolIds: [h.write.id] }];
+  assert.equal((await h.owner('PATCH', path, { body: { access } })).status, 200);
+  assert.deepEqual(names(await h.list(token)), ['read', 'write']);
+
+  assert.equal((await h.owner('PATCH', path, { body: { mcpToolGroupIds: [] } })).status, 200);
+  assert.deepEqual(names(await h.list(token)), ['write']);
+  assert.equal((await h.call(token, 'read')).body.error.data.code, 'tool_not_found');
+
+  const legacy = path.replace('/clients/', '/oauth-grants/');
+  assert.equal((await h.owner('PATCH', legacy, { body: { mcpToolGroupIds: [id] } })).status, 200);
+  assert.equal((await h.owner('PATCH', path, { body: { access: [] } })).status, 200);
+  assert.deepEqual(names(await h.list(token)), ['read']);
+});
+
+test('client group edits reject stale and unknown IDs without losing the saved group', async (t) => {
+  const { h, path, id } = await ownerGroup(t);
+  const stale = await h.owner('PATCH', path, { body: { expectedMcpToolGroupIds: [], mcpToolGroupIds: [] } });
+  assert.deepEqual([stale.status, stale.body.code], [409, 'resource_changed']);
+
+  const unknown = await h.owner('PATCH', path, { body: { mcpToolGroupIds: ['missing'] } });
+  assert.deepEqual([unknown.status, unknown.body.errors[0].field], [422, 'mcpToolGroupIds']);
+  assert.deepEqual((await h.owner('GET', path)).body.mcpToolGroupIds, [id]);
+});
+
+test('group responses count clients separately from API keys', async (t) => {
+  const { h, path, id } = await ownerGroup(t);
+  const group = `${groups}/${id}`;
+  const before = (await h.owner('GET', group)).body;
+  assert.deepEqual([before.clientCount, before.apiKeyCount], [1, 0]);
+
+  const key = await h.owner('POST', keys, { body: { name: 'script', expiresAt, mcpToolGroupIds: [id] } });
+  assert.equal(key.status, 201);
+  const changed = await h.owner('PATCH', group, { body: { name: 'renamed' } });
+  assert.deepEqual([changed.body.clientCount, changed.body.apiKeyCount], [1, 1]);
+  const event = h.events.find((entry) => entry.event === 'mcp_tool_group_changed' && entry.mcpToolGroupId === id);
+  assert.deepEqual([event?.clientCount, event?.apiKeyCount, event?.userCount], [1, 1, 0]);
+
+  assert.equal((await h.owner('DELETE', path)).status, 204);
+  const after = (await h.owner('GET', groups)).body.items[0];
+  assert.deepEqual([after.clientCount, after.apiKeyCount], [0, 1]);
+});
+
 test('both clients follow the union on the next list and call; overlapping grants survive one removal', async (t) => {
   const h = await setup(t);
   const grant = [{ mcpId: h.files.id, toolIds: [h.read.id] }];
@@ -429,6 +518,48 @@ for (const reason of ['email changed', 'email unverified']) {
     }
   });
 }
+
+test('linking clears client groups and a listed client ignores even a reinserted group', async (t) => {
+  const h = await setup(t);
+  await seedLegacyUser(h);
+  const group = await h.groupsPost('writers', [{ mcpId: h.files.id, toolIds: [h.write.id] }]);
+  const path = `${clients}/crd_legacy-one`;
+  const membership = { credential_id: 'crd_legacy-one', mcp_tool_group_id: group.body.id };
+  const db = openDatabase(h.paths.database);
+  t.after(() => db.destroy());
+  await db.insertInto('credential_mcp_tool_groups').values(membership).execute();
+
+  const token = await h.token('legacy-one');
+  assert.deepEqual(names(await h.list(token)), ['read']);
+  const remaining = await db
+    .selectFrom('credential_mcp_tool_groups')
+    .selectAll()
+    .where('credential_id', '=', membership.credential_id)
+    .execute();
+  assert.deepEqual(remaining, []);
+
+  await db.insertInto('credential_mcp_tool_groups').values(membership).execute();
+  assert.deepEqual((await h.owner('GET', path)).body.mcpToolGroupIds, []);
+  assert.deepEqual(names(await h.list(token)), ['read']);
+  assert.equal((await h.call(token, 'write')).body.error.data.code, 'tool_not_found');
+
+  const rejected = await h.owner('PATCH', path, { body: { mcpToolGroupIds: [] } });
+  assert.deepEqual([rejected.status, rejected.body.code], [409, 'client_follows_user']);
+});
+
+test('creating a listed user reports and clears group-only grants of matching clients', async (t) => {
+  const h = await setup(t);
+  await seedLegacyClient(h, h.person.id, h.person.email, 'Manual', h.files.id);
+  const group = await h.groupsPost('writers', [{ mcpId: h.files.id, toolIds: [h.write.id] }]);
+  const path = `${clients}/crd_fixture`;
+  const saved = await h.owner('PATCH', path, { body: { mcpToolGroupIds: [group.body.id] } });
+  assert.equal(saved.status, 200);
+
+  const made = await h.addUser({ access: [{ mcpId: h.files.id, toolIds: [h.read.id] }] });
+  assert.equal(made.status, 201);
+  assert.deepEqual(made.body.replacedAccess, [{ clientId: 'crd_fixture', mcpId: h.files.id, toolIds: [h.write.id] }]);
+  assert.equal((await h.owner('GET', `${groups}/${group.body.id}`)).body.clientCount, 0);
+});
 
 test('linking clears every legacy copy so a status-only unblock cannot restore old grants', async (t) => {
   const h = await setup(t);

@@ -121,6 +121,64 @@ test('clients auto-approve off and --mcp exit with an error and change nothing',
   assert.match((await cli('clients auto-approve maybe')).stderr, /"on" or "off"/);
 });
 
+test('clients access requires a choice and replaces groups, direct MCPs or both', async (t) => {
+  const hub = await startCliHub(t);
+  const { cli } = hub;
+  await hub.connectRelay('home', [online('files', ['read', 'write'])]);
+  const files = await hub.expose('files');
+  await seedLegacyClient(hub, 'user_owner', 'owner@example.com', 'Claude', files.id);
+  const first = JSON.parse((await cli('mcp-tool-groups create readers --json')).stdout);
+  const second = JSON.parse((await cli('mcp-tool-groups create editors --json')).stdout);
+  const command = 'clients access crd_fixture';
+
+  const onlyGroup = await cli(`${command} --mcp-tool-group readers --json`);
+  assert.equal(onlyGroup.code, 0, onlyGroup.stderr);
+  assert.deepEqual(JSON.parse(onlyGroup.stdout).access, []);
+  assert.deepEqual(JSON.parse(onlyGroup.stdout).mcpToolGroupIds, [first.id]);
+  assert.match((await cli('clients list')).stdout, /\treaders\t/);
+  assert.match((await cli('mcp-tool-groups list')).stdout, /readers\tno MCP\t0 users\t0 API keys\t1 client\t/);
+
+  const empty = await cli(command);
+  assert.equal(empty.code, 1);
+  assert.match(empty.stderr, /--mcp .*--mcp-tool-group/);
+  assert.deepEqual(JSON.parse((await cli('clients list --json')).stdout)[0].mcpToolGroupIds, [first.id]);
+
+  const direct = JSON.parse((await cli(`${command} --mcp files --json`)).stdout);
+  assert.deepEqual(direct.mcpToolGroupIds, []);
+  assert.equal(direct.access[0].mcpId, files.id);
+
+  const both = await cli(`${command} --mcp files --tool read --mcp-tool-group readers --mcp-tool-group editors --json`);
+  assert.equal(both.code, 0, both.stderr);
+  assert.deepEqual(JSON.parse(both.stdout).mcpToolGroupIds, [first.id, second.id].sort());
+  assert.equal(JSON.parse(both.stdout).access[0].toolIds.length, 1);
+});
+
+test('clients approve keeps group-only access unless explicit options replace it', async (t) => {
+  const hub = await startCliHub(t);
+  const { cli } = hub;
+  await hub.connectRelay('home', [online('files', ['read', 'write'])]);
+  const files = await hub.expose('files');
+  await seedLegacyClient(hub, 'user_owner', 'owner@example.com', 'Claude', files.id);
+  const group = JSON.parse((await cli('mcp-tool-groups create readers --json')).stdout);
+  assert.equal((await cli('mcp-tool-groups allow readers --mcp files --tool read')).code, 0);
+  assert.equal((await cli('clients access crd_fixture --mcp-tool-group readers')).code, 0);
+
+  const kept = JSON.parse((await cli('clients approve crd_fixture --json')).stdout);
+  assert.equal(kept.status, 'active');
+  assert.deepEqual(kept.access, []);
+  assert.deepEqual(kept.mcpToolGroupIds, [group.id]);
+
+  assert.equal((await cli('clients revoke crd_fixture')).code, 0);
+  const direct = JSON.parse((await cli('clients approve crd_fixture --mcp files --json')).stdout);
+  assert.deepEqual(direct.mcpToolGroupIds, []);
+  assert.equal(direct.access[0].mcpId, files.id);
+
+  assert.equal((await cli('clients revoke crd_fixture')).code, 0);
+  const replaced = JSON.parse((await cli('clients approve crd_fixture --mcp-tool-group readers --json')).stdout);
+  assert.deepEqual(replaced.access, []);
+  assert.deepEqual(replaced.mcpToolGroupIds, [group.id]);
+});
+
 test('clients approve unblocks a limited client and keeps exactly its limits', async (t) => {
   const { cli, connectRelay, logIn, expose, tokens, mcp } = await startCliHub(t);
   await connectRelay('home', [online('files', ['read', 'write'])]);

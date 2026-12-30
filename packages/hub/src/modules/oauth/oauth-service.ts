@@ -1,8 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Database } from '@exposemcp/hub/db/database.ts';
+import { mcpResourceUrl } from '@exposemcp/hub/http/mcp-address.ts';
 import type { LoginIdentity, LoginProvider } from '@exposemcp/hub/integrations/login-provider.ts';
-import { mcpResourceUrl } from '@exposemcp/hub/modules/external-resources/mcp-address.ts';
 import { coversUserEntry, LoginChecks } from '@exposemcp/hub/modules/login/login-checks.ts';
 import type { Mcp, McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import type { Encryption } from '@exposemcp/hub/settings/encryption.ts';
