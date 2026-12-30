@@ -17,9 +17,9 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 **Flow:**
 1. The client registers at the Hub and starts the login there.
 2. The Hub sends the browser to the page of the login provider. The Hub never sees a password.
-3. The Hub gets the identity and applies the users list and the approval rules (BE-09, BE-60).
-4. The Hub shows a consent page with the name of the client, its redirect address and the MCP.
-5. The Hub issues an access token for exactly this MCP, and a refresh token.
+3. The Hub gets the identity and refuses people who are not the owner and not on the users list (BE-60, [BE-103](2026-12-30-1300-backend-no-client-approval.md)).
+4. The Hub shows a consent page with the name of the client, its redirect address and the MCP or MCP group link.
+5. The Hub issues an access token for exactly this MCP or MCP group link ([BE-100](2026-12-30-1255-backend-mcp-group-link.md)), and a refresh token.
 
 **Rules:**
 - An access token is valid for 10 minutes.
@@ -96,8 +96,7 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 **What changes for an existing Hub:**
 - API keys, the users list, roles, MCP tool groups and the links to WorkOS accounts stay.
 - Every OAuth client must log in again and gets a new ID. Clients of listed users get their access at once (BE-60).
-- Clients of the owner and of people who are not on the list can need a new approval. Clients of the owner do not need it while auto-approval is on (BE-57).
-- Old approvals are not moved automatically, because the name of a client cannot be trusted.
+- Old access of clients of the owner is not moved automatically, because the name of a client cannot be trusted.
 
 The release notes must say this clearly.
 
@@ -117,7 +116,7 @@ The release notes must say this clearly.
 **Rules:**
 - The Hub saves which login provider a user ID belongs to. An ID of one provider never matches a person of another provider.
 - MCPs, roles, MCP tool groups and direct access stay.
-- Approvals follow the same rules as in BE-96.
+- Access of clients follows the same rules as in BE-96.
 - A person with another email at the new provider cannot log in until the owner changes the users list.
 
 **Why:** the owner keeps the Hub and its access settings when the company changes its login system.

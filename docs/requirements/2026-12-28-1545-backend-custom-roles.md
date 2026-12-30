@@ -42,7 +42,7 @@ A role decides what a person can **manage in the Hub**. An MCP tool group (BE-62
 - They cannot change their own role, neither its assignment nor its actions.
 
 **MCP tools:**
-- A person can add only tools that they can use themselves. This applies to users, clients, API keys and MCP tool groups, and to approving or unblocking a client.
+- A person can add only tools that they can use themselves. This applies to users, clients, API keys and MCP tool groups, and to unblocking a client.
 - They can assign an MCP tool group only if they can use every tool in it.
 - "Include future tools" (BE-21) needs the same setting for that MCP in their own access.
 - Removing access needs only the `manage` action.
@@ -82,7 +82,6 @@ A role decides what a person can **manage in the Hub**. An MCP tool group (BE-62
 
 **Only for the owner:**
 - Changing integrations and repairing public addresses. A changed login provider could let somebody log in as another person, so changing to another provider works only in the local CLI (BE-97).
-- Auto-approval, because it applies only to the clients of the owner (BE-57).
 - Changing the Hub key, because it affects every Relay.
 - The OpenAPI document.
 
@@ -95,7 +94,7 @@ A role decides what a person can **manage in the Hub**. An MCP tool group (BE-62
 
 **Alternatives rejected:**
 - The list of actions in the database, filled by a seeder: the code and the database could become different, and each update of the Hub needs one more step.
-- Separate actions for create, update and delete. This gives about twice as many actions, and some would be misleading: one route approves, blocks and changes a client.
+- Separate actions for create, update and delete. This gives about twice as many actions, and some would be misleading: one route blocks, unblocks and changes a client.
 
 **Risks:**
 - **High:** `mcps.configure` can start programs on the machine of a Relay with management level `all` (BE-79). BE-87 cannot limit this. Give it only to people you trust with that machine. The Hub shows this warning when somebody adds the action to a role.

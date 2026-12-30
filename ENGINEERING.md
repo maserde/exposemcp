@@ -114,12 +114,14 @@ Add new concepts here.
 | **Tool** | one function of an MCP | action, command |
 | **Client** | app that calls MCPs (e.g. Claude) | consumer, user, grant |
 | **Owner** | one person with full Hub management access (BE-65, BE-86) | admin, user |
-| **User** | listed person; their clients get access without waiting and they can have one custom role (BE-60, BE-65, BE-86) | allowed user, member |
+| **User** | listed person; only they and the owner can connect clients (BE-103), and they can have one custom role (BE-60, BE-65, BE-86) | allowed user, member |
 | **Console** | Hub web interface for owner and users (ENG-17) | dashboard, platform, admin panel |
 | **Login provider** | service that checks who a person is (WorkOS, Keycloak or an own OIDC backend) | identity provider, auth server, SSO |
 | **Role** | built-in `owner` or `user`, or a custom set of Hub management actions (BE-65, BE-86) | permission, MCP tool group |
 | **Action** | one right to read or change a part of the Hub (BE-88) | permission, tool |
-| **MCP tool group** | named set of MCPs and tools for users and API keys (BE-62, BE-90) | role, team, user group |
+| **MCP tool group** | named set of MCPs and tools for users, API keys and clients of the owner (BE-62, BE-90, BE-101) | role, team, user group |
+| **MCP group link** | one public address for the tools of one MCP tool group (BE-100) | alias, bundle |
+| **Prefix** | text before the first `_` in a tool name of an MCP group link (BE-100) | namespace, alias |
 | **Credential** | what a client uses for access: OAuth grant or API key | token (as general term) |
 | **API key** | credential for scripts | static token, access key |
 | **Integration** | WorkOS, Cloudflare or Loki | provider, connector |
@@ -128,7 +130,6 @@ Add new concepts here.
 | **Expose / hide** | make MCP public / private again | publish, enable |
 | **Uninstall** | take MCP out of Relay configuration; Hub record stays (BE-84) | delete |
 | **Remove** (an MCP) | forget Hub record after Relay no longer offers it (BE-84) | delete |
-| **Approve** | allow a new client | accept, confirm |
 | **Invite** | ask WorkOS to send invitation email to a user (BE-77) | add, allow |
 | **Disconnect** | user ends login of own client; can reconnect with new login (BE-75) | revoke, block |
 

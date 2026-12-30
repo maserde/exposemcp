@@ -29,12 +29,13 @@ The comments in the older gateway describe three behaviors of Gemini. They were 
 
 **Status:** Accepted
 
-**Decision:** Each exposed MCP gets its own hostname, for all clients. The Hub has one more hostname.
+**Decision:** Each exposed MCP gets its own hostname, for all clients. The Hub has one more hostname, and so has each enabled MCP group link ([BE-100](2026-12-30-1255-backend-mcp-group-link.md)).
 
 | Address | Used for |
 |---|---|
 | `https://hub.example.com` | Console, API, Relay connections |
 | `https://mcp-grafana.example.com/mcp` | The Grafana MCP |
+| `https://mcp-monitoring.example.com/mcp` | The link of the MCP tool group `monitoring` |
 
 **Why:** one rule works for every client, including Gemini. The Hub creates the hostname and DNS record through the Cloudflare API (BE-18), so the owner has no extra work. The free Cloudflare certificate covers one level below the domain.
 
