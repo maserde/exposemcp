@@ -27,6 +27,9 @@ const CREATED_CREDENTIALS = {
   DEV_POSTGRES_PASSWORD: createPassword,
 };
 
+/** The test MCPs of the Relay. */
+export const MCP_NAMES = ['dev-one', 'dev-two'];
+
 /** The test person that the Hub does not know at first. The domain is reserved, so nobody receives email. */
 export const PERSON_EMAIL = 'person@example.com';
 
@@ -75,6 +78,7 @@ export interface DevAddresses {
   hubUrl: string;
   keycloakHost: string;
   keycloakUrl: string;
+  mcpHosts: string[];
 }
 
 /** Returns the fixed public addresses under the domain. */
@@ -82,7 +86,14 @@ export function devAddresses(domain: string): DevAddresses {
   const hubHost = `dev-hub.${domain}`;
   const keycloakHost = `dev-auth.${domain}`;
 
-  return { hubHost, hubUrl: `https://${hubHost}`, keycloakHost, keycloakUrl: `https://${keycloakHost}` };
+  return {
+    hubHost,
+    hubUrl: `https://${hubHost}`,
+    keycloakHost,
+    keycloakUrl: `https://${keycloakHost}`,
+    // The Hub gives an MCP this name when "mcps expose" gets no other one.
+    mcpHosts: MCP_NAMES.map((name) => `mcp-${name}.${domain}`),
+  };
 }
 
 /** Checks the text of the settings file and names each wrong setting, without its value. */

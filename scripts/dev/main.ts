@@ -15,6 +15,7 @@ import {
   type DevState,
   devAddresses,
   HUB_FOLDER,
+  MCP_NAMES,
   PERSON_EMAIL,
   prepareSettings,
   RELAY_FOLDER,
@@ -27,7 +28,6 @@ import {
 } from './settings.ts';
 import { cleanWorkOs, prepareWorkOs, workOsSettings } from './workos.ts';
 
-const MCP_NAMES = ['dev-one', 'dev-two'];
 const MCP_PORT = 9101;
 /** Fixed, because the Hub sends the traffic of its tunnel to this port. */
 const HUB_PORT = 8080;
@@ -247,10 +247,10 @@ async function exposeMcps(): Promise<void> {
 
 /** Shows the addresses and logins that a person needs for the tests. */
 function showSummary({ settings, state }: DevSetup): void {
-  const { hubUrl } = devAddresses(settings.DEV_DOMAIN);
+  const { hubUrl, mcpHosts } = devAddresses(settings.DEV_DOMAIN);
   console.log(`
 Hub login:  ${hubUrl}/auth/login
-MCPs:       ${MCP_NAMES.map((name) => `https://mcp-${name}.${settings.DEV_DOMAIN}/mcp`).join('\n            ')}
+MCPs:       ${mcpHosts.map((host) => `https://${host}/mcp`).join('\n            ')}
 Owner:      ${settings.DEV_OWNER_EMAIL}
 Person:     ${PERSON_EMAIL} (not on the users list)
 Password:   DEV_USER_PASSWORD in .env, for both`);
