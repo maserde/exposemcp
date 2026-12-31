@@ -1,7 +1,7 @@
 # Result: clients connect without approval
 
 - **Date:** 2026-12-30 14:00 WIB
-- **Status:** Built and tested, also with Gemini. Not released
+- **Status:** Built and tested, also with Gemini. Released with version 0.8.0
 - **Plan:** [2026-12-30-1300-no-client-approval-plan.md](2026-12-30-1300-no-client-approval-plan.md) ([BE-103](../requirements/2026-12-30-1300-backend-no-client-approval.md), [BE-104](../requirements/2026-12-30-1339-backend-consent-page-design.md))
 
 The owner and people on the users list connect a client with one click on "Allow". Everyone else is refused after the login, and the Hub saves nothing about them.
@@ -46,4 +46,7 @@ Gemini used the development setup (INF-12) with Keycloak 26.8.4, over Cloudflare
 ## Not verified
 
 - Other real apps, such as Claude Code or Cursor.
-- The update of a real Hub.
+
+## Update of a real Hub
+
+A Hub and a Relay went from 0.7.0 to 0.8.0 on 2026-12-30. The Hub saved a copy of its database first. It was healthy after the update, the MCPs that were online before came online again, and a tool call of a connected app worked. The apps of the owner and of listed people stayed, and the one waiting app was deleted.
