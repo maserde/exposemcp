@@ -26,7 +26,7 @@ The Hub and the Relay write logs as JSON lines, one file for each day. The Hub a
 
 ## Audit log
 
-A tool call has the event `tool_called` and these fields: `credentialId`, `credentialName`, `clientId`, `relayId`, `mcp`, `tool`, `result`, `code` and `durationMs`.
+A tool call has the event `tool_called` and these fields: `credentialId`, `credentialName`, `clientId`, `relayId`, `mcp`, `mcpToolGroupId`, `mcpToolGroup`, `tool`, `result`, `code` and `durationMs`. The two group fields are `null` when there is no group.
 
 A change has an actor, the ID of the changed resource and details:
 
@@ -35,14 +35,14 @@ A change has an actor, the ID of the changed resource and details:
 | `local_cli` | The `hub` command |
 | `owner` | The owner, through the API |
 | `user` | A user, through the API |
-| `auto_approval` | The Hub approved an app of the owner automatically |
+| `auto_approval` | The Hub admitted a client app by itself |
 | `relay` | A Relay, for example when it changed its key |
 
 For a management change through the console API, `actorId` is the listed user ID or the owner's login provider ID, and `actorEmail` is the session email. Both are `null` on local CLI changes. A role assignment also records `details.roleId`, which is `null` when the assignment is removed. The local provider change records `login_provider_changed` with the previous and next provider identities.
 
 ## Login diagnostics
 
-Use `requestId` to follow a login. `oauth.allowed` and `oauth.cancelled` record consent decisions. `oauth.refused` means a renewal was refused. `oauth.unavailable` means the provider could not complete the check. `oauth.limit` reports an address registration limit. See [token refusal reasons](../reference/errors.md#oauth-for-ai-apps) for `token_refused`.
+Use `requestId` to follow a login. `oauth.allowed` and `oauth.cancelled` record consent decisions. `client_connection_refused` is a warning that the Hub refused to connect an app: the person is not on the users list, the app is blocked, or the owner has not logged in to the Hub once. It does not contain the email. `client_admitted` and `client_recognized` record a new client app and an app that registered again. `oauth.refused` means a renewal was refused. `oauth.unavailable` means the provider could not complete the check. `oauth.limit` reports an address registration limit. See [token refusal reasons](../reference/errors.md#oauth-for-ai-apps) for `token_refused`.
 
 The Hub selects diagnostic fields instead of logging whole provider errors. For a URL client ID, OAuth events record the hostname rather than the query string.
 

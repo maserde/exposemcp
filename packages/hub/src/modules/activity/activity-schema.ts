@@ -11,6 +11,8 @@ export const activityItem = z.object({
   credentialType: z.enum(['oauth_grant', 'api_key']),
   mcpId: z.string(),
   mcp: z.string(),
+  mcpToolGroupId: z.string().nullable(),
+  mcpToolGroup: z.string().nullable(),
   tool: z.string(),
   result: activityResult,
   code: z.string().nullable(),

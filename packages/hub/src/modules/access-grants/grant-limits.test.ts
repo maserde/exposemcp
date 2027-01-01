@@ -261,6 +261,32 @@ test('client access changes can remove unknown tools but cannot add them, includ
   assert.equal((await delegate('PATCH', path, { access: [allowed] })).status, 200);
 });
 
+test('delegates cannot assign foreign groups or edit group membership on owner clients', async (t) => {
+  const { delegate, db, extra, foreignGroup, heldGroup } = await setup(t);
+  const path = await client(db, 'crd_groups', 'user_other', 'active');
+  denied(await delegate('PATCH', path, { mcpToolGroupIds: [foreignGroup] }), extra.mcpId, extra.toolIds[1]);
+  assert.equal((await delegate('PATCH', path, { mcpToolGroupIds: [heldGroup] })).status, 200);
+
+  const ownerPath = await client(db, 'crd_owner_groups', 'user_owner', 'active');
+  const refused = await delegate('PATCH', ownerPath, { mcpToolGroupIds: [heldGroup] });
+  assert.deepEqual([refused.status, refused.body.code], [403, 'owner_client']);
+});
+
+test('delegates must hold retained groups when unblocking or remembering an unlisted client', async (t) => {
+  const { local, delegate, db, allowed, extra, foreignGroup, heldGroup } = await setup(t);
+  const path = await client(db, 'crd_saved', 'user_other', 'revoked');
+  const saved = await local('PATCH', path, { access: [allowed], mcpToolGroupIds: [foreignGroup] });
+  assert.equal(saved.status, 200);
+
+  denied(await delegate('PATCH', path, { status: 'active', access: [] }), extra.mcpId, extra.toolIds[1]);
+  denied(await delegate('PATCH', path, { rememberApp: true }), extra.mcpId, extra.toolIds[1]);
+  assert.equal((await local('GET', path)).body.status, 'revoked');
+
+  const changed = await delegate('PATCH', path, { status: 'active', mcpToolGroupIds: [heldGroup] });
+  assert.equal(changed.status, 200);
+  assert.deepEqual(changed.body.mcpToolGroupIds, [heldGroup]);
+});
+
 test('approval, unblocking, and remembering require all resulting client access', async (t) => {
   const { local, delegate, db, allowed, extra } = await setup(t);
   for (const [status, change] of [

@@ -16,8 +16,12 @@ const patch = z.strictObject({
   rememberApp: z
     .boolean()
     .optional()
-    .describe('Only for client apps. New registrations of the same app get this access.'),
+    .describe(
+      'Accepted for v1 compatibility only. This changes nothing. True requires public HTTPS redirect addresses.',
+    ),
   access: accessInput.optional(),
+  mcpToolGroupIds: mcpToolGroupIds.optional(),
+  expectedMcpToolGroupIds: mcpToolGroupIds.optional(),
 });
 
 const params = z.object({ credentialId: z.string() });
@@ -83,13 +87,7 @@ function registerCommonRoutes(app: RestApp, service: CredentialService, path: st
       schema: {
         tags,
         params,
-        body:
-          type === 'api_key'
-            ? patch.extend({
-                mcpToolGroupIds: mcpToolGroupIds.optional(),
-                expectedMcpToolGroupIds: mcpToolGroupIds.optional(),
-              })
-            : patch,
+        body: patch,
         response: { 200: schema },
       },
     },

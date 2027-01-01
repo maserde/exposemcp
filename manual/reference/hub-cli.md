@@ -11,10 +11,22 @@ docker compose exec hub hub <command>
 - `--help` or `-h` works at each level: `hub --help` shows the groups, `hub clients --help` the commands of one group, and `hub clients approve --help` the options of one command.
 - `--json` prints the result as JSON.
 - You can use the name or the ID of a resource.
-- Options with `...` can be repeated. Unknown or extra options are refused.
+- Options with `...` take several values. See [Several values](#several-values). Unknown or extra options are refused.
 - A value cannot start with a dash. Only `--arg` accepts it, for example `--arg -y` or `--arg=-y`.
 - Secrets are never options. The command asks for them and does not show them.
 - An error ends with its code and request ID: `<detail> (<code>, requestId <id>)`.
+
+### Several values
+
+Separate several values of one option with commas: `--mcp grafana,datagrip`.
+
+- You can also repeat the option, and mix both. `--mcp grafana,datagrip --mcp time` gives `grafana`, `datagrip` and `time`, in this order.
+- Spaces around a value are removed.
+- An empty value is an error that names the option. `a,,b`, `a,` and `,a` are all empty.
+- A value that starts with a dash is refused, as for a single value.
+- A rule that counts values counts each part. `--tool` with `--mcp a,b` is refused, as with two `--mcp`.
+- Three options are the exception: `--arg`, `--env` and `--header`. A comma can be part of one value, so the commas stay in the value. Repeat these options for each value.
+- A tool name can contain a comma. Then give the ID of the tool to `--tool`. Run `hub tools list <mcp> --json` to see the IDs.
 
 ## Output of lists
 
@@ -103,7 +115,7 @@ Several commands use the same options:
 | Option | Meaning |
 | --- | --- |
 | `--mcp <mcp>` ... | Gives access to this MCP, with its current tools |
-| `--tool <name>` ... | Only these tools. Needs exactly one `--mcp` |
+| `--tool <name\|id>` ... | Only these tools. Needs exactly one `--mcp` |
 | `--future-tools` | Also tools that appear later. Needs `--mcp` |
 | `--mcp-tool-group <group>` ... | Gives an MCP tool group |
 
@@ -121,12 +133,12 @@ Several commands use the same options:
 
 | Command | What it does |
 | --- | --- |
-| `hub clients list` | Shows the apps, also those that wait |
-| `hub clients approve <id> [--mcp <mcp>]... [--tool <name>]... [--future-tools] [--remember-app]` | Approves an app. Without `--mcp`, it gets the MCP that it asked for |
-| `hub clients access <name> --mcp <mcp>...` | Replaces the access of the app |
+| `hub clients list` | Shows the apps |
+| `hub clients approve <id> [--mcp <mcp>]... [--tool <name>]... [--future-tools] [--mcp-tool-group <group>]... [--remember-app]` | Unblocks an app. Without access options, it keeps the saved MCPs and groups. Without saved access, it gets the MCP that it asked for. With access options, they replace all saved access. `--remember-app` is accepted and has no effect |
+| `hub clients access <name> [--mcp <mcp>]... [--tool <name>]... [--future-tools] [--mcp-tool-group <group>]...` | Replaces all access of the app, MCPs and groups. Give at least one `--mcp` or `--mcp-tool-group`. Every MCP and group that you leave out is removed |
 | `hub clients revoke <name>` | Blocks the app |
 | `hub clients remove <name>` | Forgets the app |
-| `hub clients auto-approve [on [--mcp <mcp>]... \| off]` | Shows or changes auto-approval |
+| `hub clients auto-approve` | Shows that apps of the owner connect without approval. This cannot be turned off, so `off` and `--mcp` give an error |
 
 The access of an app of a listed user cannot be changed here, because it follows the user.
 
@@ -152,7 +164,7 @@ The access of an app of a listed user cannot be changed here, because it follows
 | `hub roles change <role> [--name <name>] [--action <action>...]` | Renames a role or replaces all its actions, and shows what was added and removed |
 | `hub roles remove <role>` | Deletes a role that is not assigned to anyone |
 
-Repeat `--action` for each action. When changing a role, omitting `--action` keeps the saved actions. If someone changes the actions after the CLI reads them, the edit is refused; read the role and try again. Warnings for `mcps.configure` and `relays.manage` are printed to stderr with `--json`.
+Separate several actions with commas, as in `--action activity.read,clients.read`. When changing a role, omitting `--action` keeps the saved actions. If someone changes the actions after the CLI reads them, the edit is refused; read the role and try again. Warnings for `mcps.configure` and `relays.manage` are printed to stderr with `--json`.
 
 ## MCP tool groups
 
@@ -160,14 +172,37 @@ The old `hub access-groups` command and `--access-group` option mean the same as
 
 | Command | What it does |
 | --- | --- |
-| `hub mcp-tool-groups list` | Shows the groups |
-| `hub mcp-tool-groups show <group>` | Shows the access, people and keys of a group |
+| `hub mcp-tool-groups list` | Shows the groups, with the address of each enabled link |
+| `hub mcp-tool-groups show <group>` | Shows the label, the link, the MCPs with their prefixes and tools, and the people, keys and apps of a group |
 | `hub mcp-tool-groups create <name>` | Creates an empty group |
 | `hub mcp-tool-groups allow <group> --mcp <mcp>...` | Adds access |
 | `hub mcp-tool-groups disallow <group> --mcp <mcp>...` | Takes access away |
 | `hub mcp-tool-groups assign <group> --user <email>\|--key <key>` | Gives the group to a person or key |
 | `hub mcp-tool-groups unassign <group> --user <email>\|--key <key>` | Takes it away |
 | `hub mcp-tool-groups remove <group>` | Deletes the group |
+
+`allow` and `disallow` print to stderr how many users, API keys and clients the change affects. They do not ask and do not wait.
+
+### MCP group link
+
+An [MCP group link](../concepts/access-control.md#mcp-group-link) is one public address for the tools of one group. It is off by default.
+
+| Command | What it does |
+| --- | --- |
+| `hub mcp-tool-groups link enable <group> [--slug <slug>] [--label <text>] [--prefix <mcp>=<prefix>]...` | Turns the link on, or changes its label and prefixes, and shows the address |
+| `hub mcp-tool-groups link disable <group>` | Turns the link off at once. The group, all access and the saved address stay |
+
+| Option | Meaning |
+| --- | --- |
+| `--slug <slug>` | The name in the address. The default is the group name. It can change only while the link is off. Turning the link on again gives the same address |
+| `--label <text>` | A readable text for people. An empty text removes it. See the [limit](limits.md#access-and-credentials) |
+| `--prefix <mcp>=<prefix>` ... | The prefix of one MCP in the tool names of the link. Separate several with commas, as in `--prefix grafana=gf,datagrip=db`. The MCP must be in the group. An empty prefix, as in `--prefix grafana=`, uses the MCP name again |
+
+The command prints these warnings while the link is on. `show`, `allow` and `disallow` print the first two. The Hub never changes a name or an access because of a warning.
+
+- The link leaves out hidden MCPs. The warning names the command `hub mcps expose <mcp>`.
+- A tool name is longer than the [limit of 64 characters](limits.md#access-and-credentials). Use a shorter prefix.
+- The group has more than one MCP. Only `link enable` prints this warning.
 
 ## Activity and logs
 

@@ -21,7 +21,7 @@ hub mcps expose grafana --hostname graphs.example.com
 
 ## Why each MCP has its own hostname
 
-- A login token is valid for exactly one MCP address. A token for one MCP does not work at another one.
+- A login token is valid for exactly one address: the address of one MCP, or the address of an [MCP group link](access-control.md#mcp-group-link). A token for one address does not work at another one.
 - AI apps handle every MCP as a separate server with its own login.
 - The address of an MCP can never answer the API of the Hub.
 
@@ -30,7 +30,7 @@ hub mcps expose grafana --hostname graphs.example.com
 | Type | Where | Purpose |
 | --- | --- | --- |
 | `tunnel` | Cloudflare | One tunnel that brings all requests to the Hub |
-| `dns_record` | Cloudflare | One record for the Hub and one for each exposed MCP |
+| `dns_record` | Cloudflare | One record for the Hub, one for each exposed MCP and one for each enabled MCP group link |
 | `redirect_uri` | WorkOS only | Allows the Hub callback. For Keycloak or your own backend, configure it yourself |
 
 The Hub changes and deletes **only what it created**. If something else already uses a name, the Hub does not touch it and reports a conflict.

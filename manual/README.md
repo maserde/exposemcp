@@ -12,7 +12,7 @@ flowchart LR
 ```
 
 > [!NOTE]
-> ExposeMCP is an early 0.x release. The setup and the interfaces can change between versions. This documentation describes version `0.7.0`.
+> ExposeMCP is an early 0.x release. The setup and the interfaces can change between versions. This documentation describes version `0.8.0`.
 
 ## All pages
 
@@ -45,7 +45,7 @@ flowchart LR
 
 - [Configure MCPs on the Relay](guides/configure-mcps.md)
 - [Manage MCPs from the Hub](guides/manage-from-hub.md)
-- [Connect and approve AI apps](guides/connect-ai-apps.md)
+- [Connect AI apps](guides/connect-ai-apps.md)
 - [Share MCPs with other people](guides/share-with-people.md)
 - [Use API keys for scripts](guides/api-keys.md)
 - [Activity, logs and Loki](guides/activity-and-logs.md)

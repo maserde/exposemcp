@@ -16,7 +16,8 @@ import { ActivityIntegrityError, activityErrors } from './activity-errors.ts';
 import type { ActivityItem, ActivityQuery } from './activity-schema.ts';
 
 const COLUMNS =
-  'time, userEmail, credentialId, credentialName, credentialType, mcpId, mcp, tool, result, code, durationMs, requestId';
+  'time, userEmail, credentialId, credentialName, credentialType, mcpId, mcp, tool, result, code, durationMs, requestId, ' +
+  'mcpToolGroupId, mcpToolGroup';
 const MIGRATIONS = [
   `CREATE TABLE activity (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -29,6 +30,8 @@ const MIGRATIONS = [
   CREATE INDEX activity_credential ON activity(credentialId, time, id);
   CREATE INDEX activity_mcp ON activity(mcpId, time, id);
   CREATE INDEX activity_result ON activity(result, time, id);`,
+  `ALTER TABLE activity ADD COLUMN mcpToolGroupId TEXT;
+  ALTER TABLE activity ADD COLUMN mcpToolGroup TEXT;`,
 ];
 
 import type { Page } from '@exposemcp/hub/http/schemas.ts';

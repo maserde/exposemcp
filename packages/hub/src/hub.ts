@@ -9,7 +9,7 @@ import { ActiveLoginProvider } from '@exposemcp/hub/integrations/active-login-pr
 import { LogDelivery } from '@exposemcp/hub/integrations/loki/log-delivery.ts';
 import { type WorkOsApi, WorkOsConnection } from '@exposemcp/hub/integrations/workos/workos-connection.ts';
 import { openActivity } from '@exposemcp/hub/modules/activity/activity-store.ts';
-import { AutoApproval } from '@exposemcp/hub/modules/auto-approval/auto-approval.ts';
+import { ClientAdmission } from '@exposemcp/hub/modules/auto-approval/client-admission.ts';
 import { CredentialRepository } from '@exposemcp/hub/modules/credentials/credential-repository.ts';
 import { CredentialService } from '@exposemcp/hub/modules/credentials/credential-service.ts';
 import { ExternalResourceRepository } from '@exposemcp/hub/modules/external-resources/external-resource-repository.ts';
@@ -18,6 +18,7 @@ import { IntegrationService } from '@exposemcp/hub/modules/integration-settings/
 import { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
 import { ConsoleSessionRepository } from '@exposemcp/hub/modules/login/console-session-repository.ts';
 import { McpAuthorizer } from '@exposemcp/hub/modules/mcp-endpoint/mcp-authorizer.ts';
+import { McpToolGroupRepository } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-repository.ts';
 import { McpToolGroupService } from '@exposemcp/hub/modules/mcp-tool-groups/mcp-tool-group-service.ts';
 import { McpRepository } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { McpService } from '@exposemcp/hub/modules/mcps/mcp-service.ts';
@@ -36,6 +37,7 @@ import { createPublicServer, type PublicServerOptions } from '@exposemcp/hub/ser
 import { HubSettingsStore } from '@exposemcp/hub/settings/hub-settings.ts';
 import { Integrations } from '@exposemcp/hub/settings/integrations.ts';
 import { loadEncryption } from '@exposemcp/hub/settings/load-encryption.ts';
+import { McpHostnames } from '@exposemcp/hub/settings/mcp-hostnames.ts';
 import { SettingsRepository } from '@exposemcp/hub/settings/settings-repository.ts';
 import type { LogType, McpSummary, PublicKey } from '@exposemcp/shared';
 import { appendLogLine, startLogCleanup } from '@exposemcp/shared';
@@ -117,6 +119,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     hubSettings,
     integrations,
     mcps,
+    groups: new McpToolGroupRepository(db),
     workos,
     loginProvider,
     tunnelTokenFile: paths.tunnelToken,
@@ -124,7 +127,8 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     cloudflareUrl,
   });
 
-  const mcpService = new McpService({ mcps, relays, connections, hubSettings, addresses, logger });
+  const hostnames = new McpHostnames(settings, hubSettings);
+  const mcpService = new McpService({ mcps, relays, connections, hostnames, addresses, logger });
 
   const logDelivery = new LogDelivery({
     dir: paths.logs,
@@ -135,14 +139,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
 
   const users = new UserRepository(db);
   const roleService = new RoleService(db, logger);
-  const autoApproval = new AutoApproval({
-    settings,
-    mcps,
-    credentials,
-    hubSettings,
-    audit,
-    logger,
-  });
+  const admission = new ClientAdmission({ users, mcps, credentials, audit, logger });
 
   const activity = openActivity(paths.activity, logger);
   const services = {
@@ -157,16 +154,16 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     }),
     mcpService,
     credentialService: new CredentialService({ credentials, db, logger, hubSettings }),
-    autoApproval,
     roleService,
     userService: new UserService({ users, db, hubSettings, loginProvider, logger, roles: roleService }),
-    mcpToolGroupService: new McpToolGroupService(db, logger),
+    mcpToolGroupService: new McpToolGroupService(db, logger, hostnames, addresses),
     integrationService: new IntegrationService({ integrations, loginProvider, addresses, logDelivery, logger }),
     addresses,
     audit,
   };
 
   const oauth = new OAuthService({
+    admission,
     records: new OAuthRepository(db, encryption),
     login: loginProvider,
     mcps,
@@ -183,7 +180,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     me: new MeService({ users, credentials, mcps: mcpService, oauth, audit, logger }),
     ...services,
     relays: connections,
-    authorizer: new McpAuthorizer({ mcps, credentials, oauth, autoApproval, users, hubSettings, logger }),
+    authorizer: new McpAuthorizer({ mcps, credentials, oauth, admission, users, hubSettings, logger }),
     sessions,
     login: new ConsoleLogin({ hubSettings, encryption, provider: loginProvider, logger, users, sessions }),
     onPublicRoute: options.onPublicRoute,

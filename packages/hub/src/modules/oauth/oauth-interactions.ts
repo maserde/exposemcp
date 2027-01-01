@@ -1,8 +1,10 @@
 import { hash, timingSafeEqual } from 'node:crypto';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 import type { RestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { coversUserEntry } from '@exposemcp/hub/modules/login/login-checks.ts';
 import { CALLBACK_PATH } from '@exposemcp/hub/modules/login/login-constants.ts';
 import { type LoginCallbackQuery, loginCallbackParameters } from '@exposemcp/hub/modules/login/login-routes.ts';
+import type { EndpointTarget } from '@exposemcp/hub/modules/mcps/mcp-repository.ts';
 import { SECOND_MS } from '@exposemcp/shared';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errors, type InteractionResults, type Provider } from 'oidc-provider';
@@ -18,10 +20,17 @@ import {
   oauthLogEvents,
   PENDING_LOGIN_MODEL,
 } from './oauth-constants.ts';
-import { ACCESS_DENIED, INVALID_LOGIN } from './oauth-errors.ts';
-import { consentPage, errorPage } from './oauth-pages.ts';
+import {
+  ACCESS_DENIED,
+  connectionRefusals,
+  consentEmptyTools,
+  GROUP_NO_TOOLS,
+  GROUP_NO_VISIBLE_TOOLS,
+  INVALID_LOGIN,
+} from './oauth-errors.ts';
+import { type ConsentTools, consentPage, errorPage } from './oauth-pages.ts';
 import { digest } from './oauth-repository.ts';
-import type { OAuthRequestContext, OAuthService } from './oauth-service.ts';
+import type { ClientApp, OAuthRequestContext, OAuthService } from './oauth-service.ts';
 
 const attemptSchema = z.object({
   uid: z.string(),
@@ -57,14 +66,21 @@ type LoginAttempt = z.infer<typeof attemptSchema>;
 
 type PendingLogin = z.infer<typeof pendingLoginSchema>;
 
+type ConnectionRefusal = keyof typeof connectionRefusals;
+
+type ConnectionIdentity = 'owner' | 'listed' | 'ownerLogin' | 'notListed';
+
+type ConnectedPerson = Extract<ConnectionIdentity, 'owner' | 'listed'>;
+
 interface BrowserInteraction {
+  mcp: EndpointTarget;
   service: OAuthService;
   provider: Provider;
   request: FastifyRequest;
   reply: FastifyReply;
   uid: string;
   params: z.infer<typeof authorizationSchema>;
-  context: OAuthRequestContext & { mcp: string };
+  context: OAuthRequestContext;
 }
 
 type InteractionHandler = (interaction: BrowserInteraction) => Promise<FastifyReply>;
@@ -148,7 +164,7 @@ export async function finishOAuth(
 
       reply.redirect(interaction.returnTo);
     } else {
-      context.mcp = await service.exposedMcpName(params.resource);
+      await service.exposedTarget(params.resource, context);
       await savePendingLogin(service, attempt, callback.code, request, interaction.exp);
 
       reply.redirect(`${LOGIN_PATH}/${encodeURIComponent(attempt.uid)}/consent`);
@@ -224,10 +240,18 @@ async function withInteraction(
 
     const params = authorizationSchema.parse(interaction.params);
     requestContext.clientId = params.client_id;
-    const mcp = await service.exposedMcpName(params.resource);
-    requestContext.mcp = mcp;
+    const mcp = await service.exposedTarget(params.resource, requestContext);
 
-    return await handle({ service, provider, request, reply, uid, params, context: { ...requestContext, mcp } });
+    return await handle({
+      service,
+      provider,
+      request,
+      reply,
+      uid,
+      params,
+      mcp,
+      context: requestContext,
+    });
   } catch (error) {
     return handleBrowserError(service, requestContext, reply, error, 500);
   }
@@ -267,12 +291,94 @@ async function pendingLogin({ service, uid }: BrowserInteraction): Promise<Pendi
   return saved ? pendingLoginSchema.parse(saved.extra) : null;
 }
 
-/** Displays the exact redirect and resource selected by this client. */
+/** Returns the lowercase email only when the login provider verified it. */
+function verifiedEmail({ email, emailVerified }: PendingLogin['identity']): string | null {
+  return emailVerified ? email.toLowerCase() : null;
+}
+
+/** Checks the current owner and list against the time of the provider exchange. */
+async function connectionIdentity(
+  service: OAuthService,
+  { identity, confirmedAt }: PendingLogin,
+): Promise<ConnectionIdentity> {
+  const { admission, hubSettings } = service.options;
+  const settings = await hubSettings.find();
+  if (identity.userId === settings?.ownerUserId) {
+    return 'owner';
+  }
+
+  const email = identity.email.toLowerCase();
+  if (settings?.ownerUserId === null && settings.ownerEmail.toLowerCase() === email) {
+    return 'ownerLogin';
+  }
+
+  const createdAt = await admission.entryCreatedAt(identity.userId, verifiedEmail(identity));
+  if (!createdAt || !confirmedAt || !coversUserEntry(Date.parse(confirmedAt), createdAt)) {
+    return 'notListed';
+  }
+
+  return 'listed';
+}
+
+/** Ends the browser interaction locally without sending a code to the app. */
+async function refuseConnection(
+  interaction: BrowserInteraction,
+  email: string,
+  reason: ConnectionRefusal,
+): Promise<FastifyReply> {
+  const { service, reply, context, uid } = interaction;
+  await service.options.records.adapter(PENDING_LOGIN_MODEL).destroy(uid);
+  await resumeInteraction(interaction, { error: ACCESS_DENIED });
+
+  if (reason !== 'noTools') {
+    service.log('warn', oauthLogEvents.connectionRefused, context);
+  }
+
+  const emptyGroup = reason === 'noTools' && 'label' in interaction.mcp;
+  const failure = errorPage(emptyGroup ? GROUP_NO_TOOLS : connectionRefusals[reason], email);
+
+  return reply.code(403).headers(failure.headers).send(failure.html);
+}
+
+/** Reads the tools that "Allow" gives this client. It saves nothing, and "Allow" still decides alone. */
+async function consentTools(
+  { service, params, mcp }: BrowserInteraction,
+  { identity }: PendingLogin,
+  person: ConnectedPerson,
+  client: ClientApp,
+): Promise<ConsentTools> {
+  const { admission } = service.options;
+
+  const registration = { userId: identity.userId, clientId: params.client_id, redirectUris: client.redirectUris };
+  const tools =
+    person === 'listed'
+      ? await admission.listedConsentTools(registration, verifiedEmail(identity), mcp)
+      : await admission.ownerConsentTools(registration, mcp);
+  if (tools === 'blocked') {
+    return { names: [], emptyMessage: consentEmptyTools.blocked };
+  }
+
+  const ownerMessage = 'label' in mcp ? GROUP_NO_VISIBLE_TOOLS : consentEmptyTools.owner;
+  const emptyMessage = person === 'listed' ? consentEmptyTools.listed : ownerMessage;
+
+  return { names: tools, emptyMessage, followsGroup: 'label' in mcp && person === 'owner' };
+}
+
+/** Displays the exact redirect, the resource and the tools selected by this client. */
 async function showConsent(interaction: BrowserInteraction): Promise<FastifyReply> {
-  const { service, reply, params, context } = interaction;
+  const { service, reply, params, mcp } = interaction;
   const pending = await pendingLogin(interaction);
   if (!pending) {
     return rejectLogin(reply);
+  }
+
+  const identity = await connectionIdentity(service, pending);
+  if (identity === 'notListed' || identity === 'ownerLogin') {
+    if (!(await service.options.records.claim(PENDING_LOGIN_MODEL, interaction.uid))) {
+      return rejectLogin(reply);
+    }
+
+    return refuseConnection(interaction, pending.identity.email, identity);
   }
 
   const client = await service.resolveConsentClient(params.client_id);
@@ -280,23 +386,52 @@ async function showConsent(interaction: BrowserInteraction): Promise<FastifyRepl
     return rejectLogin(reply);
   }
 
+  const tools = await consentTools(interaction, pending, identity, client);
   const consent = consentPage({
     email: pending.identity.email,
     clientName: client.name,
     clientId: params.client_id,
     redirect: params.redirect_uri,
-    mcp: context.mcp,
+    mcp: 'label' in mcp ? (mcp.label ?? mcp.name) : mcp.name,
+    isGroup: 'label' in mcp,
     resource: params.resource,
+    tools,
   });
 
   return reply.headers(consent.headers).send(consent.html);
 }
 
-/** Saves a grant and compensates if its provider login cannot be stored. */
+/** Captures URL-based registrations so token requests never fetch metadata again. */
+async function saveClientSnapshot(
+  service: OAuthService,
+  clientId: string,
+  grantId: string,
+  client: ClientApp,
+): Promise<void> {
+  if (!URL.canParse(clientId)) {
+    return;
+  }
+
+  await service.options.records
+    .adapter(CLIENT_SNAPSHOT_MODEL)
+    .upsert(digest(grantId), { grantId, extra: { ...client, clientId } }, GRANT_LIFETIME_SECONDS);
+}
+
+/** Saves a grant only for an eligible identity and revokes it if admission fails. */
 async function allowAccess(
-  { service, provider, params }: BrowserInteraction,
+  { service, provider, params, mcp, context }: BrowserInteraction,
   pending: PendingLogin,
-): Promise<InteractionResults> {
+): Promise<InteractionResults | ConnectionRefusal> {
+  const identity = await connectionIdentity(service, pending);
+  if (identity === 'notListed' || identity === 'ownerLogin') {
+    return identity;
+  }
+
+  const client = await service.resolveConsentClient(params.client_id);
+  if (!client) {
+    throw new errors.InvalidClient();
+  }
+
   const accountId = pending.identity.userId;
   const grant = new provider.Grant({ accountId, clientId: params.client_id });
   grant.addOIDCScope(params.scope);
@@ -304,20 +439,27 @@ async function allowAccess(
 
   const grantId = await grant.save();
   try {
-    if (URL.canParse(params.client_id)) {
-      const client = await service.resolveConsentClient(params.client_id);
-      if (!client) {
-        throw new errors.InvalidClient();
-      }
-
-      await service.options.records
-        .adapter(CLIENT_SNAPSHOT_MODEL)
-        .upsert(digest(grantId), { grantId, extra: { ...client, clientId: params.client_id } }, GRANT_LIFETIME_SECONDS);
-    }
-
+    await saveClientSnapshot(service, params.client_id, grantId, client);
     await service.options.records.addLogin(grantId, params.client_id, pending);
+
+    if (identity === 'owner') {
+      const registration = {
+        ...client,
+        userId: accountId,
+        userEmail: pending.identity.email,
+        clientId: params.client_id,
+        requestedMcpId: 'label' in mcp ? null : mcp.id,
+      };
+      const outcome = await service.options.admission.admitOwner(registration, mcp, context.requestId);
+      if (outcome !== 'admitted') {
+        await service.options.records.revoke(grantId);
+
+        return outcome;
+      }
+    }
   } catch (error) {
     await service.options.records.revoke(grantId);
+
     throw error;
   }
 
@@ -360,6 +502,10 @@ async function submitConsent(interaction: BrowserInteraction): Promise<FastifyRe
   }
 
   const result = decision.data === 'allow' ? await allowAccess(interaction, pending) : { error: ACCESS_DENIED };
+  if (typeof result === 'string') {
+    return refuseConnection(interaction, pending.identity.email, result);
+  }
+
   const location = await resumeInteraction(interaction, result);
   service.log('info', oauthLogEvents[decision.data], context);
 

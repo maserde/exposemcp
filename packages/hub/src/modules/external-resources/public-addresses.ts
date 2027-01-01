@@ -41,12 +41,18 @@ export interface McpHostnames {
   list(): Promise<{ exposed: boolean; hostname: string | null }[]>;
 }
 
+/** The part of the MCP tool groups that decides which addresses are needed (BE-100). */
+export interface GroupLinkHostnames {
+  listEnabledHostnames(): Promise<string[]>;
+}
+
 export interface PublicAddressesOptions {
   saved: ExternalResourceRepository;
   settings: SettingsRepository;
   hubSettings: HubSettingsStore;
   integrations: Integrations;
   mcps: McpHostnames;
+  groups: GroupLinkHostnames;
   workos: WorkOsConnection;
   loginProvider: Pick<ActiveLoginProvider, 'managesRedirect'>;
   tunnelTokenFile: string;
@@ -72,7 +78,8 @@ interface Tunnel {
 }
 
 /**
- * Makes the Hub and every exposed MCP reachable: tunnel, DNS records, and the addresses that WorkOS must know (BE-18).
+ * Makes the Hub, every exposed MCP and every enabled MCP group link reachable: tunnel, DNS records, and the
+ * addresses that WorkOS must know (BE-18, BE-100).
  * Without the Cloudflare integration, the owner manages the tunnel and the DNS records.
  */
 export class PublicAddresses {
@@ -204,7 +211,7 @@ export class PublicAddresses {
     }
   }
 
-  /** The Hub address first: without it, nothing else works. */
+  /** The Hub address first: without it, nothing else works. Then the exposed MCPs and the enabled group links. */
   private async wanted(): Promise<HostedResource[]> {
     const settings = await this.options.hubSettings.find();
     if (!settings) {
@@ -212,6 +219,7 @@ export class PublicAddresses {
     }
 
     const exposed = (await this.options.mcps.list()).filter((mcp) => mcp.exposed && mcp.hostname);
+    const linkHostnames = await this.options.groups.listEnabledHostnames();
     const hubHostname = new URL(settings.publicUrl).hostname;
 
     return [
@@ -220,6 +228,7 @@ export class PublicAddresses {
         ? [{ type: 'redirect_uri' as const, name: `${settings.publicUrl}${CALLBACK_PATH}`, hostname: hubHostname }]
         : []),
       ...exposed.map(({ hostname }) => ({ type: 'dns_record' as const, name: hostname!, hostname: hostname! })),
+      ...linkHostnames.map((hostname) => ({ type: 'dns_record' as const, name: hostname, hostname })),
     ];
   }
 

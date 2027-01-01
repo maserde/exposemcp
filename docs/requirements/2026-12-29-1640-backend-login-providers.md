@@ -17,9 +17,9 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 **Flow:**
 1. The client registers at the Hub and starts the login there.
 2. The Hub sends the browser to the page of the login provider. The Hub never sees a password.
-3. The Hub gets the identity and applies the users list and the approval rules (BE-09, BE-60).
-4. The Hub shows a consent page with the name of the client, its redirect address and the MCP.
-5. The Hub issues an access token for exactly this MCP, and a refresh token.
+3. The Hub gets the identity and refuses people who are not the owner and not on the users list (BE-60, [BE-103](2026-12-30-1300-backend-no-client-approval.md)).
+4. The Hub shows a consent page with the name of the client, its redirect address and the MCP or MCP group link.
+5. The Hub issues an access token for exactly this MCP or MCP group link ([BE-100](2026-12-30-1255-backend-mcp-group-link.md)), and a refresh token.
 
 **Rules:**
 - An access token is valid for 10 minutes.
@@ -32,12 +32,12 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 - There is no device code login, because it does not use the redirect addresses that BE-46 trusts.
 - A trusted library implements the protocol (ENG-03).
 
-**Why:** login works in a standard way at almost every provider. Client registration, tokens for one MCP and revocation do not. With these in the Hub, every provider gets the same features and the same security rules.
+**Why:** login works in a standard way at almost every provider. Client registration, tokens for one address and revocation do not. With these in the Hub, every provider gets the same features and the same security rules.
 
 **The consent page is needed:** the login provider sees only one app, the Hub. Without this page, an unknown client could use an existing login of the person to get a token unnoticed.
 
 **Alternatives rejected:**
-- Each login provider issues the tokens: every own backend would have to build registration, tokens for one MCP, renewal and revocation.
+- Each login provider issues the tokens: every own backend would have to build registration, tokens for one address, renewal and revocation.
 - Ask the login provider at every tool call: a remote call each time, and all calls stop when the provider is down.
 
 **Risks:**
@@ -96,8 +96,7 @@ The **login provider** checks who a person is: WorkOS, Keycloak or an own backen
 **What changes for an existing Hub:**
 - API keys, the users list, roles, MCP tool groups and the links to WorkOS accounts stay.
 - Every OAuth client must log in again and gets a new ID. Clients of listed users get their access at once (BE-60).
-- Clients of the owner and of people who are not on the list can need a new approval. Clients of the owner do not need it while auto-approval is on (BE-57).
-- Old approvals are not moved automatically, because the name of a client cannot be trusted.
+- Old access of clients of the owner is not moved automatically, because the name of a client cannot be trusted.
 
 The release notes must say this clearly.
 
@@ -117,7 +116,7 @@ The release notes must say this clearly.
 **Rules:**
 - The Hub saves which login provider a user ID belongs to. An ID of one provider never matches a person of another provider.
 - MCPs, roles, MCP tool groups and direct access stay.
-- Approvals follow the same rules as in BE-96.
+- Access of clients follows the same rules as in BE-96.
 - A person with another email at the new provider cannot log in until the owner changes the users list.
 
 **Why:** the owner keeps the Hub and its access settings when the company changes its login system.
@@ -157,7 +156,7 @@ The release notes must say this clearly.
 
 | # | Item | Affects |
 |---|---|---|
-| 1 | Test `oidc-provider` in the Hub with Claude Code, Claude and ClickUp Brain. Gemini passed | BE-93, BE-98 |
+| 1 | Test `oidc-provider` in the Hub with Claude Code and Claude. Gemini and ClickUp Brain passed | BE-93, BE-98 |
 
 ## References
 

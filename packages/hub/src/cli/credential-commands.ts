@@ -1,3 +1,4 @@
+import type { CliAccessInput } from '@exposemcp/hub/modules/access-grants/access-grants-schemas.ts';
 import { AUTO_APPROVAL_PATH } from '@exposemcp/hub/modules/auto-approval/auto-approval-constants.ts';
 import type { AutoApprovalResponse } from '@exposemcp/hub/modules/auto-approval/auto-approval-schemas.ts';
 import { isClientDisconnected } from '@exposemcp/hub/modules/credentials/client-connection.ts';
@@ -7,10 +8,9 @@ import type {
   CreatedApiKeyResponse,
 } from '@exposemcp/hub/modules/credentials/credential-schemas.ts';
 import { API_KEYS_PATH, CLIENTS_PATH } from '@exposemcp/hub/modules/credentials/credentials-constants.ts';
-import { TOOLS_PATH } from '@exposemcp/hub/modules/mcps/mcps-constants.ts';
 import { DAY_MS } from '@exposemcp/shared';
 import { groupLabels, listGroups, readGroupIds, requireAccessChoice, resolveCliAccessInput } from './access-options.ts';
-import { ACCESS_OPTIONS, MAX_API_KEY_DAYS } from './cli-constants.ts';
+import { ACCESS_OPTIONS, AUTO_APPROVAL_EXPLANATION, MAX_API_KEY_DAYS } from './cli-constants.ts';
 import { cliErrors } from './cli-errors.ts';
 import {
   type Command,
@@ -21,7 +21,7 @@ import {
   table,
   terminalText,
 } from './command.ts';
-import { listMcps, type Tool } from './mcp-commands.ts';
+import { listMcps } from './mcp-commands.ts';
 
 interface ApiKeyListMetadata {
   listedUserId?: never;
@@ -32,52 +32,76 @@ export type Credential = (ApiKeyResponse & ApiKeyListMetadata) | ClientResponse;
 /** An app can choose any name, so the MCP, user and addresses must be visible too (BE-09). */
 async function clientTable(input: CommandInput, clients: ClientResponse[], empty: string): Promise<string> {
   const names = new Map((await listMcps(input)).map(({ id, name }) => [id, name]));
-  const withTools = new Set((await input.api.list<Tool>(TOOLS_PATH)).map(({ mcpId }) => mcpId));
-  const rows = clients.map(
-    ({
-      id,
+  const groups = clients.some((client) => client.mcpToolGroupIds?.length) ? await listGroups(input) : [];
+
+  const rows = clients.map((client) => {
+    const { id, name, status, userEmail, redirectUris, access, createdAt, listedUserId, lastUsedAt, disconnectedAt } =
+      client;
+
+    const labels = access.map(({ mcpId, includeFutureTools, toolIds }) => {
+      const mcp = names.get(mcpId);
+      if (!mcp) {
+        return 'removed MCP';
+      }
+
+      return includeFutureTools || toolIds.length ? mcp : `${mcp} (no tools)`;
+    });
+
+    return [
       name,
-      status,
+      isClientDisconnected({ disconnectedAt, lastUsedAt }) ? `${status} (disconnected)` : status,
+      labels.join(',') || 'no MCP',
       userEmail,
-      redirectUris,
-      requestedMcpId,
-      access,
       createdAt,
-      listedUserId,
-      lastUsedAt,
-      disconnectedAt,
-    }) => {
-      const wanted =
-        status === 'pending'
-          ? [{ mcpId: requestedMcpId ?? '', hasTools: withTools.has(requestedMcpId ?? '') }]
-          : access.map(({ mcpId, includeFutureTools, toolIds }) => ({
-              mcpId,
-              hasTools: includeFutureTools || toolIds.length > 0,
-            }));
-      /** Formats an MCP name with a no-tools marker or a fallback for a removed MCP. */
-      const label = (mcpId: string, hasTools: boolean): string => {
-        const mcp = names.get(mcpId);
-        return mcp ? `${mcp}${hasTools ? '' : ' (no tools)'}` : 'removed MCP';
-      };
-      const mcps = wanted.map(({ mcpId, hasTools }) => label(mcpId, hasTools)).join(',') || 'no MCP';
-      return [
-        name,
-        isClientDisconnected({ disconnectedAt, lastUsedAt }) ? `${status} (disconnected)` : status,
-        mcps,
-        userEmail,
-        createdAt,
-        redirectUris.join(' ') || 'unknown address',
-        id,
-        listedUserId ? 'follows the user' : '-',
-        lastUsedAt ?? 'never used',
-      ] as const;
-    },
-  );
+      redirectUris.join(' ') || 'unknown address',
+      id,
+      listedUserId ? 'follows the user' : groupLabels(groups, client.mcpToolGroupIds ?? []) || '-',
+      lastUsedAt ?? 'never used',
+    ] as const;
+  });
+
   return table(
-    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'Access', 'Last used'],
+    ['Name', 'Status', 'MCPs', 'Email', 'Created at', 'Redirect addresses', 'ID', 'MCP tool groups', 'Last used'],
     rows,
     empty,
   );
+}
+
+interface ClientAccessChange {
+  access?: CliAccessInput[];
+  mcpToolGroupIds?: string[];
+}
+
+const clientAccessOptions = [...ACCESS_OPTIONS, 'mcp-tool-group'] as const;
+const replacementHelp =
+  'Separate several values with commas. This replaces all access of the client. Use --tool with one MCP.';
+
+/** Sends both lists so omitted direct grants and memberships are removed together. */
+async function replacementAccess(input: CommandInput): Promise<Required<ClientAccessChange>> {
+  requireAccessChoice(input);
+
+  return {
+    access: input.options.mcp ? await resolveCliAccessInput(input) : [],
+    mcpToolGroupIds: input.options['mcp-tool-group'] ? await readGroupIds(input) : [],
+  };
+}
+
+/** Keeps saved grants on unblock unless access options explicitly replace them. */
+async function accessToUnblock(input: CommandInput, client: ClientResponse): Promise<ClientAccessChange> {
+  const hasAccessOption = clientAccessOptions.some((option) => input.options[option] !== undefined);
+  if (client.listedUserId && hasAccessOption) {
+    throw cliErrors.clientFollowsUser();
+  }
+
+  if (hasAccessOption) {
+    return replacementAccess(input);
+  }
+
+  if (client.listedUserId || client.access.length || client.mcpToolGroupIds?.length) {
+    return {};
+  }
+
+  return { access: await resolveCliAccessInput(input, client.requestedMcpId) };
 }
 
 /** Both kinds of credentials have the same commands to change and remove them. */
@@ -98,8 +122,11 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
   return {
     [`${subject} access`]: {
       args: [['<name>', `Name or ID of the ${kind}`]],
-      options: ['mcp', 'tool', 'future-tools'],
-      details: 'Give at least one --mcp. Repeat --mcp for multiple MCPs. Use --tool with a single MCP.',
+      options: subject === 'keys' ? ACCESS_OPTIONS : clientAccessOptions,
+      details:
+        subject === 'keys'
+          ? 'Give at least one --mcp. Separate several MCPs with commas. Use --tool with a single MCP.'
+          : `Give at least one --mcp or --mcp-tool-group. ${replacementHelp}`,
       help:
         subject === 'keys'
           ? 'Replace direct access for this API key and keep its MCP tool groups'
@@ -109,8 +136,10 @@ function commonCommands(subject: string, path: string, kind: string): Record<str
         if (credential.listedUserId) {
           throw cliErrors.clientFollowsUser();
         }
-        const access = await resolveCliAccessInput(input);
-        return update(input, credential, { access }, `Changed the access of "${terminalText(credential.name)}".`);
+
+        const change =
+          subject === 'keys' ? { access: await resolveCliAccessInput(input) } : await replacementAccess(input);
+        return update(input, credential, change, `Changed the access of "${terminalText(credential.name)}".`);
       },
     },
     [`${subject} revoke`]: {
@@ -164,7 +193,7 @@ export const credentialCommands: Record<string, Command> = {
   'keys create': {
     args: [['<name>', 'Name of the new API key']],
     options: ['days', 'mcp-tool-group', 'mcp', 'tool', 'future-tools'],
-    details: 'Give --days and at least one --mcp or --mcp-tool-group. Repeat --mcp for multiple MCPs.',
+    details: 'Give --days and at least one --mcp or --mcp-tool-group. Separate several MCPs with commas.',
     help: 'Create an API key for a script. It is shown only once',
     run: async (input: CommandInput): Promise<CommandResult<CreatedApiKeyResponse>> => {
       const name = required(input.args[0], 'a name for the API key');
@@ -186,64 +215,51 @@ export const credentialCommands: Record<string, Command> = {
   },
   ...commonCommands('keys', API_KEYS_PATH, 'API key'),
   'clients list': {
-    help: 'Show the client apps that asked for access, with the MCP, user, time and redirect addresses',
+    help: 'Show the client apps, with the MCP, user, time and redirect addresses',
     run: async (input: CommandInput): Promise<CommandResult<ClientResponse[]>> => {
       const data = await input.api.list<ClientResponse>(CLIENTS_PATH);
-      return { data, text: await clientTable(input, data, 'No client app has asked for access yet.') };
+      return { data, text: await clientTable(input, data, 'No client app has connected yet.') };
     },
   },
   'clients auto-approve': {
-    args: [['[state]', 'Set auto-approval on or off, or omit to show the current state']],
+    args: [['[state]', 'Only "on" works. "off" is refused, because auto-approval cannot be turned off']],
     options: ['mcp'],
-    details: 'When turning auto-approval on, repeat --mcp for multiple MCPs.',
-    help: 'Give apps that you log in to access at once, until you turn it off. Without --mcp, this works for every exposed MCP. Without on or off, it shows the current state',
+    details: `${AUTO_APPROVAL_EXPLANATION}\n--mcp is refused too, because auto-approval cannot be limited to some MCPs.`,
+    help: 'Show that clients of the owner connect without approval. This command changes nothing',
     run: async (input: CommandInput): Promise<CommandResult<AutoApprovalResponse>> => {
       const [state] = input.args;
       if (state !== undefined && state !== 'on' && state !== 'off') {
         throw cliErrors.invalidAutoApprovalAction();
       }
-      if (input.options.mcp && state !== 'on') {
-        throw cliErrors.autoApprovalMcpNeedsOn();
+
+      // The wanted limit is not applied, so the exit code must not say that it worked.
+      if (state === 'off' || input.options.mcp) {
+        throw cliErrors.autoApprovalCannotChange();
       }
-      if (state === 'off') {
-        await input.api.call('DELETE', AUTO_APPROVAL_PATH);
-      }
-      const known = await listMcps(input);
-      const mcpIds = input.options.mcp?.map((ref) => findOne(known, 'MCP', ref).id) ?? null;
-      const data =
-        state === 'on'
-          ? await input.api.call<AutoApprovalResponse>('PUT', AUTO_APPROVAL_PATH, { mcpIds })
-          : await input.api.call<AutoApprovalResponse>('GET', AUTO_APPROVAL_PATH);
-      if (!data.enabled) {
-        return { data, text: 'Auto-approval is off. New apps wait for your approval. Apps with access keep it.' };
-      }
-      const names = data.mcpIds?.map((id) => known.find((mcp) => mcp.id === id)?.name ?? 'removed MCP').join(', ');
-      const text = `Auto-approval is on for ${names ?? 'every exposed MCP, also those that you expose later'}.
-Every new app that you log in to with the account of the owner gets access at once. Apps that already wait must connect again.
-Check the apps with "hub clients list", and block one with "hub clients revoke <id>".`;
-      return { data, text };
+
+      const data = await input.api.call<AutoApprovalResponse>('GET', AUTO_APPROVAL_PATH);
+
+      return { data, text: `Auto-approval is always on.\n${AUTO_APPROVAL_EXPLANATION}` };
     },
   },
   'clients approve': {
     args: [['<id>', 'Client ID or name from clients list']],
-    options: ['mcp', 'tool', 'future-tools', 'remember-app'],
-    details: 'Repeat --mcp to approve access to multiple MCPs. Use --tool with a single MCP.',
-    help: 'Approve a client app. Check its user and address first, because it chose its name itself. Without --mcp, it gets the MCP it asked for. Use --remember-app for apps that register again each time, such as Gemini',
+    options: [...clientAccessOptions, 'remember-app'],
+    details: `Without access options, saved MCPs and groups are kept. ${replacementHelp}`,
+    help: 'Unblock a client app. Check its user and address first, because it chose its name itself. Without access options, a client with saved access keeps it, and a client without saved access gets the MCP it asked for',
     run: async (input: CommandInput): Promise<CommandResult<ClientResponse>> => {
       const clients = await input.api.list<ClientResponse>(CLIENTS_PATH);
       const client = findOne(clients, 'client', input.args[0]);
-      if (client.listedUserId && ACCESS_OPTIONS.some((option) => input.options[option] !== undefined)) {
-        throw cliErrors.clientFollowsUser();
-      }
-      const access = client.listedUserId ? undefined : await resolveCliAccessInput(input, client.requestedMcpId);
+      const access = await accessToUnblock(input, client);
+
       const data = await input.api.call<ClientResponse>('PATCH', `${CLIENTS_PATH}/${client.id}`, {
         status: 'active',
-        rememberApp: input.options['remember-app'] ?? false,
-        access,
+        ...access,
       });
+
       return {
         data,
-        text: `Approved "${terminalText(client.name)}" for ${terminalText(String(client.userEmail))}.${client.listedUserId ? ' This client uses the access of the user.' : ''}`,
+        text: `Unblocked "${terminalText(client.name)}" for ${terminalText(String(client.userEmail))}.${client.listedUserId ? ' This client uses the access of the user.' : ''}`,
       };
     },
   },

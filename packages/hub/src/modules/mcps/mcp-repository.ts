@@ -17,6 +17,30 @@ export interface Mcp {
   updatedAt: string;
 }
 
+export interface GroupLink {
+  id: string;
+  name: string;
+  hostname: string;
+  label: string | null;
+}
+
+export type EndpointTarget = Mcp | GroupLink;
+
+interface TargetFields {
+  mcp: string | null;
+  mcpToolGroupId?: string;
+  mcpToolGroup?: string;
+}
+
+/** Names the public resource without treating a group as one of its members. */
+export function targetFields(target: EndpointTarget): TargetFields {
+  if ('label' in target) {
+    return { mcp: null, mcpToolGroupId: target.id, mcpToolGroup: target.name };
+  }
+
+  return { mcp: target.name };
+}
+
 export interface Tool {
   id: string;
   mcpId: string;
@@ -104,6 +128,28 @@ export class McpRepository {
       .where('name', '=', name)
       .executeTakeFirst();
     return row ? toMcp(row) : null;
+  }
+
+  /** Resolves the same exposed resource for discovery, OAuth and tool requests. */
+  async findTarget(hostname: string): Promise<EndpointTarget | null> {
+    const mcp = await this.findByHostname(hostname);
+    if (mcp?.exposed && mcp.hostname === hostname) {
+      return mcp;
+    }
+
+    const group = await this.findGroupLink(hostname);
+
+    return group ? { ...group, hostname } : null;
+  }
+
+  /** Resolves only enabled group links for the public MCP endpoint. */
+  async findGroupLink(hostname: string): Promise<{ id: string; name: string; label: string | null } | undefined> {
+    return this.db
+      .selectFrom('mcp_tool_groups')
+      .select(['id', 'name', 'label'])
+      .where('link_hostname', '=', hostname)
+      .where('link_enabled', '=', 1)
+      .executeTakeFirst();
   }
 
   /** Returns the saved MCP for a hostname, even if it is hidden. */

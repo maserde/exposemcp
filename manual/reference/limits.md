@@ -41,8 +41,9 @@ These values are fixed in the code, except where a setting is named. You cannot 
 | MCP tool groups in one change | 100 |
 | Tools for each MCP in one change | 1000 |
 | Name of a credential | 100 characters |
+| Label of an MCP tool group | 100 characters |
+| Tool name in an MCP group link | 64 characters. The Hub warns about a longer name and never shortens it |
 | Lifetime of an API key | 1 to 3650 days |
-| Apps that wait for approval | 100 |
 
 ## Login
 

@@ -94,18 +94,17 @@ For WorkOS, do these steps by hand once, because WorkOS has no API for them:
 | `make setup` | Creates the login provider, the tunnels, the DNS records and two test MCPs. Add `PROVIDER=workos` to start with WorkOS instead of Keycloak. It needs empty `data/hub` and `data/relay` folders. |
 | `make dev` | Runs everything until Ctrl+C. It shows the addresses, the users and where their passwords are. Start it again after a code change. |
 | `make hub ARGS="..."` | Runs a command of the development Hub, for example `clients list`. |
-| `make provider PROVIDER=workos` | Changes the login provider, or back with `PROVIDER=keycloak`. Stop `make dev` first. This ends all logins and approvals of the development Hub. |
+| `make provider PROVIDER=workos` | Changes the login provider, or back with `PROVIDER=keycloak`. Stop `make dev` first. This ends all logins and client apps of the development Hub. |
 | `make clean` | Deletes the tunnels, DNS records, WorkOS test users and containers that these commands created, and all data of the development Hub and Relay. `.env` stays. |
 
 Run `make dev` in one terminal and `make hub` in a second one. Then test:
 
 1. Log in at the Hub address as the owner.
-2. Connect an AI app to the first MCP address. The consent page must show the owner's email. The app must fail until you approve it.
-3. Approve it with `make hub ARGS="clients approve <id> --remember-app"`, and connect again. Call the tool `echo`.
-4. Wait more than 10 minutes and call the tool again. The Hub now renews the login at the provider.
-5. Disable the owner on the Keycloak admin page, or delete the user in the WorkOS test environment. After 10 minutes at most, the app must lose access.
-6. Connect as `person@example.com`. The app must wait for approval, because the Hub does not know this person.
-7. Stop `make dev`, change the login provider and start it again. The app must log in and get approval again.
+2. Connect an AI app to the first MCP address. The consent page must show the owner's email, the redirect address and the tools. Click **Allow**. The app must work at once. Call the tool `echo`.
+3. Wait more than 10 minutes and call the tool again. The Hub now renews the login at the provider.
+4. Disable the owner on the Keycloak admin page, or delete the user in the WorkOS test environment. After 10 minutes at most, the app must lose access.
+5. Connect as `person@example.com`. The Hub must refuse the login, show this email and say that the owner must add it to the users list. `make hub ARGS="clients list"` must show no new client.
+6. Stop `make dev`, change the login provider and start it again. The client apps are deleted. Connect the app again and click **Allow**.
 
 These tests do not use the Hub image. Test the image separately before a release.
 

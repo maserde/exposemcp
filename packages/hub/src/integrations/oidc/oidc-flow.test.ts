@@ -259,7 +259,8 @@ test('a different subject on renewal ends the console session', async (t) => {
 
 /** Reaches the real Hub consent page after completing the upstream sign-in. */
 async function mcpLogin({ hub, browser, issuer }: Fixture): Promise<string> {
-  await hub.connectRelay('office', [online('files', [])]);
+  assert.equal((await login({ hub, browser, issuer })).status, 302);
+  await hub.connectRelay('office', [online('files', ['read'])]);
   await hub.expose('files');
   await browser.register();
 

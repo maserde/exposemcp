@@ -14,7 +14,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 | `hub relays list` | Is the Relay online and paired? |
 | `hub mcps list` | Is the MCP online and exposed? |
 | `hub addresses list` | Are the tunnel, DNS records and any managed WorkOS callback right? |
-| `hub clients list` | Does an app wait for approval? |
+| `hub clients list` | Which apps are known, and which are blocked? |
 | `npx @exposemcp/relay status` | Does the Relay run, and with which Hub? |
 | `docker compose logs hub` | Why does the Hub not start? |
 
@@ -41,13 +41,14 @@ The log of the Relay contains the last output lines of a program that failed. Th
 | What you see | Cause | Solution |
 | --- | --- | --- |
 | `404` at the address | The MCP is hidden, or the hostname is wrong | `hub mcps expose <mcp>`, and check `/mcp` at the end |
-| `client_not_approved` | The app waits for you | `hub clients approve <id>` |
-| `access_denied` | The app is blocked, or has no access to this MCP | Check `hub clients list`, or `hub users show <email>` |
-| `too_many_pending_clients` | 100 apps are waiting | Approve or remove some |
+| The page says that the owner must add your email | The person is not on the users list | `hub users allow <email> --mcp <mcp>`, then connect again |
+| `access_denied` | The app is blocked, has no access to this MCP, or the person is not on the users list | Check `hub clients list`, or `hub users show <email>` |
+| The Hub refuses the connection and asks you to try again | The MCP has no known tools | Start the MCP, wait until `hub mcps list` shows it online, then connect again |
 | `invalid_target` | The requested MCP address is missing, wrong or hidden | Copy the full exposed URL, including `/mcp` |
 | `invalid_grant` on renewal | The app cannot use this refresh token | Check the account, then sign in again |
 | `temporarily_unavailable` | Registration is limited or renewal cannot reach the provider | Check [limits](../reference/limits.md#login) and retry later |
 | The app asks for a login again and again | Its token is not valid for this address | Remove the server in the app and add it again |
+| The app is logged in, but has no tools, for example after an update | The app does not use its new login. `hub activity list` then shows no calls from it. Seen with ClickUp | Remove all connections to the Hub in the app, then add them again |
 | The app does not show a new tool | New tools are blocked | See [New and changed tools](../concepts/mcps-and-tools.md#new-and-changed-tools) |
 
 ## A login fails
@@ -82,7 +83,6 @@ Run `hub addresses list`, solve the cause, and run `hub addresses repair`. Commo
 | `resource_changed` | Somebody changed it at the same time. Read it again and repeat |
 | `relay_change_unknown` | The Relay did not answer in time. Check the result before you repeat |
 | `mcp_in_use` | The Relay still offers this MCP. Uninstall it first |
-| `owner_login_needed` | The owner must log in once before auto-approval works |
 
 The page [Error codes](../reference/errors.md) lists all of them.
 

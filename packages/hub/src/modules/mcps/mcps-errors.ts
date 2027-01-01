@@ -52,9 +52,6 @@ export const mcpErrors = {
   /** No tool has this ID. */
   toolNotFound: (id: string): HttpProblem =>
     new HttpProblem(404, 'tool_not_found', `There is no tool with the ID "${id}".`),
-  /** An MCP already uses this hostname. */
-  hostnameTaken: (hostname: string): HttpProblem =>
-    new HttpProblem(409, 'hostname_taken', `The hostname "${hostname}" is already in use. Choose another one.`),
   /** No MCP has this ID. */
   mcpNotFound: (id: string): HttpProblem => new HttpProblem(404, 'mcp_not_found', accessErrorMessages.mcpNotFound(id)),
 };

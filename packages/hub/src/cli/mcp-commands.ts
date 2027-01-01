@@ -328,7 +328,7 @@ export const mcpCommands: Record<string, Command> = {
   'mcps expose': {
     args: [['<mcp>', 'MCP name or ID']],
     options: ['hostname'],
-    help: 'Make an MCP reachable for approved clients',
+    help: 'Make an MCP reachable for the clients of the owner and of listed users',
     run: (input: CommandInput): Promise<CommandResult<Mcp>> => {
       const { hostname } = input.options;
       return updateMcp(

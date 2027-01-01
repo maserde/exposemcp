@@ -163,7 +163,6 @@ test('MCP consent allows a tool call and Hub token renewal', options, async (t) 
   const fixture = await setup(t);
   const { hub, browser } = fixture;
   assert.equal((await login(fixture)).status, 302);
-  assert.equal((await hub.owner('PUT', '/api/v1/auto-approval', { body: {} })).status, 200);
 
   const tokens = await authorizeClient(fixture);
 

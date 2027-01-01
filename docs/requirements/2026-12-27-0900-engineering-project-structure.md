@@ -36,7 +36,7 @@
 | `external-resources` | Public addresses and what the Hub creates for them |
 | `relays` | Relays and their connections |
 | `mcps` | MCPs and their tools |
-| `auto-approval` | Auto-approval of new clients |
+| `auto-approval` | Admission of new clients |
 | `me` | The own data of the person who is logged in |
 | `activity` | List of tool calls |
 | `integration-settings` | Settings of the integrations |

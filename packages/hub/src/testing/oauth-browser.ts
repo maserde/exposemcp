@@ -38,7 +38,8 @@ export async function hasStoredLogin(hub: OAuthTestHub, userId: string, clientId
 /** Starts a Hub with the files MCP exposed for authorization. */
 export async function startOAuthTestHub(t: TestContext): Promise<OAuthTestHub> {
   const testHub = await startTestHub(t);
-  await testHub.connectRelay('office', [online('files', [])]);
+  await testHub.logIn();
+  await testHub.connectRelay('office', [online('files', ['read'])]);
   await testHub.expose('files');
 
   return testHub;
@@ -231,6 +232,58 @@ export class Browser {
   /** Requests rotating credentials without repeating the resource. */
   refresh(token: string): Promise<OAuthResponseBody> {
     return this.token({ grant_type: 'refresh_token', refresh_token: token });
+  }
+}
+
+/** Issues a pre-BE-103 grant without changing the request-time membership checks. */
+export async function legacyGrant<Result>(
+  t: TestContext,
+  hub: OAuthTestHub,
+  issue: () => Promise<Result>,
+): Promise<Result> {
+  const membership = t.mock.method(
+    hub.hub.oauth.options.admission,
+    'entryCreatedAt',
+    async () => '2020-01-01T00:00:00.000Z',
+  );
+
+  try {
+    return await issue();
+  } finally {
+    membership.mock.restore();
+  }
+}
+
+/** Seeds an old client for management tests without issuing a grant to an unlisted person. */
+export async function seedLegacyClient(
+  hub: OAuthTestHub,
+  userId: string,
+  email: string,
+  name: string,
+  mcpId: string,
+): Promise<void> {
+  const database = openDatabase(hub.paths.database);
+  const timestamp = new Date().toISOString();
+
+  try {
+    await database
+      .insertInto('credentials')
+      .values({
+        id: 'crd_fixture',
+        name,
+        type: 'oauth_grant',
+        status: 'revoked',
+        user_id: userId,
+        user_email: email,
+        client_id: 'client_claude',
+        requested_mcp_id: mcpId,
+        redirect_uris: JSON.stringify(['https://claude.ai/callback']),
+        created_at: timestamp,
+        updated_at: timestamp,
+      })
+      .execute();
+  } finally {
+    await database.destroy();
   }
 }
 

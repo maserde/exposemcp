@@ -37,7 +37,7 @@ flowchart LR
 | Session cookie | Signed ID for a console session | Browser. The Hub stores the ID hash and encrypted session data | At most 30 days after login or the last successful provider check |
 | Login cookie | Connects the provider answer to this browser | Browser, encrypted | 10 minutes |
 | OAuth signing key | Signs app tokens, separate from the Relay-facing Hub key | Hub database, encrypted | While the Hub uses this signing key |
-| Hub access token | One app and one MCP | AI app | 10 minutes at most, only with a live grant |
+| Hub access token | One app and one address: an MCP or a group link | AI app | 10 minutes at most, only with a live grant |
 | Hub refresh token | Renew the app's access | AI app. The Hub looks up a hashed ID | 30 days per token, rotated on renewal, subject to the grant |
 | Provider refresh token | Check a console or app login at the provider | Hub database, encrypted | Until replaced or refused, or the login ends |
 | Keycloak or own OIDC client secret | Authenticate the Hub to the provider and any configured invitation endpoint | Hub database, encrypted | Set by the provider |
@@ -117,10 +117,10 @@ If somebody could read `hub-identity.json`, they could probably read `encryption
 
 ### A person connects an AI app
 
-1. The app calls an MCP address without a token. The Hub answers where to log in.
+1. The app calls the address of an MCP or of a [group link](../requirements/2026-12-30-1255-backend-mcp-group-link.md) without a token. The Hub answers where to log in.
 2. The app registers at the Hub or presents a metadata document. The login provider checks the person. The Hub asks for consent and issues the app an access token and, if supported by the client, a refresh token.
-3. The Hub checks its signature, issuer, expiry, exact MCP audience, client, scope and live grant on each request.
-4. The Hub looks up what this person and app may use. A valid token alone gives no access.
+3. The Hub checks its signature, issuer, expiry, exact address, client, scope and live grant on each request.
+4. The Hub looks up what this person and app may use. A valid token alone gives no access. A group link gives none either: it shows only tools that are in the group and allowed for the caller.
 
 The Hub never sees the password of the person. `hub clients revoke <name>` blocks one app, and `hub users remove <email>` blocks all apps of a person. Both work at once, also while the token is still valid.
 
@@ -143,7 +143,7 @@ A listed person can disconnect their own app through the API. The Hub ends its g
 1. The Hub asks the login provider for a fresh sign-in. A short-lived **login cookie** ties the answer to this browser.
 2. The first login connects the account with the verified owner email. After that, only this account ID is accepted as owner.
 3. The browser gets a signed **session cookie** only for the Hub host. When a check is due after 10 minutes, the next session request checks the provider login. Refusal deletes the session. An outage returns `503` and keeps it.
-4. Important changes need a login from the last 10 minutes: integration secrets, users, MCP tool groups, auto-approval, and the configuration of MCPs on a Relay. The CLI is exempt.
+4. Important changes need a login from the last 10 minutes: integration secrets, users, MCP tool groups, and the configuration of MCPs on a Relay. The CLI is exempt.
 
 ### A user
 
@@ -151,7 +151,7 @@ A listed person uses the same login page. Their built-in role stays `user`. They
 
 The Hub checks the list and role at every request. Role edits and assignment changes count from the next request. After `hub users remove <email>`, the session stops at the next request. It stays stopped if the person is added again, because the sign-in must be newer than the list entry.
 
-**If the session cookie of a user leaks:** run `hub users remove <email>` to stop access. This also blocks their apps. Secure the account before adding the person again. Review each blocked app before approving it.
+**If the session cookie of a user leaks:** run `hub users remove <email>` to stop access. This also blocks their apps. Secure the account before adding the person again. Review each blocked app before unblocking it with `hub clients approve`.
 
 ### The CLI
 

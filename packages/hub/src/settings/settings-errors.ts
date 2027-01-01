@@ -1,6 +1,12 @@
 import { httpProblemCodes } from '@exposemcp/hub/http/http-constants.ts';
 import { HttpProblem } from '@exposemcp/hub/http/problem.ts';
 
+export const addressErrors = {
+  /** The Hub, an MCP or a group link already owns this hostname. */
+  hostnameTaken: (hostname: string): HttpProblem =>
+    new HttpProblem(409, 'hostname_taken', `The hostname "${hostname}" is already in use. Choose another one.`),
+};
+
 export const integrationErrors = {
   /** Existing subjects cannot be reused at another provider. */
   providerChangeRequired: (): HttpProblem =>

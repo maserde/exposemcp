@@ -21,7 +21,7 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
 1. **Start the Hub.** In an empty folder on the Hub host, download only `compose.yml` from the release. No clone is needed. Run later Compose commands from this folder.
 
    ```sh
-   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.7.0/compose.yml
+   curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.8.0/compose.yml
    docker compose up -d --no-build
    ```
 
@@ -67,26 +67,23 @@ You need Docker with Compose and at least 1 GB of free memory on the Hub host, N
    docker compose exec hub hub mcps expose time
    ```
 
-5. **Connect your AI app.** Add the URL as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in as the owner. Check the app, redirect address and MCP before you give consent. The Hub issues the token for that MCP. With manual approval (the default), check the request and replace `CLIENT_ID` with the ID from the list. Retry the connection if the app timed out.
+5. **Connect your AI app.** Add the URL as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in as the owner. On the consent page, check the account, the redirect address and the tools. Then click **Allow**. The app works at once and gets all known tools of this MCP. The Hub issues the token for that MCP.
 
    ```sh
    docker compose exec hub hub clients list
-   docker compose exec hub hub clients approve CLIENT_ID
    ```
 
-   If an app cannot wait for manual approval, turn on auto-approval for `time` **before** connecting the app. Turn it off right after. Apps already waiting must reconnect. Turning it off does not revoke access already granted.
+   To limit an app later, replace `CLIENT_ID` with the ID from the list and `TOOL_NAME` with the name of a tool. To block it, use `hub clients revoke`.
 
    ```sh
-   docker compose exec hub hub clients auto-approve on --mcp time
-   # Connect the app now.
-   docker compose exec hub hub clients auto-approve off
+   docker compose exec hub hub clients access CLIENT_ID --mcp time --tool TOOL_NAME
    ```
 
    To share an MCP with another person, see [Share MCPs with other people](#share-mcps-with-other-people).
 
    Ask the app to use the `time` MCP to report the current time in UTC.
 
-Add `--help` to `docker compose exec hub hub` or `npx @exposemcp/relay` to see the commands. It also works for one group or one command, for example `hub clients --help` and `hub clients approve --help`.
+Add `--help` to `docker compose exec hub hub` or `npx @exposemcp/relay` to see the commands. It also works for one group or one command, for example `hub clients --help` and `hub clients access --help`.
 
 **Optional: shorter Hub commands.** In `docker compose exec hub hub`, the first `hub` is the container and the second is the command. To type only `hub`, add this alias to your shell profile, such as `~/.zshrc` or `~/.bashrc`, with the full path of your `compose.yml`. Then open a new terminal.
 
@@ -134,7 +131,7 @@ docker compose exec hub hub mcps uninstall grafana
 
 Use [custom roles](manual/guides/share-with-people.md#let-a-person-help-you-manage-the-hub) to let someone manage part of the Hub without giving them more MCP tools. List the actions with `hub roles actions`, create a role with `hub roles create activity-reader --action activity.read`, and assign it with `hub users role person@example.com --role activity-reader`. Delegates use the REST API; there are no console management pages yet.
 
-Add the email of a person. Their apps then get access without waiting for your approval. Every app of this person has the same access. Removing the person blocks all their apps.
+Add the email of a person. Their apps work at once after the person clicks **Allow**, and every app of this person has the same access. Anyone else is refused after the login. Removing the person blocks all their apps.
 
 Check the [invitation result](manual/guides/share-with-people.md#invite-a-person). If no email was sent and the command shows a login link, share it yourself. The person needs a verified and current email.
 
@@ -145,7 +142,7 @@ docker compose exec hub hub users invite person@example.com
 docker compose exec hub hub users remove person@example.com
 ```
 
-Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` for each one.
+Choosing an MCP gives its current tools. Tools that appear later are not included, unless you add `--future-tools`. To give only some tools, add `--tool <name>` and separate several tools with commas, as in `--tool TOOL_ONE,TOOL_TWO`.
 
 If several people or API keys need the same access, use an MCP tool group. A person has the access of all their groups, plus their direct access.
 
@@ -154,6 +151,12 @@ docker compose exec hub hub mcp-tool-groups create family
 docker compose exec hub hub mcp-tool-groups allow family --mcp time
 docker compose exec hub hub mcp-tool-groups assign family --user person@example.com
 docker compose exec hub hub mcp-tool-groups show family
+```
+
+To give an app one address for the tools of a group, turn on its [MCP group link](manual/guides/connect-ai-apps.md#use-one-address-for-several-mcps). The command prints the address.
+
+```sh
+docker compose exec hub hub mcp-tool-groups link enable family
 ```
 
 To see who called which tool and if it worked, use `hub activity list`. It can filter by user, client, key, MCP, result and time. The Hub keeps this list for 30 days. To change this, set `ACTIVITY_DAYS` in a `.env` file next to `compose.yml`.
@@ -188,7 +191,7 @@ On the Relay host, run `npx @exposemcp/relay backup restore relay-backup.age`. A
 
 ## Update
 
-Before updating, [back up the Hub](manual/guides/backup-and-restore.md) and read the [update guide](manual/guides/update.md). Moving to Hub-issued tokens requires fresh logins and may require app approvals.
+Before updating, [back up the Hub](manual/guides/backup-and-restore.md) and read the [update guide](manual/guides/update.md). Moving to Hub-issued tokens requires fresh logins. Apps of people who are not on the users list stop working, so add these people first.
 
 Replace `compose.yml` with the asset from the release you want, using that release's version in the download URL above. Then update the Hub and the Relay on their respective hosts. The Hub image uses an exact version tag; only the npm update command uses `latest`.
 
@@ -217,7 +220,7 @@ npx @exposemcp/relay logs --request REQUEST_ID
 - **No isolation.** The Relay starts command MCPs with your user rights. They can read or change anything you can, including files, keys, and other MCP secrets. Run only code you trust and pin package versions.
 - **Management level `all` gives your Hub full control of the Relay host as your user.** Encrypted secrets do not prevent this. Use `off` or `url` if you can. See [Manage MCPs from the Hub](#manage-mcps-from-the-hub).
 - **Terminal MCPs give anyone with access full control of your computer as your user.** Keep them hidden. If that user can manage Docker on the Hub host, a terminal MCP can also change the Hub.
-- **Keep auto-approval off.** While it is on, a new app you sign in to as the owner can get access without review. If you need it, limit it to one MCP and turn it off immediately after connecting.
+- **Check before you click Allow.** A new app that you sign in to as the owner works at once and gets all known tools of the MCP. Check the redirect address and the tools on the consent page. Limit apps of terminal or database MCPs with `hub clients access`.
 - **Allow only people you trust.** Apps of a listed user get access without review. Never allow a terminal MCP for another person. Make sure your login provider verifies email addresses.
 - **Cloudflare can read the traffic.** Cloudflare terminates HTTPS on the public connection. The tunnel does not hide requests or tool results from Cloudflare.
 - Report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/maserde/exposemcp/security/advisories/new), not a public issue.

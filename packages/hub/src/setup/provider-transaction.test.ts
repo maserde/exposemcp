@@ -84,7 +84,7 @@ async function seedCredentials(db: Kysely<Database>): Promise<void> {
         user_email: 'listed@example.com',
         client_id: 'client',
         key_hash: null,
-        remember_app: 1,
+        redirect_uris: JSON.stringify(['https://app.example.com/callback']),
       },
       {
         ...credential,
@@ -95,7 +95,6 @@ async function seedCredentials(db: Kysely<Database>): Promise<void> {
         user_email: null,
         client_id: null,
         key_hash: 'hash',
-        remember_app: 0,
       },
     ])
     .execute();
@@ -181,7 +180,6 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     const initial = await store.find();
     assert.ok(initial);
     await store.claimOwner('old-owner', initial);
-    await settings.save('auto_approval', { ownerUserId: 'old-owner', mcpIds: null });
     await seedAccess(db);
 
     const hub = await store.find();
@@ -201,7 +199,6 @@ for (const dialect of ['SQLite', 'PostgreSQL'] as const) {
     assert.notEqual(current.sessionPassword, hub.sessionPassword);
     assert.deepEqual([current.publicUrl, current.ownerEmail], [hub.publicUrl, hub.ownerEmail]);
 
-    assert.equal(await settings.find('auto_approval'), null);
     assert.equal(await integrations.find('workos'), null);
     assert.deepEqual(await integrations.activeProvider(), candidate.provider);
     assert.deepEqual(await integrations.find('keycloak'), candidate.values);

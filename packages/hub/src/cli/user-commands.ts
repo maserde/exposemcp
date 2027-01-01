@@ -145,7 +145,7 @@ export const userCommands: Record<string, Command> = {
     help: 'Invite a new user or update access',
     details:
       '--mcp replaces all direct access and keeps the groups. --mcp-tool-group adds groups and keeps direct access.\n' +
-      'Repeat --mcp to allow multiple MCPs.',
+      'Separate several MCPs with commas, as in --mcp grafana,datagrip.',
     run: async (input: CommandInput): Promise<CommandResult<UpdatedUserResponse | CreateUserResponse>> => {
       const email = required(input.args[0], 'the email of the person').toLowerCase();
       requireAccessChoice(input);
@@ -163,7 +163,7 @@ export const userCommands: Record<string, Command> = {
       const direct = data.mcpIds.map((id) => mcps.find((mcp) => mcp.id === id)?.name ?? REMOVED_MCP);
       return {
         data,
-        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nMCP tool groups: ${groupLabels(groups, data.mcpToolGroupIds) || NO_LABELS}.\nClients that already wait must connect again. Blocked clients stay blocked.${invitationText(email, data.invitation)}${await replacedWarning(input, data.replacedAccess ?? [])}`,
+        text: `All clients of ${email} can use now:\nDirect MCPs: ${direct.join(', ') || NO_LABELS}.\nMCP tool groups: ${groupLabels(groups, data.mcpToolGroupIds) || NO_LABELS}.\nBlocked clients stay blocked.${invitationText(email, data.invitation)}${await replacedWarning(input, data.replacedAccess ?? [])}`,
       };
     },
   },
@@ -252,7 +252,7 @@ export const userCommands: Record<string, Command> = {
   },
   'users remove': {
     args: [['<email>', 'Listed user email']],
-    help: 'Remove this person and block all their clients at once, also clients that you approved yourself',
+    help: 'Remove this person and block all their clients at once',
     run: async (input: CommandInput): Promise<CommandResult<User>> => {
       const data = await findUser(input);
       await input.api.call('DELETE', `${USERS_PATH}/${data.id}`);

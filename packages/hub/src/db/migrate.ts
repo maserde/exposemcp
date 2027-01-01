@@ -4,6 +4,9 @@ import type { Database } from './database.ts';
 
 type MigrationDatabase = Parameters<Migration['up']>[0];
 
+/** The name of the setting that the removed auto-approval switch saved. Migration 016 deletes it. */
+const LEGACY_AUTO_APPROVAL_SETTING = 'auto_approval';
+
 const initial: Migration = {
   /** Creates the Hub's Relay and pairing token tables. */
   async up(db: MigrationDatabase): Promise<void> {
@@ -446,6 +449,62 @@ const loginConfirmation: Migration = {
   },
 };
 
+const clientsWithoutApproval: Migration = {
+  /** Removes waiting clients, the obsolete opt-in for redirect recognition and the old auto-approval setting. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.deleteFrom('credentials').where('status', '=', 'pending').execute();
+    await db.schema.alterTable('credentials').dropColumn('remember_app').execute();
+    await db.deleteFrom('settings').where('name', '=', LEGACY_AUTO_APPROVAL_SETTING).execute();
+  },
+
+  /** Restores the old default column. Deleted waiting clients and the old setting do not come back. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema
+      .alterTable('credentials')
+      .addColumn('remember_app', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+  },
+};
+
+const mcpGroupLinks: Migration = {
+  /** Keeps overrides separate because replacing grants rewrites all membership rows. */
+  async up(db: MigrationDatabase): Promise<void> {
+    await db.schema.alterTable('mcp_tool_groups').addColumn('label', 'text').execute();
+    await db.schema.alterTable('mcp_tool_groups').addColumn('link_hostname', 'text').execute();
+    await db.schema
+      .alterTable('mcp_tool_groups')
+      .addColumn('link_enabled', 'integer', (column) => column.notNull().defaultTo(0))
+      .execute();
+
+    await db.schema
+      .createIndex('mcp_tool_groups_link_hostname')
+      .unique()
+      .on('mcp_tool_groups')
+      .column('link_hostname')
+      .execute();
+
+    await db.schema
+      .createTable('mcp_tool_group_prefixes')
+      .addColumn('mcp_tool_group_id', 'text', (column) =>
+        column.notNull().references('mcp_tool_groups.id').onDelete('cascade'),
+      )
+      .addColumn('mcp_id', 'text', (column) => column.notNull().references('mcps.id').onDelete('cascade'))
+      .addColumn('prefix', 'text', (column) => column.notNull())
+      .addPrimaryKeyConstraint('mcp_tool_group_prefixes_pk', ['mcp_tool_group_id', 'mcp_id'])
+      .execute();
+  },
+
+  /** Removes only link metadata and overrides, leaving grants intact. */
+  async down(db: MigrationDatabase): Promise<void> {
+    await db.schema.dropTable('mcp_tool_group_prefixes').execute();
+    await db.schema.dropIndex('mcp_tool_groups_link_hostname').execute();
+
+    for (const column of ['link_enabled', 'link_hostname', 'label']) {
+      await db.schema.alterTable('mcp_tool_groups').dropColumn(column).execute();
+    }
+  },
+};
+
 const migrations = {
   '001_relays_and_pairing_tokens': initial,
   '002_settings_and_access': access,
@@ -462,6 +521,8 @@ const migrations = {
   '013_console_sessions': consoleSessions,
   '014_login_user_id': loginUserId,
   '015_login_confirmation': loginConfirmation,
+  '016_clients_without_approval': clientsWithoutApproval,
+  '017_mcp_group_links': mcpGroupLinks,
 };
 
 /** Returns the ordered migration names used for snapshot compatibility checks. */

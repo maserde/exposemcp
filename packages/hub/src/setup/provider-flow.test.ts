@@ -150,8 +150,8 @@ for (const email of ['owner@example.com', 'listed@example.com']) {
   });
 }
 
-/** Registers a fresh app with the same redirect and completes upstream login and consent. */
-async function registerAgain(hub: OAuthTestHub, issuer: LocalIssuer): Promise<string> {
+/** Registers a fresh app with the same redirect and completes upstream login. */
+async function registerAgain(hub: OAuthTestHub, issuer: LocalIssuer): Promise<{ browser: Browser; consent: string }> {
   const browser = new Browser(hub);
   assert.equal((await browser.register()).status, 201);
 
@@ -159,26 +159,11 @@ async function registerAgain(hub: OAuthTestHub, issuer: LocalIssuer): Promise<st
   const target = locationOf(await browser.visit(interaction));
   const callback = await issuer.authorize(target);
   const consent = locationOf(await browser.visit(callback.href));
-  const tokens = await browser.exchange(consent);
 
-  assert.equal(tokens.status, 200);
-
-  return tokens.access_token;
+  return { browser, consent };
 }
 
-/** Approves the pending registration and remembers the redirect for later registrations. */
-async function approve(hub: OAuthTestHub, mcpId: string): Promise<void> {
-  const { items } = (await hub.owner('GET', '/api/v1/clients?status=pending')).body;
-  assert.equal(items.length, 1);
-
-  const body = { status: 'active', rememberApp: true, access: [{ mcpId }] };
-  const result = await hub.owner('PATCH', `/api/v1/clients/${items[0].id}`, { body });
-
-  assert.equal(result.status, 200);
-  assert.equal(result.body.rememberApp, true);
-}
-
-test('old cookies, access and refresh tokens stop working; API keys survive and the owner must approve again', async (t) => {
+test('issuer reset ends old sessions and tokens but preserves API keys and permits new owner consent', async (t) => {
   const hub = await startTestHub(t);
   await hub.connectRelay('office', [online('files', ['read'])]);
   const files = await hub.expose('files');
@@ -201,9 +186,8 @@ test('old cookies, access and refresh tokens stop working; API keys survive and 
   const tokens = await browser.exchange(await browser.login());
 
   const list = (token: string) => hub.mcp(files.hostname, token, 'tools/list');
-  assert.equal((await list(tokens.access_token)).status, 403);
-  await approve(hub, files.id);
   assert.equal((await list(tokens.access_token)).status, 200);
+  assert.equal((await hub.owner('GET', '/api/v1/clients')).body.items[0].rememberApp, true);
 
   const issuer = await switchIssuer(t, hub);
 
@@ -216,11 +200,11 @@ test('old cookies, access and refresh tokens stop working; API keys survive and 
   await waitFor(async () => (await list(key)).status === 200);
 
   assert.equal((await consoleLogin(hub, issuer)).status, 302);
-  const fresh = await registerAgain(hub, issuer);
+  const registration = await registerAgain(hub, issuer);
+  const fresh = await registration.browser.exchange(registration.consent);
 
-  assert.equal((await list(fresh)).body.code, 'client_not_approved');
-  await approve(hub, files.id);
-  assert.equal((await list(fresh)).status, 200);
+  assert.equal(fresh.status, 200);
+  assert.equal((await list(fresh.access_token)).status, 200);
 });
 
 for (const subject of ['user_owner', 'old-person']) {
@@ -236,23 +220,28 @@ for (const subject of ['user_owner', 'old-person']) {
       email_verified: true,
     };
 
+    await listPerson(hub, files.id);
+    const access = await hub.owner('PATCH', '/api/v1/users/listed', { body: { mcpIds: [files.id] } });
+    assert.equal(access.status, 200);
+
     const browser = new Browser(hub);
     await browser.register();
     const previous = await browser.exchange(await browser.login());
 
     const list = (token: string) => hub.mcp(files.hostname, token, 'tools/list');
-    assert.equal((await list(previous.access_token)).status, 403);
-    await approve(hub, files.id);
     assert.equal((await list(previous.access_token)).status, 200);
-    await listPerson(hub, files.id);
+    assert.equal((await hub.owner('GET', '/api/v1/clients')).body.items[0].rememberApp, true);
 
     const issuer = await switchIssuer(t, hub);
     issuer.subject = subject;
     issuer.email = 'somebody-else@example.com';
 
     assert.equal((await consoleLogin(hub, issuer)).status, 403);
-    const token = await registerAgain(hub, issuer);
+    const registration = await registerAgain(hub, issuer);
+    const refused = await registration.browser.visit(registration.consent);
 
-    assert.equal((await list(token)).body.code, 'client_not_approved');
+    assert.equal(refused.status, 403);
+    assert.match(await refused.text(), /users list/);
+    assert.equal((await registration.browser.decide(registration.consent)).status, 400);
   });
 }

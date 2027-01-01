@@ -3,7 +3,9 @@ import { accessSchema, mcpToolGroupIds } from '@exposemcp/hub/modules/access-gra
 import { z } from 'zod';
 import type { CreatedCredential } from './credential-service.ts';
 
-export const credentialStatusSchema = z.enum(['pending', 'active', 'revoked']);
+export const credentialStatusSchema = z
+  .enum(['pending', 'active', 'revoked'])
+  .describe('A client is never pending any more: it is active at once, or revoked (blocked). Kept for API v1.');
 
 const credentialSchema = z.object({
   id: z.string(),
@@ -17,14 +19,15 @@ const credentialSchema = z.object({
   clientId: z.string().nullable(),
   redirectUris: z.array(z.string()),
   requestedMcpId: z.string().nullable(),
-  rememberApp: z.boolean(),
+  rememberApp: z.boolean().describe('Derived from redirect addresses. A PATCH cannot change this value.'),
   access: accessSchema,
+  mcpToolGroupIds,
   createdAt: timestamp,
   updatedAt: timestamp,
   lastUsedAt: timestamp.nullable(),
 });
 
-export const apiKeySchema = credentialSchema.extend({ mcpToolGroupIds });
+export const apiKeySchema = credentialSchema;
 
 export type ApiKeyResponse = z.infer<typeof apiKeySchema>;
 

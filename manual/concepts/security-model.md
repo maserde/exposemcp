@@ -5,7 +5,7 @@ ExposeMCP controls who can reach a tool. It does not control what the tool does.
 ## What ExposeMCP protects
 
 - **No open port at home.** The Relay connects out to the Hub. The Hub is reachable only through the tunnel.
-- **Private by default.** An MCP starts hidden. [Access rules](access-control.md) decide which apps need approval and who gets future tools.
+- **Private by default.** An MCP starts hidden. [Access rules](access-control.md) decide who can connect an app and who gets future tools.
 - **Secrets stay on the Relay.** The Hub never saves an MCP secret.
 - **Both sides prove who they are.** The Hub and the Relay check each other with key pairs at every connection.
 - **A leaked database is not enough.** API keys are saved as hashes, and integration secrets are encrypted with a key outside the database.
@@ -45,13 +45,13 @@ The logs hide known secret fields and the secrets of an MCP. Hiding is not perfe
 
 ## Rules for safe use
 
-### 1. Keep auto-approval off
+### 1. Check before you click Allow
 
-While it is on, a new app that you sign in to as the owner can get access without a review. If you need it, limit it to one MCP and turn it off right after the connection.
+A new app that you sign in to as the owner works at once and gets all known tools of the MCP. Check the redirect address and the tools on the consent page. Limit apps of terminal or database MCPs with `hub clients access`.
 
 ### 2. Allow only people you trust
 
-All apps of a user get access without a review. Never allow a terminal MCP for another person.
+All apps of a user get the access of the user. Never allow a terminal MCP for another person.
 
 ### 3. Check how the login provider verifies email
 

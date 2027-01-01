@@ -16,7 +16,7 @@ Check the [prerequisites](prerequisites.md). This example uses WorkOS. If you us
 On the Hub host, download only `compose.yml` into an empty folder. You do not need to clone the repository.
 
 ```bash
-curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.7.0/compose.yml
+curl -fL -o compose.yml https://github.com/maserde/exposemcp/releases/download/v0.8.0/compose.yml
 docker compose up -d --no-build
 ```
 
@@ -108,16 +108,13 @@ The second command prints the public address of the MCP, such as `https://mcp-ti
 
 ### 8. Connect your AI app
 
-Add this address as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in with the owner account. On the Hub consent page, check the app, redirect address and MCP before you allow the connection.
+Add this address as a remote MCP server in an app that supports Streamable HTTP and OAuth. Sign in with the owner account. On the Hub consent page, check the account, the redirect address and the tools. Then click **Allow**. The app works at once.
 
-The app now waits for your approval. List the requests, check the app and its redirect addresses, and approve it.
+To see the app, run this command:
 
 ```bash
 docker compose exec hub hub clients list
-docker compose exec hub hub clients approve CLIENT_ID
 ```
-
-If the app stopped waiting, connect it again.
 
 ## Check that it works
 
