@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { db, effectiveTools, urlOf } from '@exposemcp/console/data/store.ts';
-import type { Client } from '@exposemcp/console/data/types.ts';
-import { ago, confirm, role, toast } from '@exposemcp/console/lib/ui.ts';
+import { hub } from '@exposemcp/console/data/store.ts';
+import type { OwnAccess } from '@exposemcp/console/data/types.ts';
+import { ago, confirm } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
 import NoMatch from '@exposemcp/console/patterns/NoMatch.vue';
@@ -12,29 +12,22 @@ import CopyField from '@exposemcp/console/ui/CopyField.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { computed } from 'vue';
 
-const me = computed(() => db.users.find((u) => u.id === 'usr_ana'));
-const tools = computed(() => (me.value ? effectiveTools(me.value) : []));
-const mcps = computed(() => db.mcps.filter((m) => m.exposed && tools.value.some((t) => t.tool.mcpId === m.id)));
+const { access } = defineProps<{ access: OwnAccess | null; problem?: string }>();
+const emit = defineEmits<{ signOut: []; retry: []; disconnect: [app: OwnAccess['clients'][number]] }>();
+const mcps = computed(() => access?.mcps ?? []);
+const apps = computed(() => access?.clients ?? []);
 const { text, found } = useFilter(
   () => mcps.value,
-  (m) =>
-    `${m.name} ${tools.value
-      .filter((t) => t.tool.mcpId === m.id)
-      .map((t) => t.tool.name)
-      .join(' ')}`,
+  (m) => `${m.name} ${m.tools.map((t) => t.name).join(' ')}`,
 );
-const apps = computed(() => db.clients.filter((c) => c.listedUserId === 'usr_ana'));
 /** Asks, then ends the login of an own app. */
-function disconnect(c: Client): void {
+function disconnect(c: OwnAccess['clients'][number]): void {
   confirm({
     title: `Disconnect ${c.name}?`,
     body: 'It can no longer use your tools. To use it again, sign in from the app.',
     action: 'Disconnect',
     danger: true,
-    run: () => {
-      db.clients = db.clients.filter((x) => x.id !== c.id);
-      toast(`${c.name} is disconnected`);
-    },
+    run: () => emit('disconnect', c),
   });
 }
 </script>
@@ -44,14 +37,17 @@ function disconnect(c: Client): void {
     <div class="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3 md:px-8">
       <span class="text-lg font-semibold">ExposeMCP</span>
       <div class="flex min-w-0 items-center gap-3">
-        <span class="hidden truncate text-muted sm:block">{{ me?.email }}</span
-        ><BaseButton size="sm" @click="role = 'signed-out'">Sign out</BaseButton>
+        <span class="hidden truncate text-muted sm:block">{{ access?.email }}</span
+        ><BaseButton size="sm" @click="emit('signOut')">Sign out</BaseButton>
       </div>
     </div>
   </header>
   <main class="mx-auto max-w-4xl px-4 py-8 md:px-8">
+    <EmptyState v-if="problem" class="card" title="Your access could not be read" :text="problem"
+      ><BaseButton @click="emit('retry')">Try again</BaseButton></EmptyState
+    >
     <EmptyState
-      v-if="!me"
+      v-else-if="!access"
       class="card"
       title="You no longer have access"
       text="The owner removed you from this Hub. Ask them if this is a mistake."
@@ -77,11 +73,11 @@ function disconnect(c: Client): void {
               <h3 class="text-lg font-semibold break-words">{{ m.name }}</h3>
               <StatusTag :state="m.status" />
             </div>
-            <CopyField :value="urlOf(m)" :label="`address of ${m.name}`" />
+            <CopyField :value="m.url ?? ''" :label="`address of ${m.name}`" />
             <p class="eyebrow mt-4 mb-1">Your tools</p>
             <ul class="flex flex-wrap gap-x-4 gap-y-1">
-              <li v-for="t in tools.filter((x) => x.tool.mcpId === m.id)" :key="t.tool.id">
-                <code>{{ t.tool.name }}</code>
+              <li v-for="t in m.tools" :key="t.id">
+                <code>{{ t.name }}</code>
               </li>
             </ul>
           </li>
@@ -99,7 +95,7 @@ function disconnect(c: Client): void {
               <p class="text-sm text-muted">Last used {{ ago(c.lastUsedAt) }}</p>
             </div>
             <StatusTag v-if="c.status === 'revoked'" state="revoked" label="Blocked by the owner" /><BaseButton
-              v-else
+              v-else-if="hub.canChange"
               variant="danger"
               @click="disconnect(c)"
               >Disconnect</BaseButton
@@ -107,7 +103,7 @@ function disconnect(c: Client): void {
           </li>
         </ul>
       </section>
-      <p class="mt-12 text-[13px] text-muted">Prototype with sample data. Reloading the page resets every change.</p>
+      <slot />
     </template>
   </main>
 </template>

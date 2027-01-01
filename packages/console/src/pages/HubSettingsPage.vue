@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { brokenAddresses, DOMAIN, db } from '@exposemcp/console/data/store.ts';
+import { source } from '@exposemcp/console/data/source.ts';
+import { brokenAddresses, db, domain, hub } from '@exposemcp/console/data/store.ts';
+import type { Integration } from '@exposemcp/console/data/types.ts';
 import { confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
 import NoteBox from '@exposemcp/console/patterns/NoteBox.vue';
 import PageHeader from '@exposemcp/console/patterns/PageHeader.vue';
@@ -10,14 +12,28 @@ import CopyField from '@exposemcp/console/ui/CopyField.vue';
 import FormField from '@exposemcp/console/ui/FormField.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { TabsContent } from 'reka-ui';
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref } from 'vue';
 
 type Name = 'workos' | 'cloudflare' | 'loki';
 const tab = ref('integrations');
 const open = ref(false);
 const which = ref<Name>('workos');
 const tried = ref(false);
-const workos = reactive({ clientId: 'client_01JQ8V3K', authkit: `https://auth.${DOMAIN}` });
+const providerTitles = { workos: 'WorkOS', keycloak: 'Keycloak', oidc: 'Your own login service' };
+/** Finds an integration that is connected. */
+const connected = (name: Integration['name']): Integration | undefined =>
+  db.integrations.find((i) => i.name === name && i.configured);
+const provider = computed(() => {
+  const name = (['workos', 'keycloak', 'oidc'] as const).find(connected);
+  const settings = name && connected(name)?.settings;
+  return name ? { name, title: providerTitles[name], address: settings?.authkitUrl ?? settings?.issuerUrl } : undefined;
+});
+const loki = computed(() => connected('loki')?.settings);
+/** Saves the settings of an integration in the prototype. */
+function put(name: Name, settings: Integration['settings']): void {
+  const others = db.integrations.filter((i) => i.name !== name);
+  db.integrations = [...others, { name, configured: settings !== null, settings }];
+}
 const f = reactive({ a: '', b: '', c: '', secret: '' });
 const titles = { workos: 'WorkOS', cloudflare: 'Cloudflare', loki: 'Loki' };
 const types = {
@@ -33,11 +49,11 @@ const isUrl = (v: string): boolean => /^https?:\/\/\S+$/.test(v.trim());
 function edit(name: Name): void {
   which.value = name;
   tried.value = false;
-  const loki = db.integrations.loki;
+  const workos = connected('workos')?.settings;
   Object.assign(f, {
-    a: name === 'workos' ? workos.clientId : name === 'loki' ? (loki?.url ?? '') : '',
-    b: name === 'workos' ? workos.authkit : (loki?.username ?? ''),
-    c: loki?.tenant ?? '',
+    a: name === 'workos' ? (workos?.clientId ?? '') : name === 'loki' ? (loki.value?.url ?? '') : '',
+    b: name === 'workos' ? (workos?.authkitUrl ?? '') : (loki.value?.username ?? ''),
+    c: loki.value?.tenantId ?? '',
     secret: '',
   });
   open.value = true;
@@ -62,10 +78,10 @@ function save(): void {
     return;
   }
   if (which.value === 'workos') {
-    Object.assign(workos, { clientId: f.a.trim(), authkit: f.b.trim() });
+    put('workos', { clientId: f.a.trim(), authkitUrl: f.b.trim() });
   }
   if (which.value === 'loki') {
-    db.integrations.loki = { url: f.a.trim(), username: f.b.trim(), tenant: f.c.trim() };
+    put('loki', { url: f.a.trim(), username: f.b.trim(), tenantId: f.c.trim() });
   }
   open.value = false;
   toast(`${titles[which.value]} is saved`);
@@ -78,7 +94,7 @@ function disconnect(): void {
     action: 'Disconnect',
     danger: true,
     run: () => {
-      db.integrations.loki = null;
+      put('loki', null);
       toast('Loki is disconnected');
     },
   });
@@ -127,31 +143,33 @@ const cli = [
     :tabs="[
       { value: 'integrations', label: 'Integrations' },
       { value: 'addresses', label: 'Public addresses' },
-      { value: 'security', label: 'Key and backup' },
+      { value: 'security', label: hub.canChange ? 'Key and backup' : 'Backup' },
     ]"
   >
     <TabsContent value="integrations">
       <ul class="card divide-y divide-line">
         <li class="flex flex-wrap items-center justify-between gap-4 p-5">
           <div class="min-w-0">
-            <h2 class="font-semibold">WorkOS</h2>
-            <p class="text-muted">Signs in people and apps. <code class="break-all">{{ workos.authkit }}</code></p>
+            <h2 class="font-semibold">{{ provider?.title ?? 'Login provider' }}</h2>
+            <p class="text-muted">Checks who a person is. <code class="break-all">{{ provider?.address }}</code></p>
           </div>
           <div class="flex items-center gap-3">
-            <StatusTag state="active" label="Connected" /><BaseButton aria-label="Change WorkOS" @click="edit('workos')"
-              >Change</BaseButton
-            >
+            <StatusTag
+              :state="provider ? 'active' : 'missing'"
+              :label="provider ? 'Connected' : 'Not connected'"
+            /><BaseButton v-if="hub.canChange" aria-label="Change WorkOS" @click="edit('workos')">Change</BaseButton>
           </div>
         </li>
         <li class="flex flex-wrap items-center justify-between gap-4 p-5">
           <div class="min-w-0">
             <h2 class="font-semibold">Cloudflare</h2>
-            <p class="text-muted">Creates the tunnel and DNS records for <code>{{ DOMAIN }}</code></p>
+            <p class="text-muted">Creates the tunnel and DNS records for <code>{{ domain() }}</code></p>
           </div>
           <div class="flex items-center gap-3">
-            <StatusTag state="active" label="Connected" /><BaseButton
-              aria-label="Change Cloudflare"
-              @click="edit('cloudflare')"
+            <StatusTag
+              :state="connected('cloudflare') ? 'active' : 'missing'"
+              :label="connected('cloudflare') ? 'Connected' : 'Not connected'"
+            /><BaseButton v-if="hub.canChange" aria-label="Change Cloudflare" @click="edit('cloudflare')"
               >Change</BaseButton
             >
           </div>
@@ -161,20 +179,27 @@ const cli = [
             <h2 class="font-semibold">Loki</h2>
             <p class="text-muted">
               Optional. Sends the logs of the Hub to your own Loki.
-              <code v-if="db.integrations.loki" class="break-all">{{ db.integrations.loki.url }}</code>
+              <code v-if="loki" class="break-all">{{ loki.url }}</code>
             </p>
           </div>
           <div class="flex flex-wrap items-center gap-3">
-            <template v-if="db.integrations.loki"
+            <template v-if="loki"
               ><StatusTag state="active" label="Connected" /><BaseButton
+                v-if="hub.canChange"
                 variant="danger"
                 aria-label="Disconnect Loki"
                 @click="disconnect"
                 >Disconnect</BaseButton
               ></template
-            ><BaseButton :aria-label="db.integrations.loki ? 'Change Loki' : 'Connect Loki'" @click="edit('loki')">{{
-              db.integrations.loki ? 'Change' : 'Connect'
-            }}</BaseButton>
+            ><span v-else-if="!hub.canChange" class="text-muted">Not connected</span
+            ><BaseButton
+              v-if="hub.canChange"
+              :aria-label="loki ? 'Change Loki' : 'Connect Loki'"
+              @click="edit('loki')"
+              >{{
+                loki ? 'Change' : 'Connect'
+              }}</BaseButton
+            >
           </div>
         </li>
       </ul>
@@ -183,14 +208,23 @@ const cli = [
       <NoteBox v-if="brokenAddresses.length" tone="bad" class="mb-4"
         ><div class="flex flex-wrap items-center justify-between gap-3">
           <p>
-            <strong>{{ plural(brokenAddresses.length, 'address needs', 'addresses need') }} repair.</strong> Apps cannot
-            reach those MCPs until then.
+            <strong>{{ plural(brokenAddresses.length, 'address needs', 'addresses need') }} repair.</strong> Apps may
+            not reach those MCPs until then.
           </p>
-          <BaseButton size="sm" @click="repair">Repair now</BaseButton>
+          <BaseButton v-if="hub.canChange" size="sm" @click="repair">Repair now</BaseButton>
         </div></NoteBox
       >
-      <p v-else class="mb-4 text-muted">Everything at Cloudflare and WorkOS matches the Hub.</p>
-      <div class="card overflow-hidden">
+      <p v-else-if="hub.addressCheck === 'done'" class="mb-4 text-muted">Every public address works.</p>
+      <NoteBox v-if="hub.addressCheck === 'failed'" tone="bad" class="mb-4" role="alert"
+        ><div class="flex flex-wrap items-center justify-between gap-3">
+          <p>The public addresses could not be checked. {{ hub.addressProblem }}</p>
+          <BaseButton size="sm" @click="source().refresh()">Try again</BaseButton>
+        </div></NoteBox
+      >
+      <p v-else-if="hub.addressCheck !== 'done' && !db.addresses.length" role="status" class="text-muted">
+        Checking the public addresses…
+      </p>
+      <div v-if="db.addresses.length" class="card overflow-hidden">
         <table class="table">
           <thead>
             <tr>
@@ -201,7 +235,12 @@ const cli = [
           </thead>
           <tbody>
             <tr v-for="a in db.addresses" :key="a.type + a.name">
-              <td class="td"><code class="break-all">{{ a.name }}</code></td>
+              <td class="td">
+                <span
+                  ><code class="break-all">{{ a.name }}</code
+                  ><span v-if="a.error" class="block text-sm break-words text-bad">{{ a.error }}</span></span
+                >
+              </td>
               <td class="td" data-l="Type">{{ types[a.type] }}</td>
               <td class="td" data-l="Status"><StatusTag :state="a.status" /></td>
             </tr>
@@ -210,7 +249,7 @@ const cli = [
       </div>
     </TabsContent>
     <TabsContent value="security" class="grid gap-4">
-      <div class="card flex flex-wrap items-center justify-between gap-4 p-5">
+      <div v-if="hub.canChange" class="card flex flex-wrap items-center justify-between gap-4 p-5">
         <div class="min-w-0">
           <h2 class="font-semibold">Key of the Hub</h2>
           <p class="max-w-[60ch] text-muted">Your Relays use it to check that they talk to the right Hub.</p>

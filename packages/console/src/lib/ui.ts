@@ -9,9 +9,6 @@ addEventListener('hashchange', () => {
   scrollTo(0, 0);
 });
 
-export type Role = 'signed-out' | 'owner' | 'user';
-export const role = ref<Role>('owner');
-
 export interface Toast {
   id: number;
   title: string;
@@ -56,7 +53,7 @@ export function ago(time: number | null): string {
   if (time === null) {
     return 'Never';
   }
-  const minutes = Math.round((time - now) / 60_000);
+  const minutes = Math.round((time - now()) / 60_000);
   if (Math.abs(minutes) < 60) {
     return rtf.format(minutes, 'minute');
   }

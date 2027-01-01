@@ -12,14 +12,14 @@
 
 **Decision:** The pages of the console are in `packages/console`.
 - **Libraries:** Vue 3, Reka UI for accessible dialogs, menus and lists, Tailwind CSS 4, Vite.
-- There are two builds: a clickable prototype with sample data that calls no Hub, and the console of a Hub (FE-03). A page moves from the first to the second when it uses the API.
+- There are two builds: a clickable prototype with sample data that calls no Hub, and the console of a Hub (FE-03). Both use the same pages. Only the source of the data differs.
 - `npm run check` also checks the types of the console. It has its own TypeScript 5, because `vue-tsc` does not run on TypeScript 7 yet.
 - Biome also formats and checks the templates of Vue files. Its support for this is experimental.
 
 **Why:** the pages are the missing part of the console. One repository keeps them next to the API that they use, and one change can cover both.
 
 **Risks:**
-- **Medium:** the sample shapes in `src/data/types.ts` are written by hand and can differ from the API. A page that uses the API takes its types from the generated code (FE-04).
+- **Medium:** the shapes for the pages in `src/data/types.ts` are written by hand. `src/api/load.ts` makes them from the generated types (FE-04), so a difference from the API is a type error.
 - **Low:** Biome can format Vue templates differently after an update.
 
 **Open:** custom roles (BE-86) and login providers (BE-93 to BE-99), which have no pages yet.

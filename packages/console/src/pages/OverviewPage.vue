@@ -1,21 +1,36 @@
 <script setup lang="ts">
-import { brokenAddresses, db, expiresSoon, mcpOf, unreviewedTools } from '@exposemcp/console/data/store.ts';
+import { brokenAddresses, can, db, expiresSoon, hub, mcpOf, unreviewedTools } from '@exposemcp/console/data/store.ts';
 import { ago, plural } from '@exposemcp/console/lib/ui.ts';
-import ActivityTable from '@exposemcp/console/patterns/ActivityTable.vue';
+import { useCalls } from '@exposemcp/console/lib/use-calls.ts';
+import CallList from '@exposemcp/console/patterns/CallList.vue';
 import PageHeader from '@exposemcp/console/patterns/PageHeader.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { ChevronRight } from '@lucide/vue';
 import { computed } from 'vue';
 
+const LATEST_CALLS = 5;
+const calls = can('activity.read') ? useCalls(() => ({}), LATEST_CALLS) : null;
 const publicCount = computed(() => db.mcps.filter((m) => m.exposed).length);
-const callers = computed(() => [
-  { to: 'apps', n: db.clients.filter((c) => c.status === 'active').length, label: 'connected apps' },
-  { to: 'people', n: db.users.length, label: 'people' },
-  { to: 'api-keys', n: db.keys.filter((k) => k.status === 'active').length, label: 'active API keys' },
-]);
+const callers = computed(() =>
+  [
+    {
+      to: 'apps',
+      action: 'clients.read',
+      n: db.clients.filter((c) => c.status === 'active').length,
+      label: 'connected apps',
+    },
+    { to: 'people', action: 'users.read', n: db.users.length, label: 'people' },
+    {
+      to: 'api-keys',
+      action: 'api_keys.read',
+      n: db.keys.filter((k) => k.status === 'active').length,
+      label: 'active API keys',
+    },
+  ].filter((c) => can(c.action)),
+);
 const todo = computed(() => {
   const list: { to: string; title: string; text: string }[] = [];
-  for (const r of db.relays.filter((x) => x.status === 'offline')) {
+  for (const r of db.relays.filter((x) => x.status === 'offline' && x.pairedAt)) {
     list.push({
       to: 'relays',
       title: `Relay ${r.name} is offline`,
@@ -25,19 +40,19 @@ const todo = computed(() => {
   for (const id of new Set(unreviewedTools.value.map((t) => t.mcpId))) {
     const tools = unreviewedTools.value.filter((t) => t.mcpId === id);
     list.push({
-      to: `mcp-${mcpOf(id)?.name}`,
+      to: `mcp-${id}`,
       title: `${plural(tools.length, 'tool')} to review in ${mcpOf(id)?.name}`,
       text: tools.map((t) => `${t.name} (${t.review})`).join(', '),
     });
   }
   for (const a of brokenAddresses.value) {
-    list.push({ to: 'hub-settings', title: 'A public address is missing', text: a.name });
+    list.push({ to: 'hub-settings', title: 'A public address needs a check', text: a.name });
   }
   for (const k of db.keys.filter((x) => expiresSoon(x))) {
     list.push({
       to: 'api-keys',
       title: `API key ${k.name} expires soon`,
-      text: `It stops working ${ago(k.expiresAt)}`,
+      text: `It stops working ${ago(k.expiresAt!)}`,
     });
   }
   return list;
@@ -49,7 +64,9 @@ const todo = computed(() => {
 
   <section aria-labelledby="todo" class="mb-10">
     <h2 id="todo" class="mb-3 text-xl font-semibold">Needs your attention</h2>
-    <p v-if="!todo.length" class="card px-4 py-5">Nothing is waiting. Every Relay, tool and address is in order.</p>
+    <p v-if="!todo.length" class="card px-4 py-5">
+      {{ hub.actions ? 'Nothing that your role can see is waiting.' : 'Nothing is waiting.' }}
+    </p>
     <ul v-else class="card grid gap-px overflow-hidden bg-line lg:grid-cols-2">
       <li v-for="t in todo" :key="t.title + t.text" class="bg-raised lg:last:odd:col-span-2">
         <a :href="`#${t.to}`" class="flex h-full items-center gap-4 px-4 py-3 -outline-offset-2 hover:bg-hover"
@@ -62,7 +79,7 @@ const todo = computed(() => {
     </ul>
   </section>
 
-  <section aria-labelledby="map" class="mb-10">
+  <section v-if="can('relays.read') && can('mcps.read')" aria-labelledby="map" class="mb-10">
     <h2 id="map" class="mb-1 text-xl font-semibold">{{ publicCount }} of {{ db.mcps.length }} MCPs are public</h2>
     <p class="mb-5 text-muted">Who can call, through the Hub, to the machines that run your MCPs.</p>
     <div class="grid gap-3 lg:grid-cols-[190px_40px_150px_40px_minmax(0,1fr)] lg:gap-0">
@@ -104,7 +121,7 @@ const todo = computed(() => {
             <ul class="border-t border-line">
               <li v-for="m in db.mcps.filter((x) => x.relayId === r.id)" :key="m.id">
                 <a
-                  :href="`#mcp-${m.name}`"
+                  :href="`#mcp-${m.id}`"
                   class="flex min-h-11 items-center justify-between gap-3 px-4 -outline-offset-2 hover:bg-hover"
                   ><span class="min-w-0 truncate">{{ m.name }}</span><StatusTag
                     :state="m.uninstalled ? 'uninstalled' : m.exposed ? 'public' : 'private'"
@@ -119,11 +136,11 @@ const todo = computed(() => {
     </div>
   </section>
 
-  <section aria-labelledby="recent">
+  <section v-if="calls" aria-labelledby="recent">
     <div class="mb-3 flex items-baseline justify-between gap-4">
       <h2 id="recent" class="text-xl font-semibold">Latest tool calls</h2>
       <a href="#activity" class="link py-1">See all activity</a>
     </div>
-    <div class="card overflow-hidden"><ActivityTable :rows="db.activity.slice(0, 5)" /></div>
+    <CallList :calls="calls"><p class="px-4 py-5 text-muted">No calls yet.</p></CallList>
   </section>
 </template>

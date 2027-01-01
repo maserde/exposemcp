@@ -1,4 +1,4 @@
-import { DOMAIN, db, forgetMcp, holdersOf, relayOf, setExposed, urlOf } from '@exposemcp/console/data/store.ts';
+import { db, domain, forgetMcp, holdersOf, hub, relayOf, setExposed, urlOf } from '@exposemcp/console/data/store.ts';
 import type { Mcp } from '@exposemcp/console/data/types.ts';
 import { confirm, copy, plural, toast } from '@exposemcp/console/lib/ui.ts';
 import type { MenuItem } from '@exposemcp/console/ui/RowMenu.vue';
@@ -6,9 +6,10 @@ import type { MenuItem } from '@exposemcp/console/ui/RowMenu.vue';
 /** Asks, then exposes an MCP. */
 export function makePublic(m: Mcp): void {
   const people = holdersOf(m.id).length;
+  m.hostname ??= `mcp-${m.name}.${domain()}`;
   confirm({
     title: `Make ${m.name} public?`,
-    body: `It gets the address ${m.hostname}.${DOMAIN}. Only callers with access can use it. ${people ? `${plural(people, 'caller')} can use it right away.` : 'Nobody has access yet.'}`,
+    body: `It gets the address ${m.hostname}. Only callers with access can use it. ${people ? `${plural(people, 'caller')} can use it right away.` : 'Nobody has access yet.'}`,
     action: 'Make public',
     run: () => {
       setExposed(m, true);
@@ -34,7 +35,7 @@ export function lockReason(m: Mcp): string | null {
   if (relay.managementLevel === 'off') {
     return `Relay ${relay.name} does not let the Hub change its MCPs.`;
   }
-  if (relay.managementLevel !== 'all' && m.config.kind === 'command') {
+  if (relay.managementLevel !== 'all' && m.config?.kind === 'command') {
     return `Relay ${relay.name} lets the Hub change only MCPs with an address.`;
   }
   return null;
@@ -75,12 +76,15 @@ export function menuFor(m: Mcp): MenuItem[] {
     {
       label: 'Open',
       run: () => {
-        location.hash = `mcp-${m.name}`;
+        location.hash = `mcp-${m.id}`;
       },
     },
   ];
   if (m.exposed) {
     items.push({ label: 'Copy address', run: () => void copy(urlOf(m), 'Copied address') });
+  }
+  if (!hub.canChange) {
+    return items;
   }
   if (m.uninstalled) {
     return [...items, { label: 'Forget', danger: true, run: () => forget(m) }];

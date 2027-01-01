@@ -54,7 +54,7 @@ The Hub creates the tunnel and the DNS records itself.
 
 Open `https://hub.example.com/auth/login` and sign in with the owner email from the setup. This first login connects your account with the Hub.
 
-The start page shows your email address. Check that the role is **Owner**. The console has no management pages yet.
+The console opens. Check that the menu shows your email address and **Owner**. The console shows the Hub, but cannot change it yet.
 
 ### 5. Pair the Relay
 

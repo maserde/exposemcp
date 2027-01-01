@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { db, effectiveTools, groupOf, OWNER, uid } from '@exposemcp/console/data/store.ts';
+import { db, effectiveTools, groupOf, hub, seesAccess, uid } from '@exposemcp/console/data/store.ts';
 import type { Grant, User } from '@exposemcp/console/data/types.ts';
 import { confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
@@ -20,6 +20,8 @@ import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { Plus } from '@lucide/vue';
 import { computed, reactive, ref } from 'vue';
 
+/* The Hub sends an invitation, but does not save what became of it. */
+const hasInvitations = computed(() => db.users.some((u) => u.invitation));
 /** Names the MCP tool groups of a person. */
 const groupsOf = (u: User): string => u.mcpToolGroupIds.map((id) => groupOf(id)?.name).join(', ');
 const { text, found } = useFilter(
@@ -43,7 +45,7 @@ const emailError = computed(() => {
   if (!/^\S+@\S+\.\S+$/.test(email)) {
     return 'Enter an email address, such as ana@example.com.';
   }
-  return email === OWNER
+  return email === hub.ownerEmail
     ? 'You are the owner. You do not need to be on this list.'
     : db.users.some((u) => u.email === email)
       ? 'This person is already on the list.'
@@ -106,16 +108,19 @@ function remove(u: User): void {
   });
 }
 /** Returns the actions that are possible for a person now. */
-const menuOf = (u: User): MenuItem[] => [
-  { label: 'Change access', run: () => edit(u) },
-  ...(u.invitation === 'accepted' ? [] : [{ label: 'Send invitation again', run: () => invite(u) }]),
-  { label: 'Remove', danger: true, run: () => remove(u) },
-];
+const menuOf = (u: User): MenuItem[] =>
+  !hub.canChange
+    ? [{ label: 'See access', run: () => edit(u) }]
+    : [
+        { label: 'Change access', run: () => edit(u) },
+        ...(u.invitation === 'accepted' ? [] : [{ label: 'Send invitation again', run: () => invite(u) }]),
+        { label: 'Remove', danger: true, run: () => remove(u) },
+      ];
 </script>
 
 <template>
   <PageHeader title="People" text="Share MCPs with people you trust. Their apps work as soon as they click Allow."
-    ><BaseButton variant="primary" @click="edit()"
+    ><BaseButton v-if="hub.canChange" variant="primary" @click="edit()"
       ><Plus class="size-4" aria-hidden="true" />Add person</BaseButton
     ></PageHeader
   >
@@ -125,14 +130,14 @@ const menuOf = (u: User): MenuItem[] => [
       v-if="!db.users.length"
       title="Nobody here yet"
       text="Add a person by email. They get an invitation and sign in with that email."
-      ><BaseButton @click="edit()">Add person</BaseButton></EmptyState
+      ><BaseButton v-if="hub.canChange" @click="edit()">Add person</BaseButton></EmptyState
     >
     <NoMatch v-else-if="!found.length" v-model="text" />
     <table v-else class="table">
       <thead>
         <tr>
           <th class="th">Person</th>
-          <th class="th">Invitation</th>
+          <th v-if="hasInvitations" class="th">Invitation</th>
           <th class="th">Groups</th>
           <th class="th">Can use</th>
           <th class="th"><span class="sr-only">Actions</span></th>
@@ -153,7 +158,7 @@ const menuOf = (u: User): MenuItem[] => [
               }}</span></span
             >
           </td>
-          <td class="td" data-l="Invitation">
+          <td v-if="u.invitation" class="td" data-l="Invitation">
             <span
               ><StatusTag :state="u.invitation === 'failed' ? 'inviteFailed' : u.invitation" /><button
                 v-if="u.invitation === 'failed'"
@@ -199,24 +204,26 @@ const menuOf = (u: User): MenuItem[] => [
         >This person already has {{ plural(existing.length, 'app') }}. From now on, the access below replaces the access
         of those apps.</NoteBox
       >
-      <div>
+      <div v-if="hub.canChange">
         <h3 class="mb-2 font-semibold">MCP tool groups</h3>
         <GroupPicker v-model="f.groups" />
       </div>
-      <div>
+      <div v-if="hub.canChange">
         <h3 class="font-semibold">Direct access</h3>
         <p class="mb-2 text-sm text-muted">Added on top of the groups. It never takes a tool away.</p>
         <AccessPicker v-model="f.access" />
       </div>
       <p v-if="tried && !user && accessError" role="alert" class="text-sm text-bad">{{ accessError }}</p>
       <div>
-        <h3 class="mb-2 font-semibold">Result: {{ plural(result.length, 'tool') }}</h3>
+        <h3 class="mb-2 font-semibold">
+          {{ hub.canChange ? 'Result: ' : '' }}{{ seesAccess() ? plural(result.length, 'tool') : 'Tools' }}
+        </h3>
         <ToolSources :list="result" />
       </div>
     </form>
     <template #footer
-      ><BaseButton @click="open = false">Cancel</BaseButton
-      ><BaseButton variant="primary" type="submit" form="person-form">{{
+      ><BaseButton @click="open = false">{{ hub.canChange ? 'Cancel' : 'Close' }}</BaseButton
+      ><BaseButton v-if="hub.canChange" variant="primary" type="submit" form="person-form">{{
         user ? 'Save access' : 'Send invitation'
       }}</BaseButton></template
     >

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DOMAIN, db, forgetMcp, uid } from '@exposemcp/console/data/store.ts';
+import { db, forgetMcp, hub, uid } from '@exposemcp/console/data/store.ts';
 import type { Relay } from '@exposemcp/console/data/types.ts';
 import { ago, confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
@@ -96,17 +96,23 @@ const startCreate = (): void => {
   creating.value = true;
 };
 /** Returns the actions that are possible for a Relay now. */
-const menuOf = (r: Relay): MenuItem[] => [
-  { label: r.pairedAt ? 'Pair again' : 'New pairing token', run: () => (r.pairedAt ? askNewToken(r) : showToken(r)) },
-  { label: 'Remove', danger: true, run: () => remove(r) },
-];
+const menuOf = (r: Relay): MenuItem[] =>
+  !hub.canChange
+    ? []
+    : [
+        {
+          label: r.pairedAt ? 'Pair again' : 'New pairing token',
+          run: () => (r.pairedAt ? askNewToken(r) : showToken(r)),
+        },
+        { label: 'Remove', danger: true, run: () => remove(r) },
+      ];
 </script>
 
 <template>
   <PageHeader
     title="Relays"
     text="A Relay runs on the machine that can reach your MCPs. It connects out to the Hub, so that machine needs no open port."
-    ><BaseButton variant="primary" @click="startCreate"
+    ><BaseButton v-if="hub.canChange" variant="primary" @click="startCreate"
       ><Plus class="size-4" aria-hidden="true" />Add Relay</BaseButton
     ></PageHeader
   >
@@ -115,7 +121,7 @@ const menuOf = (r: Relay): MenuItem[] => [
     class="card"
     title="No Relays yet"
     text="Add a Relay to connect the machine where your MCPs run."
-    ><BaseButton @click="startCreate">Add Relay</BaseButton></EmptyState
+    ><BaseButton v-if="hub.canChange" @click="startCreate">Add Relay</BaseButton></EmptyState
   >
   <SearchBar v-model="text" label="Search Relays or MCPs" :found="found.length" :total="db.relays.length" />
   <NoMatch v-if="db.relays.length && !found.length" v-model="text" class="card" />
@@ -149,7 +155,7 @@ const menuOf = (r: Relay): MenuItem[] => [
               How to change
             </button>
           </dd>
-          <dd v-else>Known after pairing</dd>
+          <dd v-else>Known when the Relay is online</dd>
         </div>
         <div>
           <dt class="eyebrow">MCPs</dt>
@@ -157,7 +163,7 @@ const menuOf = (r: Relay): MenuItem[] => [
             <a
               v-for="m in db.mcps.filter((x) => x.relayId === r.id)"
               :key="m.id"
-              :href="`#mcp-${m.name}`"
+              :href="`#mcp-${m.id}`"
               class="link inline-flex min-h-6 items-center"
               >{{
                 m.name
@@ -201,7 +207,7 @@ const menuOf = (r: Relay): MenuItem[] => [
     <ol class="grid list-decimal gap-5 pl-5 marker:font-semibold">
       <li>
         <p class="mb-2">Run this command.</p>
-        <CopyField :value="`npx @exposemcp/relay pair https://hub.${DOMAIN}`" label="pair command" />
+        <CopyField :value="`npx @exposemcp/relay pair ${hub.address}`" label="pair command" />
       </li>
       <li>
         <p class="mb-2">Paste this token when it asks. It works once, for 15 minutes.</p>

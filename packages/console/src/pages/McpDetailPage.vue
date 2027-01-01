@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { source } from '@exposemcp/console/data/source.ts';
 import {
-  DOMAIN,
-  db,
+  can,
+  domain,
   holdersOf,
   hostnameTaken,
+  hub,
   relayOf,
   setExposed,
   toolsOf,
@@ -11,8 +13,9 @@ import {
 } from '@exposemcp/console/data/store.ts';
 import type { Mcp } from '@exposemcp/console/data/types.ts';
 import { confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
+import { useCalls } from '@exposemcp/console/lib/use-calls.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
-import ActivityTable from '@exposemcp/console/patterns/ActivityTable.vue';
+import CallList from '@exposemcp/console/patterns/CallList.vue';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
 import McpForm from '@exposemcp/console/patterns/McpForm.vue';
 import { forget, lockReason, makePrivate, makePublic, uninstall } from '@exposemcp/console/patterns/mcp-actions.ts';
@@ -27,7 +30,7 @@ import FormField from '@exposemcp/console/ui/FormField.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { ChevronLeft } from '@lucide/vue';
 import { TabsContent } from 'reka-ui';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const { mcp } = defineProps<{ mcp: Mcp }>();
 const tab = ref('tools');
@@ -43,10 +46,33 @@ const { text: holderText, found: foundHolders } = useFilter(
   () => holders.value,
   (h) => `${h.name} ${h.detail} ${h.kind}`,
 );
-const calls = computed(() => db.activity.filter((a) => a.mcpId === mcp.id));
+const LATEST_CALLS = 15;
+const calls = can('activity.read') ? useCalls(() => ({ mcpId: mcp.id }), LATEST_CALLS) : null;
+const seesAllCallers = computed(
+  () => can('clients.read') && can('users.read') && can('api_keys.read') && can('mcp_tool_groups.read'),
+);
 const relay = computed(() => relayOf(mcp.relayId));
 const locked = computed(() => lockReason(mcp));
-const pairs = computed(() => (mcp.config.kind === 'url' ? mcp.config.headers : mcp.config.env));
+const pairs = computed(() => (mcp.config?.kind === 'url' ? mcp.config.headers : (mcp.config?.env ?? [])));
+const configProblem = ref('');
+const readingConfig = ref(false);
+/** Reads the configuration from the Relay. */
+async function readConfig(): Promise<void> {
+  configProblem.value = '';
+  readingConfig.value = true;
+  try {
+    await source().readConfiguration(mcp);
+  } catch (problem) {
+    configProblem.value = problem instanceof Error ? problem.message : String(problem);
+  } finally {
+    readingConfig.value = false;
+  }
+}
+watch(tab, (now) => {
+  if (now === 'config') {
+    void readConfig();
+  }
+});
 
 /** Marks tools as reviewed and offers undo. */
 function review(ids: string[]): void {
@@ -79,18 +105,20 @@ function logInputs(on: boolean): void {
     },
   });
 }
-const host = ref(mcp.hostname);
+/* The console shows only the part before the domain. */
+const savedHost = computed(() => mcp.hostname?.split('.')[0] ?? `mcp-${mcp.name}`);
+const host = ref(savedHost.value);
 const hostError = ref('');
 /** Checks and saves the public address. */
 function saveHost(): void {
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(host.value)) {
     hostError.value = 'Use lowercase letters, numbers and dashes.';
-  } else if (hostnameTaken(host.value, mcp.id)) {
+  } else if (hostnameTaken(`${host.value}.${domain()}`, mcp.id)) {
     hostError.value = 'Another MCP or group link uses this address.';
   } else {
     hostError.value = '';
     const apply = (): void => {
-      mcp.hostname = host.value;
+      mcp.hostname = `${host.value}.${domain()}`;
       if (mcp.exposed) {
         setExposed(mcp, true);
       }
@@ -120,7 +148,7 @@ function saveHost(): void {
       <div class="mt-2 flex flex-wrap items-center gap-2">
         <StatusTag :state="mcp.uninstalled ? 'uninstalled' : mcp.exposed ? 'public' : 'private'" /><StatusTag
           :state="mcp.status"
-        /><span class="text-muted"
+        /><span v-if="relay" class="text-muted"
           >on
           <a href="#relays" class="inline-flex min-h-6 items-center rounded underline underline-offset-4">{{
             relay?.name
@@ -128,9 +156,11 @@ function saveHost(): void {
         >
       </div>
     </div>
-    <BaseButton v-if="mcp.uninstalled" variant="danger" @click="forget(mcp)">Forget MCP</BaseButton>
-    <BaseButton v-else-if="mcp.exposed" @click="makePrivate(mcp)">Make private</BaseButton>
-    <BaseButton v-else variant="primary" @click="makePublic(mcp)">Make public</BaseButton>
+    <template v-if="hub.canChange">
+      <BaseButton v-if="mcp.uninstalled" variant="danger" @click="forget(mcp)">Forget MCP</BaseButton>
+      <BaseButton v-else-if="mcp.exposed" @click="makePrivate(mcp)">Make private</BaseButton>
+      <BaseButton v-else variant="primary" @click="makePublic(mcp)">Make public</BaseButton>
+    </template>
   </header>
   <CopyField v-if="mcp.exposed" class="mb-6" :value="urlOf(mcp)" label="address" />
   <NoteBox v-else-if="!mcp.uninstalled" class="mb-6"
@@ -146,10 +176,10 @@ function saveHost(): void {
     label="MCP details"
     :tabs="[
       { value: 'tools', label: 'Tools', count: tools.length },
-      { value: 'access', label: 'Access', count: holders.length },
-      { value: 'activity', label: 'Activity' },
-      { value: 'config', label: 'Configuration' },
-      { value: 'settings', label: 'Settings' },
+      { value: 'access', label: 'Access', count: seesAllCallers ? holders.length : undefined },
+      ...(calls ? [{ value: 'activity', label: 'Activity' }] : []),
+      ...(can('mcps.configure') ? [{ value: 'config', label: 'Configuration' }] : []),
+      ...(hub.canChange ? [{ value: 'settings', label: 'Settings' }] : []),
     ]"
   >
     <TabsContent value="tools">
@@ -159,7 +189,9 @@ function saveHost(): void {
             <strong>{{ plural(open.length, 'tool') }} to review.</strong> New tools stay blocked unless access includes
             future tools. Changed tools keep working. A review gives no access.
           </p>
-          <BaseButton size="sm" @click="review(open.map((t) => t.id))">Mark all as reviewed</BaseButton>
+          <BaseButton v-if="hub.canChange" size="sm" @click="review(open.map((t) => t.id))"
+            >Mark all as reviewed</BaseButton
+          >
         </div>
       </NoteBox>
       <SearchBar v-model="toolText" label="Search tools" :found="foundTools.length" :total="tools.length" />
@@ -172,7 +204,7 @@ function saveHost(): void {
           </div>
           <div class="flex items-center gap-2">
             <StatusTag :state="t.review" /><BaseButton
-              v-if="t.review !== 'reviewed'"
+              v-if="hub.canChange && t.review !== 'reviewed'"
               size="sm"
               :aria-label="`Mark ${t.name} as reviewed`"
               @click="review([t.id])"
@@ -183,13 +215,14 @@ function saveHost(): void {
       </ul>
     </TabsContent>
     <TabsContent value="access">
+      <NoteBox v-if="!seesAllCallers" class="mb-4">Your role cannot see everybody who has access.</NoteBox>
       <SearchBar
         v-model="holderText"
         label="Search people, apps and API keys"
         :found="foundHolders.length"
         :total="holders.length"
       />
-      <div class="card overflow-hidden">
+      <div v-if="holders.length || seesAllCallers" class="card overflow-hidden">
         <EmptyState
           v-if="!holders.length"
           title="Nobody has access"
@@ -212,22 +245,26 @@ function saveHost(): void {
       </div>
     </TabsContent>
     <TabsContent value="activity"
-      ><div class="card overflow-hidden">
-        <ActivityTable v-if="calls.length" :rows="calls.slice(0, 15)" /><EmptyState
-          v-else
-          title="No calls yet"
-          text="Tool calls of the last 30 days appear here."
-        />
-      </div></TabsContent
+      ><CallList v-if="calls" :calls="calls"
+        ><EmptyState title="No calls yet" text="Tool calls of this MCP appear here." /></CallList
+      ></TabsContent
     >
     <TabsContent value="config">
-      <NoteBox v-if="locked" class="mb-4"
+      <NoteBox v-if="hub.canChange && locked" class="mb-4"
         >{{ locked
         }}<template v-if="relay?.managementLevel === 'off'">
           Change mcp.json on that machine, or see <a href="#relays" class="link">how to allow it</a>.</template
         ></NoteBox
       >
-      <div class="card p-5">
+      <div v-if="configProblem" role="alert" class="card flex flex-wrap items-center justify-between gap-3 p-5">
+        <p class="text-bad">{{ configProblem }}</p>
+        <BaseButton size="sm" @click="readConfig">Try again</BaseButton>
+      </div>
+      <p v-else-if="readingConfig && !mcp.config" role="status" class="card p-5 text-muted">
+        Reading the configuration from the Relay…
+      </p>
+      <p v-else-if="!mcp.config" class="card p-5 text-muted">The Relay does not know how this MCP starts.</p>
+      <div v-else class="card p-5">
         <dl class="grid gap-x-6 gap-y-3 sm:grid-cols-[150px_minmax(0,1fr)]">
           <dt class="text-muted">Kind</dt>
           <dd>
@@ -257,7 +294,7 @@ function saveHost(): void {
             }}</code>
           </dd>
         </dl>
-        <BaseButton v-if="!locked" class="mt-5" @click="editing = true">Edit configuration</BaseButton>
+        <BaseButton v-if="hub.canChange && !locked" class="mt-5" @click="editing = true">Edit configuration</BaseButton>
       </div>
     </TabsContent>
     <TabsContent value="settings" class="grid gap-4">
@@ -265,7 +302,7 @@ function saveHost(): void {
         <FormField
           v-slot="{ id, invalid, described }"
           label="Public address"
-          :hint="`Used when the MCP is public, before .${DOMAIN}`"
+          :hint="`Used when the MCP is public, before .${domain()}`"
           :error="hostError"
         >
           <div class="flex max-w-xl flex-wrap gap-2">
@@ -276,7 +313,7 @@ function saveHost(): void {
               autocomplete="off"
               :aria-invalid="invalid"
               :aria-describedby="described"
-            ><BaseButton type="submit" :disabled="host === mcp.hostname">Save</BaseButton>
+            ><BaseButton type="submit" :disabled="host === savedHost">Save</BaseButton>
           </div>
         </FormField>
       </form>

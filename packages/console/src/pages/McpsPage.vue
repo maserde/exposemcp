@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { db, relayOf, toolsOf, urlOf } from '@exposemcp/console/data/store.ts';
+import { db, hub, relayOf, toolsOf, urlOf } from '@exposemcp/console/data/store.ts';
 import { copy, route } from '@exposemcp/console/lib/ui.ts';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
 import McpForm from '@exposemcp/console/patterns/McpForm.vue';
@@ -38,7 +38,9 @@ const clear = (): void => {
 
 <template>
   <PageHeader title="MCPs" text="Every MCP that your Relays offer. A new MCP is private until you make it public.">
-    <BaseButton variant="primary" @click="adding = true"><Plus class="size-4" aria-hidden="true" />Add MCP</BaseButton>
+    <BaseButton v-if="hub.canChange" variant="primary" @click="adding = true"
+      ><Plus class="size-4" aria-hidden="true" />Add MCP</BaseButton
+    >
   </PageHeader>
   <NoteBox v-if="route.startsWith('mcp-')" class="mb-4"
     >This MCP does not exist any more. Here are the ones you have.</NoteBox
@@ -62,8 +64,11 @@ const clear = (): void => {
     />
   </div>
   <div class="card overflow-hidden">
-    <EmptyState v-if="!db.mcps.length" title="No MCPs yet" text="Add one here, or write it into mcp.json on a Relay."
-      ><BaseButton @click="adding = true">Add MCP</BaseButton></EmptyState
+    <EmptyState
+      v-if="!db.mcps.length"
+      title="No MCPs yet"
+      text="Write an MCP into mcp.json on a Relay. It then appears here."
+      ><BaseButton v-if="hub.canChange" @click="adding = true">Add MCP</BaseButton></EmptyState
     >
     <EmptyState v-else-if="!rows.length" title="No MCP matches" text="Try another name, or clear the filters."
       ><BaseButton @click="clear">Clear filters</BaseButton></EmptyState
@@ -83,7 +88,7 @@ const clear = (): void => {
           <td class="td lead">
             <span class="min-w-0"
               ><a
-                :href="`#mcp-${m.name}`"
+                :href="`#mcp-${m.id}`"
                 class="inline-flex min-h-6 items-center rounded font-semibold hover:underline"
                 >{{
                   m.name
@@ -99,7 +104,9 @@ const clear = (): void => {
               >
                 {{ urlOf(m) }}
               </button>
-              <span v-else class="block text-sm text-muted">on {{ relayOf(m.relayId)?.name }}</span></span
+              <span v-else class="block text-sm text-muted">{{
+                relayOf(m.relayId) ? `on ${relayOf(m.relayId)?.name}` : ''
+              }}</span></span
             >
           </td>
           <td class="td" data-l="Visibility">

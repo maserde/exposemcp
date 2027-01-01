@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { EffectiveTool } from '@exposemcp/console/data/store.ts';
-import { mcpOf } from '@exposemcp/console/data/store.ts';
+import { mcpOf, seesAccess } from '@exposemcp/console/data/store.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import NoMatch from './NoMatch.vue';
 import SearchBar from './SearchBar.vue';
 
-const { list } = defineProps<{ list: EffectiveTool[] }>();
+const { list } = defineProps<{ list: EffectiveTool[]; unknown?: boolean }>();
 const { text, found } = useFilter(
   () => list,
   (e) => `${mcpOf(e.tool.mcpId)?.name} ${e.tool.name} ${e.sources.join(' ')}`,
@@ -13,7 +13,8 @@ const { text, found } = useFilter(
 </script>
 
 <template>
-  <p v-if="!list.length" class="text-muted">No tools yet.</p>
+  <p v-if="unknown || !seesAccess()" class="text-muted">Your role cannot see all access.</p>
+  <p v-else-if="!list.length" class="text-muted">No tools yet.</p>
   <template v-else>
     <SearchBar v-model="text" label="Search these tools" :found="found.length" :total="list.length" />
     <div class="max-h-96 overflow-y-auto rounded-xl border border-line">
@@ -28,7 +29,7 @@ const { text, found } = useFilter(
             ><span class="text-muted">{{ mcpOf(e.tool.mcpId)?.name }} / </span
             ><code class="break-words">{{ e.tool.name }}</code></span
           >
-          <span class="text-sm text-muted">from {{ e.sources.join(' and ') }}</span>
+          <span v-if="e.sources.length" class="text-sm text-muted">from {{ e.sources.join(' and ') }}</span>
         </li>
       </ul>
     </div>

@@ -1,4 +1,4 @@
-/** Sample shapes that follow the REST API of the Hub, with timestamps as numbers. Prototype-only fields are marked. */
+/** What the pages show. The shapes follow the REST API of the Hub, with times as numbers. Prototype-only fields are marked. */
 export type Level = 'off' | 'url' | 'all';
 export type Status = 'online' | 'offline';
 
@@ -24,10 +24,12 @@ export interface Mcp {
   name: string;
   relayId: string;
   exposed: boolean;
-  hostname: string;
+  /** The full hostname, or null before the MCP was public. */
+  hostname: string | null;
   logInputs: boolean;
   status: Status;
-  config: Config;
+  /** Null until it is read from the Relay. */
+  config: Config | null;
   /** Written by hand on the Relay: the Hub sees only names, not values. */
   hidden: boolean;
   /** Prototype only: the Relay no longer offers this MCP. */
@@ -39,7 +41,7 @@ export interface Tool {
   id: string;
   mcpId: string;
   name: string;
-  description: string;
+  description: string | null;
   review: Review;
 }
 
@@ -55,7 +57,7 @@ export interface Client {
   status: 'active' | 'revoked';
   userEmail: string;
   listedUserId: string | null;
-  clientId: string;
+  clientId: string | null;
   redirectUris: string[];
   access: Grant[];
   /** Only apps of the owner have own groups. Apps of listed people follow the person. */
@@ -68,8 +70,8 @@ export interface ApiKey {
   id: string;
   name: string;
   status: 'active' | 'revoked';
-  keyHint: string;
-  expiresAt: number;
+  keyHint: string | null;
+  expiresAt: number | null;
   access: Grant[];
   mcpToolGroupIds: string[];
   lastUsedAt: number | null;
@@ -81,7 +83,8 @@ export interface User {
   name: string | null;
   mcpToolGroupIds: string[];
   access: Grant[];
-  invitation: 'accepted' | 'sent' | 'failed';
+  /** Prototype only: the Hub does not save the result of an invitation. */
+  invitation: 'accepted' | 'sent' | 'failed' | null;
 }
 
 /** One public address for the tools of a group. The hostname stays while the link is off. */
@@ -102,6 +105,9 @@ export interface McpToolGroup {
   /** Only changed prefixes. Without one, an MCP uses its name. */
   prefixes: Prefix[];
   access: Grant[];
+  userCount: number;
+  apiKeyCount: number;
+  clientCount: number;
 }
 
 export type Result = 'success' | 'failed' | 'denied' | 'cancelled';
@@ -109,6 +115,7 @@ export interface Activity {
   id: string;
   time: number;
   userEmail: string | null;
+  credentialId: string;
   credentialName: string;
   credentialType: 'oauth_grant' | 'api_key';
   mcpId: string;
@@ -125,7 +132,22 @@ export interface Activity {
 export interface Address {
   type: 'tunnel' | 'dns_record' | 'oauth_resource' | 'redirect_uri';
   name: string;
-  status: 'ok' | 'changed' | 'missing';
+  status: 'ok' | 'external' | 'conflict' | 'changed' | 'missing' | 'not_created' | 'not_needed' | 'unknown';
+  error: string | null;
+  /** Prototype only: the MCP or group of the address. */
   mcpId?: string;
   mcpToolGroupId?: string;
+}
+
+export interface Integration {
+  name: 'workos' | 'keycloak' | 'oidc' | 'cloudflare' | 'loki';
+  configured: boolean;
+  settings: Record<string, string | null> | null;
+}
+
+/** What a listed person can use and has connected. */
+export interface OwnAccess {
+  email: string;
+  mcps: { id: string; name: string; url: string | null; status: Status; tools: { id: string; name: string }[] }[];
+  clients: Pick<Client, 'id' | 'name' | 'status' | 'lastUsedAt'>[];
 }

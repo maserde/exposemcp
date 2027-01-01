@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DOMAIN, hostnameTaken, linkUrlOf, mcpOf, prefixOf, setLink, toolsOf } from '@exposemcp/console/data/store.ts';
+import { domain, hostnameTaken, linkUrlOf, mcpOf, prefixOf, setLink, toolsOf } from '@exposemcp/console/data/store.ts';
 import type { McpToolGroup } from '@exposemcp/console/data/types.ts';
 import {
   linkToolName,
@@ -24,14 +24,14 @@ const { group } = defineProps<{ group: McpToolGroup }>();
 const open = defineModel<boolean>('open', { required: true });
 const f = reactive({
   enabled: group.link.enabled,
-  slug: group.link.hostname?.slice(HOSTNAME_START.length) ?? group.name,
+  slug: group.link.hostname?.split('.')[0]?.slice(HOSTNAME_START.length) ?? group.name,
   prefixes: Object.fromEntries(group.access.map((a) => [a.mcpId, prefixOf(group, a.mcpId)])),
 });
 const tried = ref(false);
 /* The Hub changes the address only while the saved link is off. */
 const isAddressFixed = group.link.enabled;
 const savedUrl = computed(() => linkUrlOf(group));
-const hostname = computed(() => `${HOSTNAME_START}${f.slug.trim()}`);
+const hostname = computed(() => `${HOSTNAME_START}${f.slug.trim()}.${domain()}`);
 
 const members = computed(() =>
   group.access.flatMap((a) => {
@@ -134,7 +134,7 @@ function save(): void {
         v-slot="{ id, invalid, described }"
         label="Name in the address"
         :error="tried ? slugError : ''"
-        :hint="`https://${hostname}.${DOMAIN}/mcp`"
+        :hint="`https://${hostname}/mcp`"
         ><input
           :id="id"
           v-model="f.slug"

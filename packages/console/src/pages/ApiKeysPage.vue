@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { db, effectiveTools, expiresSoon, mcpOf, now, uid, urlOf } from '@exposemcp/console/data/store.ts';
+import { db, effectiveTools, expiresSoon, hub, mcpOf, now, uid, urlOf } from '@exposemcp/console/data/store.ts';
 import type { ApiKey, Grant } from '@exposemcp/console/data/types.ts';
 import { ago, confirm, day, toast } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
@@ -81,7 +81,7 @@ function save(): void {
     name: f.name.trim(),
     status: 'active',
     keyHint: `emk_…${secret.value.slice(-4)}`,
-    expiresAt: now + Number(f.days) * DAY,
+    expiresAt: now() + Number(f.days) * DAY,
     access: [...f.access],
     mcpToolGroupIds: [...f.groups],
     lastUsedAt: null,
@@ -126,27 +126,30 @@ const firstMcp = (): string => {
   return m ? urlOf(m) : '';
 };
 /** Returns the actions that are possible for a key now. */
-const menuOf = (k: ApiKey): MenuItem[] => [
-  ...(k.status === 'active'
-    ? [
-        { label: 'Change access', run: () => edit(k) },
-        { label: 'Revoke', danger: true, run: () => revoke(k) },
-      ]
-    : []),
-  { label: 'Delete', danger: true, run: () => remove(k) },
-];
+const menuOf = (k: ApiKey): MenuItem[] =>
+  !hub.canChange
+    ? []
+    : [
+        ...(k.status === 'active'
+          ? [
+              { label: 'Change access', run: () => edit(k) },
+              { label: 'Revoke', danger: true, run: () => revoke(k) },
+            ]
+          : []),
+        { label: 'Delete', danger: true, run: () => remove(k) },
+      ];
 </script>
 
 <template>
   <PageHeader title="API keys" text="For scripts, and for apps that cannot sign in with OAuth."
-    ><BaseButton variant="primary" @click="edit()"
+    ><BaseButton v-if="hub.canChange" variant="primary" @click="edit()"
       ><Plus class="size-4" aria-hidden="true" />Create key</BaseButton
     ></PageHeader
   >
   <SearchBar v-model="text" label="Search API keys" :found="found.length" :total="db.keys.length" />
   <div class="card overflow-hidden">
     <EmptyState v-if="!db.keys.length" title="No API keys yet" text="Create a key when a script needs to call a tool."
-      ><BaseButton @click="edit()">Create key</BaseButton></EmptyState
+      ><BaseButton v-if="hub.canChange" @click="edit()">Create key</BaseButton></EmptyState
     >
     <NoMatch v-else-if="!found.length" v-model="text" />
     <table v-else class="table">
@@ -175,7 +178,7 @@ const menuOf = (k: ApiKey): MenuItem[] => [
             />
           </td>
           <td class="td" data-l="Can use"><AccessSummary :list="k.status === 'active' ? effectiveTools(k) : []" /></td>
-          <td class="td whitespace-nowrap" data-l="Expires">{{ day(k.expiresAt) }}</td>
+          <td class="td whitespace-nowrap" data-l="Expires">{{ k.expiresAt === null ? 'Never' : day(k.expiresAt) }}</td>
           <td class="td whitespace-nowrap" data-l="Last used">{{ ago(k.lastUsedAt) }}</td>
           <td class="td menu text-right"><RowMenu :label="`Actions for ${k.name}`" :items="menuOf(k)" /></td>
         </tr>

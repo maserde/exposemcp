@@ -17,8 +17,8 @@ import NoteBox from './NoteBox.vue';
 const { mcp } = defineProps<{ mcp?: Mcp }>();
 const open = defineModel<boolean>('open', { required: true });
 
-const old = mcp?.config;
-const known = old && !mcp.hidden ? old : undefined;
+const old = mcp?.config ?? undefined;
+const known = old && !mcp?.hidden ? old : undefined;
 /** Tells if the Hub can add MCPs on a Relay. */
 const canUse = (level: string | null, status: string): boolean => status === 'online' && level !== 'off';
 const f = reactive({
@@ -69,7 +69,7 @@ const config = computed<Config>(() =>
 );
 const names = computed(() => secretNames(config.value));
 const changesTarget = computed(
-  () => Boolean(mcp) && (mcp!.hidden || configKey(config.value) !== configKey(mcp!.config)),
+  () => Boolean(mcp) && (mcp!.hidden || configKey(config.value) !== (old && configKey(old))),
 );
 /* Secrets are bound to the address, so a new address needs them again. */
 const needsSecret = (n: string): boolean => !mcp || changesTarget.value || !old || !secretNames(old).includes(n);
@@ -114,14 +114,13 @@ function save(): void {
     toast(hides ? `${mcp.name} is saved and private. Check it, then make it public again.` : `${mcp.name} is saved`);
   } else {
     const id = uid('mcp');
-    // Detail pages find an MCP by "mcp_" and its name.
     const newId = `mcp_${f.name}`;
     db.mcps.push({
       id: newId,
       name: f.name,
       relayId: f.relayId,
       exposed: false,
-      hostname: `mcp-${f.name}`,
+      hostname: null,
       logInputs: false,
       status: 'online',
       config: config.value,

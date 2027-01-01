@@ -7,7 +7,7 @@
 | **API key** | A credential for scripts |
 | **Allow** | The button on the consent page. After it, the app of the owner or of a listed person works at once |
 | **Client** | An app or script that calls MCPs |
-| **Console** | The web interface of the Hub. It can sign in and out. Its management pages are not available yet |
+| **Console** | The web interface of the Hub. Its pages show the Hub. They cannot change it yet |
 | **Credential** | What a client uses to get access: an OAuth grant or an API key |
 | **Disconnect** | A user ends the login of an own app. The app can connect again with a new login |
 | **Expose, hide** | Make an MCP public, or private again |

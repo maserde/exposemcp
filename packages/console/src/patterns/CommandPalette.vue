@@ -29,10 +29,10 @@ const all = computed(() => [
     ['activity', 'Activity'],
     ['hub-settings', 'Settings'],
   ].map(([to, label]) => ({ key: to!, to: to!, label: label!, kind: 'Page' })),
-  ...db.mcps.map((m) => ({ key: m.id, to: `mcp-${m.name}`, label: m.name, kind: 'MCP' })),
+  ...db.mcps.map((m) => ({ key: m.id, to: `mcp-${m.id}`, label: m.name, kind: 'MCP' })),
   ...db.tools.map((t) => ({
     key: t.id,
-    to: `mcp-${db.mcps.find((m) => m.id === t.mcpId)?.name}`,
+    to: `mcp-${t.mcpId}`,
     label: t.name,
     kind: `Tool of ${db.mcps.find((m) => m.id === t.mcpId)?.name}`,
   })),

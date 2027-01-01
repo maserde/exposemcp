@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { clientTools, db, mcpOf, OWNER } from '@exposemcp/console/data/store.ts';
+import { can, clientTools, db, hub, isOwnerApp as isOwn, mcpOf } from '@exposemcp/console/data/store.ts';
 import type { Client, Grant, User } from '@exposemcp/console/data/types.ts';
 import { ago, confirm, toast } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
@@ -26,13 +26,17 @@ const { text, found } = useFilter(
 );
 /** Finds the listed person whose access the app follows. */
 const personOf = (c: Client): User | undefined => db.users.find((u) => u.id === c.listedUserId);
-/** Tells if the app belongs to the owner, so it has its own access. */
-const isOwn = (c: Client): boolean => c.userEmail === OWNER;
 /** Explains where the access of an app of somebody else comes from. */
 const sourceOf = (c: Client): string => {
   const person = personOf(c);
+  if (!can('users.read')) {
+    return 'Your role cannot see this person';
+  }
   return person ? `Follows ${person.name ?? person.email}` : 'This person is not on your people list';
 };
+
+/** Tells if the access of the app can change here. */
+const canEdit = (c: Client): boolean => hub.canChange && isOwn(c);
 
 const open = ref(false);
 const app = ref<Client>();
@@ -82,6 +86,9 @@ function forget(c: Client): void {
 /** Returns the actions that are possible for an app now. */
 function items(c: Client): MenuItem[] {
   const canWork = isOwn(c) || personOf(c) !== undefined;
+  if (!hub.canChange) {
+    return [{ label: 'See access', run: () => show(c) }];
+  }
   const list: MenuItem[] = [{ label: isOwn(c) ? 'Change access' : 'See access', run: () => show(c) }];
   if (c.status === 'active') {
     list.push({ label: 'Block', danger: true, run: () => block(c) });
@@ -133,9 +140,13 @@ function items(c: Client): MenuItem[] {
           <td class="td" data-l="Access">
             <span v-if="c.status === 'revoked'" class="text-muted">None while blocked</span
             ><span v-else
-              ><AccessSummary :list="clientTools(c)" /><span v-if="!isOwn(c)" class="block text-sm text-muted">{{
-                sourceOf(c)
-              }}</span></span
+              ><AccessSummary :list="clientTools(c)" :unknown="!isOwn(c) && !can('users.read')" /><span
+                v-if="!isOwn(c)"
+                class="block text-sm text-muted"
+                >{{
+                  sourceOf(c)
+                }}</span
+              ></span
             >
           </td>
           <td class="td whitespace-nowrap" data-l="Last used">{{ ago(c.lastUsedAt) }}</td>
@@ -151,7 +162,7 @@ function items(c: Client): MenuItem[] {
     v-if="app"
     v-model:open="open"
     sheet
-    :title="isOwn(app) ? `Change access of ${app.name}` : `Access of ${app.name}`"
+    :title="canEdit(app) ? `Change access of ${app.name}` : `Access of ${app.name}`"
     description="The app chose its own name, so the name proves nothing. Check the return address."
   >
     <div class="grid gap-6">
@@ -161,17 +172,17 @@ function items(c: Client): MenuItem[] {
         <dt class="text-muted">Returns to</dt>
         <dd><code v-for="u in app.redirectUris" :key="u" class="block break-all">{{ u }}</code></dd>
         <dt class="text-muted">Client ID</dt>
-        <dd><code class="break-all">{{ app.clientId }}</code></dd>
+        <dd><code class="break-all">{{ app.clientId ?? 'None' }}</code></dd>
         <dt class="text-muted">Connected</dt>
         <dd>{{ ago(app.createdAt) }}</dd>
       </dl>
-      <div v-if="!isOwn(app)">
+      <div v-if="!canEdit(app)">
         <h3 class="mb-2 font-semibold">What it may use</h3>
-        <p class="mb-4">
+        <p v-if="!isOwn(app)" class="mb-4">
           {{ sourceOf(app) }}. {{ personOf(app) ? 'Change the access' : 'Add the person' }} on the
           <a href="#people" class="link">People</a> page.
         </p>
-        <ToolSources :list="clientTools(app)" />
+        <ToolSources :list="clientTools(app)" :unknown="!isOwn(app) && !can('users.read')" />
       </div>
       <template v-else>
         <div>
@@ -187,7 +198,7 @@ function items(c: Client): MenuItem[] {
       </template>
     </div>
     <template #footer>
-      <BaseButton v-if="!isOwn(app)" @click="open = false">Close</BaseButton>
+      <BaseButton v-if="!canEdit(app)" @click="open = false">Close</BaseButton>
       <template v-else
         ><BaseButton @click="open = false">Cancel</BaseButton
         ><BaseButton variant="primary" @click="save">Save access</BaseButton></template

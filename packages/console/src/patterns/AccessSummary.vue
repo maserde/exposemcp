@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { type EffectiveTool, mcpOf, toolsOf } from '@exposemcp/console/data/store.ts';
+import { type EffectiveTool, mcpOf, seesAccess, toolsOf } from '@exposemcp/console/data/store.ts';
 import { computed } from 'vue';
 
-const { list } = defineProps<{ list: EffectiveTool[] }>();
+const { list } = defineProps<{ list: EffectiveTool[]; unknown?: boolean }>();
 const rows = computed(() => {
   const counts = new Map<string, number>();
   for (const e of list) {
@@ -13,5 +13,6 @@ const rows = computed(() => {
 </script>
 
 <template
-  ><span :class="!rows.length && 'text-muted'">{{ rows.join(', ') || 'No access' }}</span></template
+  ><span v-if="unknown || !seesAccess()" class="text-muted">Your role cannot see this</span
+  ><span v-else :class="!rows.length && 'text-muted'">{{ rows.join(', ') || 'No access' }}</span></template
 >

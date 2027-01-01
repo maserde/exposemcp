@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {
+  can,
   db,
   effectiveTools,
+  hub,
+  isOwnerApp,
   linkUrlOf,
   mcpOf,
-  OWNER,
   prefixOf,
   removeGroup,
   uid,
@@ -21,6 +23,7 @@ import GroupLinkForm from '@exposemcp/console/patterns/GroupLinkForm.vue';
 import NoMatch from '@exposemcp/console/patterns/NoMatch.vue';
 import PageHeader from '@exposemcp/console/patterns/PageHeader.vue';
 import SearchBar from '@exposemcp/console/patterns/SearchBar.vue';
+import ToolSources from '@exposemcp/console/patterns/ToolSources.vue';
 import BaseButton from '@exposemcp/console/ui/BaseButton.vue';
 import BaseDialog from '@exposemcp/console/ui/BaseDialog.vue';
 import FormField from '@exposemcp/console/ui/FormField.vue';
@@ -30,13 +33,19 @@ import { Plus } from '@lucide/vue';
 import { computed, reactive, ref } from 'vue';
 
 /* Apps of listed people follow the person, so only apps of the owner can have a group. */
-const ownApps = computed(() => db.clients.filter((c) => c.status === 'active' && c.userEmail === OWNER));
+const ownApps = computed(() => db.clients.filter((c) => c.status === 'active' && isOwnerApp(c)));
 /** Names everybody who has a group. */
 const members = (id: string): string[] => [
   ...db.users.filter((u) => u.mcpToolGroupIds.includes(id)).map((u) => u.name ?? u.email),
   ...db.keys.filter((k) => k.status === 'active' && k.mcpToolGroupIds.includes(id)).map((k) => `${k.name} (API key)`),
   ...ownApps.value.filter((c) => c.mcpToolGroupIds.includes(id)).map((c) => `${c.name} (your app)`),
 ];
+/** Names who has a group, or counts them when the role of the reader cannot see all of them. */
+const givenTo = (g: McpToolGroup): string => {
+  const isKnown = can('users.read') && can('api_keys.read') && can('clients.read');
+  const count = g.userCount + g.apiKeyCount + g.clientCount;
+  return isKnown ? members(g.id).join(', ') || 'Nobody yet' : `${count} in total`;
+};
 const holders = computed(() => [
   ...db.users.map((u) => ({
     id: u.id,
@@ -81,6 +90,13 @@ function prefixProblem(g: McpToolGroup, access: Grant[]): string {
     ? `Two MCPs would have the prefix “${prefix}” in the group link. Change the prefix in the group link first.`
     : '';
 }
+const seen = ref<McpToolGroup>();
+const seeOpen = ref(false);
+/** Shows the tools of a group, without a way to change them. */
+function see(g: McpToolGroup): void {
+  seen.value = g;
+  seeOpen.value = true;
+}
 const linkOpen = ref(false);
 const linkGroup = ref<McpToolGroup>();
 const linkKey = ref(0);
@@ -112,7 +128,17 @@ function save(): void {
     Object.assign(group.value, { name, label, prefixes, access: f.access });
   } else {
     const link = { enabled: false, hostname: null };
-    db.groups.push({ id, name, label, link, prefixes: [], access: [...f.access] });
+    db.groups.push({
+      id,
+      name,
+      label,
+      link,
+      prefixes: [],
+      access: [...f.access],
+      userCount: 0,
+      apiKeyCount: 0,
+      clientCount: 0,
+    });
   }
   for (const h of holders.value) {
     const others = h.ref.mcpToolGroupIds.filter((x) => x !== id);
@@ -139,12 +165,16 @@ function remove(g: McpToolGroup): void {
 }
 /** Returns the actions that are possible for a group now. */
 const menuOf = (g: McpToolGroup): MenuItem[] => [
-  { label: 'Edit', run: () => edit(g) },
-  { label: 'Group link', run: () => editLink(g) },
+  ...(hub.canChange
+    ? [
+        { label: 'Edit', run: () => edit(g) },
+        { label: 'Group link', run: () => editLink(g) },
+      ]
+    : [{ label: 'See tools', run: () => see(g) }]),
   ...(g.link.enabled
     ? [{ label: 'Copy link address', run: () => void copy(linkUrlOf(g) ?? '', 'Copied address') }]
     : []),
-  { label: 'Delete', danger: true, run: () => remove(g) },
+  ...(hub.canChange ? [{ label: 'Delete', danger: true, run: () => remove(g) }] : []),
 ];
 </script>
 
@@ -152,7 +182,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
   <PageHeader
     title="MCP tool groups"
     text="Give people, API keys and your own apps the same access, and change it in one place."
-    ><BaseButton variant="primary" @click="edit()"
+    ><BaseButton v-if="hub.canChange" variant="primary" @click="edit()"
       ><Plus class="size-4" aria-hidden="true" />Create group</BaseButton
     ></PageHeader
   >
@@ -162,7 +192,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
       v-if="!db.groups.length"
       title="No groups yet"
       text="A group is a named set of tools, such as “family” or “ops”."
-      ><BaseButton @click="edit()">Create group</BaseButton></EmptyState
+      ><BaseButton v-if="hub.canChange" @click="edit()">Create group</BaseButton></EmptyState
     >
     <NoMatch v-else-if="!found.length" v-model="text" />
     <table v-else class="table">
@@ -182,7 +212,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
               ><button
                 type="button"
                 class="min-h-6 rounded text-left font-semibold break-words hover:underline"
-                @click="edit(g)"
+                @click="hub.canChange ? edit(g) : see(g)"
               >
                 {{ g.name }}
               </button><span v-if="g.label" class="block text-sm break-words text-muted">{{ g.label }}</span></span
@@ -191,13 +221,17 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
           <td class="td" data-l="Can use">
             <AccessSummary :list="effectiveTools({ access: g.access, mcpToolGroupIds: [] })" />
           </td>
-          <td class="td" data-l="Given to">{{ members(g.id).join(', ') || 'Nobody yet' }}</td>
+          <td class="td" data-l="Given to">{{ givenTo(g) }}</td>
           <td class="td" data-l="Group link">
             <span
-              ><StatusTag
-                :state="g.link.enabled ? 'public' : 'private'"
-                :label="g.link.enabled ? 'On' : 'Off'"
-              /><button
+              ><StatusTag :state="g.link.enabled ? 'public' : 'private'" :label="g.link.enabled ? 'On' : 'Off'" /><code
+                v-if="g.link.enabled && !hub.canChange"
+                class="mt-1 block text-sm break-all text-muted"
+                >{{
+                  linkUrlOf(g)
+                }}</code
+              ><button
+                v-if="hub.canChange"
                 type="button"
                 class="link mt-1 block min-h-6"
                 :aria-label="`${g.link.enabled ? 'Change' : 'Set up'} group link of ${g.name}`"
@@ -256,6 +290,12 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
         group ? 'Save group' : 'Create group'
       }}</BaseButton></template
     >
+  </BaseDialog>
+  <BaseDialog v-if="seen" v-model:open="seeOpen" sheet :title="`Tools of ${seen.name}`">
+    <ToolSources
+      :list="effectiveTools({ access: seen.access, mcpToolGroupIds: [] }).map(({ tool }) => ({ tool, sources: [] }))"
+    />
+    <template #footer><BaseButton @click="seeOpen = false">Close</BaseButton></template>
   </BaseDialog>
   <GroupLinkForm v-if="linkGroup" :key="linkKey" v-model:open="linkOpen" :group="linkGroup" />
 </template>

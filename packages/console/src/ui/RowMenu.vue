@@ -17,7 +17,7 @@ defineProps<{ label: string; items: MenuItem[] }>();
 </script>
 
 <template>
-  <DropdownMenuRoot>
+  <DropdownMenuRoot v-if="items.length">
     <DropdownMenuTrigger
       class="grid size-11 place-items-center rounded-lg hover:bg-hover data-[state=open]:bg-hover md:size-9"
       :aria-label="label"

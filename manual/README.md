@@ -97,4 +97,4 @@ See [prerequisites](prerequisites.md).
 
 ## What is not included yet
 
-The Hub has the login and the API for a **console**, its web interface. The console can only sign in and out. Its management pages are not in the project yet. The owner can use the [command line tool](reference/hub-cli.md). People with a custom role use the [REST API](reference/rest-api.md) after signing in.
+The Hub has the login and the API for a **console**, its web interface. The console shows the Hub, but cannot change it yet. The owner can use the [command line tool](reference/hub-cli.md). People with a custom role use the [REST API](reference/rest-api.md) after signing in.
