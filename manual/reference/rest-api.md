@@ -60,7 +60,7 @@ Without `toolIds`, the MCP is given with its current tools.
 
 ## Management routes
 
-The owner can use all management routes. A listed user with a custom role can use routes for their actions. There are no console management pages yet. `manage`, `configure` and `assign` include `read` in the same area.
+The owner can use all management routes. A listed user with a custom role can use routes for their actions. The console shows only what these actions allow. `manage`, `configure` and `assign` include `read` in the same area.
 
 | Area | Actions |
 | --- | --- |

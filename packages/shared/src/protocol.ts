@@ -6,7 +6,8 @@ import {
 } from '@exposemcp/shared/connection/connection-constants.ts';
 import { z } from 'zod';
 import { managedEntryShape, mcpNameSchema, mcpTransportSchema } from './mcp-entry.ts';
-import { encryptedSecretsSchema, encryptionAdvertisementSchema, secretNameSchema } from './mcp-secret.ts';
+import { encryptionAdvertisementSchema } from './mcp-secret.ts';
+import { encryptedSecretsSchema, secretNameSchema } from './mcp-secret-encryption.ts';
 
 const id = z.string().min(1).max(MAX_MESSAGE_ID_CHARS);
 

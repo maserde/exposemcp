@@ -51,7 +51,7 @@ The built-in roles are `owner` and `user`. A listed person can also have one cus
 | Custom role | Everything a `user` can do, plus the management actions assigned to them |
 
 > [!NOTE]
-> The web pages of the console are not available yet. A person with a custom role signs in and uses the API.
+> The console only shows the Hub. To change something, a person with a custom role signs in and uses the API.
 
 ## Which addresses the Hub serves
 

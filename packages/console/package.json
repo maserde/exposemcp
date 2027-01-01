@@ -1,0 +1,32 @@
+{
+  "name": "@exposemcp/console",
+  "version": "0.8.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*"
+  },
+  "scripts": {
+    "dev": "vite build --watch",
+    "check": "node check-types.mjs",
+    "build": "vite build",
+    "api": "node generate-api.mjs"
+  },
+  "devDependencies": {
+    "@exposemcp/shared": "0.8.0",
+    "@fontsource-variable/hanken-grotesk": "6.0.1",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@hey-api/openapi-ts": "0.99.0",
+    "@lucide/vue": "1.96.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-vue": "6.1.2",
+    "reka-ui": "2.13.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vite-plugin-singlefile": "2.3.4",
+    "vue": "3.5.48",
+    "vue-tsc": "3.4.5"
+  }
+}

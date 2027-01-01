@@ -1,6 +1,6 @@
 # Contributing to ExposeMCP
 
-ExposeMCP has two services. The Hub manages access. It also has the login and the API for the console, the web interface, which is not in this repository yet. The Relay connects the Hub to private MCP servers.
+ExposeMCP has two services. The Hub manages access. It also has the login and the API for the console, the web interface. The Relay connects the Hub to private MCP servers.
 
 ## Set up and test
 
@@ -112,8 +112,9 @@ These tests do not use the Hub image. Test the image separately before a release
 
 `packages/` contains the npm workspaces:
 
-- `hub/`: Public service, console, authentication, and access control.
+- `hub/`: Public service, console login and API, authentication, and access control.
 - `relay/`: Private service that runs next to the MCP servers.
+- `console/`: Web interface of the Hub. See its [README](packages/console/README.md).
 - `shared/`: Code used by the Hub and Relay.
 - `dummy-mcp/`: MCP server used only in tests.
 

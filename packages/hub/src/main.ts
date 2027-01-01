@@ -1,8 +1,9 @@
+import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { closeOnStop, createLogger, fileSystemModes } from '@exposemcp/shared';
 import { createHub } from './hub.ts';
 import { DEFAULT_ACTIVITY_DAYS, DEFAULT_RETENTION, hubLogEvents } from './hub-constants.ts';
-import { DATA_DIR, hubPaths, TUNNEL_DIR } from './paths.ts';
+import { CONSOLE_PAGE, DATA_DIR, hubPaths, TUNNEL_DIR } from './paths.ts';
 
 const { PORT = '8080', LOG_LEVEL, AUDIT_DAYS, AUDIT_INPUTS_DAYS, ACTIVITY_DAYS } = process.env;
 
@@ -12,10 +13,17 @@ const paths = hubPaths(DATA_DIR, TUNNEL_DIR);
 await mkdir(paths.logs, { recursive: true });
 const logger = createLogger({ service: 'hub', dir: paths.logs, level: LOG_LEVEL });
 
+// The image always has the console. A Hub that runs from the source can start without it.
+const hasConsole = existsSync(CONSOLE_PAGE);
+if (!hasConsole) {
+  logger.warn({ event: hubLogEvents.consoleNotBuilt.event }, hubLogEvents.consoleNotBuilt.message);
+}
+
 try {
   const hub = await createHub({
     paths,
     logger,
+    consolePage: hasConsole ? CONSOLE_PAGE : undefined,
     activityDays: Number(ACTIVITY_DAYS ?? DEFAULT_ACTIVITY_DAYS),
     retention: {
       auditDays: Number(AUDIT_DAYS ?? DEFAULT_RETENTION.auditDays),

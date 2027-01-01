@@ -2,6 +2,10 @@ import type { LogEvent } from '@exposemcp/shared';
 
 export const hubLogEvents = {
   hubStarted: { event: 'hub_started', message: 'The Hub started' },
+  consoleNotBuilt: {
+    event: 'console_not_built',
+    message: 'The console is not built, so the Hub has no start page. Run: npm run build -w @exposemcp/console',
+  },
   hubStartFailed: { event: 'hub_start_failed', message: 'The Hub could not start' },
 } as const satisfies Record<string, LogEvent>;
 

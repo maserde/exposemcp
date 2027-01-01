@@ -103,4 +103,4 @@ hub roles create activity-reader --action activity.read
 hub users role person@example.com --role activity-reader
 ```
 
-They sign in at `https://hub.example.com/auth/login` and use the [REST API](../reference/rest-api.md). There are no console management pages yet. Remove their role with `hub users role person@example.com --none`. Review what they granted to others separately; removing their role does not undo those grants.
+They sign in at `https://hub.example.com/` and use the console, which shows only the pages and buttons that the role allows. They can also use the [REST API](../reference/rest-api.md). Remove their role with `hub users role person@example.com --none`. Review what they granted to others separately; removing their role does not undo those grants.

@@ -1,5 +1,6 @@
 import { httpErrors } from '@exposemcp/hub/http/http-errors.ts';
 import { createRestApp } from '@exposemcp/hub/http/rest-app.ts';
+import { registerConsolePage } from '@exposemcp/hub/modules/console-page/console-page-routes.ts';
 import type { ConsoleLogin } from '@exposemcp/hub/modules/login/console-login.ts';
 import type { ConsoleSessionRepository } from '@exposemcp/hub/modules/login/console-session-repository.ts';
 import { registerConsoleSessions } from '@exposemcp/hub/modules/login/console-session-store.ts';
@@ -38,6 +39,8 @@ export interface PublicServerOptions extends OwnerServices {
   oauth: OAuthService;
   me: MeService;
   onPublicRoute?: onRouteHookHandler;
+  /** The built console. Without it, the Hub has no start page (FE-03). */
+  consolePage?: string;
   hubSettings: HubSettingsStore;
   logger: Logger;
 }
@@ -142,6 +145,9 @@ export function createPublicServer(options: PublicServerOptions): FastifyInstanc
 
       registerRelayPublicRoutes(hub, options.relayService, audit);
       registerOAuthRoutes(hub, options.oauth);
+      if (options.consolePage) {
+        await registerConsolePage(hub, options.consolePage);
+      }
 
       hub.register(async (browser) => {
         registerClientCallback(browser, (request, reply, callback) =>

@@ -45,6 +45,7 @@ export { HOSTNAME_LABEL_PATTERN } from './hostname-label.ts';
 export * from './manage-proof.ts';
 export * from './mcp-entry.ts';
 export * from './mcp-secret.ts';
+export * from './mcp-secret-encryption.ts';
 export * from './private-file.ts';
 export * from './protocol.ts';
 export * from './restore-files.ts';

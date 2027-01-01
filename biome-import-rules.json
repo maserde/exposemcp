@@ -46,6 +46,34 @@
       }
     },
     {
+      "includes": ["packages/console/src/**", "!**/*.test.ts", "!**/testing/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**", "./*/**"],
+                    "message": "Import another folder with the name of the package, for example @exposemcp/hub/http/problem.ts (ENG-19)."
+                  },
+                  {
+                    "group": [
+                      "@exposemcp/{hub,relay,dummy-mcp}",
+                      "@exposemcp/{hub,relay,dummy-mcp}/**",
+                      "@exposemcp/shared/**"
+                    ],
+                    "message": "The console imports only the main file of @exposemcp/shared from other packages (ENG-19)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["packages/shared/src/**", "!**/*.test.ts", "!**/testing/**"],
       "linter": {
         "rules": {
