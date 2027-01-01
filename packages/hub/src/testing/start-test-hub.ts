@@ -98,12 +98,13 @@ export interface TestHubOptions {
   cloudflareUrl?: string;
   writeAppLogs?: boolean;
   onPublicRoute?: HubOptions['onPublicRoute'];
+  consolePage?: HubOptions['consolePage'];
 }
 
 /** A complete Hub with a fake WorkOS, already set up. Its Relays use the real connection code. */
 export async function startTestHub(
   t: TestContext,
-  { cloudflareUrl, writeAppLogs = false, onPublicRoute, restoredPaths, setupInput }: TestHubOptions = {},
+  { cloudflareUrl, writeAppLogs = false, onPublicRoute, consolePage, restoredPaths, setupInput }: TestHubOptions = {},
 ): Promise<TestHub> {
   const dir = restoredPaths ? undefined : await mkdtemp(join(tmpdir(), 'hub-'));
   const paths = restoredPaths ?? hubPaths(dir!);
@@ -123,6 +124,7 @@ export async function startTestHub(
     logger,
     workosApi: workos.api,
     onPublicRoute,
+    consolePage,
     ...(cloudflareUrl && { cloudflareUrl }),
   };
 

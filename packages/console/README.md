@@ -1,18 +1,25 @@
 # ExposeMCP console
 
-The web interface of the Hub ([FE-01](../../docs/requirements/2026-12-30-1148-frontend-console.md)). It is a clickable prototype: all data is sample data in `src/data/store.ts`, and nothing calls a Hub. Reloading the page resets every change.
+The web interface of the Hub ([FE-01](../../docs/requirements/2026-12-30-1148-frontend-console.md)). It has two builds:
+
+- **Hub:** `src/hub.ts`. The Hub serves it on its start page. It uses the API and can sign in and out.
+- **Prototype:** `src/main.ts`. All data is sample data in `src/data/store.ts`, and nothing calls a Hub. Reloading the page resets every change.
 
 Run the commands from the repository root:
 
-| Command                                 | What it does                                                                            |
-| --------------------------------------- | --------------------------------------------------------------------------------------- |
-| `npm run dev -w @exposemcp/console`     | Starts the console and reloads it after a change.                                       |
-| `npm run check -w @exposemcp/console`   | Checks the types. `npm run check` includes it.                                          |
-| `npm run build -w @exposemcp/console`   | Writes one file, `packages/console/dist/index.html`, which also opens without a server. |
-| `npm run preview -w @exposemcp/console` | Serves the built file at `http://localhost:4180`.                                       |
+| Command                                 | What it does                                                                                 |
+| --------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `npm run dev -w @exposemcp/console`     | Starts the prototype and reloads it after a change.                                          |
+| `npm run check -w @exposemcp/console`   | Checks the types. `npm run check` includes it.                                               |
+| `npm run build -w @exposemcp/console`   | Writes `dist/demo/index.html`, which also opens without a server, and `dist/hub/index.html`. |
+| `npm run preview -w @exposemcp/console` | Serves the built prototype at `http://localhost:4180`.                                       |
+| `npm run api -w @exposemcp/console`     | Writes the API code again. Run it after a change of a Hub route.                             |
+
+A Hub that runs from the source needs the build before it starts.
 
 The folders in `src/`:
 
+- `api/`: Session, and API code in `generated/`. Do not edit the generated code.
 - `pages/`: One file for each page.
 - `patterns/`: Parts that several pages use, such as the access picker.
 - `ui/`: Basic controls, most of them around Reka UI.

@@ -10,12 +10,14 @@
   "scripts": {
     "dev": "vite",
     "check": "node check-types.mjs",
-    "build": "vite build",
-    "preview": "vite preview --port 4180 --strictPort"
+    "build": "vite build && vite build --mode hub",
+    "preview": "vite preview --outDir dist/demo --port 4180 --strictPort",
+    "api": "node generate-api.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/hanken-grotesk": "6.0.1",
     "@fontsource-variable/jetbrains-mono": "6.0.1",
+    "@hey-api/openapi-ts": "0.99.0",
     "@lucide/vue": "1.96.0",
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-vue": "6.1.2",

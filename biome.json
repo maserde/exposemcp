@@ -3,7 +3,9 @@
   "extends": ["./biome-import-rules.json"],
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "plugins": ["./biome-plugins/no-private-names.grit"],
-  "files": { "includes": ["packages/**", "scripts/**", "*.json", "!**/package-lock.json"] },
+  "files": {
+    "includes": ["packages/**", "scripts/**", "*.json", "!**/package-lock.json", "!packages/console/src/api/generated"]
+  },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
   "javascript": { "formatter": { "quoteStyle": "single", "semicolons": "always", "trailingCommas": "all" } },
   "css": { "parser": { "tailwindDirectives": true } },

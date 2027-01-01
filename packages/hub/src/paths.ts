@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HUB_DATABASE_FILENAME, HUB_ENCRYPTION_KEY_FILENAME, HUB_IDENTITY_FILENAME } from '@exposemcp/shared';
 
 /** Where the Hub keeps its data. The server and the CLI use the same paths. */
@@ -29,6 +30,9 @@ export function hubPaths(dataDir: string, tunnelDir: string = dataDir): HubPaths
     ownerSocket: join(dataDir, 'hub.sock'),
   };
 }
+
+/** The console built for the Hub, in the source and in the image (FE-03). */
+export const CONSOLE_PAGE = fileURLToPath(new URL('../../console/dist/hub/index.html', import.meta.url));
 
 export const DATA_DIR = process.env.DATA_DIR ?? '/data';
 export const TUNNEL_DIR = process.env.TUNNEL_DIR ?? '/tunnel';

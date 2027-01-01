@@ -64,6 +64,7 @@ export interface HubOptions {
   cloudflareUrl?: string;
   /** Observes routes before the public server starts, for coverage checks in tests. */
   onPublicRoute?: PublicServerOptions['onPublicRoute'];
+  consolePage?: PublicServerOptions['consolePage'];
 }
 
 export interface Hub {
@@ -184,6 +185,7 @@ export async function createHub(options: HubOptions): Promise<Hub> {
     sessions,
     login: new ConsoleLogin({ hubSettings, encryption, provider: loginProvider, logger, users, sessions }),
     onPublicRoute: options.onPublicRoute,
+    consolePage: options.consolePage,
     hubSettings,
     logger,
   });
