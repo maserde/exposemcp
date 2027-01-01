@@ -5,6 +5,7 @@ dist/
 .env.*
 !.env.example
 data/
+!/packages/console/src/data/
 logs/
 *.sqlite*
 mcp.json
