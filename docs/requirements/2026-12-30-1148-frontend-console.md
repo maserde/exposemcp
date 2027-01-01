@@ -59,7 +59,7 @@
 
 **Alternatives rejected:**
 - **The console on another hostname:** it needs cross-origin requests and a weaker cookie.
-- **Separate files with `@fastify/static`:** one more library and more public routes, for a page of about 200 KB.
+- **Separate files with `@fastify/static`:** one more library and more public routes, for a page of about 260 KB.
 
 **Risks:**
 - **Low:** the browser loads the whole file again after each update of the Hub.

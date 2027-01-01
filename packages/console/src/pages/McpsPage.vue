@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { db, hub, relayOf, toolsOf, urlOf } from '@exposemcp/console/data/store.ts';
+import { can, db, relayOf, toolsOf, urlOf } from '@exposemcp/console/data/store.ts';
 import { copy, route } from '@exposemcp/console/lib/ui.ts';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
 import McpForm from '@exposemcp/console/patterns/McpForm.vue';
@@ -18,6 +18,7 @@ const text = ref('');
 const show = ref('all');
 const relay = ref('all');
 const adding = ref(false);
+const canAdd = computed(() => can('mcps.configure') && can('relays.read'));
 const rows = computed(() =>
   db.mcps.filter(
     (m) =>
@@ -38,7 +39,7 @@ const clear = (): void => {
 
 <template>
   <PageHeader title="MCPs" text="Every MCP that your Relays offer. A new MCP is private until you make it public.">
-    <BaseButton v-if="hub.canChange" variant="primary" @click="adding = true"
+    <BaseButton v-if="canAdd" variant="primary" @click="adding = true"
       ><Plus class="size-4" aria-hidden="true" />Add MCP</BaseButton
     >
   </PageHeader>
@@ -68,7 +69,7 @@ const clear = (): void => {
       v-if="!db.mcps.length"
       title="No MCPs yet"
       text="Write an MCP into mcp.json on a Relay. It then appears here."
-      ><BaseButton v-if="hub.canChange" @click="adding = true">Add MCP</BaseButton></EmptyState
+      ><BaseButton v-if="canAdd" @click="adding = true">Add MCP</BaseButton></EmptyState
     >
     <EmptyState v-else-if="!rows.length" title="No MCP matches" text="Try another name, or clear the filters."
       ><BaseButton @click="clear">Clear filters</BaseButton></EmptyState

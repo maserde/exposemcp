@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { source } from '@exposemcp/console/data/source.ts';
-import { brokenAddresses, db, domain, hub } from '@exposemcp/console/data/store.ts';
+import { changes, source } from '@exposemcp/console/data/source.ts';
+import { brokenAddresses, db, domain, hub, isOwner } from '@exposemcp/console/data/store.ts';
 import type { Integration } from '@exposemcp/console/data/types.ts';
-import { confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
+import { change, refreshLater } from '@exposemcp/console/lib/change.ts';
+import { confirm, plural } from '@exposemcp/console/lib/ui.ts';
 import NoteBox from '@exposemcp/console/patterns/NoteBox.vue';
 import PageHeader from '@exposemcp/console/patterns/PageHeader.vue';
 import BaseButton from '@exposemcp/console/ui/BaseButton.vue';
@@ -12,9 +13,64 @@ import CopyField from '@exposemcp/console/ui/CopyField.vue';
 import FormField from '@exposemcp/console/ui/FormField.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { TabsContent } from 'reka-ui';
-import { computed, reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
-type Name = 'workos' | 'cloudflare' | 'loki';
+type Name = Integration['name'];
+interface Field {
+  /** The name in the API. */
+  name: string;
+  label: string;
+  kind?: 'url' | 'password';
+  hint?: string;
+  optional?: boolean;
+}
+const SECRET_AGAIN = 'Enter it again, because the Hub never shows a saved secret.';
+const secretField = (name: string, label: string): Field => ({ name, label, kind: 'password', hint: SECRET_AGAIN });
+/** The settings of each integration, as the API names them. */
+const fields: Record<Name, Field[]> = {
+  workos: [
+    { name: 'clientId', label: 'Client ID' },
+    { name: 'authkitUrl', label: 'AuthKit address', kind: 'url' },
+    secretField('apiKey', 'API key'),
+  ],
+  keycloak: [
+    { name: 'issuerUrl', label: 'Issuer address', kind: 'url' },
+    { name: 'clientId', label: 'Client ID' },
+    secretField('clientSecret', 'Client secret'),
+  ],
+  oidc: [
+    { name: 'issuerUrl', label: 'Issuer address', kind: 'url' },
+    { name: 'clientId', label: 'Client ID' },
+    secretField('clientSecret', 'Client secret'),
+    {
+      name: 'invitationUrl',
+      label: 'Invitation address (optional)',
+      kind: 'url',
+      hint: 'Where a new person makes an account.',
+      optional: true,
+    },
+  ],
+  cloudflare: [
+    {
+      name: 'apiToken',
+      label: 'API token',
+      kind: 'password',
+      hint: 'Needs edit rights for Cloudflare Tunnel and DNS, and read rights for the zone.',
+    },
+  ],
+  loki: [
+    { name: 'url', label: 'Address', kind: 'url' },
+    { name: 'username', label: 'Username (optional)', optional: true },
+    {
+      name: 'password',
+      label: 'Password (optional)',
+      kind: 'password',
+      hint: `${SECRET_AGAIN} An empty field removes it.`,
+      optional: true,
+    },
+    { name: 'tenantId', label: 'Tenant (optional)', optional: true },
+  ],
+};
 const tab = ref('integrations');
 const open = ref(false);
 const which = ref<Name>('workos');
@@ -29,13 +85,8 @@ const provider = computed(() => {
   return name ? { name, title: providerTitles[name], address: settings?.authkitUrl ?? settings?.issuerUrl } : undefined;
 });
 const loki = computed(() => connected('loki')?.settings);
-/** Saves the settings of an integration in the prototype. */
-function put(name: Name, settings: Integration['settings']): void {
-  const others = db.integrations.filter((i) => i.name !== name);
-  db.integrations = [...others, { name, configured: settings !== null, settings }];
-}
-const f = reactive({ a: '', b: '', c: '', secret: '' });
-const titles = { workos: 'WorkOS', cloudflare: 'Cloudflare', loki: 'Loki' };
+const f = reactive<Record<string, string>>({});
+const titles = { ...providerTitles, cloudflare: 'Cloudflare', loki: 'Loki' };
 const types = {
   tunnel: 'Tunnel',
   dns_record: 'DNS record',
@@ -49,43 +100,41 @@ const isUrl = (v: string): boolean => /^https?:\/\/\S+$/.test(v.trim());
 function edit(name: Name): void {
   which.value = name;
   tried.value = false;
-  const workos = connected('workos')?.settings;
-  Object.assign(f, {
-    a: name === 'workos' ? (workos?.clientId ?? '') : name === 'loki' ? (loki.value?.url ?? '') : '',
-    b: name === 'workos' ? (workos?.authkitUrl ?? '') : (loki.value?.username ?? ''),
-    c: loki.value?.tenantId ?? '',
-    secret: '',
-  });
+  const saved: Record<string, string | null | undefined> = { ...connected(name)?.settings };
+  for (const field of fields[name]) {
+    f[field.name] = saved[field.name] ?? '';
+  }
   open.value = true;
 }
-/** Returns the problem of each field. */
-const errors = (): Record<string, string> => ({
-  a:
-    which.value === 'workos'
-      ? f.a.trim()
-        ? ''
-        : 'Enter the client ID.'
-      : which.value === 'loki' && !isUrl(f.a)
-        ? 'Enter an address that starts with http:// or https://.'
-        : '',
-  b: which.value === 'workos' && !isUrl(f.b) ? 'Enter the full AuthKit address.' : '',
-  secret: which.value === 'cloudflare' && !f.secret ? 'Enter the API token.' : '',
-});
+/** Returns the problem of a field. */
+function errorOf({ name, label, kind, optional }: Field): string {
+  const value = f[name]?.trim();
+  if (!value) {
+    return optional ? '' : `Enter the ${label.replace(/^[A-Z](?=[a-z])/, (x) => x.toLowerCase())}.`;
+  }
+  return kind === 'url' && !isUrl(value) ? 'Enter an address that starts with http:// or https://.' : '';
+}
 /** Checks and saves the integration. */
-function save(): void {
+async function save(): Promise<void> {
   tried.value = true;
-  if (Object.values(errors()).some(Boolean)) {
+  const name = which.value;
+  if (fields[name].some(errorOf)) {
     return;
   }
-  if (which.value === 'workos') {
-    put('workos', { clientId: f.a.trim(), authkitUrl: f.b.trim() });
-  }
-  if (which.value === 'loki') {
-    put('loki', { url: f.a.trim(), username: f.b.trim(), tenantId: f.c.trim() });
-  }
-  open.value = false;
-  toast(`${titles[which.value]} is saved`);
+  const settings = Object.fromEntries(
+    fields[name].flatMap((field) => (f[field.name]?.trim() ? [[field.name, f[field.name]!.trim()]] : [])),
+  );
+  const isSaved = await change(() => changes().saveIntegration(name, settings), `${titles[name]} is saved`);
+  open.value = !isSaved;
 }
+/* The fields contain secrets, so the page forgets them with the window. */
+watch(open, (isOpen) => {
+  if (!isOpen) {
+    for (const name of Object.keys(f)) {
+      f[name] = '';
+    }
+  }
+});
 /** Asks, then disconnects the integration. */
 function disconnect(): void {
   confirm({
@@ -93,27 +142,22 @@ function disconnect(): void {
     body: 'Logs that are already in Loki stay there. The Hub keeps its own logs.',
     action: 'Disconnect',
     danger: true,
-    run: () => {
-      put('loki', null);
-      toast('Loki is disconnected');
-    },
+    run: () => change(() => changes().removeIntegration('loki'), 'Loki is disconnected'),
   });
 }
 /** Repairs all public addresses. */
-function repair(): void {
-  const n = brokenAddresses.value.length;
-  for (const a of db.addresses) {
-    a.status = 'ok';
-  }
-  toast(`${plural(n, 'address', 'addresses')} repaired`);
-}
+const repair = (): Promise<boolean> => change(() => changes().repairAddresses(), 'The public addresses are repaired');
 /** Asks, then replaces the key of the Hub. */
 function rotate(): void {
   confirm({
     title: 'Replace the key of the Hub?',
     body: 'The old key signs the new one, so your Relays accept it and need no new pairing. If the key was stolen, use the recovery steps in the manual instead.',
     action: 'Replace key',
-    run: () => toast('The Hub has a new key'),
+    run: async () => {
+      const isSaved = await change(() => changes().replaceHubKey(), 'The Hub has a new key');
+      refreshLater();
+      return isSaved;
+    },
   });
 }
 const cli = [
@@ -143,7 +187,7 @@ const cli = [
     :tabs="[
       { value: 'integrations', label: 'Integrations' },
       { value: 'addresses', label: 'Public addresses' },
-      { value: 'security', label: hub.canChange ? 'Key and backup' : 'Backup' },
+      { value: 'security', label: isOwner() ? 'Key and backup' : 'Backup' },
     ]"
   >
     <TabsContent value="integrations">
@@ -157,7 +201,12 @@ const cli = [
             <StatusTag
               :state="provider ? 'active' : 'missing'"
               :label="provider ? 'Connected' : 'Not connected'"
-            /><BaseButton v-if="hub.canChange" aria-label="Change WorkOS" @click="edit('workos')">Change</BaseButton>
+            /><BaseButton
+              v-if="isOwner()"
+              :aria-label="`Change ${provider?.title ?? 'WorkOS'}`"
+              @click="edit(provider?.name ?? 'workos')"
+              >Change</BaseButton
+            >
           </div>
         </li>
         <li class="flex flex-wrap items-center justify-between gap-4 p-5">
@@ -169,7 +218,7 @@ const cli = [
             <StatusTag
               :state="connected('cloudflare') ? 'active' : 'missing'"
               :label="connected('cloudflare') ? 'Connected' : 'Not connected'"
-            /><BaseButton v-if="hub.canChange" aria-label="Change Cloudflare" @click="edit('cloudflare')"
+            /><BaseButton v-if="isOwner()" aria-label="Change Cloudflare" @click="edit('cloudflare')"
               >Change</BaseButton
             >
           </div>
@@ -185,21 +234,16 @@ const cli = [
           <div class="flex flex-wrap items-center gap-3">
             <template v-if="loki"
               ><StatusTag state="active" label="Connected" /><BaseButton
-                v-if="hub.canChange"
+                v-if="isOwner()"
                 variant="danger"
                 aria-label="Disconnect Loki"
                 @click="disconnect"
                 >Disconnect</BaseButton
               ></template
-            ><span v-else-if="!hub.canChange" class="text-muted">Not connected</span
-            ><BaseButton
-              v-if="hub.canChange"
-              :aria-label="loki ? 'Change Loki' : 'Connect Loki'"
-              @click="edit('loki')"
-              >{{
-                loki ? 'Change' : 'Connect'
-              }}</BaseButton
-            >
+            ><span v-else-if="!isOwner()" class="text-muted">Not connected</span
+            ><BaseButton v-if="isOwner()" :aria-label="loki ? 'Change Loki' : 'Connect Loki'" @click="edit('loki')">{{
+              loki ? 'Change' : 'Connect'
+            }}</BaseButton>
           </div>
         </li>
       </ul>
@@ -211,7 +255,7 @@ const cli = [
             <strong>{{ plural(brokenAddresses.length, 'address needs', 'addresses need') }} repair.</strong> Apps may
             not reach those MCPs until then.
           </p>
-          <BaseButton v-if="hub.canChange" size="sm" @click="repair">Repair now</BaseButton>
+          <BaseButton v-if="isOwner()" size="sm" @click="repair">Repair now</BaseButton>
         </div></NoteBox
       >
       <p v-else-if="hub.addressCheck === 'done'" class="mb-4 text-muted">Every public address works.</p>
@@ -249,7 +293,7 @@ const cli = [
       </div>
     </TabsContent>
     <TabsContent value="security" class="grid gap-4">
-      <div v-if="hub.canChange" class="card flex flex-wrap items-center justify-between gap-4 p-5">
+      <div v-if="isOwner()" class="card flex flex-wrap items-center justify-between gap-4 p-5">
         <div class="min-w-0">
           <h2 class="font-semibold">Key of the Hub</h2>
           <p class="max-w-[60ch] text-muted">Your Relays use it to check that they talk to the right Hub.</p>
@@ -271,49 +315,27 @@ const cli = [
   </BaseTabs>
   <BaseDialog v-model:open="open" :title="`${titles[which]} settings`">
     <form id="integration-form" class="grid gap-5" novalidate @submit.prevent="save">
-      <template v-if="which === 'workos'">
-        <NoteBox tone="warn"
-          >Wrong values here can lock everyone out, including you. The Hub checks them before it saves.</NoteBox
-        >
-        <FormField v-slot="{ id, invalid }" label="Client ID" :error="tried ? errors().a : ''"
-          ><input :id="id" v-model="f.a" class="field font-mono" :aria-invalid="invalid"></FormField
-        >
-        <FormField v-slot="{ id, invalid }" label="AuthKit address" :error="tried ? errors().b : ''"
-          ><input :id="id" v-model="f.b" type="url" class="field font-mono" :aria-invalid="invalid"></FormField
-        >
-        <FormField v-slot="{ id }" label="API key" hint="Leave empty to keep the current key."
-          ><input :id="id" v-model="f.secret" type="password" class="field" autocomplete="off"></FormField
-        >
-      </template>
+      <NoteBox v-if="which in providerTitles" tone="warn"
+        >Wrong values here can lock everyone out, including you. The Hub checks them before it saves.</NoteBox
+      >
       <FormField
-        v-else-if="which === 'cloudflare'"
-        v-slot="{ id, invalid }"
-        label="API token"
-        hint="Needs edit rights for Cloudflare Tunnel and DNS, and read rights for the zone."
-        :error="tried ? errors().secret : ''"
+        v-for="field in fields[which]"
+        :key="which + field.name"
+        v-slot="{ id, invalid, described }"
+        :label="field.label"
+        :hint="field.hint"
+        :error="tried ? errorOf(field) : ''"
         ><input
           :id="id"
-          v-model="f.secret"
-          type="password"
+          v-model="f[field.name]"
+          :type="field.kind ?? 'text'"
           class="field"
+          :class="field.kind === 'url' && 'font-mono'"
           autocomplete="off"
           :aria-invalid="invalid"
+          :aria-describedby="described"
         ></FormField
       >
-      <template v-else>
-        <FormField v-slot="{ id, invalid }" label="Address" :error="tried ? errors().a : ''"
-          ><input :id="id" v-model="f.a" type="url" class="field font-mono" :aria-invalid="invalid"></FormField
-        >
-        <FormField v-slot="{ id }" label="Username (optional)"
-          ><input :id="id" v-model="f.b" class="field" autocomplete="off"></FormField
-        >
-        <FormField v-slot="{ id }" label="Password (optional)"
-          ><input :id="id" v-model="f.secret" type="password" class="field" autocomplete="off"></FormField
-        >
-        <FormField v-slot="{ id }" label="Tenant (optional)"
-          ><input :id="id" v-model="f.c" class="field" autocomplete="off"></FormField
-        >
-      </template>
     </form>
     <template #footer
       ><BaseButton @click="open = false">Cancel</BaseButton

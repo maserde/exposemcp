@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { db, forgetMcp, hub, uid } from '@exposemcp/console/data/store.ts';
+import { changes, source } from '@exposemcp/console/data/source.ts';
+import { can, db, hub } from '@exposemcp/console/data/store.ts';
 import type { Relay } from '@exposemcp/console/data/types.ts';
-import { ago, confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
+import { resourceNameError } from '@exposemcp/console/lib/names.ts';
+import { ago, confirm, plural } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
 import NoMatch from '@exposemcp/console/patterns/NoMatch.vue';
@@ -15,7 +18,7 @@ import FormField from '@exposemcp/console/ui/FormField.vue';
 import RowMenu, { type MenuItem } from '@exposemcp/console/ui/RowMenu.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { Plus } from '@lucide/vue';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
 const levels = {
   off: ['Off', 'The Hub cannot change its MCPs'],
@@ -38,31 +41,41 @@ const pairing = ref(false);
 const relay = ref<Relay>();
 const levelOpen = ref(false);
 
-/** Shows a new pairing token. */
-function showToken(r: Relay): void {
-  relay.value = r;
-  token.value = `ptk_${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`;
-  pairing.value = true;
-}
+/** Creates a pairing token and shows it. */
+const showToken = (r: Relay): Promise<boolean> =>
+  change(async () => {
+    token.value = await changes().pairingToken(r.id);
+    relay.value = r;
+    pairing.value = true;
+  });
 /** Checks the name and adds a Relay. */
-function create(): void {
-  if (!name.value.trim()) {
-    error.value = 'Enter a name, such as the name of the machine.';
-  } else if (db.relays.some((r) => r.name === name.value.trim())) {
-    error.value = 'Another Relay already has this name.';
-  } else {
-    const r: Relay = {
-      id: uid('rel'),
-      name: name.value.trim(),
-      status: 'offline',
-      managementLevel: null,
-      pairedAt: null,
-    };
-    db.relays.push(r);
+async function create(): Promise<void> {
+  const wanted = name.value.trim();
+  error.value =
+    resourceNameError(wanted) ||
+    (db.relays.some((r) => r.name === wanted) ? 'Another Relay already has this name.' : '');
+  if (error.value) {
+    return;
+  }
+  let id = '';
+  const isSaved = await change(async () => {
+    id = await changes().addRelay(wanted);
+  });
+  const added = db.relays.find((r) => r.id === id);
+  if (isSaved) {
     creating.value = false;
-    showToken(db.relays.at(-1)!);
+  }
+  if (added) {
+    await showToken(added);
   }
 }
+/* The Relay can be paired when this window closes. */
+watch(pairing, (isOpen) => {
+  if (!isOpen) {
+    token.value = '';
+    void source().refresh();
+  }
+});
 /** Asks, then removes a Relay with its MCPs. */
 function remove(r: Relay): void {
   const mcps = db.mcps.filter((m) => m.relayId === r.id);
@@ -71,13 +84,7 @@ function remove(r: Relay): void {
     body: `${mcps.length ? `${plural(mcps.length, 'MCP')} (${mcps.map((m) => m.name).join(', ')}) and all access to them are deleted too. ` : ''}This cannot be undone.`,
     action: 'Remove Relay',
     danger: true,
-    run: () => {
-      for (const m of mcps) {
-        forgetMcp(m.id);
-      }
-      db.relays = db.relays.filter((x) => x.id !== r.id);
-      toast(`Relay ${r.name} is removed`);
-    },
+    run: () => change(() => changes().removeRelay(r), `Relay ${r.name} is removed`),
   });
 }
 /** Asks before a paired Relay is paired again. */
@@ -97,12 +104,12 @@ const startCreate = (): void => {
 };
 /** Returns the actions that are possible for a Relay now. */
 const menuOf = (r: Relay): MenuItem[] =>
-  !hub.canChange
+  !can('relays.manage')
     ? []
     : [
         {
           label: r.pairedAt ? 'Pair again' : 'New pairing token',
-          run: () => (r.pairedAt ? askNewToken(r) : showToken(r)),
+          run: () => (r.pairedAt ? askNewToken(r) : void showToken(r)),
         },
         { label: 'Remove', danger: true, run: () => remove(r) },
       ];
@@ -112,7 +119,7 @@ const menuOf = (r: Relay): MenuItem[] =>
   <PageHeader
     title="Relays"
     text="A Relay runs on the machine that can reach your MCPs. It connects out to the Hub, so that machine needs no open port."
-    ><BaseButton v-if="hub.canChange" variant="primary" @click="startCreate"
+    ><BaseButton v-if="can('relays.manage')" variant="primary" @click="startCreate"
       ><Plus class="size-4" aria-hidden="true" />Add Relay</BaseButton
     ></PageHeader
   >
@@ -121,7 +128,7 @@ const menuOf = (r: Relay): MenuItem[] =>
     class="card"
     title="No Relays yet"
     text="Add a Relay to connect the machine where your MCPs run."
-    ><BaseButton v-if="hub.canChange" @click="startCreate">Add Relay</BaseButton></EmptyState
+    ><BaseButton v-if="can('relays.manage')" @click="startCreate">Add Relay</BaseButton></EmptyState
   >
   <SearchBar v-model="text" label="Search Relays or MCPs" :found="found.length" :total="db.relays.length" />
   <NoMatch v-if="db.relays.length && !found.length" v-model="text" class="card" />
@@ -181,7 +188,11 @@ const menuOf = (r: Relay): MenuItem[] =>
     description="Give it a name. You then get a pairing token for that machine."
   >
     <form id="relay-form" novalidate @submit.prevent="create">
-      <FormField v-slot="{ id, invalid, described }" label="Name" hint="For example home-server" :error="error"
+      <FormField
+        v-slot="{ id, invalid, described }"
+        label="Name"
+        hint="Lowercase letters, numbers and dashes, such as home-server"
+        :error="error"
         ><input
           :id="id"
           v-model="name"

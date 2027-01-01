@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { type Client, createClient } from '@exposemcp/console/api/generated/client/index.ts';
 import { db, hub as hubInfo } from '@exposemcp/console/data/store.ts';
+import { signIn, type TestHub } from '@exposemcp/console/testing/sign-in.ts';
 import { online, startTestHub, waitFor } from '@exposemcp/hub/testing/start-test-hub.ts';
 import {
   dataOf,
@@ -13,19 +14,6 @@ import {
   readAll,
   toConfig,
 } from './load.ts';
-
-type TestHub = Awaited<ReturnType<typeof startTestHub>>;
-
-/** Signs in as a person and returns the API client of their browser. */
-async function signIn(hub: TestHub, name: string): Promise<Client> {
-  hub.workos.state.user = { id: `user_${name}`, email: `${name}@example.com`, email_verified: true };
-  // The Hub refuses a login from before the person was added to the list.
-  hub.workos.state.authTime = Math.floor(Date.now() / 1000);
-  const { cookies } = await hub.logIn();
-  const cookie = cookies.map(({ name, value }) => `${name}=${encodeURIComponent(value)}`).join('; ');
-
-  return createClient({ baseUrl: hub.url, headers: { cookie, origin: hub.url } });
-}
 
 /** Starts a Hub with one public and one private MCP, and a person who may use one tool. */
 async function startFilledHub(t: TestContext): Promise<{ hub: TestHub; owner: Client }> {

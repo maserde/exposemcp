@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { changeState } from '@exposemcp/console/lib/change.ts';
+import ChangeStatus from '@exposemcp/console/patterns/ChangeStatus.vue';
 import { X } from '@lucide/vue';
 import {
   DialogClose,
@@ -9,6 +11,7 @@ import {
   DialogRoot,
   DialogTitle,
 } from 'reka-ui';
+import { onUnmounted, watch } from 'vue';
 
 const { sheet = false, wide = false } = defineProps<{
   title: string;
@@ -17,6 +20,22 @@ const { sheet = false, wide = false } = defineProps<{
   wide?: boolean;
 }>();
 const open = defineModel<boolean>('open', { default: false });
+/* A problem belongs to the dialog where it happened. */
+watch(
+  open,
+  (now, before) => {
+    if (now !== Boolean(before)) {
+      changeState.dialogs += now ? 1 : -1;
+      changeState.problem = '';
+    }
+  },
+  { immediate: true },
+);
+onUnmounted(() => {
+  if (open.value) {
+    changeState.dialogs--;
+  }
+});
 </script>
 
 <template>
@@ -48,6 +67,7 @@ const open = defineModel<boolean>('open', { default: false });
           </DialogClose>
         </header>
         <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-6 md:px-6"><slot /></div>
+        <ChangeStatus class="mx-5 mb-3 md:mx-6" />
         <footer v-if="$slots.footer" class="flex flex-wrap justify-end gap-2 border-t border-line px-5 py-3.5 md:px-6">
           <slot name="footer" />
         </footer>

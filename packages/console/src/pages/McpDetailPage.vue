@@ -1,24 +1,23 @@
 <script setup lang="ts">
-import { source } from '@exposemcp/console/data/source.ts';
-import {
-  can,
-  domain,
-  holdersOf,
-  hostnameTaken,
-  hub,
-  relayOf,
-  setExposed,
-  toolsOf,
-  urlOf,
-} from '@exposemcp/console/data/store.ts';
+import { changes, source } from '@exposemcp/console/data/source.ts';
+import { can, domain, holdersOf, hostnameTaken, relayOf, toolsOf, urlOf } from '@exposemcp/console/data/store.ts';
 import type { Mcp } from '@exposemcp/console/data/types.ts';
-import { confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
+import { confirm, plural } from '@exposemcp/console/lib/ui.ts';
 import { useCalls } from '@exposemcp/console/lib/use-calls.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import CallList from '@exposemcp/console/patterns/CallList.vue';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
 import McpForm from '@exposemcp/console/patterns/McpForm.vue';
-import { forget, lockReason, makePrivate, makePublic, uninstall } from '@exposemcp/console/patterns/mcp-actions.ts';
+import {
+  canForget,
+  forget,
+  lockReason,
+  makePrivate,
+  makePublic,
+  seesCallers,
+  uninstall,
+} from '@exposemcp/console/patterns/mcp-actions.ts';
 import NoMatch from '@exposemcp/console/patterns/NoMatch.vue';
 import NoteBox from '@exposemcp/console/patterns/NoteBox.vue';
 import SearchBar from '@exposemcp/console/patterns/SearchBar.vue';
@@ -48,9 +47,8 @@ const { text: holderText, found: foundHolders } = useFilter(
 );
 const LATEST_CALLS = 15;
 const calls = can('activity.read') ? useCalls(() => ({ mcpId: mcp.id }), LATEST_CALLS) : null;
-const seesAllCallers = computed(
-  () => can('clients.read') && can('users.read') && can('api_keys.read') && can('mcp_tool_groups.read'),
-);
+const seesAllCallers = computed(seesCallers);
+const canManage = computed(() => can('mcps.manage'));
 const relay = computed(() => relayOf(mcp.relayId));
 const locked = computed(() => lockReason(mcp));
 const pairs = computed(() => (mcp.config?.kind === 'url' ? mcp.config.headers : (mcp.config?.env ?? [])));
@@ -74,56 +72,38 @@ watch(tab, (now) => {
   }
 });
 
-/** Marks tools as reviewed and offers undo. */
-function review(ids: string[]): void {
-  const before = tools.value.filter((t) => ids.includes(t.id)).map((t) => [t, t.review] as const);
-  for (const [t] of before) {
-    t.review = 'reviewed';
-  }
-  toast(`${plural(ids.length, 'tool')} marked as reviewed`, {
-    undo: () => {
-      for (const [t, r] of before) {
-        t.review = r;
-      }
-    },
-  });
-}
+/** Marks tools as reviewed. The Hub has no way back. */
+const review = (ids: string[]): Promise<boolean> =>
+  change(() => changes().reviewTools(ids), `${plural(ids.length, 'tool')} marked as reviewed`);
 /** Stops recording inputs, or asks before it starts. */
 function logInputs(on: boolean): void {
   if (!on) {
-    mcp.logInputs = false;
-    toast('New inputs are not recorded');
+    void change(() => changes().updateMcp(mcp, { logInputs: false }), 'New inputs are not recorded');
     return;
   }
   confirm({
     title: `Record inputs of ${mcp.name}?`,
-    body: 'Everything that people and apps send to its tools is kept for 30 days. This can include private data or a typed password.',
+    body: 'Everything that people and apps send to its tools is kept with the activity. This can include private data or a typed password.',
     action: 'Record inputs',
-    run: () => {
-      mcp.logInputs = true;
-      toast('Inputs are recorded');
-    },
+    run: () => change(() => changes().updateMcp(mcp, { logInputs: true }), 'Inputs are recorded'),
   });
 }
 /* The console shows only the part before the domain. */
 const savedHost = computed(() => mcp.hostname?.split('.')[0] ?? `mcp-${mcp.name}`);
 const host = ref(savedHost.value);
+/* An MCP keeps its domain, also when the Hub has another one now. */
+const hostDomain = computed(() => mcp.hostname?.split('.').slice(1).join('.') ?? domain());
 const hostError = ref('');
 /** Checks and saves the public address. */
 function saveHost(): void {
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(host.value)) {
     hostError.value = 'Use lowercase letters, numbers and dashes.';
-  } else if (hostnameTaken(`${host.value}.${domain()}`, mcp.id)) {
+  } else if (hostnameTaken(`${host.value}.${hostDomain.value}`, mcp.id)) {
     hostError.value = 'Another MCP or group link uses this address.';
   } else {
     hostError.value = '';
-    const apply = (): void => {
-      mcp.hostname = `${host.value}.${domain()}`;
-      if (mcp.exposed) {
-        setExposed(mcp, true);
-      }
-      toast('Address saved');
-    };
+    const hostname = `${host.value}.${hostDomain.value}`;
+    const apply = (): Promise<boolean> => change(() => changes().updateMcp(mcp, { hostname }), 'Address saved');
     if (mcp.exposed) {
       confirm({
         title: 'Change the public address?',
@@ -132,7 +112,7 @@ function saveHost(): void {
         run: apply,
       });
     } else {
-      apply();
+      void apply();
     }
   }
 }
@@ -156,10 +136,10 @@ function saveHost(): void {
         >
       </div>
     </div>
-    <template v-if="hub.canChange">
-      <BaseButton v-if="mcp.uninstalled" variant="danger" @click="forget(mcp)">Forget MCP</BaseButton>
-      <BaseButton v-else-if="mcp.exposed" @click="makePrivate(mcp)">Make private</BaseButton>
-      <BaseButton v-else variant="primary" @click="makePublic(mcp)">Make public</BaseButton>
+    <template v-if="canManage">
+      <BaseButton v-if="canForget(mcp)" variant="danger" @click="forget(mcp)">Forget MCP</BaseButton>
+      <BaseButton v-if="mcp.exposed && !mcp.uninstalled" @click="makePrivate(mcp)">Make private</BaseButton>
+      <BaseButton v-else-if="!mcp.uninstalled" variant="primary" @click="makePublic(mcp)">Make public</BaseButton>
     </template>
   </header>
   <CopyField v-if="mcp.exposed" class="mb-6" :value="urlOf(mcp)" label="address" />
@@ -179,7 +159,7 @@ function saveHost(): void {
       { value: 'access', label: 'Access', count: seesAllCallers ? holders.length : undefined },
       ...(calls ? [{ value: 'activity', label: 'Activity' }] : []),
       ...(can('mcps.configure') ? [{ value: 'config', label: 'Configuration' }] : []),
-      ...(hub.canChange ? [{ value: 'settings', label: 'Settings' }] : []),
+      ...(canManage || can('mcps.configure') ? [{ value: 'settings', label: 'Settings' }] : []),
     ]"
   >
     <TabsContent value="tools">
@@ -189,7 +169,7 @@ function saveHost(): void {
             <strong>{{ plural(open.length, 'tool') }} to review.</strong> New tools stay blocked unless access includes
             future tools. Changed tools keep working. A review gives no access.
           </p>
-          <BaseButton v-if="hub.canChange" size="sm" @click="review(open.map((t) => t.id))"
+          <BaseButton v-if="canManage" size="sm" @click="review(open.map((t) => t.id))"
             >Mark all as reviewed</BaseButton
           >
         </div>
@@ -204,7 +184,7 @@ function saveHost(): void {
           </div>
           <div class="flex items-center gap-2">
             <StatusTag :state="t.review" /><BaseButton
-              v-if="hub.canChange && t.review !== 'reviewed'"
+              v-if="canManage && t.review !== 'reviewed'"
               size="sm"
               :aria-label="`Mark ${t.name} as reviewed`"
               @click="review([t.id])"
@@ -250,7 +230,7 @@ function saveHost(): void {
       ></TabsContent
     >
     <TabsContent value="config">
-      <NoteBox v-if="hub.canChange && locked" class="mb-4"
+      <NoteBox v-if="locked" class="mb-4"
         >{{ locked
         }}<template v-if="relay?.managementLevel === 'off'">
           Change mcp.json on that machine, or see <a href="#relays" class="link">how to allow it</a>.</template
@@ -294,15 +274,15 @@ function saveHost(): void {
             }}</code>
           </dd>
         </dl>
-        <BaseButton v-if="hub.canChange && !locked" class="mt-5" @click="editing = true">Edit configuration</BaseButton>
+        <BaseButton v-if="!locked" class="mt-5" @click="editing = true">Edit configuration</BaseButton>
       </div>
     </TabsContent>
     <TabsContent value="settings" class="grid gap-4">
-      <form class="card p-5" novalidate @submit.prevent="saveHost">
+      <form v-if="canManage" class="card p-5" novalidate @submit.prevent="saveHost">
         <FormField
           v-slot="{ id, invalid, described }"
           label="Public address"
-          :hint="`Used when the MCP is public, before .${domain()}`"
+          :hint="`Used when the MCP is public, before .${hostDomain}`"
           :error="hostError"
         >
           <div class="flex max-w-xl flex-wrap gap-2">
@@ -317,15 +297,18 @@ function saveHost(): void {
           </div>
         </FormField>
       </form>
-      <div class="card p-5">
+      <div v-if="canManage" class="card p-5">
         <BaseSwitch
           label="Record inputs"
-          hint="Keeps what callers send to the tools for 30 days. Off by default. Results are never recorded."
+          hint="Keeps what callers send to the tools with the activity. Off by default. Results are never recorded."
           :model-value="mcp.logInputs"
           @update:model-value="logInputs"
         />
       </div>
-      <div v-if="!mcp.uninstalled" class="card flex flex-wrap items-center justify-between gap-4 p-5">
+      <div
+        v-if="!mcp.uninstalled && can('mcps.configure')"
+        class="card flex flex-wrap items-center justify-between gap-4 p-5"
+      >
         <div class="min-w-0">
           <h2 class="font-medium">Uninstall</h2>
           <p class="max-w-[62ch] text-sm text-muted">
@@ -336,5 +319,5 @@ function saveHost(): void {
       </div>
     </TabsContent>
   </BaseTabs>
-  <McpForm v-if="editing" v-model:open="editing" :mcp="mcp" />
+  <McpForm v-if="editing" v-model:open="editing" :mcp="mcp" @done="readConfig" />
 </template>

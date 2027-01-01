@@ -28,7 +28,8 @@ export interface ConfirmRequest {
   body: string;
   action: string;
   danger?: boolean;
-  run: () => void;
+  /** Returns false when the change was not saved, so the question stays open with the problem. */
+  run: () => Promise<boolean>;
 }
 export const confirmState = reactive<{ open: boolean; request: ConfirmRequest | null }>({ open: false, request: null });
 /** Asks the person before a change with consequences. */

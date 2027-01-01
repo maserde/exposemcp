@@ -129,7 +129,7 @@ docker compose exec hub hub mcps uninstall grafana
 
 ## Share MCPs with other people
 
-Use [custom roles](manual/guides/share-with-people.md#let-a-person-help-you-manage-the-hub) to let someone manage part of the Hub without giving them more MCP tools. List the actions with `hub roles actions`, create a role with `hub roles create activity-reader --action activity.read`, and assign it with `hub users role person@example.com --role activity-reader`. Delegates use the REST API; there are no console management pages yet.
+Use [custom roles](manual/guides/share-with-people.md#let-a-person-help-you-manage-the-hub) to let someone manage part of the Hub without giving them more MCP tools. List the actions with `hub roles actions`, create a role with `hub roles create activity-reader --action activity.read`, and assign it with `hub users role person@example.com --role activity-reader`. Delegates use the console or the REST API.
 
 Add the email of a person. Their apps work at once after the person clicks **Allow**, and every app of this person has the same access. Anyone else is refused after the login. Removing the person blocks all their apps.
 

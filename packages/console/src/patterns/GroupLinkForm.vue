@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { domain, hostnameTaken, linkUrlOf, mcpOf, prefixOf, setLink, toolsOf } from '@exposemcp/console/data/store.ts';
+import { changes } from '@exposemcp/console/data/source.ts';
+import { domain, hostnameTaken, linkUrlOf, mcpOf, prefixOf, toolsOf } from '@exposemcp/console/data/store.ts';
 import type { McpToolGroup } from '@exposemcp/console/data/types.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
 import {
   linkToolName,
   longNames,
@@ -8,7 +10,6 @@ import {
   nameError,
   repeated,
 } from '@exposemcp/console/lib/group-link.ts';
-import { toast } from '@exposemcp/console/lib/ui.ts';
 import BaseButton from '@exposemcp/console/ui/BaseButton.vue';
 import BaseDialog from '@exposemcp/console/ui/BaseDialog.vue';
 import BaseSwitch from '@exposemcp/console/ui/BaseSwitch.vue';
@@ -81,29 +82,32 @@ const warnings = computed(() => {
 });
 
 /** Checks the form and saves the link with its prefixes. */
-function save(): void {
+async function save(): Promise<void> {
   tried.value = true;
   const hasErrors = Boolean(slugError.value) || Object.values(prefixErrors.value).some(Boolean);
   if (hasErrors) {
     return;
   }
-  const before = { link: { ...group.link }, prefixes: [...group.prefixes] };
   const needsAddress = f.enabled || group.link.hostname !== null || f.slug.trim() !== group.name;
-  group.prefixes = members.value
-    .filter((m) => m.prefix !== m.mcp.name)
-    .map((m) => ({ mcpId: m.mcp.id, prefix: m.prefix }));
-  setLink(group, { enabled: f.enabled, hostname: needsAddress ? hostname.value : null });
-  open.value = false;
-  if (before.link.enabled && !f.enabled) {
-    toast(`Group link of ${group.name} is off`, {
-      undo: () => {
-        group.prefixes = before.prefixes;
-        setLink(group, before.link);
-      },
-    });
-  } else {
-    toast(!before.link.enabled && f.enabled ? `Group link of ${group.name} is on` : 'Group link is saved');
-  }
+  const slug = needsAddress && !isAddressFixed ? f.slug.trim() : undefined;
+  const prefixes = members.value.map((m) => ({
+    mcpId: m.mcp.id,
+    prefix: m.prefix === m.mcp.name ? null : m.prefix,
+  }));
+  const isTurnedOff = group.link.enabled && !f.enabled;
+  const isTurnedOn = !group.link.enabled && f.enabled;
+  const done = isTurnedOff
+    ? `Group link of ${group.name} is off`
+    : isTurnedOn
+      ? `Group link of ${group.name} is on`
+      : 'Group link is saved';
+  const undo = (): void => void change(() => changes().saveGroupLink(group, { enabled: true, prefixes }));
+  const isSaved = await change(
+    () => changes().saveGroupLink(group, { enabled: f.enabled, slug, prefixes }),
+    done,
+    isTurnedOff ? { undo } : {},
+  );
+  open.value = !isSaved;
 }
 </script>
 

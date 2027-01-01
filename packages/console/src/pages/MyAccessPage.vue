@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { hub } from '@exposemcp/console/data/store.ts';
+import { changes } from '@exposemcp/console/data/source.ts';
 import type { OwnAccess } from '@exposemcp/console/data/types.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
 import { ago, confirm } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import EmptyState from '@exposemcp/console/patterns/EmptyState.vue';
@@ -13,7 +14,7 @@ import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { computed } from 'vue';
 
 const { access } = defineProps<{ access: OwnAccess | null; problem?: string }>();
-const emit = defineEmits<{ signOut: []; retry: []; disconnect: [app: OwnAccess['clients'][number]] }>();
+const emit = defineEmits<{ signOut: []; retry: [] }>();
 const mcps = computed(() => access?.mcps ?? []);
 const apps = computed(() => access?.clients ?? []);
 const { text, found } = useFilter(
@@ -27,7 +28,7 @@ function disconnect(c: OwnAccess['clients'][number]): void {
     body: 'It can no longer use your tools. To use it again, sign in from the app.',
     action: 'Disconnect',
     danger: true,
-    run: () => emit('disconnect', c),
+    run: () => change(() => changes().disconnectOwnClient(c.id), `${c.name} is disconnected`),
   });
 }
 </script>
@@ -95,7 +96,7 @@ function disconnect(c: OwnAccess['clients'][number]): void {
               <p class="text-sm text-muted">Last used {{ ago(c.lastUsedAt) }}</p>
             </div>
             <StatusTag v-if="c.status === 'revoked'" state="revoked" label="Blocked by the owner" /><BaseButton
-              v-else-if="hub.canChange"
+              v-else
               variant="danger"
               @click="disconnect(c)"
               >Disconnect</BaseButton

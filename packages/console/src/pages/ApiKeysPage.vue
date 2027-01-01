@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { db, effectiveTools, expiresSoon, hub, mcpOf, now, uid, urlOf } from '@exposemcp/console/data/store.ts';
+import type { Access } from '@exposemcp/console/data/changes.ts';
+import { changes } from '@exposemcp/console/data/source.ts';
+import { can, db, effectiveTools, expiresSoon, mcpOf, seesAccess, urlOf } from '@exposemcp/console/data/store.ts';
 import type { ApiKey, Grant } from '@exposemcp/console/data/types.ts';
-import { ago, confirm, day, toast } from '@exposemcp/console/lib/ui.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
+import { ago, confirm, day } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import AccessPicker from '@exposemcp/console/patterns/AccessPicker.vue';
 import AccessSummary from '@exposemcp/console/patterns/AccessSummary.vue';
@@ -19,7 +22,7 @@ import FormField from '@exposemcp/console/ui/FormField.vue';
 import RowMenu, { type MenuItem } from '@exposemcp/console/ui/RowMenu.vue';
 import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { Plus } from '@lucide/vue';
-import { reactive, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 const DAY = 86_400_000;
 const { text, found } = useFilter(
@@ -33,7 +36,9 @@ const tried = ref(false);
 const f = reactive({ name: '', days: '90', groups: [] as string[], access: [] as Grant[] });
 const secret = ref('');
 const secretOpen = ref(false);
-const made = ref<ApiKey>();
+const made = ref<Access & { name: string }>();
+/** Tells if the person may give access to a key. Without all rights to read, a change would be blind. */
+const canEdit = computed(() => can('api_keys.manage') && seesAccess());
 const lifetimes = [
   { value: '30', label: '30 days' },
   { value: '90', label: '90 days' },
@@ -52,7 +57,7 @@ const nameError = (): string =>
 
 /** Opens the form for a new or an existing key. */
 function edit(k?: ApiKey): void {
-  key.value = k;
+  key.value = k && { ...k };
   tried.value = false;
   formKey.value++;
   Object.assign(f, {
@@ -64,31 +69,35 @@ function edit(k?: ApiKey): void {
   open.value = true;
 }
 /** Checks the form and saves the key. */
-function save(): void {
+async function save(): Promise<void> {
   tried.value = true;
   if (nameError() || !(f.groups.length || f.access.length)) {
     return;
   }
-  open.value = false;
-  if (key.value) {
-    Object.assign(key.value, { access: f.access, mcpToolGroupIds: f.groups });
-    toast(`Access of ${key.value.name} is saved`);
+  const next = { access: [...f.access], mcpToolGroupIds: [...f.groups] };
+  const old = key.value;
+  if (old) {
+    const done = `Access of ${old.name} is saved`;
+    open.value = !(await change(() => changes().saveAccess('key', old.id, next, old), done));
     return;
   }
-  secret.value = `emk_sample_${Array.from({ length: 3 }, () => Math.random().toString(36).slice(2, 10)).join('')}`;
-  db.keys.unshift({
-    id: uid('key'),
-    name: f.name.trim(),
-    status: 'active',
-    keyHint: `emk_…${secret.value.slice(-4)}`,
-    expiresAt: now() + Number(f.days) * DAY,
-    access: [...f.access],
-    mcpToolGroupIds: [...f.groups],
-    lastUsedAt: null,
+  const name = f.name.trim();
+  const isSaved = await change(async () => {
+    const created = await changes().addKey(name, Date.now() + Number(f.days) * DAY, next);
+    secret.value = created.key;
+    made.value = { ...next, name };
   });
-  made.value = db.keys[0];
-  secretOpen.value = true;
+  if (isSaved) {
+    open.value = false;
+    secretOpen.value = true;
+  }
 }
+/* The key is a secret, so the page forgets it with the window. */
+watch(secretOpen, (isOpen) => {
+  if (!isOpen) {
+    secret.value = '';
+  }
+});
 /** Asks, then revokes a key. */
 function revoke(k: ApiKey): void {
   confirm({
@@ -96,10 +105,7 @@ function revoke(k: ApiKey): void {
     body: 'Every script with this key stops working at once. A revoked key can never be active again.',
     action: 'Revoke key',
     danger: true,
-    run: () => {
-      k.status = 'revoked';
-      toast(`${k.name} is revoked`);
-    },
+    run: () => change(() => changes().revokeKey(k.id), `${k.name} is revoked`),
   });
 }
 /** Asks, then deletes a key. */
@@ -109,10 +115,7 @@ function remove(k: ApiKey): void {
     body: `${k.status === 'active' ? 'Every script with this key stops working at once. ' : ''}Its past calls stay in the activity list.`,
     action: 'Delete key',
     danger: true,
-    run: () => {
-      db.keys = db.keys.filter((x) => x.id !== k.id);
-      toast(`${k.name} is deleted`);
-    },
+    run: () => change(() => changes().removeKey(k.id), `${k.name} is deleted`),
   });
 }
 /** Returns the address of the first public MCP that the new key can use. */
@@ -127,12 +130,12 @@ const firstMcp = (): string => {
 };
 /** Returns the actions that are possible for a key now. */
 const menuOf = (k: ApiKey): MenuItem[] =>
-  !hub.canChange
+  !can('api_keys.manage')
     ? []
     : [
         ...(k.status === 'active'
           ? [
-              { label: 'Change access', run: () => edit(k) },
+              ...(canEdit.value ? [{ label: 'Change access', run: () => edit(k) }] : []),
               { label: 'Revoke', danger: true, run: () => revoke(k) },
             ]
           : []),
@@ -142,14 +145,14 @@ const menuOf = (k: ApiKey): MenuItem[] =>
 
 <template>
   <PageHeader title="API keys" text="For scripts, and for apps that cannot sign in with OAuth."
-    ><BaseButton v-if="hub.canChange" variant="primary" @click="edit()"
+    ><BaseButton v-if="canEdit" variant="primary" @click="edit()"
       ><Plus class="size-4" aria-hidden="true" />Create key</BaseButton
     ></PageHeader
   >
   <SearchBar v-model="text" label="Search API keys" :found="found.length" :total="db.keys.length" />
   <div class="card overflow-hidden">
     <EmptyState v-if="!db.keys.length" title="No API keys yet" text="Create a key when a script needs to call a tool."
-      ><BaseButton v-if="hub.canChange" @click="edit()">Create key</BaseButton></EmptyState
+      ><BaseButton v-if="canEdit" @click="edit()">Create key</BaseButton></EmptyState
     >
     <NoMatch v-else-if="!found.length" v-model="text" />
     <table v-else class="table">

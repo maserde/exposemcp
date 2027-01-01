@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { configKey, db, relayOf, secretNames, setExposed, uid } from '@exposemcp/console/data/store.ts';
+import { changes } from '@exposemcp/console/data/source.ts';
+import { configKey, db, relayOf, secretAddress, secretNames } from '@exposemcp/console/data/store.ts';
 import type { Config, Mcp, Pair } from '@exposemcp/console/data/types.ts';
-import { toast } from '@exposemcp/console/lib/ui.ts';
+import { change, refreshLater } from '@exposemcp/console/lib/change.ts';
+import { resourceNameError } from '@exposemcp/console/lib/names.ts';
 import BaseButton from '@exposemcp/console/ui/BaseButton.vue';
 import BaseDialog from '@exposemcp/console/ui/BaseDialog.vue';
 import BaseSelect from '@exposemcp/console/ui/BaseSelect.vue';
@@ -16,7 +18,10 @@ import NoteBox from './NoteBox.vue';
 /* Adds an MCP, or edits the one given. Mounted fresh each time it opens. */
 const { mcp } = defineProps<{ mcp?: Mcp }>();
 const open = defineModel<boolean>('open', { required: true });
+const emit = defineEmits<{ done: [] }>();
 
+/* The version that this form shows. The Hub refuses the change when somebody else saved a newer one. */
+const shownMcp = mcp && { ...mcp };
 const old = mcp?.config ?? undefined;
 const known = old && !mcp?.hidden ? old : undefined;
 /** Tells if the Hub can add MCPs on a Relay. */
@@ -72,16 +77,20 @@ const changesTarget = computed(
   () => Boolean(mcp) && (mcp!.hidden || configKey(config.value) !== (old && configKey(old))),
 );
 /* Secrets are bound to the address, so a new address needs them again. */
-const needsSecret = (n: string): boolean => !mcp || changesTarget.value || !old || !secretNames(old).includes(n);
+const keepsSecrets = computed(() => known !== undefined && secretAddress(config.value) === secretAddress(known));
+/** Tells if a secret needs a value now. */
+const needsSecret = (name: string): boolean => !keepsSecrets.value || !mcp!.secretNames.includes(name);
 
+// biome-ignore lint/suspicious/noTemplateCurlyInString: the text shows how to write a secret name
+const SECRET_EXAMPLE = '${API_TOKEN}';
 const SECRET_HEADERS = ['authorization', 'proxy-authorization', 'cookie', 'x-api-key'];
 const errors = computed(() => ({
   name: mcp
     ? ''
-    : !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(f.name)
-      ? 'Use lowercase letters, numbers and dashes, such as my-notes.'
-      : nameTaken(f.name)
-        ? 'Another MCP already has this name.'
+    : resourceNameError(f.name)
+      ? resourceNameError(f.name)
+      : nameTaken(f.name, f.relayId)
+        ? 'Another MCP on this Relay already has this name.'
         : '',
   url:
     kind.value === 'url' && !/^https?:\/\/[^\s/@]+/.test(f.url.trim())
@@ -99,54 +108,33 @@ const errors = computed(() => ({
 const shown = computed(() => (tried.value ? errors.value : { name: '', url: '', command: '', pairs: '', secrets: '' }));
 
 /** Checks the form and saves the MCP. */
-function save(): void {
+async function save(): Promise<void> {
   tried.value = true;
   if (Object.values(errors.value).some(Boolean)) {
     return;
   }
-  if (mcp) {
+  const typed = Object.fromEntries(names.value.map((name) => [name, secrets[name] ?? '']));
+  if (mcp && shownMcp) {
     const hides = changesTarget.value && mcp.exposed;
-    if (hides) {
-      setExposed(mcp, false);
-    }
-    mcp.config = config.value;
-    mcp.hidden = false;
-    toast(hides ? `${mcp.name} is saved and private. Check it, then make it public again.` : `${mcp.name} is saved`);
-  } else {
-    const id = uid('mcp');
-    const newId = `mcp_${f.name}`;
-    db.mcps.push({
-      id: newId,
-      name: f.name,
-      relayId: f.relayId,
-      exposed: false,
-      hostname: null,
-      logInputs: false,
-      status: 'online',
-      config: config.value,
-      hidden: false,
-      uninstalled: false,
-    });
-    db.tools.push(
-      {
-        id: `${id}_a`,
-        mcpId: newId,
-        name: 'search',
-        description: 'Sample tool reported by the Relay',
-        review: 'reviewed',
-      },
-      {
-        id: `${id}_b`,
-        mcpId: newId,
-        name: 'read_item',
-        description: 'Sample tool reported by the Relay',
-        review: 'reviewed',
-      },
+    const isSaved = await change(
+      () => changes().replaceConfiguration(shownMcp, config.value, typed),
+      hides ? `${mcp.name} is saved and private. Check it, then make it public again.` : `${mcp.name} is saved`,
     );
-    toast(`${f.name} is added and private`);
-    location.hash = `mcp-${f.name}`;
+    open.value = !isSaved;
+    // Also after a problem, so the next form starts with what the Relay has.
+    emit('done');
+    refreshLater();
+    return;
   }
-  open.value = false;
+  let id = '';
+  const isSaved = await change(async () => {
+    id = await changes().addMcp({ relayId: f.relayId, name: f.name, config: config.value, secrets: typed });
+  }, `${f.name} is added and private`);
+  if (isSaved) {
+    open.value = false;
+    location.hash = `mcp-${id}`;
+    refreshLater();
+  }
 }
 </script>
 
@@ -267,7 +255,7 @@ function save(): void {
       <fieldset>
         <legend class="font-medium">{{ kind === 'url' ? 'Headers' : 'Variables' }}</legend>
         <p class="mt-0.5 mb-2 text-sm text-muted">
-          The Hub can read these values. For a secret, write a name such as <code>$ { API_TOKEN}</code>.
+          The Hub can read these values. For a secret, write a name such as <code>{{ SECRET_EXAMPLE }}</code>.
         </p>
         <div
           v-for="(p, i) in list"

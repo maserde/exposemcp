@@ -34,6 +34,10 @@ export interface Mcp {
   hidden: boolean;
   /** Prototype only: the Relay no longer offers this MCP. */
   uninstalled: boolean;
+  /** The version of the configuration that was read, for a change of it. */
+  revision: string | null;
+  /** The secrets that the Relay has for this MCP. */
+  secretNames: string[];
 }
 
 export type Review = 'new' | 'changed' | 'reviewed';

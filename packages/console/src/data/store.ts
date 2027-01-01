@@ -25,8 +25,6 @@ export const hub = reactive({
   ownerEmail: null as string | null,
   /** What the person may do. Null means everything. */
   actions: null as readonly string[] | null,
-  /** False while the pages can only read the Hub. */
-  canChange: false,
   /** The Hub asks Cloudflare and WorkOS about the public addresses, so this check can take longer. */
   addressCheck: 'waiting' as 'waiting' | 'running' | 'done' | 'failed',
   addressProblem: '',
@@ -35,12 +33,14 @@ export const hub = reactive({
 });
 /** Tells if the person may do this in the Hub. */
 export const can = (action: string): boolean => hub.actions === null || hub.actions.includes(action);
+/** Tells if the person owns the Hub. */
+export const isOwner = (): boolean => hub.actions === null;
 /** Tells if the person can see access. It can come from groups, and needs the names of tools. */
 export const seesAccess = (): boolean => can('mcps.read') && can('mcp_tool_groups.read');
 /** Returns the time to which all other times are compared. */
 export const now = (): number => hub.readAt;
 /** Returns the domain for new public addresses, which is the one of the Hub. */
-export const domain = (): string => hub.address.replace(/^https?:\/\/[^.]+\./, '');
+export const domain = (): string => hub.address.replace(/^https?:\/\/[^.]+\./, '').replace(/:\d+$/, '');
 
 let counter = 0;
 /** Creates a unique sample ID. */
@@ -215,9 +215,11 @@ export function removeGroup(id: string): void {
   db.groups = db.groups.filter((g) => g.id !== id);
 }
 
-/** Identifies what a configuration starts or reaches, to notice a change of the target. */
+/** Identifies what a configuration starts or reaches. The Hub hides an MCP when this changes. */
 export const configKey = (c: Config): string =>
   JSON.stringify(c.kind === 'url' ? [c.url, c.type] : [c.command, c.args, c.env]);
+/** Returns the address to which the Relay binds secrets. A program has none. */
+export const secretAddress = (c: Config): string | null => (c.kind === 'url' ? c.url : null);
 /** Lists the names of all secrets that a configuration refers to. */
 export const secretNames = (c: Config): string[] => {
   const text = c.kind === 'url' ? [c.url, ...c.headers.map((h) => h.value)] : [...c.args, ...c.env.map((e) => e.value)];

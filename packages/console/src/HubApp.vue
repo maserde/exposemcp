@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hubChanges } from '@exposemcp/console/api/changes.ts';
 import {
   loadAddresses,
   loadCalls,
@@ -7,18 +8,21 @@ import {
   loadOwnAccess,
   textOf,
 } from '@exposemcp/console/api/load.ts';
+import { connectLoginTabs, type TabLogin } from '@exposemcp/console/api/login-tabs.ts';
 import { endSession, hubClient, readSession, type Session, type SessionState } from '@exposemcp/console/api/session.ts';
 import { setSource } from '@exposemcp/console/data/source.ts';
 import { hub } from '@exposemcp/console/data/store.ts';
 import type { OwnAccess } from '@exposemcp/console/data/types.ts';
+import { changeState, endLoginWait } from '@exposemcp/console/lib/change.ts';
 import { route, toast } from '@exposemcp/console/lib/ui.ts';
 import MyAccessPage from '@exposemcp/console/pages/MyAccessPage.vue';
+import LoginAgain from '@exposemcp/console/patterns/LoginAgain.vue';
 import NoteBox from '@exposemcp/console/patterns/NoteBox.vue';
 import BaseButton from '@exposemcp/console/ui/BaseButton.vue';
 import ConfirmHost from '@exposemcp/console/ui/ConfirmHost.vue';
 import ToastHost from '@exposemcp/console/ui/ToastHost.vue';
 import { ConfigProvider } from 'reka-ui';
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import ConsoleShell from './ConsoleShell.vue';
 
 /* The console of a real Hub. */
@@ -30,7 +34,9 @@ const state = ref<SessionState>({ status: 'loading' });
 const ownAccess = ref<OwnAccess | null>(null);
 const problems = ref<string[]>([]);
 const isReady = ref(false);
-let refreshing = false;
+let refreshing: Promise<void> | undefined;
+/** Another tab asked for a login, and this tab is where it happened. */
+const isLoginTab = ref(false);
 
 const session = computed(() => (state.value.status === 'signed-in' ? state.value.session : null));
 const canManage = computed(() => session.value?.role === 'owner' || session.value?.customRole != null);
@@ -49,11 +55,7 @@ function useSession({ email, role, customRole, actions }: Session): void {
   });
 }
 /** Reads everything that this person may see. Data that is already on the page stays there after an error. */
-async function refresh(): Promise<void> {
-  if (!session.value || refreshing) {
-    return;
-  }
-  refreshing = true;
+async function read(): Promise<void> {
   const found: string[] = [];
   let signedOut = false;
   if (canManage.value) {
@@ -70,15 +72,28 @@ async function refresh(): Promise<void> {
   }
   problems.value = found;
   isReady.value = true;
-  refreshing = false;
   if (signedOut) {
     state.value = { status: 'signed-out' };
   }
+}
+/** Reads the data again. A read that already runs can miss the newest change, so this one starts after it. */
+async function refresh(): Promise<void> {
+  const before = refreshing;
+  const next = (async (): Promise<void> => {
+    await before;
+    if (session.value) {
+      await read();
+    }
+  })();
+  refreshing = next;
+  await next;
 }
 /** Checks the public addresses for the pages that show them. */
 function checkAddresses(): void {
   if (canManage.value && ['overview', 'hub-settings'].includes(route.value)) {
     void loadAddresses(client);
+  } else if (canManage.value) {
+    hub.addressCheck = 'waiting';
   }
 }
 /** Reads everything again after a problem. */
@@ -93,6 +108,7 @@ async function start(): Promise<void> {
   state.value = await readSession(client);
   if (session.value) {
     useSession(session.value);
+    tabs.announce(session.value);
     await readAgain();
   }
 }
@@ -105,7 +121,33 @@ async function signOut(): Promise<void> {
     toast('You are still signed in. Try again.', { tone: 'bad' });
   }
 }
+/** Uses a login of another tab. Returns true when a change here waited for it. */
+function useLogin(login: TabLogin): boolean {
+  if (!session.value) {
+    return false;
+  }
+  if (login.userId !== session.value.userId) {
+    // The cookie now belongs to another person, so nothing on this page is valid.
+    endLoginWait(false);
+    void start();
+    return false;
+  }
+  const wasWaiting = changeState.loginNeeded;
+  if (wasWaiting && login.authenticatedAt !== session.value.authenticatedAt) {
+    session.value.authenticatedAt = login.authenticatedAt;
+    endLoginWait(true);
+    return true;
+  }
+  return false;
+}
+const tabs = connectLoginTabs(useLogin, () => {
+  isLoginTab.value = true;
+  // A browser closes only a tab that a page opened, so the text stays for the other case.
+  window.close();
+});
+onUnmounted(tabs.close);
 setSource({
+  changes: hubChanges(client),
   calls: (filter, limit, cursor) => loadCalls(client, filter, limit, cursor),
   readConfiguration: (mcp) => loadConfiguration(client, mcp),
   refresh: readAgain,
@@ -123,7 +165,16 @@ onMounted(start);
 
 <template>
   <ConfigProvider>
-    <main v-if="!session || !isReady" class="grid min-h-dvh place-items-center bg-side p-4">
+    <main v-if="isLoginTab" class="grid min-h-dvh place-items-center bg-side p-4">
+      <div class="card w-full max-w-sm p-7">
+        <h1 class="text-2xl font-semibold">You are logged in again</h1>
+        <p role="status" class="mt-1 mb-6 text-muted">
+          Your change continues in the other tab. You can close this tab.
+        </p>
+        <BaseButton class="w-full" @click="isLoginTab = false">Use the console here</BaseButton>
+      </div>
+    </main>
+    <main v-else-if="!session || !isReady" class="grid min-h-dvh place-items-center bg-side p-4">
       <div class="card w-full max-w-sm p-7" :aria-busy="state.status === 'loading'">
         <h1 class="text-2xl font-semibold">ExposeMCP</h1>
         <template v-if="state.status === 'signed-out'">
@@ -165,14 +216,9 @@ onMounted(start);
           >My access</a
         ></template
       >
-      <template #footer
-        ><p class="mt-12 text-[13px] text-muted">
-          This version of the console only shows the Hub. To change something, use the
-          <code>hub</code> command.
-        </p></template
-      >
     </ConsoleShell>
     <ConfirmHost />
+    <LoginAgain />
     <ToastHost />
   </ConfigProvider>
 </template>

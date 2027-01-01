@@ -1,6 +1,7 @@
 import { computed } from 'vue';
+import { sampleChanges } from './sample-changes.ts';
 import { setSource } from './source.ts';
-import { db, effectiveTools, hub, urlOf } from './store.ts';
+import { db, effectiveTools, hub, secretNames, urlOf } from './store.ts';
 import type {
   Activity,
   Address,
@@ -71,6 +72,8 @@ const mcp = (name: string, relayId: string, exposed: boolean, config: Config, ex
   status: 'online',
   hidden: false,
   uninstalled: false,
+  revision: null,
+  secretNames: secretNames(config),
   ...extra,
 });
 
@@ -423,7 +426,6 @@ export function useSampleData(signOut: () => void): void {
     email: OWNER,
     roleName: 'Owner',
     ownerEmail: OWNER,
-    canChange: true,
     addressCheck: 'done',
     readAt: now,
   });
@@ -444,5 +446,6 @@ export function useSampleData(signOut: () => void): void {
     readConfiguration: async () => {},
     refresh: async () => {},
     signOut: async () => signOut(),
+    changes: sampleChanges,
   });
 }

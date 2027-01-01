@@ -15,6 +15,7 @@
     "api": "node generate-api.mjs"
   },
   "devDependencies": {
+    "@exposemcp/shared": "0.8.0",
     "@fontsource-variable/hanken-grotesk": "6.0.1",
     "@fontsource-variable/jetbrains-mono": "6.0.1",
     "@hey-api/openapi-ts": "0.99.0",

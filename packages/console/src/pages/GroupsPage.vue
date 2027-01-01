@@ -1,19 +1,21 @@
 <script setup lang="ts">
+import { changes } from '@exposemcp/console/data/source.ts';
 import {
   can,
   db,
   effectiveTools,
-  hub,
+  isOwner,
   isOwnerApp,
   linkUrlOf,
   mcpOf,
   prefixOf,
-  removeGroup,
-  uid,
+  seesAccess,
 } from '@exposemcp/console/data/store.ts';
 import type { Grant, McpToolGroup } from '@exposemcp/console/data/types.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
 import { MAX_GROUP_LABEL_CHARS, repeated } from '@exposemcp/console/lib/group-link.ts';
-import { confirm, copy, toast } from '@exposemcp/console/lib/ui.ts';
+import { resourceNameError } from '@exposemcp/console/lib/names.ts';
+import { confirm, copy } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import AccessPicker from '@exposemcp/console/patterns/AccessPicker.vue';
 import AccessSummary from '@exposemcp/console/patterns/AccessSummary.vue';
@@ -46,23 +48,35 @@ const givenTo = (g: McpToolGroup): string => {
   const count = g.userCount + g.apiKeyCount + g.clientCount;
   return isKnown ? members(g.id).join(', ') || 'Nobody yet' : `${count} in total`;
 };
+/* Only holders that this person may change. Apps of the owner belong to the owner. */
 const holders = computed(() => [
-  ...db.users.map((u) => ({
+  ...(can('users.manage') ? db.users : []).map((u) => ({
     id: u.id,
     label: u.name ?? u.email,
     hint: u.name ? u.email : undefined,
     tag: 'Person',
+    kind: 'user' as const,
     ref: u,
   })),
-  ...db.keys
+  ...(can('api_keys.manage') ? db.keys : [])
     .filter((k) => k.status === 'active')
-    .map((k) => ({ id: k.id, label: k.name, hint: undefined, tag: 'API key', ref: k })),
-  ...ownApps.value.map((c) => ({ id: c.id, label: c.name, hint: undefined, tag: 'Your app', ref: c })),
+    .map((k) => ({ id: k.id, label: k.name, hint: undefined, tag: 'API key', kind: 'key' as const, ref: k })),
+  ...(isOwner() ? ownApps.value : []).map((c) => ({
+    id: c.id,
+    label: c.name,
+    hint: undefined,
+    tag: 'Your app',
+    kind: 'client' as const,
+    ref: c,
+  })),
 ]);
 const { text, found } = useFilter(
   () => db.groups,
   (g) => `${g.name} ${g.label ?? ''} ${g.access.map((a) => mcpOf(a.mcpId)?.name).join(' ')} ${members(g.id).join(' ')}`,
 );
+const NO_MEMBERS = { userCount: 0, apiKeyCount: 0, clientCount: 0 };
+/** Tells if the person may change groups. Without the names of tools, a change would be blind. */
+const canEdit = computed(() => can('mcp_tool_groups.manage') && seesAccess());
 const open = ref(false);
 const group = ref<McpToolGroup>();
 const formKey = ref(0);
@@ -71,7 +85,7 @@ const accessError = ref('');
 const f = reactive({ name: '', label: '', access: [] as Grant[], members: [] as string[] });
 /** Opens the form for a new or an existing group. */
 function edit(g?: McpToolGroup): void {
-  group.value = g;
+  group.value = g && { ...g };
   error.value = '';
   accessError.value = '';
   formKey.value++;
@@ -106,46 +120,64 @@ function editLink(g: McpToolGroup): void {
   linkKey.value++;
   linkOpen.value = true;
 }
-/** Checks the form and saves the group with its members. */
-function save(): void {
-  const name = f.name.trim();
-  if (!name) {
-    error.value = 'Enter a name.';
-    return;
+/** Gives the group to the chosen people, keys and apps, and takes it from the others. */
+async function saveMembers(id: string): Promise<void> {
+  const failed: string[] = [];
+  let reason: unknown;
+  for (const { ref: holder, kind, label } of holders.value) {
+    const has = holder.mcpToolGroupIds.includes(id);
+    if (has === f.members.includes(holder.id)) {
+      continue;
+    }
+    const mcpToolGroupIds = has ? holder.mcpToolGroupIds.filter((x) => x !== id) : [...holder.mcpToolGroupIds, id];
+    try {
+      await changes().saveAccess(kind, holder.id, { mcpToolGroupIds }, holder);
+    } catch (problem) {
+      failed.push(label);
+      reason ??= problem;
+    }
   }
-  if (db.groups.some((g) => g.name === name && g.id !== group.value?.id)) {
-    error.value = 'Another group already has this name.';
+  if (failed.length) {
+    throw new Error(
+      `The group is saved, but not for ${failed.join(', ')}. ${reason instanceof Error ? reason.message : ''}`,
+      { cause: reason },
+    );
+  }
+}
+/** Checks the form and saves the group with its members. */
+async function save(): Promise<void> {
+  const name = f.name.trim();
+  error.value =
+    resourceNameError(name) ||
+    (db.groups.some((g) => g.name === name && g.id !== group.value?.id) ? 'Another group already has this name.' : '');
+  if (error.value) {
     return;
   }
   accessError.value = group.value ? prefixProblem(group.value, f.access) : '';
   if (accessError.value) {
     return;
   }
-  const id = group.value?.id ?? uid('grp');
-  const label = f.label.trim() || null;
-  if (group.value) {
-    const prefixes = group.value.prefixes.filter((p) => f.access.some((a) => a.mcpId === p.mcpId));
-    Object.assign(group.value, { name, label, prefixes, access: f.access });
-  } else {
-    const link = { enabled: false, hostname: null };
-    db.groups.push({
-      id,
-      name,
-      label,
-      link,
-      prefixes: [],
-      access: [...f.access],
-      userCount: 0,
-      apiKeyCount: 0,
-      clientCount: 0,
-    });
-  }
-  for (const h of holders.value) {
-    const others = h.ref.mcpToolGroupIds.filter((x) => x !== id);
-    h.ref.mcpToolGroupIds = f.members.includes(h.id) ? [...others, id] : others;
-  }
-  toast(`Group ${name} is saved`);
-  open.value = false;
+  const access = [...f.access];
+  const isSaved = await change(async () => {
+    // After a problem halfway, the form saves the same group again instead of a second one.
+    if (!group.value) {
+      const id = await changes().addGroup(name, access);
+      group.value = {
+        id,
+        name,
+        label: null,
+        access,
+        link: { enabled: false, hostname: null },
+        prefixes: [],
+        ...NO_MEMBERS,
+      };
+    }
+    const label = f.label.trim() || null;
+    await changes().updateGroup(group.value.id, { name, label, access }, group.value.access);
+    group.value = { ...group.value, name, label, access };
+    await saveMembers(group.value.id);
+  }, `Group ${name} is saved`);
+  open.value = !isSaved;
 }
 /** Asks, then deletes a group. */
 function remove(g: McpToolGroup): void {
@@ -157,15 +189,12 @@ function remove(g: McpToolGroup): void {
     }${g.link.enabled ? ' Its group link stops working.' : ''}`,
     action: 'Delete group',
     danger: true,
-    run: () => {
-      removeGroup(g.id);
-      toast(`Group ${g.name} is deleted`);
-    },
+    run: () => change(() => changes().removeGroup(g), `Group ${g.name} is deleted`),
   });
 }
 /** Returns the actions that are possible for a group now. */
 const menuOf = (g: McpToolGroup): MenuItem[] => [
-  ...(hub.canChange
+  ...(canEdit.value
     ? [
         { label: 'Edit', run: () => edit(g) },
         { label: 'Group link', run: () => editLink(g) },
@@ -174,7 +203,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
   ...(g.link.enabled
     ? [{ label: 'Copy link address', run: () => void copy(linkUrlOf(g) ?? '', 'Copied address') }]
     : []),
-  ...(hub.canChange ? [{ label: 'Delete', danger: true, run: () => remove(g) }] : []),
+  ...(can('mcp_tool_groups.manage') ? [{ label: 'Delete', danger: true, run: () => remove(g) }] : []),
 ];
 </script>
 
@@ -182,7 +211,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
   <PageHeader
     title="MCP tool groups"
     text="Give people, API keys and your own apps the same access, and change it in one place."
-    ><BaseButton v-if="hub.canChange" variant="primary" @click="edit()"
+    ><BaseButton v-if="canEdit" variant="primary" @click="edit()"
       ><Plus class="size-4" aria-hidden="true" />Create group</BaseButton
     ></PageHeader
   >
@@ -192,7 +221,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
       v-if="!db.groups.length"
       title="No groups yet"
       text="A group is a named set of tools, such as “family” or “ops”."
-      ><BaseButton v-if="hub.canChange" @click="edit()">Create group</BaseButton></EmptyState
+      ><BaseButton v-if="canEdit" @click="edit()">Create group</BaseButton></EmptyState
     >
     <NoMatch v-else-if="!found.length" v-model="text" />
     <table v-else class="table">
@@ -212,7 +241,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
               ><button
                 type="button"
                 class="min-h-6 rounded text-left font-semibold break-words hover:underline"
-                @click="hub.canChange ? edit(g) : see(g)"
+                @click="canEdit ? edit(g) : see(g)"
               >
                 {{ g.name }}
               </button><span v-if="g.label" class="block text-sm break-words text-muted">{{ g.label }}</span></span
@@ -225,13 +254,13 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
           <td class="td" data-l="Group link">
             <span
               ><StatusTag :state="g.link.enabled ? 'public' : 'private'" :label="g.link.enabled ? 'On' : 'Off'" /><code
-                v-if="g.link.enabled && !hub.canChange"
+                v-if="g.link.enabled && !canEdit"
                 class="mt-1 block text-sm break-all text-muted"
                 >{{
                   linkUrlOf(g)
                 }}</code
               ><button
-                v-if="hub.canChange"
+                v-if="canEdit"
                 type="button"
                 class="link mt-1 block min-h-6"
                 :aria-label="`${g.link.enabled ? 'Change' : 'Set up'} group link of ${g.name}`"
@@ -276,7 +305,7 @@ const menuOf = (g: McpToolGroup): MenuItem[] => [
         <AccessPicker v-model="f.access" />
         <p v-if="accessError" role="alert" class="mt-2 text-sm text-bad">{{ accessError }}</p>
       </div>
-      <div>
+      <div v-if="holders.length">
         <h3 class="font-semibold">Given to</h3>
         <p class="mb-2 text-sm text-muted">
           A change counts from the next request. Apps of other people follow the person.

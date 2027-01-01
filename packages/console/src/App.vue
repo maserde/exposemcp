@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { anasAccess, useSampleData } from '@exposemcp/console/data/sample.ts';
-import { db, hub } from '@exposemcp/console/data/store.ts';
-import { toast, toasts } from '@exposemcp/console/lib/ui.ts';
+import { hub } from '@exposemcp/console/data/store.ts';
+import { toasts } from '@exposemcp/console/lib/ui.ts';
 import MyAccessPage from '@exposemcp/console/pages/MyAccessPage.vue';
 import SignInPage, { type Role } from '@exposemcp/console/pages/SignInPage.vue';
 import ConfirmHost from '@exposemcp/console/ui/ConfirmHost.vue';
@@ -22,17 +22,12 @@ function enter(as: Role): void {
   toasts.value = [];
   location.hash = 'overview';
 }
-/** Removes an app of the invited person. */
-function disconnect({ id, name }: { id: string; name: string }): void {
-  db.clients = db.clients.filter((c) => c.id !== id);
-  toast(`${name} is disconnected`);
-}
 </script>
 
 <template>
   <ConfigProvider>
     <SignInPage v-if="!role" :host="hub.address.replace('https://', '')" @enter="enter" />
-    <MyAccessPage v-else-if="role === 'user'" :access="anasAccess" @sign-out="role = null" @disconnect="disconnect">
+    <MyAccessPage v-else-if="role === 'user'" :access="anasAccess" @sign-out="role = null">
       <p class="mt-12 text-[13px] text-muted">Prototype with sample data. Reloading the page resets every change.</p>
     </MyAccessPage>
     <ConsoleShell v-else>

@@ -1,3 +1,4 @@
+import type { Changes } from './changes.ts';
 import type { Activity, Mcp, Result } from './types.ts';
 
 export interface CallFilter {
@@ -22,6 +23,7 @@ export interface Source {
   /** Reads the lists of the Hub again. */
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
+  changes: Changes;
 }
 
 let current: Source | undefined;
@@ -31,3 +33,5 @@ export const setSource = (source: Source): void => {
 };
 /** Returns where the data comes from. */
 export const source = (): Source => current!;
+/** Returns what can change the data. */
+export const changes = (): Changes => current!.changes;

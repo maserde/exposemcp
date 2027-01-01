@@ -1,24 +1,17 @@
 import { HUB_IDENTITY, MAX_IDENTITY_PROOF_CHARS } from '@exposemcp/shared/identity/identity-constants.ts';
 import type { KeyPair, PublicKey } from '@exposemcp/shared/identity/key-pair.ts';
 import { type ProofSubject, signProof, verifyProof } from '@exposemcp/shared/identity/proof.ts';
-import { CompactEncrypt, compactDecrypt, exportJWK, generateKeyPair, importJWK } from 'jose';
+import { compactDecrypt, exportJWK, generateKeyPair, importJWK } from 'jose';
 import { z } from 'zod';
-import { mcpSecretAlgorithms, mcpSecretLimits, mcpSecretMessages } from './mcp-secret-constants.ts';
+import { mcpSecretAlgorithms, mcpSecretMessages } from './mcp-secret-constants.ts';
+import {
+  type EncryptionPublicKey,
+  encryptedSecretSchema,
+  encryptionPublicKeySchema,
+  type SecretScope,
+  secretPayloadSchema,
+} from './mcp-secret-encryption.ts';
 
-export const secretNameSchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
-export const secretValueSchema = z
-  .string()
-  .min(1)
-  .max(mcpSecretLimits.valueChars)
-  .refine((value) => !value.includes('\0'), mcpSecretMessages.nul);
-const coord = z.base64url().length(43);
-export const encryptionPublicKeySchema = z.strictObject({
-  kty: z.literal('EC'),
-  crv: z.literal('P-256'),
-  x: coord,
-  y: coord,
-});
-export type EncryptionPublicKey = z.output<typeof encryptionPublicKeySchema>;
 export const encryptionAdvertisementSchema = z.strictObject({
   publicKey: encryptionPublicKeySchema,
   proof: z.string().min(1).max(MAX_IDENTITY_PROOF_CHARS),
@@ -33,28 +26,6 @@ export interface EncryptionConnection {
   hubNonce: string;
   relayNonce: string;
 }
-const scopeSchema = z.strictObject({
-  relayId: z.string(),
-  mcp: z.string(),
-  address: z.string().nullable(),
-  name: secretNameSchema,
-});
-const payloadSchema = scopeSchema.extend({ value: secretValueSchema });
-export type SecretScope = z.output<typeof scopeSchema>;
-export type SecretPayload = z.output<typeof payloadSchema>;
-const encryptedSecretSchema = z.strictObject({
-  name: secretNameSchema,
-  encryptedValue: z
-    .string()
-    .max(mcpSecretLimits.encryptedChars)
-    .regex(/^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/),
-});
-export const encryptedSecretsSchema = z
-  .array(encryptedSecretSchema)
-  .max(mcpSecretLimits.items)
-  .refine((items) => new Set(items.map(({ name }) => name)).size === items.length, mcpSecretMessages.duplicate);
-export type EncryptedSecret = z.output<typeof encryptedSecretSchema>;
-
 /** Generates the ephemeral key that belongs to this Relay process. */
 export async function createEncryptionKey(): Promise<EncryptionKey> {
   const { publicKey, privateKey } = await generateKeyPair(mcpSecretAlgorithms.alg, { crv: 'P-256' });
@@ -90,20 +61,6 @@ export async function verifyEncryptionKey(
   return publicKey;
 }
 
-/** Encrypts a single validated secret for its exact destination. */
-export async function encryptMcpSecret(key: EncryptionPublicKey, payload: SecretPayload): Promise<EncryptedSecret> {
-  try {
-    const value = payloadSchema.parse(payload);
-    const recipient = await importJWK(key, mcpSecretAlgorithms.alg);
-    const encryptedValue = await new CompactEncrypt(new TextEncoder().encode(JSON.stringify(value)))
-      .setProtectedHeader(mcpSecretAlgorithms)
-      .encrypt(recipient);
-    return encryptedSecretSchema.parse({ name: value.name, encryptedValue });
-  } catch {
-    throw new Error(mcpSecretMessages.unreadable);
-  }
-}
-
 /** Decrypts one secret and refuses a mismatch without returning diagnostic data. */
 export async function decryptMcpSecret(key: CryptoKey, encryptedValue: string, scope: SecretScope): Promise<string> {
   try {
@@ -112,7 +69,9 @@ export async function decryptMcpSecret(key: CryptoKey, encryptedValue: string, s
       keyManagementAlgorithms: [mcpSecretAlgorithms.alg],
       contentEncryptionAlgorithms: [mcpSecretAlgorithms.enc],
     });
-    const payload = payloadSchema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result.plaintext)));
+    const payload = secretPayloadSchema.parse(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(result.plaintext)),
+    );
     if (
       payload.relayId === scope.relayId &&
       payload.mcp === scope.mcp &&

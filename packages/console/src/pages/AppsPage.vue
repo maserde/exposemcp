@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { can, clientTools, db, hub, isOwnerApp as isOwn, mcpOf } from '@exposemcp/console/data/store.ts';
+import { changes } from '@exposemcp/console/data/source.ts';
+import { can, clientTools, db, isOwnerApp as isOwn, isOwner, mcpOf } from '@exposemcp/console/data/store.ts';
 import type { Client, Grant, User } from '@exposemcp/console/data/types.ts';
-import { ago, confirm, toast } from '@exposemcp/console/lib/ui.ts';
+import { change } from '@exposemcp/console/lib/change.ts';
+import { ago, confirm } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
 import AccessPicker from '@exposemcp/console/patterns/AccessPicker.vue';
 import AccessSummary from '@exposemcp/console/patterns/AccessSummary.vue';
@@ -36,7 +38,9 @@ const sourceOf = (c: Client): string => {
 };
 
 /** Tells if the access of the app can change here. */
-const canEdit = (c: Client): boolean => hub.canChange && isOwn(c);
+const canEdit = (c: Client): boolean => isOwner() && isOwn(c);
+/** Tells if the person can block or forget the app. Only the owner changes the apps of the owner. */
+const canManage = (c: Client): boolean => isOwner() || (can('clients.manage') && !isOwn(c));
 
 const open = ref(false);
 const app = ref<Client>();
@@ -45,31 +49,31 @@ const tried = ref(false);
 const hasAccess = computed(() => f.groups.length > 0 || f.access.length > 0);
 /** Opens the details and the access of an app. */
 function show(c: Client): void {
-  app.value = c;
+  app.value = { ...c };
   tried.value = false;
   Object.assign(f, { groups: [...c.mcpToolGroupIds], access: JSON.parse(JSON.stringify(c.access)) });
   open.value = true;
 }
 /** Checks and saves the access of an own app. */
-function save(): void {
+async function save(): Promise<void> {
   tried.value = true;
-  if (!app.value || !hasAccess.value) {
+  const own = app.value;
+  if (!own || !hasAccess.value) {
     return;
   }
-  Object.assign(app.value, { mcpToolGroupIds: f.groups, access: f.access });
-  toast(`Access of ${app.value.name} is saved`);
-  open.value = false;
-}
-/** Blocks an app and offers undo. */
-function block(c: Client): void {
-  c.status = 'revoked';
-  toast(`${c.name} is blocked`, { undo: () => (c.status = 'active') });
+  const next = { mcpToolGroupIds: [...f.groups], access: [...f.access] };
+  const isSaved = await change(
+    () => changes().saveAccess('client', own.id, next, own),
+    `Access of ${own.name} is saved`,
+  );
+  open.value = !isSaved;
 }
 /** Lets a blocked app work again with the access that it had. */
-function unblock(c: Client): void {
-  c.status = 'active';
-  toast(`${c.name} is active again`);
-}
+const unblock = (c: Client): Promise<boolean> =>
+  change(() => changes().setClientStatus(c, 'active'), `${c.name} is active again`);
+/** Blocks an app and offers undo. */
+const block = (c: Client): Promise<boolean> =>
+  change(() => changes().setClientStatus(c, 'revoked'), `${c.name} is blocked`, { undo: () => void unblock(c) });
 /** Asks, then deletes an app. */
 function forget(c: Client): void {
   confirm({
@@ -77,23 +81,20 @@ function forget(c: Client): void {
     body: 'The Hub deletes this app and its access. The app can connect again with a new Allow. To keep it out, block it instead.',
     action: 'Forget app',
     danger: true,
-    run: () => {
-      db.clients = db.clients.filter((x) => x.id !== c.id);
-      toast(`${c.name} is forgotten`);
-    },
+    run: () => change(() => changes().forgetClient(c), `${c.name} is forgotten`),
   });
 }
 /** Returns the actions that are possible for an app now. */
 function items(c: Client): MenuItem[] {
   const canWork = isOwn(c) || personOf(c) !== undefined;
-  if (!hub.canChange) {
+  if (!canManage(c)) {
     return [{ label: 'See access', run: () => show(c) }];
   }
   const list: MenuItem[] = [{ label: isOwn(c) ? 'Change access' : 'See access', run: () => show(c) }];
   if (c.status === 'active') {
-    list.push({ label: 'Block', danger: true, run: () => block(c) });
+    list.push({ label: 'Block', danger: true, run: () => void block(c) });
   } else if (canWork) {
-    list.push({ label: 'Unblock', run: () => unblock(c) });
+    list.push({ label: 'Unblock', run: () => void unblock(c) });
   }
   return [...list, { label: 'Forget', danger: true, run: () => forget(c) }];
 }

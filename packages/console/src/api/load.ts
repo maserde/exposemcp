@@ -21,10 +21,13 @@ const NO_ANSWER = 'The Hub did not answer. Check your connection and try again.'
 /** An answer of the Hub that is not a success. Without a status, the Hub did not answer. */
 export class HubError extends Error {
   readonly status: number | undefined;
+  /** What kind of problem it is, such as `fresh_login_needed`. */
+  readonly code: string | undefined;
 
-  constructor(message: string, status: number | undefined) {
+  constructor(message: string, status?: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 
   /** Tells if the session ended. */
@@ -50,7 +53,9 @@ export const textOf = (problem: unknown): string => (problem instanceof Error ? 
 export async function dataOf<Data>(request: Promise<Answer<Data>>): Promise<Data> {
   const { data, error, response } = await request;
   if (data === undefined) {
-    throw new HubError((error as Partial<Problem> | undefined)?.detail || NO_ANSWER, response?.status);
+    const { detail, errors = [], code } = (error ?? {}) as Partial<Problem>;
+    const fields = errors.map(({ field, message }) => (field ? `${field}: ${message}` : message));
+    throw new HubError([detail || NO_ANSWER, ...fields].join(' '), response?.status, code);
   }
 
   return data;
@@ -83,9 +88,14 @@ const toRelay = (relay: GetApiV1RelaysResponses[200]['items'][number]): Relay =>
 });
 /** Prepares an MCP for the pages. Its configuration is on the Relay, and is read later. */
 const toMcp = (mcp: GetApiV1McpsResponses[200]['items'][number]): Mcp => {
-  const known = db.mcps.find(({ id }) => id === mcp.id);
+  const {
+    config = null,
+    hidden = false,
+    revision = null,
+    secretNames = [],
+  } = db.mcps.find(({ id }) => id === mcp.id) ?? {};
 
-  return { ...mcp, config: known?.config ?? null, hidden: known?.hidden ?? false, uninstalled: false };
+  return { ...mcp, config, hidden, revision, secretNames, uninstalled: false };
 };
 /** Prepares an app for the pages. The Hub has no waiting apps any more (BE-103). */
 const toClient = (client: GetApiV1ClientsResponses[200]['items'][number]): Client => ({
@@ -270,6 +280,8 @@ export async function loadConfiguration(client: HubClient, mcp: Mcp): Promise<vo
   const current = db.mcps.find(({ id }) => id === mcp.id) ?? mcp;
   current.config = toConfig(configuration);
   current.hidden = configuration.hidden;
+  current.revision = configuration.revision;
+  current.secretNames = configuration.secretNames;
 }
 
 /** Reads what a listed person can use. */
