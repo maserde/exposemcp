@@ -29,12 +29,12 @@ export const makePrivate = (m: Mcp): Promise<boolean> =>
 export const seesCallers = (): boolean =>
   ['clients.read', 'users.read', 'api_keys.read', 'mcp_tool_groups.read'].every(can);
 /** Tells if the record can go. The Hub refuses this while the Relay still offers the MCP. */
-export const canForget = (m: Mcp): boolean => can('mcps.manage') && (m.uninstalled || m.status === 'offline');
+export const canForget = (m: Mcp): boolean => can('mcps.manage') && m.status === 'offline';
 
 /** Why the Hub cannot change this MCP on its Relay, or null. */
 export function lockReason(m: Mcp): string | null {
   const relay = relayOf(m.relayId);
-  if (!relay || m.uninstalled) {
+  if (!relay) {
     return 'The Relay no longer offers this MCP.';
   }
   if (relay.status === 'offline') {
@@ -92,7 +92,7 @@ export function menuFor(m: Mcp): MenuItem[] {
   if (m.exposed) {
     items.push({ label: 'Copy address', run: () => void copy(urlOf(m), 'Copied address') });
   }
-  if (can('mcps.manage') && !m.uninstalled) {
+  if (can('mcps.manage')) {
     items.push(
       m.exposed
         ? { label: 'Make private', run: () => void makePrivate(m) }

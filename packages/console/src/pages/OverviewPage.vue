@@ -124,7 +124,7 @@ const todo = computed(() => {
                   :href="`#mcp-${m.id}`"
                   class="flex min-h-11 items-center justify-between gap-3 px-4 -outline-offset-2 hover:bg-hover"
                   ><span class="min-w-0 truncate">{{ m.name }}</span><StatusTag
-                    :state="m.uninstalled ? 'uninstalled' : m.exposed ? 'public' : 'private'"
+                    :state="m.exposed ? 'public' : 'private'"
                   /></a
                 >
               </li>

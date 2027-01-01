@@ -9,7 +9,7 @@ Way of working for AI agents. Engineering standards: [ENGINEERING.md](ENGINEERIN
 - **Hub:** public service; owns console (web UI), authentication, exposure, access control.
 - **Relay:** private service next to the MCPs; owns MCP configuration and secrets.
 
-`packages/`: `hub` (Docker), `relay` (normal program on host, starts MCPs directly, BE-53), `shared` (both), `console` (web UI, built with Vite: one build for the Hub, one prototype with sample data, FE-03), `dummy-mcp` (tests only). Node runs TypeScript directly, no build, except `console`; Relay also built into one npm file: `npm run build -w @exposemcp/relay` (BE-54). `npm run format`; check with `npm run check` and `npm test`. Newest result document in `docs/implementations/` shows what is finished.
+`packages/`: `hub` (Docker), `relay` (normal program on host, starts MCPs directly, BE-53), `shared` (both), `console` (web UI, built with Vite and served by the Hub, FE-03), `dummy-mcp` (tests only). Node runs TypeScript directly, no build, except `console`; Relay also built into one npm file: `npm run build -w @exposemcp/relay` (BE-54). `npm run format`; check with `npm run check` and `npm test`. Newest result document in `docs/implementations/` shows what is finished.
 
 ## Engineering standards
 

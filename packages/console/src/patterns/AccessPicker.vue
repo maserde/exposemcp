@@ -38,7 +38,7 @@ const toggle = (mcpId: string, toolId: string): void => {
   put(mcpId, { toolIds: ids.includes(toolId) ? ids.filter((t) => t !== toolId) : [...ids, toolId] });
 };
 
-const mcps = computed(() => db.mcps.filter((m) => !m.uninstalled));
+const mcps = computed(() => db.mcps);
 const selected = computed(() => grants.value.map((g) => g.mcpId));
 /** Returns the text that describes an MCP in a search. */
 const about = (m: Mcp): string => `${m.name} ${relayOf(m.relayId)?.name ?? ''}`;

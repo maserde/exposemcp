@@ -95,7 +95,7 @@ const toMcp = (mcp: GetApiV1McpsResponses[200]['items'][number]): Mcp => {
     secretNames = [],
   } = db.mcps.find(({ id }) => id === mcp.id) ?? {};
 
-  return { ...mcp, config, hidden, revision, secretNames, uninstalled: false };
+  return { ...mcp, config, hidden, revision, secretNames };
 };
 /** Prepares an app for the pages. The Hub has no waiting apps any more (BE-103). */
 const toClient = (client: GetApiV1ClientsResponses[200]['items'][number]): Client => ({
@@ -207,7 +207,7 @@ function listReaders(client: HubClient): ListReader[] {
       ['users.read', 'People'],
       (query) => api.getApiV1Users({ client, query }),
       (items) => {
-        db.users = items.map((user) => ({ ...user, invitation: null }));
+        db.users = items;
       },
     ),
     listReader(

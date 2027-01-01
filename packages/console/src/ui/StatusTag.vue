@@ -15,7 +15,6 @@ const map = {
   offline: ['bad', WifiOff, 'Offline'],
   public: ['public', Globe, 'Public'],
   private: ['quiet', Lock, 'Private'],
-  uninstalled: ['quiet', CircleDashed, 'Uninstalled'],
   pending: ['warn', Clock, 'Waiting'],
   active: ['ok', Check, 'Active'],
   revoked: ['bad', Ban, 'Blocked'],
@@ -34,9 +33,6 @@ const map = {
   unknown: ['warn', CircleAlert, 'Could not check'],
   external: ['ok', Check, 'Managed by you'],
   not_needed: ['quiet', CircleDashed, 'Not needed'],
-  accepted: ['ok', Check, 'Joined'],
-  sent: ['quiet', Clock, 'Invited'],
-  inviteFailed: ['bad', X, 'Invitation failed'],
 } as const;
 const item = computed(() => map[state]);
 </script>

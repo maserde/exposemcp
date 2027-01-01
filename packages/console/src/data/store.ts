@@ -5,7 +5,6 @@ import type {
   Client,
   Config,
   Grant,
-  GroupLink,
   Integration,
   Mcp,
   McpToolGroup,
@@ -42,12 +41,7 @@ export const now = (): number => hub.readAt;
 /** Returns the domain for new public addresses, which is the one of the Hub. */
 export const domain = (): string => hub.address.replace(/^https?:\/\/[^.]+\./, '').replace(/:\d+$/, '');
 
-let counter = 0;
-/** Creates a unique sample ID. */
-export const uid = (prefix: string): string =>
-  `${prefix}_${(++counter).toString(36).padStart(4, '0')}${Math.random().toString(36).slice(2, 8)}`;
-
-/** Everything that the pages show. The prototype fills it with sample data, and the console with data of the Hub. */
+/** Everything that the pages show. `api/load.ts` fills it with data of the Hub. */
 export const db = reactive({
   relays: [] as Relay[],
   mcps: [] as Mcp[],
@@ -153,33 +147,6 @@ export function holdersOf(
   ].filter((h) => h.tools > 0);
 }
 
-/** Exposes or hides an MCP, together with its public addresses. */
-export function setExposed(m: Mcp, exposed: boolean): void {
-  m.exposed = exposed;
-  db.addresses = db.addresses.filter((a) => a.mcpId !== m.id);
-  if (exposed) {
-    db.addresses.push(
-      { type: 'dns_record', name: m.hostname!, status: 'ok', error: null, mcpId: m.id },
-      { type: 'oauth_resource', name: urlOf(m), status: 'ok', error: null, mcpId: m.id },
-    );
-  }
-}
-
-/** Returns the access without one MCP. */
-const withoutMcp = (grants: Grant[], id: string): Grant[] => grants.filter((g) => g.mcpId !== id);
-/** Forgets an MCP and all access to it. */
-export function forgetMcp(id: string): void {
-  for (const holder of [...db.clients, ...db.keys, ...db.users, ...db.groups]) {
-    holder.access = withoutMcp(holder.access, id);
-  }
-  for (const group of db.groups) {
-    group.prefixes = group.prefixes.filter((p) => p.mcpId !== id);
-  }
-  db.tools = db.tools.filter((t) => t.mcpId !== id);
-  db.addresses = db.addresses.filter((a) => a.mcpId !== id);
-  db.mcps = db.mcps.filter((m) => m.id !== id);
-}
-
 /** Returns the public address of a group link, or null before the link has one. */
 export const linkUrlOf = (g: McpToolGroup): string | null => g.link.hostname && `https://${g.link.hostname}/mcp`;
 /** Returns the prefix of an MCP in a group link. */
@@ -190,30 +157,6 @@ export const hostnameTaken = (hostname: string, ownId: string): boolean =>
   `https://${hostname}` === hub.address ||
   db.mcps.some((m) => m.id !== ownId && m.hostname === hostname) ||
   db.groups.some((g) => g.id !== ownId && g.link.hostname === hostname);
-
-/** Saves a group link together with its DNS record. */
-export function setLink(g: McpToolGroup, link: GroupLink): void {
-  g.link = link;
-  db.addresses = db.addresses.filter((a) => a.mcpToolGroupId !== g.id);
-  if (link.enabled) {
-    db.addresses.push({
-      type: 'dns_record',
-      name: link.hostname!,
-      status: 'ok',
-      error: null,
-      mcpToolGroupId: g.id,
-    });
-  }
-}
-
-/** Deletes an MCP tool group with its link and takes it from its holders. */
-export function removeGroup(id: string): void {
-  for (const holder of [...db.users, ...db.keys, ...db.clients]) {
-    holder.mcpToolGroupIds = holder.mcpToolGroupIds.filter((g) => g !== id);
-  }
-  db.addresses = db.addresses.filter((a) => a.mcpToolGroupId !== id);
-  db.groups = db.groups.filter((g) => g.id !== id);
-}
 
 /** Identifies what a configuration starts or reaches. The Hub hides an MCP when this changes. */
 export const configKey = (c: Config): string =>

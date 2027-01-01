@@ -126,9 +126,9 @@ function saveHost(): void {
     <div class="min-w-0">
       <h1 class="text-[28px] leading-tight font-semibold tracking-tight break-words">{{ mcp.name }}</h1>
       <div class="mt-2 flex flex-wrap items-center gap-2">
-        <StatusTag :state="mcp.uninstalled ? 'uninstalled' : mcp.exposed ? 'public' : 'private'" /><StatusTag
-          :state="mcp.status"
-        /><span v-if="relay" class="text-muted"
+        <StatusTag :state="mcp.exposed ? 'public' : 'private'" /><StatusTag :state="mcp.status" /><span
+          v-if="relay"
+          class="text-muted"
           >on
           <a href="#relays" class="inline-flex min-h-6 items-center rounded underline underline-offset-4">{{
             relay?.name
@@ -138,17 +138,13 @@ function saveHost(): void {
     </div>
     <template v-if="canManage">
       <BaseButton v-if="canForget(mcp)" variant="danger" @click="forget(mcp)">Forget MCP</BaseButton>
-      <BaseButton v-if="mcp.exposed && !mcp.uninstalled" @click="makePrivate(mcp)">Make private</BaseButton>
-      <BaseButton v-else-if="!mcp.uninstalled" variant="primary" @click="makePublic(mcp)">Make public</BaseButton>
+      <BaseButton v-if="mcp.exposed" @click="makePrivate(mcp)">Make private</BaseButton>
+      <BaseButton v-else variant="primary" @click="makePublic(mcp)">Make public</BaseButton>
     </template>
   </header>
   <CopyField v-if="mcp.exposed" class="mb-6" :value="urlOf(mcp)" label="address" />
-  <NoteBox v-else-if="!mcp.uninstalled" class="mb-6"
-    >Nobody can reach this MCP from the internet. Its access rules start to count when you make it public.</NoteBox
-  >
   <NoteBox v-else class="mb-6"
-    >The Relay no longer offers this MCP. The Hub still keeps its access rules, so nothing is lost if you add it
-    again.</NoteBox
+    >Nobody can reach this MCP from the internet. Its access rules start to count when you make it public.</NoteBox
   >
 
   <BaseTabs
@@ -305,10 +301,7 @@ function saveHost(): void {
           @update:model-value="logInputs"
         />
       </div>
-      <div
-        v-if="!mcp.uninstalled && can('mcps.configure')"
-        class="card flex flex-wrap items-center justify-between gap-4 p-5"
-      >
+      <div v-if="can('mcps.configure')" class="card flex flex-wrap items-center justify-between gap-4 p-5">
         <div class="min-w-0">
           <h2 class="font-medium">Uninstall</h2>
           <p class="max-w-[62ch] text-sm text-muted">

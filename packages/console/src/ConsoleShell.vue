@@ -209,7 +209,6 @@ onUnmounted(() => removeEventListener('keydown', onKey));
         <slot name="notice" />
         <McpDetailPage v-if="detail" :key="detail.id" :mcp="detail" />
         <component :is="page" v-else :key="route" />
-        <slot name="footer" />
       </div>
     </main>
     <CommandPalette v-model:open="searchOpen" />

@@ -50,8 +50,8 @@ test('the pages get every list of a real Hub', async (t) => {
     [['team', 1]],
   );
   assert.deepEqual(
-    db.users.map(({ email, invitation }) => [email, invitation]),
-    [['ana@example.com', null]],
+    db.users.map(({ email }) => email),
+    ['ana@example.com'],
   );
   assert.equal(db.integrations.find(({ name }) => name === 'workos')?.configured, true);
   assert.equal(typeof db.relays[0]!.pairedAt, 'number');

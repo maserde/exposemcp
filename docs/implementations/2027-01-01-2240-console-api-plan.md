@@ -43,6 +43,10 @@ Not verified:
 - A real login provider, Cloudflare and Loki. Invitations go to the fake WorkOS.
 - The WebStorm inspection (ENG-09).
 
+## After phase 3: the prototype is gone
+
+The prototype build, its sample data and the parts that only it used are removed. The one build is `dist/index.html`. Parts of phases 1 to 3 above still mention the prototype, because it existed then.
+
 ## Remaining steps
 
 4. **Test:** the development setup (INF-12) with a real Relay and a real login provider.

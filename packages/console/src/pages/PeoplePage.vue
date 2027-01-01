@@ -20,12 +20,9 @@ import BaseDialog from '@exposemcp/console/ui/BaseDialog.vue';
 import CopyField from '@exposemcp/console/ui/CopyField.vue';
 import FormField from '@exposemcp/console/ui/FormField.vue';
 import RowMenu, { type MenuItem } from '@exposemcp/console/ui/RowMenu.vue';
-import StatusTag from '@exposemcp/console/ui/StatusTag.vue';
 import { Plus } from '@lucide/vue';
 import { computed, reactive, ref } from 'vue';
 
-/* The Hub sends an invitation, but does not save what became of it. */
-const hasInvitations = computed(() => db.users.some((u) => u.invitation));
 /** Names the MCP tool groups of a person. */
 const groupsOf = (u: User): string => u.mcpToolGroupIds.map((id) => groupOf(id)?.name).join(', ');
 const { text, found } = useFilter(
@@ -135,7 +132,7 @@ const menuOf = (u: User): MenuItem[] =>
     ? [{ label: 'See access', run: () => edit(u) }]
     : [
         { label: 'Change access', run: () => edit(u) },
-        ...(u.invitation === 'accepted' ? [] : [{ label: 'Send invitation again', run: () => void invite(u) }]),
+        { label: 'Send invitation again', run: () => void invite(u) },
         { label: 'Remove', danger: true, run: () => remove(u) },
       ];
 </script>
@@ -159,7 +156,6 @@ const menuOf = (u: User): MenuItem[] =>
       <thead>
         <tr>
           <th class="th">Person</th>
-          <th v-if="hasInvitations" class="th">Invitation</th>
           <th class="th">Groups</th>
           <th class="th">Can use</th>
           <th class="th"><span class="sr-only">Actions</span></th>
@@ -178,18 +174,6 @@ const menuOf = (u: User): MenuItem[] =>
               </button><span class="block text-sm break-all text-muted">{{
                 u.name ? u.email : 'Has not signed in yet'
               }}</span></span
-            >
-          </td>
-          <td v-if="u.invitation" class="td" data-l="Invitation">
-            <span
-              ><StatusTag :state="u.invitation === 'failed' ? 'inviteFailed' : u.invitation" /><button
-                v-if="u.invitation === 'failed'"
-                type="button"
-                class="link mt-1 block min-h-6"
-                @click="invite(u)"
-              >
-                Send again
-              </button></span
             >
           </td>
           <td class="td" data-l="Groups">{{ groupsOf(u) || 'None' }}</td>

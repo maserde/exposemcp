@@ -12,7 +12,7 @@
 
 **Decision:** The pages of the console are in `packages/console`.
 - **Libraries:** Vue 3, Reka UI for accessible dialogs, menus and lists, Tailwind CSS 4, Vite.
-- There are two builds: a clickable prototype with sample data that calls no Hub, and the console of a Hub (FE-03). Both use the same pages. Only the source of the data differs.
+- There is one build, for the Hub (FE-03). The prototype with sample data was removed on 2027-01-01, because the pages now use the API.
 - `npm run check` also checks the types of the console. It has its own TypeScript 5, because `vue-tsc` does not run on TypeScript 7 yet.
 - Biome also formats and checks the templates of Vue files. Its support for this is experimental.
 
@@ -51,7 +51,6 @@
 **Decision:** `GET /` on the hostname of the Hub returns the console, one HTML file with its scripts, styles and fonts.
 - The Hub image contains the file. A Hub that runs from the source needs `npm run build -w @exposemcp/console` first. Without the file, it logs `console_not_built` and has no start page.
 - The hostnames of MCPs never return it.
-- The console for a Hub never contains sample data.
 - A content security policy allows only the scripts in this file, by their hash, and requests only to the Hub.
 - Pages use the hash of the address, for example `#mcps`, so the Hub needs only one route.
 

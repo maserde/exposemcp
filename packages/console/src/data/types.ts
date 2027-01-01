@@ -1,4 +1,4 @@
-/** What the pages show. The shapes follow the REST API of the Hub, with times as numbers. Prototype-only fields are marked. */
+/** What the pages show. The shapes follow the REST API of the Hub, with times as numbers. */
 export type Level = 'off' | 'url' | 'all';
 export type Status = 'online' | 'offline';
 
@@ -32,8 +32,6 @@ export interface Mcp {
   config: Config | null;
   /** Written by hand on the Relay: the Hub sees only names, not values. */
   hidden: boolean;
-  /** Prototype only: the Relay no longer offers this MCP. */
-  uninstalled: boolean;
   /** The version of the configuration that was read, for a change of it. */
   revision: string | null;
   /** The secrets that the Relay has for this MCP. */
@@ -87,8 +85,6 @@ export interface User {
   name: string | null;
   mcpToolGroupIds: string[];
   access: Grant[];
-  /** Prototype only: the Hub does not save the result of an invitation. */
-  invitation: 'accepted' | 'sent' | 'failed' | null;
 }
 
 /** One public address for the tools of a group. The hostname stays while the link is off. */
@@ -138,9 +134,6 @@ export interface Address {
   name: string;
   status: 'ok' | 'external' | 'conflict' | 'changed' | 'missing' | 'not_created' | 'not_needed' | 'unknown';
   error: string | null;
-  /** Prototype only: the MCP or group of the address. */
-  mcpId?: string;
-  mcpToolGroupId?: string;
 }
 
 export interface Integration {

@@ -111,7 +111,7 @@ const clear = (): void => {
             >
           </td>
           <td class="td" data-l="Visibility">
-            <StatusTag :state="m.uninstalled ? 'uninstalled' : m.exposed ? 'public' : 'private'" />
+            <StatusTag :state="m.exposed ? 'public' : 'private'" />
           </td>
           <td class="td" data-l="Status"><StatusTag :state="m.status" /></td>
           <td class="td" data-l="Tools">

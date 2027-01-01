@@ -8,10 +8,9 @@
     "./*": "./src/*"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "vite build --watch",
     "check": "node check-types.mjs",
-    "build": "vite build && vite build --mode hub",
-    "preview": "vite preview --outDir dist/demo --port 4180 --strictPort",
+    "build": "vite build",
     "api": "node generate-api.mjs"
   },
   "devDependencies": {

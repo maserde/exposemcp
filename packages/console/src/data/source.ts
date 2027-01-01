@@ -27,7 +27,7 @@ export interface Source {
 }
 
 let current: Source | undefined;
-/** Sets where the data comes from: sample data or a Hub. */
+/** Sets where the data comes from. */
 export const setSource = (source: Source): void => {
   current = source;
 };

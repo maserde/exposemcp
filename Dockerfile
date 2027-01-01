@@ -29,7 +29,7 @@ COPY --from=cloudflare/cloudflared:2026.12.2 /usr/local/bin/cloudflared /usr/loc
 # Use the license from the same upstream release as the cloudflared binary.
 ADD --checksum=sha256:58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd https://raw.githubusercontent.com/cloudflare/cloudflared/2026.12.2/LICENSE /usr/share/licenses/cloudflared/LICENSE
 COPY --from=build /app .
-COPY --from=console /app/packages/console/dist/hub packages/console/dist/hub
+COPY --from=console /app/packages/console/dist packages/console/dist
 COPY LICENSE /usr/share/licenses/exposemcp/LICENSE
 COPY --chmod=755 packages/hub/run-tunnel.sh /usr/local/bin/run-tunnel
 RUN chmod a+r /usr/share/licenses/cloudflared/LICENSE \
