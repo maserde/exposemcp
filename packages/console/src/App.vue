@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DOMAIN, mcpOf, OWNER, pendingClients, unreviewedTools } from '@exposemcp/console/data/store.ts';
+import { DOMAIN, mcpOf, OWNER, unreviewedTools } from '@exposemcp/console/data/store.ts';
 import { role, route, toasts } from '@exposemcp/console/lib/ui.ts';
 import ActivityPage from '@exposemcp/console/pages/ActivityPage.vue';
 import ApiKeysPage from '@exposemcp/console/pages/ApiKeysPage.vue';
@@ -79,10 +79,7 @@ const isCurrent = (to: string): boolean =>
   (to === 'mcps' && route.value.startsWith('mcp-')) ||
   (to === 'overview' && !detail.value && !pages[route.value] && !route.value.startsWith('mcp-'));
 /** Counts what waits for the owner on a page. */
-const badge = (to: string): number =>
-  to === 'apps' ? pendingClients.value.length : to === 'mcps' ? unreviewedTools.value.length : 0;
-/** Explains the number of a badge to screen readers. */
-const badgeText = (to: string): string => (to === 'apps' ? 'waiting for approval' : 'tools to review');
+const badge = (to: string): number => (to === 'mcps' ? unreviewedTools.value.length : 0);
 
 const menuOpen = ref(false);
 const searchOpen = ref(false);
@@ -147,7 +144,7 @@ onUnmounted(() => removeEventListener('keydown', onKey));
                     i.label
                   }}</span>
                   <span v-if="badge(i.to)" class="rounded-md bg-warn-bg px-1.5 text-[13px] text-warn tabular-nums"
-                    >{{ badge(i.to) }}<span class="sr-only"> {{ badgeText(i.to) }}</span></span
+                    >{{ badge(i.to) }}<span class="sr-only"> tools to review</span></span
                   >
                 </a>
               </div>
@@ -188,7 +185,7 @@ onUnmounted(() => removeEventListener('keydown', onKey));
             >
               <component :is="i.icon" class="size-[18px]" aria-hidden="true" /><span class="flex-1">{{ i.label }}</span>
               <span v-if="badge(i.to)" class="rounded-md bg-warn-bg px-1.5 text-[13px] text-warn tabular-nums"
-                >{{ badge(i.to) }}<span class="sr-only"> {{ badgeText(i.to) }}</span></span
+                >{{ badge(i.to) }}<span class="sr-only"> tools to review</span></span
               >
             </a>
           </div>

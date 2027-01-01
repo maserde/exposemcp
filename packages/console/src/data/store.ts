@@ -6,6 +6,7 @@ import type {
   Client,
   Config,
   Grant,
+  GroupLink,
   Mcp,
   McpToolGroup,
   Relay,
@@ -86,14 +87,12 @@ const grant = (name: string, tools?: string[], includeFutureTools = false): Gran
 });
 
 /** Builds a sample client. */
-const client = (
-  c: Pick<Client, 'id' | 'name' | 'userEmail' | 'redirectUris' | 'requestedMcpId'> & Partial<Client>,
-): Client => ({
+const client = (c: Pick<Client, 'id' | 'name' | 'userEmail' | 'redirectUris'> & Partial<Client>): Client => ({
   status: 'active',
   listedUserId: null,
   clientId: `client_01J${c.id.slice(4).toUpperCase()}`,
-  rememberApp: false,
   access: [],
+  mcpToolGroupIds: [],
   createdAt: now - 9 * DAY,
   lastUsedAt: null,
   ...c,
@@ -168,27 +167,17 @@ export const db = reactive({
     client({
       id: 'cre_gemini',
       name: 'Gemini',
-      status: 'pending',
       userEmail: OWNER,
       redirectUris: ['https://gemini.google.com/oauth/callback'],
-      requestedMcpId: 'mcp_grafana',
-      createdAt: now - 4 * MIN,
-    }),
-    client({
-      id: 'cre_unknwn',
-      name: 'Claude',
-      status: 'pending',
-      userEmail: 'r.hartono@mailbox.example',
-      redirectUris: ['http://203.0.113.40:8080/cb'],
-      requestedMcpId: 'mcp_home-assistant',
+      mcpToolGroupIds: ['grp_ops'],
       createdAt: now - 3 * HOUR,
+      lastUsedAt: now - 12 * MIN,
     }),
     client({
       id: 'cre_claude',
       name: 'Claude',
       userEmail: OWNER,
       redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
-      requestedMcpId: 'mcp_grafana',
       access: [grant('grafana'), grant('time', undefined, true), grant('home-assistant', ['get_states'])],
       lastUsedAt: now - 2 * MIN,
     }),
@@ -197,7 +186,6 @@ export const db = reactive({
       name: 'Visual Studio Code',
       userEmail: OWNER,
       redirectUris: ['http://127.0.0.1:33418/', 'https://vscode.dev/redirect'],
-      requestedMcpId: 'mcp_time',
       access: [grant('time')],
       lastUsedAt: now - 26 * HOUR,
     }),
@@ -207,7 +195,6 @@ export const db = reactive({
       userEmail: 'ana@rumahdata.example',
       listedUserId: 'usr_ana',
       redirectUris: ['https://claude.ai/api/mcp/auth_callback'],
-      requestedMcpId: 'mcp_home-assistant',
       lastUsedAt: now - 38 * MIN,
     }),
     client({
@@ -216,7 +203,6 @@ export const db = reactive({
       status: 'revoked',
       userEmail: OWNER,
       redirectUris: ['http://localhost:6274/oauth/callback'],
-      requestedMcpId: 'mcp_postgres',
       lastUsedAt: now - 20 * DAY,
     }),
   ] as Client[],
@@ -282,9 +268,19 @@ export const db = reactive({
     {
       id: 'grp_family',
       name: 'family',
+      label: 'Family devices',
+      link: { enabled: false, hostname: null },
+      prefixes: [],
       access: [grant('home-assistant', ['get_states', 'turn_on', 'turn_off']), grant('time', undefined, true)],
     },
-    { id: 'grp_ops', name: 'ops', access: [grant('grafana'), grant('postgres')] },
+    {
+      id: 'grp_ops',
+      name: 'ops',
+      label: null,
+      link: { enabled: true, hostname: 'mcp-ops' },
+      prefixes: [{ mcpId: 'mcp_postgres', prefix: 'db' }],
+      access: [grant('grafana'), grant('postgres')],
+    },
   ] as McpToolGroup[],
   addresses: [
     { type: 'tunnel', name: 'exposemcp-5f0c1c9e', status: 'ok' },
@@ -299,9 +295,9 @@ export const db = reactive({
       },
       { type: 'oauth_resource', name: `https://mcp-${name}.${DOMAIN}/mcp`, status: 'ok', mcpId: `mcp_${name}` },
     ]),
+    { type: 'dns_record', name: `mcp-ops.${DOMAIN}`, status: 'ok', mcpToolGroupId: 'grp_ops' },
   ] as Address[],
   integrations: { loki: null as { url: string; username: string; tenant: string } | null },
-  autoApproval: { enabled: false, mcpIds: null as string[] | null },
   activity: seedActivity(),
 });
 
@@ -339,11 +335,20 @@ function seedActivity(): Activity[] {
       ],
     ],
     [null, 'nightly-report', 'api_key', [['grafana', 'query_prometheus']]],
+    [
+      OWNER,
+      'Gemini',
+      'oauth_grant',
+      [
+        ['grafana', 'get_dashboard'],
+        ['grafana', 'list_alert_rules'],
+      ],
+    ],
   ];
   const rows: Activity[] = [];
   let time = now - 2 * MIN;
   for (let i = 0; i < 132; i++) {
-    const [userEmail, credentialName, credentialType, calls] = callers[(i * 5 + (i >> 1)) % 4]!;
+    const [userEmail, credentialName, credentialType, calls] = callers[(i * 3 + (i >> 1)) % callers.length]!;
     const [name, tool] = calls[(i >> 2) % calls.length]!;
     const result: Result = i % 23 === 6 ? 'denied' : i % 17 === 4 ? 'failed' : i % 41 === 11 ? 'cancelled' : 'success';
     rows.push({
@@ -354,6 +359,7 @@ function seedActivity(): Activity[] {
       credentialType,
       mcpId: `mcp_${name}`,
       mcp: name,
+      mcpToolGroup: credentialName === 'Gemini' ? 'ops' : null,
       tool:
         result === 'denied'
           ? name === 'grafana'
@@ -385,14 +391,16 @@ export const expiresSoon = (key: ApiKey): boolean => key.status === 'active' && 
 /** Finds an MCP tool group by ID. */
 export const groupOf = (id: string): McpToolGroup | undefined => db.groups.find((g) => g.id === id);
 
-export const pendingClients = computed(() => db.clients.filter((c) => c.status === 'pending'));
 export const unreviewedTools = computed(() => db.tools.filter((t) => t.review !== 'reviewed'));
 export const brokenAddresses = computed(() => db.addresses.filter((a) => a.status !== 'ok'));
 
-/** The access that counts for an app: apps of listed people follow the person. */
+/** The access that counts for an app: its own for the owner, the one of the person for listed people, else none. */
 export function clientTools(c: Client): EffectiveTool[] {
+  if (c.userEmail === OWNER) {
+    return effectiveTools(c);
+  }
   const user = db.users.find((u) => u.id === c.listedUserId);
-  return user ? effectiveTools(user) : effectiveTools({ access: c.access, mcpToolGroupIds: [] });
+  return user ? effectiveTools(user) : [];
 }
 
 export interface EffectiveTool {
@@ -475,24 +483,46 @@ export function forgetMcp(id: string): void {
   for (const holder of [...db.clients, ...db.keys, ...db.users, ...db.groups]) {
     holder.access = withoutMcp(holder.access, id);
   }
-  db.clients = db.clients.filter((c) => !(c.status === 'pending' && c.requestedMcpId === id));
-  if (db.autoApproval.mcpIds) {
-    db.autoApproval.mcpIds = db.autoApproval.mcpIds.filter((x) => x !== id);
-    // An empty list must not read as "every MCP".
-    if (!db.autoApproval.mcpIds.length) {
-      Object.assign(db.autoApproval, { enabled: false, mcpIds: null });
-    }
+  for (const group of db.groups) {
+    group.prefixes = group.prefixes.filter((p) => p.mcpId !== id);
   }
   db.tools = db.tools.filter((t) => t.mcpId !== id);
   db.addresses = db.addresses.filter((a) => a.mcpId !== id);
   db.mcps = db.mcps.filter((m) => m.id !== id);
 }
 
-/** Deletes an MCP tool group and takes it from its holders. */
+/** Returns the public address of a group link, or null before the link has one. */
+export const linkUrlOf = (g: McpToolGroup): string | null =>
+  g.link.hostname && `https://${g.link.hostname}.${DOMAIN}/mcp`;
+/** Returns the prefix of an MCP in a group link. */
+export const prefixOf = (g: McpToolGroup, mcpId: string): string =>
+  g.prefixes.find((p) => p.mcpId === mcpId)?.prefix ?? mcpOf(mcpId)?.name ?? '';
+/** Tells if another MCP or group link has this hostname, also while it is private or off. */
+export const hostnameTaken = (hostname: string, ownId: string): boolean =>
+  hostname === 'hub' ||
+  db.mcps.some((m) => m.id !== ownId && m.hostname === hostname) ||
+  db.groups.some((g) => g.id !== ownId && g.link.hostname === hostname);
+
+/** Saves a group link together with its DNS record. */
+export function setLink(g: McpToolGroup, link: GroupLink): void {
+  g.link = link;
+  db.addresses = db.addresses.filter((a) => a.mcpToolGroupId !== g.id);
+  if (link.enabled) {
+    db.addresses.push({
+      type: 'dns_record',
+      name: `${link.hostname}.${DOMAIN}`,
+      status: 'ok',
+      mcpToolGroupId: g.id,
+    });
+  }
+}
+
+/** Deletes an MCP tool group with its link and takes it from its holders. */
 export function removeGroup(id: string): void {
-  for (const holder of [...db.users, ...db.keys]) {
+  for (const holder of [...db.users, ...db.keys, ...db.clients]) {
     holder.mcpToolGroupIds = holder.mcpToolGroupIds.filter((g) => g !== id);
   }
+  db.addresses = db.addresses.filter((a) => a.mcpToolGroupId !== id);
   db.groups = db.groups.filter((g) => g.id !== id);
 }
 

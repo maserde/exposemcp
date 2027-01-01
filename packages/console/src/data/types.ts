@@ -52,14 +52,14 @@ export interface Grant {
 export interface Client {
   id: string;
   name: string;
-  status: 'pending' | 'active' | 'revoked';
+  status: 'active' | 'revoked';
   userEmail: string;
   listedUserId: string | null;
   clientId: string;
   redirectUris: string[];
-  requestedMcpId: string;
-  rememberApp: boolean;
   access: Grant[];
+  /** Only apps of the owner have own groups. Apps of listed people follow the person. */
+  mcpToolGroupIds: string[];
   createdAt: number;
   lastUsedAt: number | null;
 }
@@ -84,9 +84,23 @@ export interface User {
   invitation: 'accepted' | 'sent' | 'failed';
 }
 
+/** One public address for the tools of a group. The hostname stays while the link is off. */
+export interface GroupLink {
+  enabled: boolean;
+  hostname: string | null;
+}
+/** The text before the first "_" in the tool names of a group link. */
+export interface Prefix {
+  mcpId: string;
+  prefix: string;
+}
 export interface McpToolGroup {
   id: string;
   name: string;
+  label: string | null;
+  link: GroupLink;
+  /** Only changed prefixes. Without one, an MCP uses its name. */
+  prefixes: Prefix[];
   access: Grant[];
 }
 
@@ -99,6 +113,8 @@ export interface Activity {
   credentialType: 'oauth_grant' | 'api_key';
   mcpId: string;
   mcp: string;
+  /** The group whose link was called, or null for the address of an MCP. */
+  mcpToolGroup: string | null;
   tool: string;
   result: Result;
   code: string | null;
@@ -111,4 +127,5 @@ export interface Address {
   name: string;
   status: 'ok' | 'changed' | 'missing';
   mcpId?: string;
+  mcpToolGroupId?: string;
 }

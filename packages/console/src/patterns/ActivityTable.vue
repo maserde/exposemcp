@@ -69,6 +69,10 @@ const time = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).to
         ><dt class="text-muted">Error code</dt>
         <dd><code>{{ row.code }}</code></dd></template
       >
+      <template v-if="row.mcpToolGroup"
+        ><dt class="text-muted">Group link</dt>
+        <dd>{{ row.mcpToolGroup }}</dd></template
+      >
       <dt class="text-muted">Time</dt>
       <dd>{{ stamp(row.time) }}</dd>
       <dt class="text-muted">Duration</dt>

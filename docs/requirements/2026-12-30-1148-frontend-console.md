@@ -37,9 +37,9 @@
 | Addition | Used for |
 |---|---|
 | `q` for `/mcps`, `/tools`, `/users`, `/api-keys`, `/clients`, `/mcp-tool-groups`, `/relays` and `/me/mcps` | Search |
-| `exposed` filter for `/mcps` | MCPs for auto-approval |
-| `mcpToolGroupId` filter for `/users` and `/api-keys` | Members of a group. A group has only counts now |
-| Change all members of a group in one request | Now one request for each user and key, which can stop halfway |
+| `mcpToolGroupId` filter for `/users`, `/api-keys` and `/clients` | Members of a group. A group has only counts now |
+| Change all members of a group in one request | Now one request for each user, key and app, which can stop halfway |
 | List of callers in the activity | Filter by caller |
 | Number of tools in the MCP | "2 of 5 tools" without one request for each MCP |
 | `ids` filter for lists | Names of selected items that are not on the loaded page |
+| Group links in `/me` | A listed person cannot see the address of a [group link](2026-12-30-1255-backend-mcp-group-link.md) on "My access" |

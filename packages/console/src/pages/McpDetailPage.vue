@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { DOMAIN, db, holdersOf, relayOf, setExposed, toolsOf, urlOf } from '@exposemcp/console/data/store.ts';
+import {
+  DOMAIN,
+  db,
+  holdersOf,
+  hostnameTaken,
+  relayOf,
+  setExposed,
+  toolsOf,
+  urlOf,
+} from '@exposemcp/console/data/store.ts';
 import type { Mcp } from '@exposemcp/console/data/types.ts';
 import { confirm, plural, toast } from '@exposemcp/console/lib/ui.ts';
 import { useFilter } from '@exposemcp/console/lib/use-search.ts';
@@ -76,8 +85,8 @@ const hostError = ref('');
 function saveHost(): void {
   if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(host.value)) {
     hostError.value = 'Use lowercase letters, numbers and dashes.';
-  } else if (db.mcps.some((m) => m !== mcp && m.hostname === host.value)) {
-    hostError.value = 'Another MCP uses this address.';
+  } else if (hostnameTaken(host.value, mcp.id)) {
+    hostError.value = 'Another MCP or group link uses this address.';
   } else {
     hostError.value = '';
     const apply = (): void => {
@@ -184,7 +193,7 @@ function saveHost(): void {
         <EmptyState
           v-if="!holders.length"
           title="Nobody has access"
-          text="Approve an app, add a person or create an API key to give access to this MCP."
+          text="Connect an app, add a person or create an API key to give access to this MCP."
           ><BaseButton href="#people">Go to People</BaseButton></EmptyState
         >
         <NoMatch v-else-if="!foundHolders.length" v-model="holderText" />

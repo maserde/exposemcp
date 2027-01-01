@@ -76,7 +76,7 @@ function save(): void {
     const id = uid('usr');
     const email = f.email.trim().toLowerCase();
     for (const c of existing.value) {
-      Object.assign(c, { listedUserId: id, access: [], status: c.status === 'pending' ? 'active' : c.status });
+      Object.assign(c, { listedUserId: id, access: [], mcpToolGroupIds: [] });
     }
     db.users.push({ id, email, name: null, mcpToolGroupIds: [...f.groups], access: [...f.access], invitation: 'sent' });
     toast(`Invitation sent to ${email}`);
@@ -114,7 +114,7 @@ const menuOf = (u: User): MenuItem[] => [
 </script>
 
 <template>
-  <PageHeader title="People" text="Share MCPs with people you trust. Their apps get access without waiting for you."
+  <PageHeader title="People" text="Share MCPs with people you trust. Their apps work as soon as they click Allow."
     ><BaseButton variant="primary" @click="edit()"
       ><Plus class="size-4" aria-hidden="true" />Add person</BaseButton
     ></PageHeader

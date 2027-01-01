@@ -1,12 +1,5 @@
 <script setup lang="ts">
-import {
-  brokenAddresses,
-  db,
-  expiresSoon,
-  mcpOf,
-  pendingClients,
-  unreviewedTools,
-} from '@exposemcp/console/data/store.ts';
+import { brokenAddresses, db, expiresSoon, mcpOf, unreviewedTools } from '@exposemcp/console/data/store.ts';
 import { ago, plural } from '@exposemcp/console/lib/ui.ts';
 import ActivityTable from '@exposemcp/console/patterns/ActivityTable.vue';
 import PageHeader from '@exposemcp/console/patterns/PageHeader.vue';
@@ -22,22 +15,12 @@ const callers = computed(() => [
 ]);
 const todo = computed(() => {
   const list: { to: string; title: string; text: string }[] = [];
-  for (const c of pendingClients.value) {
-    list.push({
-      to: 'apps',
-      title: `An app called “${c.name}” is waiting`,
-      text: `${c.userEmail} asked for ${mcpOf(c.requestedMcpId)?.name}, ${ago(c.createdAt)}`,
-    });
-  }
   for (const r of db.relays.filter((x) => x.status === 'offline')) {
     list.push({
       to: 'relays',
       title: `Relay ${r.name} is offline`,
       text: `${plural(db.mcps.filter((m) => m.relayId === r.id).length, 'MCP')} cannot be used`,
     });
-  }
-  if (db.autoApproval.enabled) {
-    list.push({ to: 'apps', title: 'Auto-approval is on', text: 'New apps of the owner get access without a review' });
   }
   for (const id of new Set(unreviewedTools.value.map((t) => t.mcpId))) {
     const tools = unreviewedTools.value.filter((t) => t.mcpId === id);
@@ -66,7 +49,7 @@ const todo = computed(() => {
 
   <section aria-labelledby="todo" class="mb-10">
     <h2 id="todo" class="mb-3 text-xl font-semibold">Needs your attention</h2>
-    <p v-if="!todo.length" class="card px-4 py-5">Nothing is waiting. Every app, tool and address is in order.</p>
+    <p v-if="!todo.length" class="card px-4 py-5">Nothing is waiting. Every Relay, tool and address is in order.</p>
     <ul v-else class="card grid gap-px overflow-hidden bg-line lg:grid-cols-2">
       <li v-for="t in todo" :key="t.title + t.text" class="bg-raised lg:last:odd:col-span-2">
         <a :href="`#${t.to}`" class="flex h-full items-center gap-4 px-4 py-3 -outline-offset-2 hover:bg-hover"
